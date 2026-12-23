@@ -1,0 +1,76 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch: # builds and tries it, without publishing
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: 1.100.1
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and pack
+        shell: powershell
+        run: |
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+          .\package.ps1
+          $says = (.\dist\files\dive.exe --version | Out-String).Trim()
+          if ("$env:GITHUB_REF_TYPE" -eq 'tag' -and $says -ne "Dive $($env:GITHUB_REF_NAME.TrimStart('v'))") { throw "the tag is $env:GITHUB_REF_NAME and the program says $says" }
+      - name: Install it like a new user, with the speech models
+        shell: powershell
+        run: |
+          Expand-Archive dist\dive.zip "$env:RUNNER_TEMP\dive"
+          & "$env:RUNNER_TEMP\dive\install.ps1" -NoStart
+          $dir = "$env:LOCALAPPDATA\Programs\Dive"
+          if (-not (Test-Path "$([Environment]::GetFolderPath('Programs'))\Dive.lnk")) { throw 'no Start menu entry' }
+          foreach ($m in 'nemotron-speech-streaming-en-0.6b', 'parakeet-tdt-0.6b-v3', 'parakeet-tdt-0.6b-v2') { if (-not (Test-Path "$dir\models\$m")) { throw "no $m" } }
+      - name: The installed speech models hear the recordings
+        shell: powershell
+        run: |
+          $env:DIVE_HOME = "$env:LOCALAPPDATA\Programs\Dive"
+          cargo run --release --locked -p dive-ears --example cost | Tee-Object -Variable heard
+          if ("$heard" -notmatch 'save the draft') { throw 'the speech models do not work' }
+      - name: An update keeps the settings
+        shell: powershell
+        run: |
+          $dir = "$env:LOCALAPPDATA\Programs\Dive"
+          Set-Content "$dir\config.json" '{"model": "haiku"}'
+          & "$env:RUNNER_TEMP\dive\install.ps1" -NoStart
+          if ((Get-Content "$dir\config.json" -Raw) -notmatch 'haiku') { throw 'the settings are gone' }
+      - name: Uninstalling leaves nothing behind
+        shell: powershell
+        run: |
+          function global:Read-Host { 'yes' }
+          & "$env:RUNNER_TEMP\dive\install.ps1" -Uninstall
+          if (Test-Path "$env:LOCALAPPDATA\Programs\Dive") { throw 'the folder is still there' }
+          if (Test-Path "$([Environment]::GetFolderPath('Programs'))\Dive.lnk") { throw 'the Start menu entry is still there' }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dive
+          path: dist/dive.zip*
+          if-no-files-found: error
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dive
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dive.zip dive.zip.sha256 --repo "$GITHUB_REPOSITORY" --title "Dive ${GITHUB_REF_NAME#v}" --generate-notes
+      - name: The line from the README
+        shell: powershell
+        run: |
+          & ([scriptblock]::Create((irm "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_REF_NAME/install.ps1"))) -NoStart -NoModels
+          & "$env:LOCALAPPDATA\Programs\Dive\dive.exe" --version

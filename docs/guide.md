@@ -76,8 +76,6 @@ Research uses Claude's web search when Claude Code is installed, and else the on
 - In other drawing programs Dive draws strokes with the mouse.
 - The free Nemotron model cannot draw; the backup model does that.
 
-`glass.py` draws on the screen and follows, `sight.py` finds words, `sketch.py` lays out diagrams, `canvas.py` works with the whiteboards.
-
 ## Reflexes
 
 A model needs about a second for each answer, which is too slow for a moving game. So the model writes one small function, and Dive runs it here for every new picture of the window, up to 120 times a second, without asking the model again. When it ends, the model sees how it went, and can improve it up to three times.
@@ -87,8 +85,6 @@ A model needs about a second for each answer, which is too slow for a moving gam
 - The snake helper has played the real Google Snake: six games out of six reached 10, in 15 to 24 seconds. A goal of 20 is not certain.
 - It sees colors and places, not meaning. Snake, runners, falling things, reaction tests and similar games work. Do not expect it to play 3D games.
 - The free Nemotron model cannot write them; the backup model does that.
-
-`reflex.py` holds the building blocks, the rules and the instructions for the model.
 
 ## Background mode
 
@@ -113,6 +109,6 @@ Dive keeps a page about you: who you are, how you like things done, and what you
 
 ## Who was that for?
 
-While a task runs and for a few seconds after one, you do not have to say the name. If words without the name could be for Dive but are not clearly so, `judge.py` asks a model one question: Dive or someone else? That takes 0.3 to 0.6 s, runs beside the normal work, and nothing happens on the screen until the answer is yes. The question holds the words, the last things you told Dive, the title of the window in front, names of controls and whether a call is on.
+While a task runs and for a few seconds after one, you do not have to say the name. If words without the name could be for Dive but are not clearly so, Dive asks a model one question: Dive or someone else? That takes 0.3 to 0.6 s, runs beside the normal work, and nothing happens on the screen until the answer is yes. The question holds the words, the last things you told Dive, the title of the window in front, names of controls and whether a call is on.
 
 On 128 made-up remarks it was right on 127 with GPT-6 Luna, 126 with Claude Haiku and 125 with GLM. When it gets one wrong, say the name.

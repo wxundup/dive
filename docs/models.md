@@ -6,14 +6,14 @@ Which model answers, what it costs, and what leaves your PC.
 
 Settings, Model, lists the ones you connected. When a model on OpenRouter fails, Claude Haiku takes over if Claude Code is installed, otherwise ChatGPT if you are signed in.
 
-Measured in December 2026 with the scripts in `tests/`. Conversations: `coherence.py`, 20 made-up ones with corrections, remarks and misheard words. Pointing: `eyes.py`, 24 clicks on made-up screenshots.
+Measured in December 2026 with the Python version. Conversations: 20 made-up ones with corrections, remarks and misheard words. Pointing: 24 clicks on made-up screenshots. The Rust version was measured with Claude Haiku only and also got 20 of 20 conversations.
 
 | Model | First action | 1,000 replies | Conversations | Pointing |
 | --- | --- | --- | --- | --- |
 | GLM 5.3 Flash + GPT-6 Luna | 0.5 s | $0.31 | 19 to 20 of 20 | 22 of 24 |
 | GPT-6 Luna | 0.8 s | $0.08 | 19 of 20 | 22 of 24 |
 | DeepSeek 4.1 Flash | 0.5 s | $0.16 | 18 of 20 | 16 of 24 |
-| Qwen4 | 0.9 s | $0.18 | not run | see `cloud.py` |
+| Qwen4 | 0.9 s | $0.18 | not run | not run |
 | Claude Haiku 5.5 | 0.9 s | your plan | 20 of 20 | 24 of 24 |
 
 ### Fast mode
@@ -30,13 +30,13 @@ Dive uses OpenAI's [sign-in for open source apps](https://developers.openai.com/
 
 ### OpenRouter
 
-`cloud.py` holds the list. GLM 5.3 Flash answers when the window describes its own controls, and GPT-6 Luna when a screenshot goes along, because GLM alone hits 16 of 24. If GLM is down, Luna takes its place. DeepSeek and Qwen4 give places on a 1000 by 1000 grid, because with pixels they miss more. Only hosts that do not collect data are allowed. To try another model, add a line to `MODELS` and run the scripts above.
+[`cloud.rs`](../crates/models/src/cloud.rs) holds the list. GLM 5.3 Flash answers when the window describes its own controls, and GPT-6 Luna when a screenshot goes along, because GLM alone hits 16 of 24. If GLM is down, Luna takes its place. DeepSeek and Qwen4 give places on a 1000 by 1000 grid, because with pixels they miss more. Only hosts that do not collect data are allowed. To try another model, add a line to `MODELS` in that file and try it.
 
 ### Nemotron
 
 "Nemotron, free" uses NVIDIA Nemotron 3 Nano Omni on OpenRouter's free endpoint. The key is kept in Windows Credential Manager.
 
-- `prompt_nemotron.txt` is its own prompt: controls by name, few broad steps, worked examples. `nemotron.py` turns those steps into Dive's actions and stops steps nobody asked for, such as saving, or deleting when the command was to archive.
+- [`prompt_nemotron.txt`](../crates/models/src/prompt_nemotron.txt) is its own prompt: controls by name, few broad steps, worked examples. `nemotron.rs` turns those steps into Dive's actions and stops steps nobody asked for, such as saving, or deleting when the command was to archive.
 - Harder commands get up to 250 tokens of reasoning, simple ones none.
 - Haiku takes over when Nemotron is slow, down, out of free requests or unsure, when you correct it mid-task, and when a picture is needed.
 - What it is sent: your words, the names and contents of the controls in the active window, and open window titles. No screenshots. NVIDIA's trial terms say it may use what it receives to improve its models, and ask you not to send personal information.
@@ -57,4 +57,5 @@ With an OpenRouter key, a decision model helps: a small model that only answers 
 
 - A command that goes to Haiku or ChatGPT sends your words, the names of the controls in the active window, open window titles and, when needed, a screenshot of the active screen, or of another screen when the command is about it, to Anthropic or OpenAI. The paid models on OpenRouter get the same through OpenRouter. What a script printed goes to the model too. Audio stays here.
 - Windows blocks control of apps running as administrator.
+- Dive does not use the proxy set in Windows. On a network that needs one, it reaches neither OpenRouter nor ChatGPT.
 - The checks before risky steps match button names, known chat apps and the model's own warnings. They can miss one.

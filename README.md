@@ -10,7 +10,7 @@ Open PowerShell and paste:
 irm https://raw.githubusercontent.com/wxundup/dive/main/install.ps1 | iex
 ```
 
-You need 64-bit Windows 10 or 11 and 5 GB of free space. The installer brings its own Python, needs no administrator, and downloads 1.4 GB of speech models once. When it is done, Pip appears at the top of your screen.
+You need 64-bit Windows 10 or 11 and 8 GB of free space, of which Dive keeps 5.3 GB. The installer needs no administrator. It downloads Dive (14 MB) and, once, 1.4 GB of speech models. When it is done, Pip appears at the top of your screen.
 
 Then click Pip, open Settings and connect one of these:
 
@@ -25,8 +25,8 @@ To update, run the same line again. Your settings stay.
 <details>
 <summary>Other ways to install, and how to remove it</summary>
 
-- **From a download:** choose **Code**, **Download ZIP**, unpack it, and double-click `Install.cmd`. Windows may warn about a file from the internet: choose **More info**, **Run anyway**.
-- **From a clone:** `git clone https://github.com/wxundup/dive`, then `Install.cmd` in that folder.
+- **From a download:** get `dive.zip` from the [newest release](https://github.com/wxundup/dive/releases/latest), unpack it, and double-click `Install.cmd`. Windows may warn about a file from the internet: choose **More info**, **Run anyway**.
+- **From the source:** see [Working on Dive](docs/development.md#build-and-run-it).
 - **To another place:** `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/wxundup/dive/main/install.ps1))) -Folder D:\Dive`
 - **Remove it:** double-click `Uninstall.cmd` in `%LOCALAPPDATA%\Programs\Dive`. It shows what goes and asks first.
 
@@ -62,7 +62,7 @@ Drawings lie over any window, follow it while it scrolls, and show in recordings
 
 <img src="docs/media/chart.webp" width="100%" alt="A bar chart of loaves sold from January to June grows out of Pip's bar, with June the best month at 2,130.">
 
-These clips are real runs, unedited in speed. A Windows voice speaks, and Dive hears it, decides with Claude Haiku and acts. The bakery is made up. [How they are filmed](docs/development.md#film-the-clips).
+These clips are real runs, unedited in speed. A Windows voice speaks, and Dive hears it, decides with Claude Haiku and acts. The bakery is made up. They were filmed with the Python version of Dive, which looks the same and is slower. [How they were filmed](https://github.com/wxundup/dive/tree/python/docs/film).
 
 ## Pip's ears tell you what it heard
 
@@ -88,6 +88,20 @@ Talk to someone else in the middle of a task and Dive leaves it alone. Pip comes
 
 The [guide](docs/guide.md) has the rest.
 
+## One small program
+
+Dive was first written in Python and is now Rust throughout: one `dive.exe` of 38 MB. This is what the whole program takes on a Ryzen 7 9800X3D, with the same recording played into both versions:
+
+| | Python | Rust |
+| --- | --- | --- |
+| The bar appears after | 1.5 to 3.0 s | 0.2 to 0.35 s |
+| It listens after | 7.5 to 8.3 s | 2.0 s |
+| Memory | 2,625 MB in 3 processes | 395 MB in 1 |
+| Processor while it is quiet | 6 % of one core | 1.6 % |
+| Processor while somebody talks without a break | 246 % of one core | 90 % |
+
+The 395 MB are Dive's own. Windows also keeps up to 2 GB of the speech model files in memory and gives that room to other programs when they need it. The model you chose takes as long to answer as before. [What was measured](docs/how-it-works.md#what-it-takes).
+
 ## What leaves your PC
 
 - **Your voice does not.** Speech becomes text on your machine, and talk that is not for Dive is dropped there.
@@ -107,4 +121,4 @@ The [guide](docs/guide.md) has the rest.
 
 [How Dive works](docs/how-it-works.md) explains the design, and [Working on Dive](docs/development.md) covers building and testing.
 
-The code is under the [MIT license](LICENSE). Parts from others keep their own: see [ui/LICENSES.txt](ui/LICENSES.txt). Dive is an independent project and is not affiliated with OpenAI, Anthropic, NVIDIA or OpenRouter.
+The code is under the [MIT license](LICENSE). Parts from others keep their own: see [LICENSES.txt](LICENSES.txt). Dive is an independent project and is not affiliated with OpenAI, Anthropic, NVIDIA or OpenRouter.

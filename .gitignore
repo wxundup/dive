@@ -1,11 +1,10 @@
 # yours, never to be shared: settings, command history, saved commands
-config.json
-data/
+/config.json
+/data/
 # built, or downloaded at the first start. The license of the font General Sans does not allow passing it on
-target*/
-models/
-ui/
-!crates/ui/
-dist/
-bench/
-TASKS.md
+/target*/
+/models/
+/ui/
+/dist/
+/bench/
+/TASKS.md

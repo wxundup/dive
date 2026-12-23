@@ -1,0 +1,33 @@
+[package]
+name = "dive-models"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dive-types = { workspace = true }
+serde_json = { workspace = true }
+fancy-regex = { workspace = true }
+parking_lot = { workspace = true }
+base64 = { workspace = true }
+sha2 = { workspace = true }
+rand = { workspace = true }
+# Windows' own TLS and certificate store, so no C code is built and company certificates keep working.
+native-tls = "0.2"
+unicode-normalization = "0.1"
+windows = { workspace = true, features = [
+    "Win32_Foundation", "Win32_Security", "Win32_Security_Credentials", "Win32_Security_Cryptography",
+    "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_SystemInformation",
+    "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+
+# its own main: the same program plays the part of claude.exe
+[[test]]
+name = "claude"
+harness = false
+
+[lints]
+workspace = true

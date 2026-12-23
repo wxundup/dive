@@ -1,4 +1,4 @@
-//! What a card costs: laying it out when it comes, then every frame. cargo run --release -p dive-ui --example cost
+//! What a card costs: laying it out when it comes, then every frame. cargo run --release -p dive-ui --example cards_cost
 use dive_types::{Value, json};
 use dive_ui::stage::Stage;
 use std::time::Instant;

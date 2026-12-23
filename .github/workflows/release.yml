@@ -32,7 +32,7 @@ jobs:
         shell: powershell
         run: |
           $env:DIVE_HOME = "$env:LOCALAPPDATA\Programs\Dive"
-          cargo run --release --locked -p dive-ears --example cost | Tee-Object -Variable heard
+          cargo run --release --locked -p dive-ears --example listening_cost | Tee-Object -Variable heard
           if ("$heard" -notmatch 'save the draft') { throw 'the speech models do not work' }
       - name: An update keeps the settings
         shell: powershell

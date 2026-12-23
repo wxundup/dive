@@ -1,5 +1,5 @@
-//! What the glass costs, on windows far off every screen. tests/golden/glass_cost.py does the same with Python.
-//! cost first: how soon a stroke can be seen. cost rest: memory and processor with twelve marks on a 4K screen. cost large: with marks as large as that. cost hold: shows twelve for 15 seconds.
+//! What the glass costs, on windows far off every screen.
+//! marks_cost first: how soon a stroke can be seen. marks_cost rest: memory and processor with twelve marks on a 4K screen. marks_cost large: with marks as large as that. marks_cost hold: shows twelve for 15 seconds.
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering::Relaxed};
 use std::time::Duration;

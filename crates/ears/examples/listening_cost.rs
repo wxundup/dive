@@ -1,5 +1,5 @@
 //! What listening costs: until it is ready, while it is quiet, while somebody talks on, and from the last word to the text. No microphone, no sound.
-//! DIVE_HOME=<folder with models> cargo run --release -p dive-ears --example cost
+//! DIVE_HOME=<folder with models> cargo run --release -p dive-ears --example listening_cost
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 

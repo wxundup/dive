@@ -1,0 +1,5 @@
+<!doctype html><title>Second</title><h1>Second page</h1><button id=b onclick="if(this.textContent=='Next')this.textContent='Pay now';else document.title='PAID'">Next</button>
+<a href="orders.html">Go to orders</a> <a href="orders.html" target=_blank>Orders in a tab</a> <label>Pick a file <input type=file onchange="o.textContent=this.files[0].name+' '+this.files[0].size"></label><p id=o></p>
+<div role=combobox tabindex=0 aria-expanded=false aria-label="Color" id=cb onclick="l.hidden=!l.hidden" style="border:1px solid;width:100px">Red</div><div role=listbox id=l hidden><div role=option onclick="cb.textContent='Green';l.hidden=true">Green</div><div role=option onclick="cb.textContent='Blue';l.hidden=true">Blue</div></div>
+<input aria-label="Password" type=password><div contenteditable aria-label="Message" style="border:1px solid">hi</div><a download="x.txt" href="data:text/plain,hello">Get the file</a><button onclick="o.textContent='late';setTimeout(()=>o.textContent='finished',900)">Slow</button>
+<button onclick="let n=prompt('Name of the list?','a');o.textContent='list '+n">New list</button>

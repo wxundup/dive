@@ -21,6 +21,7 @@ windows = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+base64 = { workspace = true }
 image = { workspace = true }
 windows = { workspace = true, features = ["Win32_System_Console", "Win32_UI_Controls"] }
 

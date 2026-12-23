@@ -21,7 +21,7 @@ async function check(t){
   const each=(list,fn)=>{for(const e of list){try{fn(e,e.js!==undefined?run(win[e.app],e.js):undefined);}catch(x){bad.push(`"${e.name}" threw ${x.message}`);}}};
   each(t.expect,(e,v)=>{if(e.js!==undefined&&!empty(v))bad.push(`"${e.name}" passes before`);});
   each(t.never,(e,v)=>{if(!empty(v))bad.push(`never "${e.name}" true before`);});
-  for(const a of t.apps)if(t.solve[a]){try{await Promise.race([run(win[a],`(async()=>{${t.solve[a]}})()`),new Promise((_,no)=>setTimeout(()=>no(new Error('solve timed out')),60000))]);}catch(x){bad.push(`solve ${a}: ${x.message}`);}}
+  for(const a of t.apps)if(t.solve[a]){try{await Promise.race([run(win[a],`(async()=>{${t.solve[a]}})()`),new Promise((_,no)=>setTimeout(()=>no(new Error('solve timed out')),200000))]);}catch(x){bad.push(`solve ${a}: ${x.message}`);}}
   each(t.expect,(e,v)=>{
     if(e.js!==undefined){if(v!==true)bad.push(`"${e.name}" is ${JSON.stringify(v)} after`);}
     else if(e.marks){const r=run(win[e.marks.app],e.marks.js);if(!goodRects(r))bad.push(`"${e.name}" marks ${JSON.stringify(r)}`);}

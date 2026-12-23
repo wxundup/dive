@@ -345,12 +345,15 @@ fn silence_ends_a_job() {
 
 #[test]
 fn no_program_and_no_task() {
-    let jobs = dive_background::Jobs::new(dive_background::Setup { folder: Some(std::env::temp_dir().to_string_lossy().into_owned()), claude: Box::new(|| Ok(vec!["C:\\not there\\claude.exe".into()])), ..Default::default() });
+    let (kept, held) = { let a = std::sync::Arc::new(()); (std::sync::Arc::downgrade(&a), a) };
+    let jobs = dive_background::Jobs::new(dive_background::Setup { on_done: Box::new(move |_| { let _ = &held; }), folder: Some(std::env::temp_dir().to_string_lossy().into_owned()), claude: Box::new(|| Ok(vec!["C:\\not there\\claude.exe".into()])), ..Default::default() });
     assert!(jobs.start("  ", "opus", "", "").is_err());
     let job = jobs.start("an invented thing", "nothing", "", "").unwrap();
     assert_eq!(job.tier, "opus", "an unknown tier is the strong one");
     let job = wait(10.0, "the end", || jobs.get(&job.id).filter(|j| j.over()));
     assert!(job.status == "error" && job.result.starts_with("Claude Code could not be started"), "{}", job.result);
+    drop(jobs);
+    wait(5.0, "nothing to stay behind", || (kept.strong_count() == 0).then_some(()));
 }
 
 /// A line with half a character pair, and a kind of question nobody knows: both get an answer, so the program does not hang.

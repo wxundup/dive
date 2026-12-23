@@ -260,6 +260,7 @@ impl Jobs {
 impl Drop for Jobs {
     fn drop(&mut self) {
         self.close();
+        let _all = std::mem::take(&mut *self.0.all.lock()); // each job holds the office that holds it
     }
 }
 

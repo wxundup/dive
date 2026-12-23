@@ -7,7 +7,7 @@ use crate::code::{Args, Body, C, Code, Comp, Def, E, K, Kind as Made, Loop, Para
 use crate::format::format;
 use crate::ops::{self, Op, key, truth, type_name};
 use crate::set::Set;
-use crate::value::{Dict, Iter, Key, Kind, List, Map, Method, Native, Range, Result, SetCell, Stop, Tuple, Ty, Value, Var, View, raise, refused, wrong};
+use crate::value::{Dict, Iter, Key, Kind, List, Map, Method, Native, Range, Result, SetCell, Stop, Tuple, Ty, Value, Var, View, raise, refused, var, wrong};
 
 /// Python allows a thousand calls inside each other, and some are taken before a reflex starts.
 const DEEPEST: u32 = 993;
@@ -20,10 +20,16 @@ pub struct Func {
     /// step.count = 1
     notes: RefCell<Vec<(Method, Value)>>,
 }
+impl Func {
+    /// Lets go of what was written onto it.
+    pub fn forget(&self) -> impl Iterator<Item = Value> {
+        self.notes.take().into_iter().map(|n| n.1)
+    }
+}
 impl Drop for Func {
     fn drop(&mut self) {
         let named = std::mem::take(&mut self.named_defaults).into_iter().map(|n| n.1);
-        crate::value::bury(std::mem::take(&mut self.defaults).into_iter().chain(named).chain(self.notes.take().into_iter().map(|n| n.1)));
+        crate::value::bury(std::mem::take(&mut self.defaults).into_iter().chain(named).chain(self.forget()));
     }
 }
 pub struct Frame {
@@ -34,7 +40,7 @@ pub struct Frame {
 }
 impl Frame {
     pub fn new(code: &Rc<Code>, frees: Vec<Rc<Var>>) -> Self {
-        Self { slots: vec![None; code.slots.len()], cells: code.cells.iter().map(|_| Rc::new(Var(RefCell::new(None)))).collect(), frees, code: code.clone() }
+        Self { slots: vec![None; code.slots.len()], cells: code.cells.iter().map(|_| var()).collect(), frees, code: code.clone() }
     }
 }
 enum Flow {
@@ -143,6 +149,11 @@ fn hidden<T>(r: Result<T>) -> Result<T> {
     })
 }
 
+impl Drop for Interp<'_, '_> {
+    fn drop(&mut self) {
+        crate::value::end();
+    }
+}
 impl<'a, 'r> Interp<'a, 'r> {
     /// `known`: the names a reflex can use, for the same places as in compile().
     pub fn new(r: &'a mut Reflex<'r>, p: &Program, known: Vec<Value>, me: Value) -> Self {
@@ -371,7 +382,7 @@ impl<'a, 'r> Interp<'a, 'r> {
         for n in &d.notes {
             self.eval(n, f)?;
         }
-        Ok(Value::Func(Rc::new(Func { code: d.code.clone(), defaults, named_defaults, frees: boxes(&d.code, f), notes: RefCell::default() })))
+        Ok(Value::func(Func { code: d.code.clone(), defaults, named_defaults, frees: boxes(&d.code, f), notes: RefCell::default() }))
     }
 
     // --- expressions ----------------------------------------------------------
@@ -774,7 +785,7 @@ impl<'a, 'r> Interp<'a, 'r> {
         let first = c.loops[0].from.as_ref().map_or(Ok(Value::None), |e| self.eval(e, f))?;
         for p in &c.own {
             match p {
-                Place::Cell(i) => f.cells[*i as usize] = Rc::new(Var(RefCell::new(None))),
+                Place::Cell(i) => f.cells[*i as usize] = var(),
                 p => { self.set(*p, f, None); }
             }
         }

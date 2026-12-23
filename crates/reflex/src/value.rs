@@ -1,6 +1,6 @@
 //! What a reflex computes with: Python's values, as far as a reflex can reach them. How they behave is in ops.rs.
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use indexmap::IndexMap;
 use num_bigint::BigInt;
@@ -123,6 +123,50 @@ pub fn bury(v: impl IntoIterator<Item = Value>) {
         DIGGING.set(false);
     }
 }
+
+/// What can hold itself, directly or around a few corners: a list in itself, a function that calls itself. Counting owners never frees that,
+/// so everything of this kind is remembered here and emptied when the reflex ends.
+enum Held {
+    List(Weak<List>),
+    Dict(Weak<Dict>),
+    Var(Weak<Var>),
+    Func(Weak<Func>),
+}
+thread_local! {
+    /// and how many may gather before those that are gone are thrown out
+    static HELD: RefCell<(Vec<Held>, usize)> = const { RefCell::new((vec![], 0)) };
+}
+fn hold(h: Held) {
+    HELD.with_borrow_mut(|(all, room)| {
+        if all.len() >= *room {
+            all.retain(|h| match h {
+                Held::List(w) => w.strong_count(),
+                Held::Dict(w) => w.strong_count(),
+                Held::Var(w) => w.strong_count(),
+                Held::Func(w) => w.strong_count(),
+            } > 0);
+            *room = (all.len() * 2).max(1024);
+        }
+        all.push(h);
+    });
+}
+/// The reflex of this thread has ended: nothing of it stays behind.
+pub fn end() {
+    for h in HELD.take().0 {
+        match h {
+            Held::List(w) => if let Some(l) = w.upgrade() { bury(l.0.take()) },
+            Held::Dict(w) => if let Some(d) = w.upgrade() { bury(d.0.take().into_iter().flat_map(|(k, v)| [k.0, v])) },
+            Held::Var(w) => if let Some(v) = w.upgrade() { bury(v.0.take()) },
+            Held::Func(w) => if let Some(f) = w.upgrade() { bury(f.forget()) },
+        }
+    }
+}
+pub fn var() -> Rc<Var> {
+    let v = Rc::new(Var(RefCell::new(None)));
+    hold(Held::Var(Rc::downgrade(&v)));
+    v
+}
+
 impl Drop for List {
     fn drop(&mut self) {
         bury(self.0.take());
@@ -180,16 +224,25 @@ impl From<Range> for Value {
 }
 impl Value {
     pub fn list(v: Vec<Value>) -> Self {
-        Value::List(Rc::new(List(RefCell::new(v))))
+        let l = Rc::new(List(RefCell::new(v)));
+        hold(Held::List(Rc::downgrade(&l)));
+        Value::List(l)
     }
     pub fn tuple(v: Vec<Value>) -> Self {
         Value::Tuple(Rc::new(Tuple(v)))
     }
     pub fn dict(m: Map) -> Self {
-        Value::Dict(Rc::new(Dict(RefCell::new(m))))
+        let d = Rc::new(Dict(RefCell::new(m)));
+        hold(Held::Dict(Rc::downgrade(&d)));
+        Value::Dict(d)
     }
     pub fn set(s: Set) -> Self {
         Value::Set(Rc::new(SetCell(RefCell::new(s))))
+    }
+    pub fn func(f: Func) -> Self {
+        let f = Rc::new(f);
+        hold(Held::Func(Rc::downgrade(&f)));
+        Value::Func(f)
     }
     pub fn iter(it: It) -> Self {
         Value::Iter(Rc::new(Iter(RefCell::new(Some(it)))))

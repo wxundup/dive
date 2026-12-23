@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><title>Ads</title>
+<style>
+/*<kit-css>*/
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--ac:#2563c9;--bg:#fff;--bg2:#f3f4f5;--bg3:#e9ebed;--ln:#d5d8dc;--fg:#1b1e22;--mut:#5d646d;--sel:#dbe7fb;--bad:#b42318;--good:#1a7f43;--warn:#8a5a00}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font:13px/1.4 "Segoe UI",system-ui,sans-serif}
+#app{height:100vh;display:flex;flex-direction:column;min-width:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--bg);border:1px solid var(--ln);border-radius:4px;padding:3px 10px;cursor:default;white-space:nowrap;display:inline-flex;align-items:center;gap:5px;min-height:26px}
+button:hover{background:var(--bg3)}
+button.pri{background:var(--ac);border-color:var(--ac);color:#fff}
+button.flat{border-color:transparent;background:transparent}
+button.flat:hover{background:var(--bg3)}
+button.on{background:var(--sel);border-color:var(--ac)}
+button:disabled{opacity:.45}
+input,select,textarea{border:1px solid var(--ln);border-radius:4px;padding:3px 7px;background:var(--bg);min-height:26px;min-width:0}
+input[type=checkbox],input[type=radio]{min-height:0;width:14px;height:14px;accent-color:var(--ac)}
+input[type=range]{padding:0;border:0;accent-color:var(--ac)}
+input[type=color]{width:40px;padding:1px}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.invalid{border-color:var(--bad)!important;background:#fdf0ef}
+.err{color:var(--bad);font-size:12px}
+.mut{color:var(--mut)}
+.row{display:flex;align-items:center;gap:6px;min-width:0}
+.col{display:flex;flex-direction:column;min-width:0;min-height:0}
+.fill{flex:1;min-width:0;min-height:0}
+.scroll{overflow:auto;min-height:0}
+.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.top{display:flex;align-items:center;gap:2px;padding:2px 8px;border-bottom:1px solid var(--ln);background:var(--bg2);flex:none}
+.top b{margin-right:10px}
+.tool{display:flex;align-items:center;gap:4px;padding:4px 8px;border-bottom:1px solid var(--ln);flex:none;min-height:36px}
+.sep{width:1px;height:18px;background:var(--ln);margin:0 4px;flex:none}
+.sp{flex:1}
+.status{display:flex;gap:14px;padding:2px 10px;border-top:1px solid var(--ln);background:var(--bg2);color:var(--mut);font-size:12px;flex:none}
+h2{font-size:16px;font-weight:600}
+h3{font-size:13px;font-weight:600}
+table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid var(--ln);padding:4px 8px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:320px}
+th{background:var(--bg2);position:sticky;top:0;font-weight:600;font-size:12px;z-index:1}
+th[data-act]{cursor:default}
+tr.sel td,.item.sel{background:var(--sel)}
+tbody tr:hover td{background:var(--bg3)}
+.item{display:flex;align-items:center;gap:8px;padding:4px 10px;min-height:28px;cursor:default;user-select:none}
+.item:hover{background:var(--bg3)}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--ln);padding:0 8px;flex:none}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:6px 10px}
+.tabs button[aria-selected=true]{border-bottom-color:var(--ac);font-weight:600}
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.av{width:30px;height:30px;border-radius:50%;flex:none;display:grid;place-items:center;color:#fff;font-weight:600;font-size:12px}
+.menu{position:fixed;background:var(--bg);color:var(--fg);border:1px solid var(--ln);border-radius:6px;box-shadow:0 6px 24px #0003;padding:4px;min-width:190px;z-index:60;max-height:80vh;overflow:auto}
+.menu button{display:flex;width:100%;border:0;background:none;justify-content:space-between;gap:24px;text-align:left}
+.menu button:hover{background:var(--sel)}
+.menu hr{border:0;border-top:1px solid var(--ln);margin:4px}
+.veil{position:fixed;inset:0;background:#0f172a55;z-index:40;display:grid;place-items:center}
+.dlg{background:var(--bg);color:var(--fg);border-radius:8px;box-shadow:0 16px 48px #0005;min-width:380px;max-width:760px;max-height:86vh;display:flex;flex-direction:column}
+.dlg>header{display:flex;align-items:center;padding:10px 14px;border-bottom:1px solid var(--ln)}
+.dlg>section{padding:14px;overflow:auto}
+.dlg>footer{display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid var(--ln)}
+.form{display:grid;grid-template-columns:max-content 1fr;gap:8px 12px;align-items:center}
+.form>.err{grid-column:2;margin-top:-6px}
+#toasts{position:fixed;right:14px;bottom:30px;z-index:70;display:flex;flex-direction:column;gap:6px}
+.toast{background:#202429;color:#fff;border-radius:6px;padding:8px 12px;display:flex;gap:12px;align-items:center;box-shadow:0 4px 16px #0004}
+.toast button{background:none;color:#9cc2ff;border:0;min-height:0;padding:0}
+canvas{display:block;user-select:none}
+/*</kit-css>*/
+:root{--ac:#3b4cc0;--sel:#e4e7fb}
+.sum{display:flex;gap:28px;padding:8px 14px;border-bottom:1px solid var(--ln)}.sum b{display:block;font-size:17px}
+.sw{width:30px;height:16px;border-radius:8px;border:0;min-height:0;padding:2px;background:#aab0b8;justify-content:flex-start}
+.sw i{width:12px;height:12px;border-radius:50%;background:#fff}.sw[aria-checked=true]{background:var(--good);justify-content:flex-end}
+.budget{width:80px;text-align:right}
+.name{color:var(--ac);background:none;border:0;padding:0;min-height:0}
+.preview{border:1px solid var(--ln);border-radius:6px;padding:10px;margin-top:10px;max-width:460px}
+.cnt{font-size:12px;color:var(--mut);text-align:right}.cnt.over{color:var(--bad);font-weight:700}
+.chip{background:var(--bg3);border-radius:3px;padding:1px 4px 1px 7px;display:inline-flex;align-items:center;gap:3px;margin:0 4px 4px 0}
+</style>
+<body>
+<script>
+/*<kit-js>*/
+'use strict';
+window.__errs=[];addEventListener('error',e=>window.__errs.push(e.message));
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const norm=s=>String(s??'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const clone=x=>JSON.parse(JSON.stringify(x));
+const money=(n,c='$')=>(n<0?'-':'')+c+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const rng=seed=>()=>(seed=(seed*48271)%2147483647)/2147483647;
+const pick=(r,a)=>a[Math.floor(r()*a.length)];
+const hue=s=>`hsl(${[...String(s)].reduce((a,c)=>a*31+c.charCodeAt(0),7)%360} 45% 42%)`;
+const avatar=n=>`<span class="av" style="background:${hue(n)}" aria-hidden="true">${esc(n.split(' ').map(w=>w.replace(/[^\p{L}\p{N}]/gu,'')[0]).filter(Boolean).slice(0,2).join(''))}</span>`;
+const plain=o=>o&&typeof o==='object'&&!Array.isArray(o);
+function merge(a,b){
+  if(b===undefined)return a;
+  if(Array.isArray(a)&&plain(b)){let r=a.slice();if(b.patch)r=r.map(x=>b.patch[x.id]?merge(x,b.patch[x.id]):x);if(b['-'])r=r.filter(x=>!b['-'].includes(x.id));return r.concat(b['+']||[]);}
+  if(plain(a)&&plain(b)){const r={...a};for(const k in b)r[k]=merge(a[k],b[k]);return r;}
+  return b;
+}
+const START=(()=>{const h=location.hash;if(!h.startsWith('#start='))return{};try{return JSON.parse(decodeURIComponent(h.slice(7)));}catch(e){console.error(e);return{};}})();
+const P={search:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5',plus:'M12 5v14M5 12h14',x:'M6 6l12 12M18 6L6 18',trash:'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',reply:'M10 6l-6 6 6 6M4 12h10a6 6 0 0 1 6 6',forward:'M14 6l6 6-6 6M20 12H10a6 6 0 0 0-6 6',archive:'M3 4h18v5H3zM5 9v11h14V9M10 13h4',star:'M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2-5.6-3.2-5.6 3.2 1.3-6.2L3 9.5l6.3-.7z',clip:'M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.5a1.6 1.6 0 0 1-2.3-2.3L14 8',send:'M4 4l17 8-17 8 3-8zM7 12h8',tag:'M3 3h8l10 10-8 8L3 11zM8 8h.01',more:'M5 12h.01M12 12h.01M19 12h.01',down:'M6 9l6 6 6-6',right:'M9 6l6 6-6 6',left:'M15 6l-6 6 6 6',gear:'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2',undo:'M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6',redo:'M15 7l5 5-5 5M20 12H10a6 6 0 0 0-6 6',copy:'M9 9h11v11H9zM5 15H4V4h11v1',download:'M12 4v11M7 11l5 5 5-5M5 20h14',filter:'M3 5h18l-7 8v6l-4-2v-4z',sort:'M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4',play:'M7 4l13 8-13 8z',pause:'M7 4v16M17 4v16',cut:'M6 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 14a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM8.5 8.5L20 19M8.5 15.5L20 5',cursor:'M5 3l14 7-6 2-2 7z',square:'M4 5h16v14H4z',circle:'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z',diamond:'M12 3l9 9-9 9-9-9z',arrow:'M5 19L19 5M9 5h10v10',text:'M5 6V4h14v2M12 4v16M9 20h6',pencil:'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',zin:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5M8 11h6M11 8v6',zout:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5M8 11h6',group:'M3 3h10v10H3zM11 11h10v10H11z',lock:'M6 11h12v10H6zM8 11V8a4 4 0 0 1 8 0v3',eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',bell:'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',phone:'M5 4h4l2 5-3 2a11 11 0 0 0 5 5l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 6a2 2 0 0 1 2-2z',video:'M3 6h12v12H3zM15 10l6-4v12l-6-4',smile:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 14a5 5 0 0 0 8 0M9 9h.01M15 9h.01',check:'M4 12l5 5L20 6',hash:'M9 3L7 21M17 3l-2 18M4 8h17M3 16h17',users:'M9 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM2 21a7 7 0 0 1 14 0M17 5a3.5 3.5 0 0 1 0 7M18 15a6 6 0 0 1 4 6',al:'M4 3v18M8 7h12M8 16h7',ac:'M12 3v18M5 7h14M8 16h8',ar:'M20 3v18M4 7h12M9 16h7',at:'M3 4h18M7 8v12M16 8v7',am:'M3 12h18M7 5v14M16 8v8',ab:'M3 20h18M7 4v12M16 9v7',dh:'M3 3v18M21 3v18M10 7h4v10h-4z',dv:'M3 3h18M3 21h18M7 10h10v4H7z'};
+const ic=n=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]||''}"/></svg>`;
+const ib=(icon,act,title,extra='')=>`<button class="flat" data-act="${act}" title="${title}" ${extra}>${ic(icon)}</button>`;
+let D={}, V={}, APP=null, UNDO=[], REDO=[];
+function app(o){
+  APP=o; D=merge(clone(o.data),START); V=merge(o.ui||{},START.ui);
+  window.dive={name:o.name,state:()=>clone(o.state?o.state():D)};
+  for(const id of ['app','layer','toasts'])if(!document.getElementById(id))document.body.insertAdjacentHTML('beforeend',`<div id="${id}"></div>`);
+  render();
+}
+function render(){
+  const root=$('#app'), keep={}; $$('[data-scroll]',root).forEach(e=>keep[e.dataset.scroll]=[e.scrollLeft,e.scrollTop]);
+  const f=document.activeElement, fid=f&&root.contains(f)&&f.id, s=fid&&f.selectionStart, t=fid&&f.selectionEnd;
+  root.innerHTML=APP.view();
+  $$('[data-scroll]',root).forEach(e=>{const k=keep[e.dataset.scroll];if(k){e.scrollLeft=k[0];e.scrollTop=k[1];}});
+  if(fid){const e=document.getElementById(fid);if(e){e.focus({preventScroll:true});try{e.setSelectionRange(s,t);}catch{}}}
+  document.title=APP.name+(APP.title?' | '+APP.title():'');
+  APP.after&&APP.after();
+}
+function commit(fn){UNDO.push(JSON.stringify(D));if(UNDO.length>100)UNDO.shift();REDO=[];fn&&fn(D);render();}
+function undo(){if(!UNDO.length)return;REDO.push(JSON.stringify(D));D=JSON.parse(UNDO.pop());render();}
+function redo(){if(!REDO.length)return;UNDO.push(JSON.stringify(D));D=JSON.parse(REDO.pop());render();}
+function toast(msg,undoable){const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.innerHTML=`<span>${esc(msg)}</span>`+(undoable?'<button>Undo</button>':'');if(undoable)t.lastChild.onclick=()=>{undo();t.remove();};$('#toasts').append(t);setTimeout(()=>t.remove(),5000);}
+let DLG=null;
+function dialog(o){
+  DLG=o; closeMenu();
+  $('#layer').innerHTML=`<div class="veil"><div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(o.title)}" ${o.width?`style="width:${o.width}px"`:''}><header><h2>${esc(o.title)}</h2><span class="sp"></span>${ib('x','closeDlg','Close')}</header><section>${o.body}</section>${o.ok||o.cancel!==null?`<footer>${o.extra||''}${o.cancel===null?'':`<button data-act="closeDlg">${o.cancel||'Cancel'}</button>`}${o.ok?`<button class="pri" data-act="dlgOk">${o.ok}</button>`:''}</footer>`:''}</div></div>`;
+  const first=$('#layer input:not([type=checkbox]),#layer textarea,#layer select'); first&&first.focus(); o.after&&o.after();
+}
+function closeDlg(){DLG=null;$('#layer').innerHTML='';}
+function dlgOk(){if(!DLG)return;const d=DLG;if(d.on&&d.on()===false)return;if(DLG===d)closeDlg();}
+const confirmDlg=(title,msg,ok,fn)=>dialog({title,body:`<p>${esc(msg)}</p>`,ok,on:fn});
+const val=id=>{const e=document.getElementById(id);return e?(e.type==='checkbox'?e.checked:e.value):undefined;};
+function set(id,v){const e=document.getElementById(id);if(!e)throw new Error('no field '+id);if(e.type==='checkbox')e.checked=!!v;else e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}
+function invalid(id,msg){const e=document.getElementById(id);if(!e)return false;e.classList.add('invalid');let n=e.parentElement.querySelector(`.err[data-for="${id}"]`);if(!n){n=document.createElement('div');n.className='err';n.dataset.for=id;e.after(n);}n.textContent=msg;return false;}
+let MENU=null;
+function menu(x,y,items){
+  closeMenu(); const m=document.createElement('div'); m.className='menu'; m.setAttribute('role','menu');
+  items.filter(Boolean).forEach(it=>{if(it==='-'){m.append(document.createElement('hr'));return;}const [label,fn,key,off]=it;const b=document.createElement('button');b.setAttribute('role','menuitem');b.innerHTML=`<span>${esc(label)}</span><span class="mut">${esc(key||'')}</span>`;b.disabled=!!off;b.onclick=()=>{closeMenu();fn();};m.append(b);});
+  document.body.append(m); m.style.left=Math.min(x,innerWidth-m.offsetWidth-4)+'px'; m.style.top=Math.min(y,innerHeight-m.offsetHeight-4)+'px'; MENU=m;
+}
+function closeMenu(){MENU&&MENU.remove();MENU=null;}
+function menubar(name,e,el){const r=el.getBoundingClientRect();menu(r.left,r.bottom+2,APP.menus[name]());}
+const menuBar=brand=>`<div class="top" role="menubar"><b>${brand}</b>${Object.keys(APP.menus).map(m=>`<button class="flat" role="menuitem" data-act="menubar:${m}">${m}</button>`).join('')}<span class="sp"></span>${APP.right?APP.right():''}</div>`;
+function run(spec,e,el){const i=spec.indexOf(':');const fn=window[i<0?spec:spec.slice(0,i)];if(fn)fn(i<0?el.value:spec.slice(i+1),e,el);else console.error('no action '+spec);}
+function on(type,attr,pre){document.addEventListener(type,e=>{const el=e.target.closest&&e.target.closest(`[data-${attr}]`);if(!el||el.disabled)return;if(pre)e.preventDefault();run(el.dataset[attr],e,el);});}
+on('click','act');on('dblclick','dbl');on('contextmenu','ctx',true);on('input','in');on('change','change');on('mousedown','down');
+document.addEventListener('contextmenu',e=>{if(!e.target.closest('input,textarea'))e.preventDefault();});
+document.addEventListener('mousedown',e=>{if(MENU&&!MENU.contains(e.target))closeMenu();},true);
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){if(MENU)return closeMenu();if(DLG)return closeDlg();}
+  const typing=e.target.matches('input,textarea,select,[contenteditable]')&&!['checkbox','radio','range','color'].includes(e.target.type);
+  if(e.key==='Enter'&&DLG&&e.target.matches('input')){e.preventDefault();return dlgOk();}
+  if(e.key==='Enter'&&e.target.dataset.enter&&!e.shiftKey){e.preventDefault();return run(e.target.dataset.enter,e,e.target);}
+  const k=(e.ctrlKey||e.metaKey?'ctrl+':'')+(e.shiftKey?'shift+':'')+(e.altKey?'alt+':'')+(e.key===' '?'space':e.key.toLowerCase());
+  const f=APP&&APP.keys&&APP.keys[k];
+  if(f&&(!typing||k==='ctrl+enter'||k==='ctrl+s'||k==='ctrl+k')&&!(DLG&&k!=='ctrl+enter')){e.preventDefault();f(e);}
+  else if(!typing&&!DLG&&(k==='ctrl+z'||k==='ctrl+y'||k==='ctrl+shift+z')){e.preventDefault();k==='ctrl+z'?undo():redo();}
+});
+function drag(e,move,up){const sx=e.clientX,sy=e.clientY;const m=ev=>{if(!(ev.buttons&1))return u(ev);move&&move(ev.clientX-sx,ev.clientY-sy,ev);};const u=ev=>{removeEventListener('mousemove',m);removeEventListener('mouseup',u);up&&up(ev.clientX-sx,ev.clientY-sy,ev);};addEventListener('mousemove',m);addEventListener('mouseup',u);}
+function cvs(id){const c=document.getElementById(id);if(!c)return null;const w=c.clientWidth,h=c.clientHeight,r=devicePixelRatio||1;c.width=w*r;c.height=h*r;const g=c.getContext('2d');g.scale(r,r);g.font='12px "Segoe UI",sans-serif';return{c,g,w,h};}
+const at=(e,el)=>{const r=el.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top];};
+const rect=el=>{if(!el)return null;const r=el.getBoundingClientRect();return r.width&&r.bottom>0&&r.top<innerHeight?{x:r.left,y:r.top,w:r.width,h:r.height}:null;};
+const rects=(sel)=>$$(sel).map(rect).filter(Boolean);
+/*</kit-js>*/
+function seed(){
+  const r=rng(57),out=[],names=[['Spring menu launch','Bluefin Bakery'],['Seed catalogue','Copperleaf Gardens'],['Garden show tickets','Copperleaf Gardens'],['Sunday brunch','Bluefin Bakery'],['Window makeover','Marlow & Finch'],['Atlas preorder','Quillstone Press'],['Summer rides','Tidewater Cycles'],['Bike servicing','Tidewater Cycles'],['Hall hire weddings','Juniper Hall'],['Comedy nights','Juniper Hall'],['Driver hiring','Kestrel Logistics'],['Same day courier','Kestrel Logistics'],['New patients','Orchid Lane Dental'],['Teeth whitening','Orchid Lane Dental'],['Beer festival','Saltmarsh Brewery'],['Valentines bouquets','Foxglove Florists']];
+  for(let i=0;i<32;i++){const [n,client]=names[i%16],channel=i<16?'Search':'Social';const budget=[20,35,15,25,40,30,18,22][i%8]+(i>15?5:0);const on=i%5!==3;const days=11;const spent=Math.round(budget*days*(on?0.55+r()*0.6:0.2+r()*0.3)*100)/100;const clicks=Math.round(spent/(0.3+r()*1.1));const conv=[9,14].includes(i%16)&&i<16||i===21?0:Math.max(1,Math.round(clicks*(0.005+r()*0.06)));
+    out.push({id:'k'+(i+1),name:`${n} (${channel})`,client,channel,on,budget,spent,impressions:clicks*Math.round(18+r()*60),clicks,conversions:conv,headline:n.slice(0,30),description:`${client}. Find out more and book online.`,start:'2026-03-01',end:'2026-03-31',audience:{ageMin:18,ageMax:65,places:['Kent'],interests:[],excludeCustomers:false}});}
+  return out;
+}
+function camp(id){return D.campaigns.find(c=>c.id===id);}
+const RANGES={'This month':['2026-03-01','2026-03-11'],'Last month':['2026-02-01','2026-02-28'],'Last 7 days':['2026-03-05','2026-03-11'],'Year to date':['2026-01-01','2026-03-11']};
+function scale(){const days=(new Date(V.to)-new Date(V.from))/864e5+1;return days>0?days/11:0;}
+function row(c){const k=scale(),spent=c.spent*k,clicks=Math.round(c.clicks*k),imp=Math.round(c.impressions*k),conv=Math.round(c.conversions*k);return {...c,spent,clicks,impressions:imp,conversions:conv,ctr:imp?clicks/imp*100:0,cpc:clicks?spent/clicks:0,cpa:conv?spent/conv:0};}
+const COLS=[['name','Campaign'],['client','Client'],['budget','Daily budget'],['spent','Spent'],['impressions','Impressions'],['clicks','Clicks'],['ctr','CTR'],['cpc','CPC'],['conversions','Conversions'],['cpa','Cost per conv.']];
+function list(){const q=V.q.toLowerCase(),[k,d]=V.sort;return D.campaigns.map(row).filter(c=>(!q||(c.name+c.client).toLowerCase().includes(q))&&(!V.channel||c.channel===V.channel)&&(V.show==='all'||(V.show==='on')===c.on)).sort((a,b)=>(typeof a[k]==='number'?a[k]-b[k]:a[k].localeCompare(b[k]))*d);}
+function view(){
+  const l=list(),t=l.reduce((a,c)=>({spent:a.spent+c.spent,clicks:a.clicks+c.clicks,conv:a.conv+c.conversions}),{spent:0,clicks:0,conv:0});
+  return `${menuBar('Ads')}<div class="tool"><button class="pri" data-act="newCampaign">${ic('plus')}New campaign</button><span class="sep"></span><button data-act="bulk:on" ${V.checked.length?'':'disabled'}>Turn on</button><button data-act="bulk:off" ${V.checked.length?'':'disabled'}>Pause</button><button data-act="bulkBudget" ${V.checked.length?'':'disabled'}>Change budget</button>${ib('undo','undo','Undo (Ctrl+Z)')}<span class="sp"></span>
+<input type="search" id="q" aria-label="Search campaigns" placeholder="Search campaigns" data-in="setQ" value="${esc(V.q)}"><select aria-label="Channel" data-change="setChannel"><option value="">All channels</option>${['Search','Social'].map(c=>`<option ${V.channel===c?'selected':''}>${c}</option>`).join('')}</select><select aria-label="Show" data-change="setShow">${[['all','All'],['on','Running'],['off','Paused']].map(([k,t])=>`<option value="${k}" ${V.show===k?'selected':''}>${t}</option>`).join('')}</select>
+<button data-act="dateMenu" aria-haspopup="true">${V.from} to ${V.to}${ic('down')}</button></div>
+<div class="sum"><div>Spent<b>${money(t.spent,'£')}</b></div><div>Clicks<b>${t.clicks.toLocaleString('en-US')}</b></div><div>Conversions<b>${t.conv}</b></div><div>Cost per conversion<b>${t.conv?money(t.spent/t.conv,'£'):'n/a'}</b></div></div>
+<div class="scroll fill" data-scroll="tbl"><table><thead><tr><th><input type="checkbox" aria-label="Select all" data-act="checkAll" ${l.length&&l.every(c=>V.checked.includes(c.id))?'checked':''}></th><th>On</th>${COLS.map(([k,t],i)=>`<th class="${i>1?'num':''}" data-act="sortBy:${k}">${t}${V.sort[0]===k?(V.sort[1]>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead><tbody>${l.map(c=>`<tr id="row-${c.id}" class="${V.checked.includes(c.id)?'sel':''}" data-ctx="rowMenu:${c.id}"><td><input type="checkbox" aria-label="Select ${esc(c.name)}" data-act="checkOne:${c.id}" ${V.checked.includes(c.id)?'checked':''}></td><td><button class="sw" role="switch" aria-checked="${c.on}" aria-label="${esc(c.name)} running" data-act="toggle:${c.id}"><i></i></button></td><td><button class="name" data-act="editAd:${c.id}">${esc(c.name)}</button></td><td>${esc(c.client)}</td><td class="num">£<input class="budget" aria-label="Daily budget for ${esc(c.name)}" value="${c.budget.toFixed(2)}" id="b-${c.id}" data-change="setBudget" data-id="${c.id}"></td><td class="num">${money(c.spent,'£')}</td><td class="num">${c.impressions.toLocaleString('en-US')}</td><td class="num">${c.clicks}</td><td class="num">${c.ctr.toFixed(2)}%</td><td class="num">${money(c.cpc,'£')}</td><td class="num">${c.conversions}</td><td class="num">${c.conversions?money(c.cpa,'£'):'—'}</td></tr>`).join('')}</tbody></table></div><div class="status"><span>${l.length} campaigns</span><span>${V.checked.length} selected</span></div>`;
+}
+function setQ(q){V.q=q;render();}function setChannel(c){V.channel=c;render();}function setShow(s){V.show=s;render();}
+function sortBy(k){V.sort=[k,V.sort[0]===k?-V.sort[1]:1];render();}
+function checkOne(id){V.checked=V.checked.includes(id)?V.checked.filter(x=>x!==id):[...V.checked,id];render();}
+function checkAll(){const ids=list().map(c=>c.id);V.checked=ids.every(i=>V.checked.includes(i))?[]:ids;render();}
+function toggle(id){commit(()=>{const c=camp(id);c.on=!c.on;});toast(`${camp(id).name} ${camp(id).on?'running':'paused'}`,true);}
+function bulk(v){commit(()=>V.checked.forEach(id=>camp(id).on=v==='on'));toast(`${V.checked.length} campaigns ${v==='on'?'running':'paused'}`,true);}
+function setBudget(v,e,el){changeBudget(el.dataset.id,v,el);}
+function changeBudget(id,v,el){const n=Number(String(v).replace(/[£,\s]/g,''));if(!(n>=1&&n<=1000)){if(el)el.classList.add('invalid');toast('A daily budget is between £1 and £1,000');return;}if(camp(id).budget!==n)commit(()=>camp(id).budget=n);}
+function bulkBudget(){dialog({title:`Budget for ${V.checked.length} campaigns`,body:`<div class="form"><label for="bm">Change</label><select id="bm"><option value="set">Set to (£)</option><option value="up">Raise by %</option><option value="down">Lower by %</option></select><label for="bv">Amount</label><input id="bv" inputmode="decimal"></div>`,ok:'Apply',on:()=>{const n=Number(val('bv'));if(!(n>0))return invalid('bv','Enter a number above zero');const m=val('bm');commit(()=>V.checked.forEach(id=>{const c=camp(id);c.budget=Math.round((m==='set'?n:c.budget*(1+(m==='up'?n:-n)/100))*100)/100;}));}});}
+function dateMenu(_,e,el){const r=el.getBoundingClientRect();menu(r.left,r.bottom,[...Object.entries(RANGES).map(([k,[a,b]])=>[k,()=>setRange(a,b)]),'-',['Custom range…',()=>dialog({title:'Date range',body:`<div class="form"><label for="d1">From</label><input id="d1" type="date" value="${V.from}"><label for="d2">To</label><input id="d2" type="date" value="${V.to}"></div>`,ok:'Apply',on:()=>{if(!val('d1')||!val('d2')||val('d1')>val('d2'))return invalid('d2','The end comes after the start');setRange(val('d1'),val('d2'));}})]]);}
+function setRange(a,b){V.from=a;V.to=b;render();}
+function rowMenu(id,e){menu(e.clientX,e.clientY,[['Edit ad…',()=>editAd(id)],['Audience…',()=>audience(id)],['Duplicate',()=>duplicate(id)],[camp(id).on?'Pause':'Turn on',()=>toggle(id)],'-',['Delete…',()=>confirmDlg('Delete campaign','Delete '+camp(id).name+'?','Delete',()=>{commit(d=>{d.campaigns=d.campaigns.filter(c=>c.id!==id);d.deleted.push(camp(id)?.name||id);});})]]);}
+function duplicate(id){commit(d=>{const c=camp(id);d.campaigns.push({...clone(c),id:'k'+(d.campaigns.length+1),name:c.name+' copy',on:false,spent:0,clicks:0,impressions:0,conversions:0});});}
+function counter(id,max){const e=$('#'+id),n=e.value.length,c=$('#n-'+id);c.textContent=`${n} of ${max}`;c.classList.toggle('over',n>max);$('#pv-'+id).textContent=e.value;}
+function count(v,e,el){counter(el.id,+el.dataset.max);}
+function adFields(c){return `<div class="form"><label for="headline">Headline</label><input id="headline" data-in="count" data-max="30" size="48" value="${esc(c.headline)}"><span></span><div class="cnt" id="n-headline"></div><label for="description">Description</label><textarea id="description" data-in="count" data-max="90" rows="3" cols="46">${esc(c.description)}</textarea><span></span><div class="cnt" id="n-description"></div></div><div class="preview" aria-label="Ad preview"><div class="mut">Sponsored · ${esc(c.client||'')}</div><div style="color:var(--ac);font-size:16px" id="pv-headline"></div><div id="pv-description"></div></div>`;}
+function counts(){counter('headline',30);counter('description',90);}
+function checkAd(){let ok=true;if(!val('headline').trim()){invalid('headline','Required');ok=false;}else if(val('headline').length>30){invalid('headline','Too long: 30 characters at most');ok=false;}if(!val('description').trim()){invalid('description','Required');ok=false;}else if(val('description').length>90){invalid('description','Too long: 90 characters at most');ok=false;}return ok;}
+function editAd(id){const c=camp(id);dialog({title:c.name,width:620,body:adFields(c),extra:`<button data-act="audience:${id}">Audience…</button><span class="sp"></span>`,ok:'Save ad',after:counts,on:()=>{if(!checkAd())return false;commit(()=>{const x=camp(id);x.headline=val('headline').trim();x.description=val('description').trim();});toast('Ad saved');}});}
+function newCampaign(){const clients=[...new Set(D.campaigns.map(c=>c.client))].sort();dialog({title:'New campaign',width:620,body:`<div class="form" style="margin-bottom:8px"><label for="nc-name">Name</label><input id="nc-name" size="48"><label for="nc-client">Client</label><select id="nc-client"><option value="">Choose…</option>${clients.map(c=>`<option>${esc(c)}</option>`).join('')}</select><label for="nc-channel">Channel</label><select id="nc-channel"><option>Search</option><option>Social</option></select><label for="nc-budget">Daily budget (£)</label><input id="nc-budget" inputmode="decimal"><label for="nc-start">Starts</label><input id="nc-start" type="date" value="2026-03-12"><label for="nc-end">Ends</label><input id="nc-end" type="date" value="2026-03-31"><label for="nc-on">Running</label><span><input type="checkbox" id="nc-on"></span></div>`+adFields({headline:'',description:''}),ok:'Create',after:counts,on:()=>{let ok=checkAd();const b=Number(val('nc-budget').replace(/[£,]/g,''));if(!val('nc-name').trim()){invalid('nc-name','Required');ok=false;}if(!val('nc-client')){invalid('nc-client','Required');ok=false;}if(!(b>=1&&b<=1000)){invalid('nc-budget','Between £1 and £1,000');ok=false;}if(val('nc-end')<val('nc-start')){invalid('nc-end','Ends before it starts');ok=false;}if(!ok)return false;
+  commit(d=>d.campaigns.push({id:'k'+(d.campaigns.length+1),name:val('nc-name').trim(),client:val('nc-client'),channel:val('nc-channel'),on:val('nc-on'),budget:b,spent:0,impressions:0,clicks:0,conversions:0,headline:val('headline').trim(),description:val('description').trim(),start:val('nc-start'),end:val('nc-end'),audience:{ageMin:18,ageMax:65,places:['Kent'],interests:[],excludeCustomers:false}}));toast('Campaign created');}});}
+let AUD=null;
+function chips(k){return AUD[k].map((x,i)=>`<span class="chip">${esc(x)}${ib('x',`dropChip:${k}|${i}`,'Remove '+esc(x))}</span>`).join('')||'<span class="mut">none</span>';}
+function addChip(_,e,el){const k=el.dataset.k,v=el.value.trim();if(v&&!AUD[k].some(x=>norm(x)===norm(v)))AUD[k].push(v);el.value='';$('#ch-'+k).innerHTML=chips(k);}
+function dropChip(a){const [k,i]=a.split('|');AUD[k].splice(+i,1);$('#ch-'+k).innerHTML=chips(k);}
+function audience(id){const c=camp(id);AUD=clone(c.audience);const box=(k,label,ph)=>`<label for="in-${k}">${label}</label><div><div id="ch-${k}">${chips(k)}</div><input id="in-${k}" placeholder="${ph}" data-change="addChip" data-enter="addChip" data-k="${k}" size="36"></div>`;
+  dialog({title:'Audience for '+c.name,width:560,body:`<div class="form"><label for="a-min">Age from</label><input id="a-min" type="number" min="13" max="99" value="${AUD.ageMin}"><label for="a-max">Age to</label><input id="a-max" type="number" min="13" max="99" value="${AUD.ageMax}">${box('places','Places','Type a town and press Enter')}${box('interests','Interests','Type an interest and press Enter')}<label for="a-excl">Leave out existing customers</label><span><input type="checkbox" id="a-excl" ${AUD.excludeCustomers?'checked':''}></span></div>`,ok:'Save audience',on:()=>{for(const k of ['places','interests']){const e=$('#in-'+k);if(e.value.trim()){AUD[k].push(e.value.trim());e.value='';}}const a=+val('a-min'),b=+val('a-max');if(!(a>=13&&b<=99&&a<b))return invalid('a-max','Ages run from 13 to 99, lowest first');if(!AUD.places.length)return invalid('in-places','Add at least one place');commit(()=>camp(id).audience={...AUD,ageMin:a,ageMax:b,excludeCustomers:val('a-excl')});toast('Audience saved');}});}
+app({name:'Ads',data:{campaigns:seed(),deleted:[]},ui:{q:'',channel:'',show:'all',sort:['name',1],checked:[],from:'2026-03-01',to:'2026-03-11'},view,
+state:()=>({campaigns:D.campaigns,deleted:D.deleted,range:{from:V.from,to:V.to}}),title:()=>'Campaigns '+V.from+' to '+V.to,
+menus:{Campaign:()=>[['New campaign',newCampaign],['Turn on selected',()=>bulk('on'),'',!V.checked.length],['Pause selected',()=>bulk('off'),'',!V.checked.length]],Edit:()=>[['Undo',undo,'Ctrl+Z',!UNDO.length],['Redo',redo,'Ctrl+Y',!REDO.length]]}});
+</script>

@@ -117,6 +117,8 @@ struct State {
     film: Option<String>,
     asked: String,
     did: Vec<String>,
+    /// what the model noted about how far a long task is
+    progress: String,
     told: String,
     hint: String,
     said: String,

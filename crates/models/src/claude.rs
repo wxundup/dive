@@ -192,7 +192,10 @@ impl Shared {
                 }
                 Some(Line::Gone) => return Err(Fault::Failed(format!("Claude Code stopped. {}", py::head(&reply.last, 200)))),
                 Some(Line::Noise(n)) => reply.last = n,
-                Some(Line::Text(t)) => return Ok(Some(t)),
+                Some(Line::Text(t)) => {
+                    reply.end = Some(Instant::now() + Duration::from_secs_f64(reply.patience)); // it writes, so it is not stuck, however long the answer gets
+                    return Ok(Some(t));
+                }
                 Some(Line::Other) => {}
                 Some(Line::Result(wrong)) => {
                     let mine = live();

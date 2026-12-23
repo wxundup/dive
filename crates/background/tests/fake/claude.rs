@@ -103,6 +103,20 @@ impl Fake {
         }
     }
 
+    /// What the user says next, taken up the way the real one does it. None at the end.
+    fn told(&self) -> Option<String> {
+        loop {
+            match self.news.recv() {
+                Ok(News::User(text, said)) => {
+                    self.echo(&said);
+                    return Some(text);
+                }
+                Ok(News::Answer(_)) => {}
+                _ => return None,
+            }
+        }
+    }
+
     fn table(&self, hooks: bool) {
         let job = std::env::current_dir().unwrap_or_default().to_string_lossy().into_owned();
         let link = format!("{job}\\elsewhere");
@@ -180,12 +194,19 @@ impl Fake {
                 self.result(&finished, false);
             }
             "confirm" => {
-                let said = self.permit(&"PowerShell".into(), &json!({"command": "Remove-Item 'C:\\Users\\Test\\Documents\\old.txt'", "description": "Remove an old file"}), 1);
-                self.result(&format!("said {said}"), false);
+                let step = || self.permit(&"PowerShell".into(), &json!({"command": "Remove-Item 'C:\\Users\\Test\\Documents\\old.txt'", "description": "Remove an old file"}), 1);
+                self.result(&format!("said {}", step()), false);
+                if let Some(text) = self.told() {
+                    self.result(&format!("then {}", if text.contains("- Yes: PowerShell") { step() } else { "left it".into() }), false);
+                }
             }
             "table" | "hooks" => {
                 self.table(mode == "hooks");
                 self.result("table done", false);
+                if mode == "hooks" && self.told().is_some() { // now it does what they allowed: all of it once more
+                    self.table(mode == "hooks");
+                    self.result("table done", false);
+                }
             }
             "half" => {
                 // half a character pair in a path. A reader that gives up on the line would leave the question without an answer
@@ -197,6 +218,18 @@ impl Fake {
             "odd" => {
                 out(&json!({"type": "control_request", "request_id": "r1", "request": {"subtype": "something_new"}}));
                 self.log(json!({"ev": "answer", "i": 1, "answer": self.answer("r1")}));
+                self.result(&finished, false);
+            }
+            "think" | "write" => {
+                // both send signs of life all the time, but only one of them gets anywhere
+                let event = |e: Value| out(&json!({"type": "stream_event", "event": e}));
+                let (block, delta) = if mode == "think" { ("thinking", "thinking_delta") } else { ("tool_use", "input_json_delta") };
+                event(json!({"type": "content_block_start", "content_block": {"type": block}}));
+                for _ in 0..60 {
+                    event(json!({"type": "content_block_delta", "delta": {"type": delta}}));
+                    sleep(50);
+                }
+                event(json!({"type": "content_block_stop"}));
                 self.result(&finished, false);
             }
             "offline" => {

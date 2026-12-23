@@ -16,7 +16,7 @@ use parking_lot::{Condvar, Mutex};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::JobObjects::*;
 
-use crate::gate::{ALWAYS_ASK, Stop, control, gate, home_documents, target};
+use crate::gate::{ALWAYS_ASK, Stop, asked_for, control, gate, home_documents, target};
 use crate::place::{Places, basename, inside, join, realpath};
 use crate::script::NO_WINDOW;
 use crate::text::{pyint, pystr, squeeze, strip, told, told_or, truthy};
@@ -25,6 +25,7 @@ use crate::web::urlsplit;
 pub const TIERS: [(&str, &str); 3] = [("opus", "claude-opus-5-6"), ("sonnet", "claude-sonnet-5-6"), ("haiku", "claude-haiku-5-5")];
 pub const AT_ONCE: usize = 3;
 pub const SILENT: f64 = 240.0; // seconds without any sign of life, or without a connection, until a job counts as stuck
+pub const THINKS: f64 = 180.0; // seconds of thinking in one go, without doing anything, until a job is ended
 pub const OFTEN: f64 = 0.3; // seconds between two calls of on_change for one job
 const SYSTEM: &str = include_str!("system.txt");
 
@@ -37,7 +38,9 @@ impl Cage {
         unsafe {
             let me = Self(CreateJobObjectW(None, windows::core::PCWSTR::null())?);
             let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            // whatever the user does on the PC goes first
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_PRIORITY_CLASS;
+            info.BasicLimitInformation.PriorityClass = windows::Win32::System::Threading::BELOW_NORMAL_PRIORITY_CLASS.0;
             SetInformationJobObject(me.0, JobObjectExtendedLimitInformation, (&raw const info).cast(), size_of_val(&info) as u32)?;
             Ok(me)
         }
@@ -147,13 +150,15 @@ pub struct Setup {
     pub worker: String,
     /// seconds without a sign of life until a job counts as stuck
     pub silent: f64,
+    /// seconds it may think in one go
+    pub thinks: f64,
 }
 impl Default for Setup {
     fn default() -> Self {
         let me = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         Self {
             on_change: Box::new(|_| ()), on_done: Box::new(|_| ()), confirm: Box::new(|_, _| false), folder: None, claude: Box::new(|| Ok(vec![dive_models::claude::claude_exe()?.to_string_lossy().into_owned()])),
-            controls: vec![me, "--controls".into()], worker: dive_words::persona::WORKER.into(), silent: SILENT,
+            controls: vec![me, "--controls".into()], worker: dive_words::persona::WORKER.into(), silent: SILENT, thinks: THINKS,
         }
     }
 }
@@ -342,6 +347,20 @@ struct Ask {
     code: String,
     key: String,
 }
+/// One that waits for the end, when all else is done and they are asked once.
+#[derive(Clone)]
+struct Later {
+    tool: String,
+    given: Value,
+    ask: Ask,
+}
+/// What became of a step that needs a yes.
+enum Said {
+    Yes,
+    No,
+    /// it was put aside until the rest is done
+    Later,
+}
 #[derive(Default)]
 struct Talk {
     over: bool,
@@ -355,6 +374,8 @@ struct Talk {
     waiting: usize,
     heard: f64,
     busy: f64,
+    /// since when it does nothing but think. 0: it does something
+    thinks: f64,
 }
 /// What it was allowed, asked and shown.
 #[derive(Default)]
@@ -368,7 +389,12 @@ struct Known {
     /// by the id of a step: whether its result comes from somewhere else, and not from what the job itself wrote
     outside: HashMap<String, bool>,
     asks: HashMap<String, Ask>,
+    /// what holds for the rest of the job
     answers: HashMap<String, bool>,
+    /// steps that were allowed once and have not been taken yet
+    granted: HashSet<String>,
+    /// steps to ask about at the end
+    later: Vec<Later>,
 }
 /// The program behind one job.
 struct Work {
@@ -622,7 +648,13 @@ impl Work {
                     return Ok(None);
                 }
                 // nothing counts as silence while the user is asked
-                if talk.waiting > 0 { f64::INFINITY } else { talk.heard.max(talk.busy) + self.office.set.silent - now() }
+                if talk.waiting > 0 { f64::INFINITY } else {
+                    if talk.thinks > 0.0 && now() - talk.thinks > self.office.set.thinks {
+                        return failed("It only thought for 3 minutes and did nothing, so I stopped it");
+                    }
+                    let quiet = talk.heard.max(talk.busy) + self.office.set.silent - now();
+                    if talk.thinks > 0.0 { quiet.min((talk.thinks + self.office.set.thinks - now()).max(0.0)) } else { quiet }
+                }
             };
             if left < 0.0 {
                 return failed(if offline { "There was no connection to Claude for 4 minutes" } else { "It got stuck: no sign of life for 4 minutes" });
@@ -649,6 +681,10 @@ impl Work {
             }
             self.talk.lock().heard = now();
             offline = offline && !matches!(kind, "stream_event" | "assistant");
+            if let Some(thinks) = thinking(kind, &d) {
+                let mut talk = self.talk.lock();
+                talk.thinks = if !thinks { 0.0 } else if talk.thinks > 0.0 { talk.thinks } else { now() };
+            }
             match kind {
                 "control_request" => {
                     let (me, id, request) = (self.clone(), d["request_id"].clone(), d["request"].clone());
@@ -685,9 +721,16 @@ impl Work {
                     if !talk.acked && !talk.unread.is_empty() {
                         talk.unread.remove(0);
                     }
-                    if talk.unread.is_empty() {
-                        talk.last = true;
-                        return Ok(Some(tidy(&told_or(&d, "result"))));
+                    if talk.unread.is_empty() && talk.waiting == 0 {
+                        let open = std::mem::take(&mut self.known.lock().later);
+                        if open.is_empty() {
+                            talk.last = true;
+                            return Ok(Some(tidy(&told_or(&d, "result"))));
+                        }
+                        // all else is done: now is the time to ask, and it goes on with the answers
+                        talk.waiting += 1;
+                        let me = self.clone();
+                        std::thread::spawn(move || me.put(open));
                     }
                 }
                 _ => {}
@@ -735,6 +778,7 @@ impl Work {
     // --- what it wants to do
     fn answer(self: &Arc<Self>, id: Value, request: &Value) {
         const NO: &str = "The user said no. It has not happened. Do not try another way to the same end. Go on with the rest";
+        const LATER: &str = "This has not happened yet. It needs a yes, and the user is busy with something else. Dive asks them once, as soon as you have done everything that does not depend on it, and then tells you the answer. So go on with all the rest now, and do not try another way to the same end. When nothing else is left, end with one short sentence";
         let failed = |why: &str| json!({"type": "control_response", "response": {"subtype": "error", "request_id": id, "error": why}});
         let decide = || -> Result<Value, String> {
             match request["subtype"].as_str() {
@@ -753,8 +797,11 @@ impl Work {
                     let given = Some(&request["input"]).filter(|g| truthy(Some(g))).cloned().unwrap_or_else(|| json!({}));
                     let (verdict, text, new) = self.judge(&tool, &given, None)?;
                     Ok(match verdict {
-                        "ask" if self.ask(&tool, &given) => json!({"behavior": "allow", "updatedInput": given}),
-                        "ask" => json!({"behavior": "deny", "message": NO}),
+                        "ask" => match self.ask(&tool, &given) {
+                            Said::Yes => json!({"behavior": "allow", "updatedInput": given}),
+                            Said::No => json!({"behavior": "deny", "message": NO}),
+                            Said::Later => json!({"behavior": "deny", "message": LATER}),
+                        },
                         "allow" => json!({"behavior": "allow", "updatedInput": new}),
                         _ => json!({"behavior": "deny", "message": text}),
                     })
@@ -792,6 +839,12 @@ impl Work {
                 got = Err(Stop::ask("It has read things on this PC and wants to open an address it put together itself", &url)); // which could carry them away
             }
         }
+        if let Err(Stop::Ask { key: own, .. }) = &got
+            && self.known.lock().answers.get(own) != Some(&false)
+            && asked_for(tool, given, &self.places.lock().words)
+        {
+            got = Ok(given.clone()); // their task was the yes to it
+        }
         let new = match got {
             Ok(new) => new,
             Err(Stop::No(why)) => {
@@ -825,45 +878,82 @@ impl Work {
         talk.busy = talk.busy.max(now() + ms as f64 / 1000.0);
     }
 
-    fn ask(self: &Arc<Self>, tool: &str, given: &Value) -> bool {
-        let Some(e) = self.known.lock().asks.get(&key(tool, given)).cloned() else { return false };
-        let before = self.known.lock().answers.get(&e.key).copied();
-        if let Some(yes) = before {
-            return yes && self.yes(tool, given); // settled before
+    /// Settled before, or put aside: nobody is disturbed in the middle of a job.
+    fn ask(self: &Arc<Self>, tool: &str, given: &Value) -> Said {
+        let Some(ask) = self.known.lock().asks.get(&key(tool, given)).cloned() else { return Said::No };
+        let reason = {
+            let mut known = self.known.lock();
+            match known.answers.get(&ask.key).copied() {
+                Some(false) => return Said::No,
+                Some(true) => None,
+                None if known.granted.remove(&ask.key) => None,
+                None => {
+                    let new = !known.later.iter().any(|l| l.ask.key == ask.key);
+                    let reason = if new { ask.reason.clone() } else { String::new() };
+                    if new {
+                        known.later.push(Later { tool: tool.into(), given: given.clone(), ask });
+                    }
+                    Some(reason)
+                }
+            }
+        };
+        match reason {
+            None => {
+                self.yes(tool, given);
+                Said::Yes
+            }
+            Some(reason) => {
+                if !reason.is_empty() {
+                    self.step(&format!("Asks you at the end: {reason}"), "ask");
+                }
+                Said::Later
+            }
         }
+    }
+    /// Asks about all that was put aside, one after the other, and tells the job what they said. It then does what they allowed and ends.
+    fn put(self: &Arc<Self>, open: Vec<Later>) {
         {
-            let mut talk = self.talk.lock();
-            talk.waiting += 1;
+            let talk = self.talk.lock();
             if !talk.over {
                 self.job.lock().status = "asking";
             }
         }
-        self.step(&e.reason, "ask");
-        let ok = {
-            let _one = self.office.asking.lock(); // one question at a time, over all jobs
-            let title = self.job.lock().title.clone();
-            !self.over() && catch_unwind(AssertUnwindSafe(|| (self.office.set.confirm)(&format!("{} (for “{title}”)", e.reason), &e.code))).unwrap_or(false)
-        };
+        let mut told = vec![];
+        for Later { tool, given, ask: e } in open {
+            self.step(&e.reason, "ask");
+            let ok = {
+                let _one = self.office.asking.lock(); // one question at a time, over all jobs
+                let title = self.job.lock().title.clone();
+                !self.over() && catch_unwind(AssertUnwindSafe(|| (self.office.set.confirm)(&format!("{} (for “{title}”)", e.reason), &e.code))).unwrap_or(false)
+            };
+            if self.over() {
+                return;
+            }
+            let mut known = self.known.lock();
+            // A no stays. A yes counts again only for the same plain script and for the choices in one window: sending or deleting twice is two questions
+            if !ok || e.key.starts_with("switch ") || tool == "PowerShell" && !ALWAYS_ASK.hit(&e.code) && !e.reason.starts_with("It wants to send") {
+                known.answers.insert(e.key, ok);
+            } else {
+                known.granted.insert(e.key);
+            }
+            drop(known);
+            self.step(if ok { "You allowed it" } else { "You said no" }, "note");
+            told.push(if ok { format!("- Yes: {tool} with exactly {given}") } else { format!("- No: {}. It does not happen, and there is no other way to the same end", said(&tool, &given).0) });
+        }
+        let told = format!("The user has answered about what you left open:\n{}\nDo now what they allowed, each once and exactly as it was. If a window may have changed meanwhile, read it first. Then do what was waiting for it, and give your final answer about the whole task.", told.join("\n"));
+        self.say(|_| Some(told));
         {
             let mut talk = self.talk.lock();
             talk.waiting -= 1;
             talk.heard = now();
-            if talk.over {
-                return false;
-            }
-            if talk.waiting == 0 {
+            if !talk.over && talk.waiting == 0 {
                 self.job.lock().status = "working";
             }
         }
         let _ = self.news.0.send(News::Look);
-        // A no stays. A yes counts again only for the same plain script and for the choices in one window: sending or deleting twice is two questions
-        if !ok || e.key.starts_with("switch ") || tool == "PowerShell" && !ALWAYS_ASK.hit(&e.code) && !e.reason.starts_with("It wants to send") {
-            self.known.lock().answers.insert(e.key, ok);
-        }
-        self.step(if ok { "You allowed it" } else { "You said no" }, "note");
-        ok && self.yes(tool, given)
+        self.office.changed(self);
     }
-    fn yes(&self, tool: &str, given: &Value) -> bool {
+    fn yes(&self, tool: &str, given: &Value) {
         match tool {
             "PowerShell" => {
                 self.known.lock().saw = true; // what it runs now may read things too
@@ -877,7 +967,19 @@ impl Work {
             }
             _ => {}
         }
-        true
+    }
+}
+
+/// Whether it thinks now, or does something. None: this says nothing about it.
+fn thinking(kind: &str, d: &Value) -> Option<bool> {
+    match kind {
+        "stream_event" => match (d["event"]["type"].as_str()?, d["event"]["content_block"]["type"].as_str(), d["event"]["delta"]["type"].as_str()) {
+            ("content_block_start", Some("thinking" | "redacted_thinking"), _) | ("content_block_delta", _, Some("thinking_delta" | "signature_delta")) => Some(true),
+            ("content_block_start" | "content_block_delta" | "content_block_stop", ..) => Some(false),
+            _ => None,
+        },
+        "control_request" | "user" | "result" => Some(false),
+        _ => None,
     }
 }
 

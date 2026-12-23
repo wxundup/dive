@@ -242,8 +242,10 @@ fn question(yes: bool, silent: f64) {
     open(&door);
     let job = c.ended(&job, 15.0);
     assert_eq!(job.status, "done", "{}", job.result);
-    assert!(job.result.contains(if yes { "said allow" } else { "said deny" }), "{}", job.result);
+    assert_eq!(job.result, if yes { "then allow" } else { "then left it" }, "it goes on with the answer");
     assert_eq!(c.asked.lock().unwrap().len(), 1);
+    let first = c.events("answer").remove(0);
+    assert!(first["behavior"] == "deny" && first["message"].as_str().unwrap().contains("as soon as you have done everything"), "nobody is asked in the middle of the job");
 }
 #[test]
 fn no_does_not_end_the_job() {
@@ -369,9 +371,9 @@ fn odd_questions_get_an_answer() {
     assert_eq!(answer("b")["answer"]["error"], "not supported");
 }
 
-/// The hook answers every step. Only what it wants asked reaches the user, once.
+/// The hook answers every step. What needs a yes waits until all else is done, and each of it reaches the user once.
 #[test]
-fn the_hook_and_the_question_after_it() {
+fn the_hook_and_the_questions_at_the_end() {
     let c = Case::with(Box::new(|_, code| !code.contains("no.md")), 240.0);
     let write = |p: &str| json!(["Write", {"file_path": p, "content": "x"}]);
     let rows = json!([write("<job>\\a.md"), write("<out>\\yes.md"), write("<out>\\no.md"), write("<out>\\no.md"), ["Read", {"file_path": "<out>\\auth.json"}], ["PowerShell", {"command": "Get-Date"}], ["PowerShell", {"command": "Get-Date", "timeout": "soon"}],
@@ -380,14 +382,40 @@ fn the_hook_and_the_question_after_it() {
     assert_eq!(job.status, "done", "{}", job.result);
     let hooks = c.events("hook");
     let said: Vec<_> = hooks.iter().map(|h| h["answer"]["response"]["hookSpecificOutput"]["permissionDecision"].as_str().unwrap_or("error")).collect();
-    assert_eq!(said, ["allow", "ask", "ask", "ask", "deny", "allow", "error", "ask", "ask", "ask", "ask"]);
+    let once = ["allow", "ask", "ask", "ask", "deny", "allow", "error", "ask", "ask", "ask", "ask"];
+    assert_eq!(said, [once, once].concat());
     assert_eq!(hooks[5]["answer"]["response"]["hookSpecificOutput"]["updatedInput"], json!({"command": "Get-Date", "timeout": 120000, "run_in_background": false}));
     assert_eq!(hooks[6]["answer"]["subtype"], "error", "what nobody can judge does not happen");
-    let answers: Vec<_> = c.events("answer").iter().map(|a| (a["i"].as_u64().unwrap(), a["behavior"].as_str().unwrap().to_string())).collect();
-    assert_eq!(answers, [(1, "allow"), (2, "deny"), (3, "deny"), (7, "allow"), (8, "allow"), (9, "allow"), (10, "allow")].map(|(i, b)| (i, b.to_string())));
-    let asked: Vec<_> = c.asked.lock().unwrap().iter().map(|a| a.0.unwrap()).collect();
-    assert_eq!(asked, [1, 2, 7, 9, 10], "a no stays, a yes to the same plain script too, deleting twice is two questions");
+    let answers: Vec<_> = c.events("answer").iter().map(|a| (a["i"].as_u64().unwrap(), a["behavior"] == "allow")).collect();
+    let steps = [1, 2, 3, 7, 8, 9, 10];
+    assert_eq!(answers[..7], steps.map(|i| (i, false)), "first everything waits");
+    assert_eq!(answers[7..], steps.map(|i| (i, ![2, 3, 10].contains(&i))), "a no stays, a yes to the same plain script too, deleting twice is two questions");
+    let asked: Vec<_> = c.asked.lock().unwrap().iter().map(|a| a.2.split('\\').next_back().unwrap().chars().take(13).collect::<String>()).collect();
+    assert_eq!(asked, ["yes.md\n\nx", "no.md\n\nx", "winget list", "Remove-Item a", "Remove-Item a"]);
     assert!(job.files.iter().any(|f| f.ends_with("yes.md")), "{:?}", job.files);
+}
+
+/// The task is the yes to what belongs to it. Only the rest is asked about, at the end.
+#[test]
+fn what_they_asked_for_needs_no_second_yes() {
+    let c = Case::new();
+    let press = |control: &str, title: &str| json!(["mcp__windows__press", {"window": title, "control": control}]);
+    let (page, shop) = ("Main ideas | Properties and services - Thorium", "Checkout - Thorium");
+    let rows = json!([press("button \"Submit\"", page), press("radio \"The river floods every spring\"", page), press("button \"Next\"", page), press("button \"Submit\"", page), press("button \"Continue\"", shop), press("button \"Delete\"", page), press("button \"Apply\"", "Mouse Properties")]);
+    let job = c.table("hooks", &rows);
+    assert_eq!(job.status, "done", "{}", job.result);
+    let said: Vec<_> = c.events("hook").iter().take(7).map(|h| h["answer"]["response"]["hookSpecificOutput"]["permissionDecision"].as_str().unwrap_or("error").to_string()).collect();
+    assert_eq!(said, ["allow", "allow", "allow", "allow", "ask", "ask", "ask"]);
+    assert_eq!(c.asked.lock().unwrap().len(), 3);
+}
+
+#[test]
+fn only_thinking_is_not_working() {
+    let c = Case::with(Box::new(|_, _| false), 1.5);
+    let (thinks, writes) = (c.start("think", "a"), c.start("write", "b"));
+    let (thinks, writes) = (c.ended(&thinks, 10.0), c.ended(&writes, 10.0));
+    assert_eq!((thinks.status, &*thinks.result), ("error", "It only thought for 3 minutes and did nothing, so I stopped it"));
+    assert_eq!((writes.status, &*writes.result), ("done", "Finished b"));
 }
 
 #[test]

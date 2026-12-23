@@ -156,17 +156,22 @@ impl Agent {
 
     /// Why this action needs a yes, or None. The model's own flag is only one of the checks.
     fn risk(&self, a: &Value, kind: &str, point: Option<(f64, f64)>) -> R<Option<String>> {
-        let view = self.st(|s| s.view.clone());
-        if let Some(risk) = full(a, "risk") {
+        let (view, asked, no) = self.st(|s| (s.view.clone(), s.asked.clone(), !s.refused.is_empty()));
+        let label = match (kind, point, &view) {
+            ("click", Some(p), Some(v)) => self.name_at(p).unwrap_or_else(|| v.label_at(p.0, p.1).into()), // unreadable: fall back to the last look
+            _ => String::new(),
+        };
+        // the button that belongs to what they asked for: "finish this quiz" is the yes to every Submit in it
+        let covered = !label.is_empty() && !no && view.as_ref().is_some_and(|v| dive_words::asked::moves_along(&asked, &label, &v.title));
+        if let Some(risk) = full(a, "risk").filter(|_| !covered) {
             let edit = || -> R<bool> { Ok(match (&view, some(a, "id")) { (Some(v), Some(id)) => element(v, id)?.role == "edit", _ => false }) };
             // nothing is sent by writing it. Ask at the step that does it, when they can see what it is
             let harmless = if kind == "type" { !or_empty(a, "text").contains('\n') } else { kind == "click" && edit()? };
             if !harmless { return Ok(Some(str_(risk))) }
             self.st(|s| s.warned = str_(risk));
         }
-        if kind == "click" && let (Some(point), Some(view)) = (point, &view) {
-            let label = self.name_at(point).unwrap_or_else(|| view.label_at(point.0, point.1).into()); // unreadable: fall back to the last look
-            if RISKY.is_match(&label) { return Ok(Some(format!("Click “{label}”"))) }
+        if kind == "click" && point.is_some() && let Some(view) = &view {
+            if !covered && RISKY.is_match(&label) { return Ok(Some(format!("Click “{label}”"))) }
             if let Some(harmful) = self.st(|s| s.harmful.clone())
                 && !label.is_empty()
                 && (MAY_COST.is_match(&label) || COSTLY_PLACE.is_match(&view.title))

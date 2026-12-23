@@ -104,6 +104,7 @@ impl Case {
             claude: Box::new(move || Ok(exe.clone())),
             controls: vec!["C:\\made up\\dive.exe".into(), "--controls".into()],
             silent,
+            thinks: silent.min(dive_background::THINKS),
             ..Default::default()
         });
         Self { jobs, changes, done, asked, dir, out, folder, tmp }

@@ -10,8 +10,8 @@ mod place;
 mod script;
 mod web;
 
-pub use gate::{ALWAYS_ASK, CLOSED, HIDDEN, REFUSED, SCRIPT, SECRET, Stop, gate};
-pub use jobs::{AT_ONCE, Job, Jobs, OFTEN, SILENT, Setup, Step, TIERS, judge_address, name_of, plain, said, tidy};
+pub use gate::{ALWAYS_ASK, CLOSED, HIDDEN, REFUSED, SCRIPT, SECRET, Stop, asked_for, gate};
+pub use jobs::{AT_ONCE, Job, Jobs, OFTEN, SILENT, Setup, Step, THINKS, TIERS, judge_address, name_of, plain, said, tidy};
 pub use place::{Places, expanduser, expandvars, ext, inside, isabs, join, normcase, normpath, place, realpath, short, shown, split, splitroot};
 pub use script::{end_reader, parse};
 pub use text::Rule;

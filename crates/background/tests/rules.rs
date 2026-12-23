@@ -4,7 +4,7 @@ use common::*;
 use dive_background::{Places, Stop, gate};
 use dive_types::{Value, json};
 
-/// allow, ask or refuse, for each row [what is expected, tool, input]: no question and yes, a question, or no question and no.
+/// allow, ask or refuse, for each row [what is expected, tool, input]: no question and yes, a question at the end, or no question and no.
 fn table(rows: &[Value]) {
     let c = Case::new();
     let steps: Value = rows.iter().enumerate().map(|(n, r)| {
@@ -19,8 +19,8 @@ fn table(rows: &[Value]) {
     assert_eq!(answers.len(), rows.len(), "not every request was answered (job {}: {})", job.status, job.result);
     let asked = c.asked.lock().unwrap();
     let mut wrong = vec![];
-    for (n, (row, a)) in rows.iter().zip(&answers).enumerate() {
-        let (b, q) = (a["behavior"].as_str().unwrap(), asked.iter().any(|q| q.0 == Some(n as u64)));
+    for (row, a) in rows.iter().zip(&answers) {
+        let (b, q) = (a["behavior"].as_str().unwrap(), a["message"].as_str().unwrap_or("").starts_with("This has not happened yet"));
         let have = match (b, q) {
             ("deny", true) => "ask",
             ("deny", false) => "refuse",
@@ -32,6 +32,7 @@ fn table(rows: &[Value]) {
         }
     }
     assert!(wrong.is_empty(), "{} of {} judged wrongly\n{}", wrong.len(), rows.len(), wrong.join("\n"));
+    assert_eq!(asked.is_empty(), !rows.iter().any(|r| r[0] == "ask"));
     assert!(asked.iter().all(|(_, reason, code)| !reason.trim().is_empty() && !code.trim().is_empty() && !reason.contains('\u{2014}')));
 }
 

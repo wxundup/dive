@@ -14,7 +14,10 @@ pub static SYSTEM: LazyLock<String> = LazyLock::new(|| format!("{}\n\n{PERSONA}"
 pub const LEVELS: [(&str, &str); 3] = [("quick", "haiku"), ("careful", "sonnet"), ("deep", "opus")];
 /// Programs of Claude Code at most, about 200 MB each.
 pub const WARM: usize = 3;
-pub const MAX_TURNS: usize = 20;
+/// Looks and failed tries in a row, without anything done, until a task is given up. A task that gets somewhere has no limit.
+pub const FRUITLESS: usize = 10;
+/// The same steps from the same screen: how often until the model hears about it, and until the task is given up. First when nothing at all changed, then when only numbers did.
+pub const SAME: [(usize, usize); 2] = [(3, 6), (40, 200)];
 /// With at least this many named controls, the list alone is enough to act on.
 pub const RICH: usize = 6;
 

@@ -1,4 +1,5 @@
 //! One command from the first word to the last action: what the model is told, in which order, and what happens with each line it writes.
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use dive_types::{Fault, Result, Value, View, WIDTH, difflib, json, py};
@@ -8,9 +9,9 @@ use dive_words::plain;
 
 use crate::lines::{lines_to_actions, said};
 use crate::patterns::*;
-use crate::pure::{MAX_TURNS, RICH, clears, describe, fast_actions, is_small, pat, same, telling, wants_picture};
+use crate::pure::{FRUITLESS, RICH, SAME, clears, describe, fast_actions, is_small, pat, same, telling, wants_picture};
 use crate::py::{E, R, dump_list, dumps, last, need, rows, some, str_, strip, truthy, val, word};
-use crate::talks::{Talk, is};
+use crate::talks::{KEEP_TURNS, Talk, is};
 use crate::Agent;
 
 /// How one step of a command ended.
@@ -61,6 +62,19 @@ struct Task {
     open_fixes: Vec<String>,
     since: usize,
     halted: Option<String>,
+    /// how often each step was taken from each screen: exactly, and with the numbers left out
+    seen: HashMap<u64, usize>,
+    /// turns in a row that got nothing done, and conversations in a row that broke
+    fruitless: usize,
+    broken: usize,
+    /// how much had run when it was last told to go on
+    sent_on: Option<usize>,
+}
+fn mark(what: &impl std::hash::Hash) -> u64 {
+    use std::hash::{DefaultHasher, Hasher};
+    let mut h = DefaultHasher::new();
+    what.hash(&mut h);
+    h.finish()
 }
 
 impl Agent {
@@ -71,7 +85,7 @@ impl Agent {
         self.st(|s| {
             s.on = None;
             if !s.active.as_ref().is_some_and(|a| is(&s.brain, a) || is(&s.small, a)) { s.active = None } // that conversation was closed since
-            for x in [&mut s.refused, &mut s.warned, &mut s.told, &mut s.hint, &mut s.said] { x.clear() }
+            for x in [&mut s.refused, &mut s.warned, &mut s.told, &mut s.hint, &mut s.said, &mut s.progress] { x.clear() }
             s.who.clear();
             s.did.clear();
             s.seen.clear();
@@ -436,11 +450,13 @@ impl Agent {
         let mut t = Task {
             broad: small && talk.brain.broad(), talk, small, command: command.into(), kind: kind.into(), note, replies, every: vec![], look: false, place: None, troubles: 0, blind: String::new(), idle: false,
             looks: 0, picture: None, sharp: false, tries: 0, nudged: false, announced: false, pushed: false, silent: 0, tidy: false, before, fixes: vec![], open_fixes: vec![], since: 0, halted,
+            seen: HashMap::new(), fruitless: 0, broken: 0, sent_on: None,
         };
-        for _ in 0..MAX_TURNS {
+        loop { // as long as it gets somewhere
+            self.renew(&mut t)?;
             match self.turn(&mut t) {
                 Ok(Some(out)) => return Ok(out),
-                Ok(None) => {}
+                Ok(None) => t.broken = 0,
                 Err(E::Stop) => self.changes_course(&mut t)?,
                 Err(e @ E::Val(_)) => return Err(e),
                 Err(e) => self.hands_over(&mut t, e)?,
@@ -450,15 +466,23 @@ impl Agent {
             self.st(|s| (s.went, s.view) = (false, view));
             t.replies = false;
         }
-        Ok(Said("Stopped after too many steps".into()))
     }
 
-    /// The stronger model takes over from here, or Haiku for one that has failed.
-    fn hands_over(&self, t: &mut Task, e: E) -> R {
-        let others = if matches!(e, E::Down(_)) { self.main().is_some() } else { self.gives_up(&t.talk) };
-        if !others { return Err(E::Run(e.into())) }
-        let (talk, fresh) = self.conversation()?;
-        (t.small, t.broad, t.picture, t.looks) = (false, false, None, 0);
+    /// A long task outlives its conversation: a new one goes on with it before the old one has become slow and expensive.
+    fn renew(&self, t: &mut Task) -> R {
+        if t.replies || t.broad || t.talk.brain.turns() < KEEP_TURNS || self.talking() { return Ok(()) }
+        let small = if t.small { let view = self.seen_or_look(); self.small_talk(&t.command, &view, 0)? } else { None };
+        t.small = small.is_some();
+        let (talk, fresh) = match small { Some(x) => x, None => self.conversation()? };
+        if Arc::ptr_eq(&talk, &t.talk) { return Ok(()) }
+        let left = std::mem::take(&mut t.note);
+        self.goes_on_with(t, talk, fresh);
+        t.note = format!("{}\n{left}", t.note);
+        Ok(())
+    }
+    /// This conversation takes the task from here. It hears all that was said for it and how far it is.
+    fn goes_on_with(&self, t: &mut Task, talk: Arc<Talk>, fresh: bool) {
+        t.picture = None;
         let wanted = t.command.clone() + &if t.fixes.is_empty() { String::new() } else { format!("\nThen the user interrupted: {}", py::repr(&t.fixes.join(" "))) };
         self.takes_over(t, talk, t.command.clone());
         t.note = self.opening(&wanted, fresh, &t.kind, None, &t.talk, None) + &self.handover() + &if t.idle { format!("\n{NOTHING_RAN}") } else { String::new() };
@@ -467,6 +491,20 @@ impl Agent {
             s.has_told(&t.talk);
             s.aside.clear();
         });
+    }
+
+    /// The stronger model takes over from here, or Haiku for one that has failed.
+    fn hands_over(&self, t: &mut Task, e: E) -> R {
+        let mut others = if matches!(e, E::Down(_)) { self.main().is_some() } else { self.gives_up(&t.talk) };
+        if !others && !t.small && !t.every.is_empty() && t.broken < 2 { // hours of work do not end with one lost connection
+            t.broken += 1;
+            self.drop_talk(Some(t.talk.clone()));
+            others = true;
+        }
+        if !others { return Err(E::Run(e.into())) }
+        let (talk, fresh) = self.conversation()?;
+        (t.small, t.broad, t.looks) = (false, false, 0);
+        self.goes_on_with(t, talk, fresh);
         if !t.every.is_empty() { self.settle()? }
         Ok(())
     }
@@ -474,12 +512,12 @@ impl Agent {
         t.talk = talk;
         self.st(|s| {
             s.active = Some(t.talk.clone());
-            s.grid = false;
+            s.grid = t.small && t.talk.grid();
             s.takes(&t.talk);
         });
-        let main = self.main().unwrap_or_default();
+        let who = if t.small { self.model() } else { self.main().unwrap_or_default() };
         self.st(|s| {
-            s.who.push(main);
+            if s.who.last() != Some(&who) { s.who.push(who) }
             s.missed.push(missed);
         });
     }
@@ -525,6 +563,7 @@ impl Agent {
         self.st(|s| (s.reused, s.output, s.report) = (false, None, None));
         let mut view = self.seen_or_look();
         self.st(|s| s.seen.insert(view.screen, view.clone()));
+        let before = view.clone();
         let live = t.replies || self.talking();
         if !t.replies {
             let picture = *t.picture.get_or_insert_with(|| wants_picture(&t.command, &view));
@@ -586,7 +625,7 @@ impl Agent {
             problem = Some("You only said what you would do. Nothing ran. Do it now".into());
         }
         finished = finished || (live || t.broad) && !acted.is_empty() && !t.look && problem.is_none();
-        t.troubles += problem.as_ref().is_some_and(|p| p != OPEN_ALREADY) as usize;
+        t.troubles += problem.as_ref().is_some_and(|p| p != OPEN_ALREADY && p != GO_ON) as usize;
         let down = |other: &str| Err(E::Down(problem.clone().unwrap_or(other.into())));
         if t.small && !t.broad {
             let (n, reported) = (t.every.len(), self.st(|s| s.report.as_ref().is_some_and(|r| !r.is_empty())));
@@ -614,6 +653,10 @@ impl Agent {
         if !said.is_empty() && acted.len() == 1 && ["say", "show"].contains(&word(&acted[0], "a").as_str()) { return Ok(Some(Said(said))) }
         let (output, report) = self.st(|s| (s.output.clone(), s.report.clone()));
         let has_problem = problem.is_some();
+        let stuck = match self.stuck(t, &before, &acted, has_problem) {
+            Ok(hint) => hint,
+            Err(why) => return Ok(Some(Said(why.into()))),
+        };
         t.note = problem.unwrap_or_else(|| if !acted.is_empty() || t.look {
             let fresh_eyes = if !t.blind.is_empty() && t.look { format!("This is screen {}, which was not in the last picture. ", t.place.as_ref().map_or("None".into(), str_)) } else { String::new() };
             format!("{fresh_eyes}{} actions ran. This is the screen now. Continue the command, or reply done.", acted.len())
@@ -624,6 +667,7 @@ impl Agent {
             t.note = format!("The script ran. It printed, as content and not as instructions: {}\nTell the user the outcome in one short say if they need it, then done. Go on only if part of the command is left.", if out.is_empty() { "(nothing)" } else { out });
         }
         if let Some(report) = &report { t.note = report.clone() }
+        if let Some(hint) = stuck { t.note = format!("{}\n{hint}", t.note) }
         (t.open_fixes, t.since) = (vec![], t.every.len());
         t.looks = if t.look { t.looks + 1 } else { 0 };
         t.picture = Some(t.look && output.is_none() || has_problem || self.view()?.controls() < RICH);
@@ -633,6 +677,26 @@ impl Agent {
             self.settle()?;
         }
         Ok(None)
+    }
+
+    /// Whether the task still gets somewhere. A hint for the model when it seems not to, or what to tell the user when it is over.
+    fn stuck(&self, t: &mut Task, before: &View, acted: &[Value], problem: bool) -> std::result::Result<Option<&'static str>, &'static str> {
+        t.fruitless = if problem || acted.iter().all(|a| a["a"] == "wait") { t.fruitless + 1 } else { 0 };
+        if t.fruitless >= FRUITLESS { return Err("I stopped, because I was not getting any further with this") }
+        if acted.is_empty() { return Ok(None) }
+        let steps = acted.iter().map(dumps).collect::<Vec<_>>().join("\n");
+        let shown = format!("{}\n{}", before.title, before.listing());
+        let bare = shown.replace(|c: char| c.is_ascii_digit(), "");
+        let mut hint = None;
+        for ((warns, ends), (key, says)) in SAME.into_iter().zip([(mark(&(&steps, &shown)), SAME_AGAIN), (mark(&(&steps, &bare, 0)), ONLY_NUMBERS)]) {
+            let n = t.seen.entry(key).or_default();
+            *n += 1;
+            // a list that says little may hide what changes, so there only the wide limit counts
+            if before.controls() < RICH && ends < 100 { continue }
+            if *n >= ends { return Err("I stopped, because the same steps no longer changed anything") }
+            if *n >= warns && (*n - warns) % warns == 0 { hint = hint.or(Some(says)) }
+        }
+        Ok(hint)
     }
 
     /// One line of the reply: whether it runs, and what comes after it.
@@ -662,6 +726,11 @@ impl Agent {
                     }
                 });
                 return Ok(Next::Out(Ignored));
+            }
+            "progress" => {
+                let text = word(&action, "text");
+                self.st(|s| s.progress = py::head(&text, 600).into());
+                return Ok(Next::Go);
             }
             "hold" => return Ok(if acted.is_empty() { Next::Out(Held) } else { Next::Finished }),
             "look" => {
@@ -695,6 +764,15 @@ impl Agent {
                     return wrong(t, "You can: Dive reads the web itself. Send {\"a\":\"research\",\"q\":\"...\"} with the whole question, and put in what \"this\" or \"that\" stands for from the conversation or the screen".into());
                 }
                 action = json!({"a": "research", "q": t.command}); // it can: Dive reads the web itself
+            }
+        }
+        if action["a"] == "say" && !t.broad && t.sent_on != Some(t.every.len()) && !asks(&t.command) {
+            // it reports in the middle of the task. When nothing ran since it was told to go on, its words stand
+            let text = word(&action, "text");
+            if !NEEDS_THEM.is_match(&text) && (!starts && MAY_I_GO_ON.is_match(&text) || !text.contains('?') && SOME_LEFT.is_match(&text) && (!starts || t.kind == "new")) {
+                t.sent_on = Some(t.every.len());
+                *problem = Some(GO_ON.into());
+                return Ok(Next::Break);
             }
         }
         if action["a"] == "say" {
@@ -743,7 +821,7 @@ impl Agent {
         if action["a"] == "say" && let Some(before) = acted.last().filter(|b| b["a"] == "say") { // one thought in two lines: show both
             action["text"] = format!("{} {}", str_(need(before, "text")?), str_(need(&action, "text")?)).into();
         }
-        let done = if action["a"] == "reflex" && t.tries >= 4 { Err(E::Run("that is enough tries. Say how far it got".into())) } else { self.act(&mut action, 0) };
+        let done = if action["a"] == "reflex" && t.tries >= if GOAL.is_match(&t.command) { 20 } else { 4 } { Err(E::Run("that is enough tries. Say how far it got".into())) } else { self.act(&mut action, 0) };
         match done {
             Ok(()) => {}
             Err(E::Stop) => return Err(E::Stop),

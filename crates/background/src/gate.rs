@@ -272,6 +272,25 @@ fn windows(tool: &str, given: &Value) -> Result<(), Stop> {
     }
 }
 
+/// Whether a step the gate asks about is part of what the user asked for in `words`, so that their task is the yes to it. Only steps in open windows can be: scripts are shown
+/// as they are, and files outside the folder of the job and unusual addresses are not what a task means by itself.
+pub fn asked_for(tool: &str, given: &Value, words: &str) -> bool {
+    let title = squeeze(&if truthy(given.get("window")) { told(given, "window") } else { told_or(given, "title") });
+    let Some((role, name)) = control(given) else { return false };
+    let (name, seen) = (crate::text::strip(&name).to_string(), eyed(&title));
+    // a page calls itself what it likes. Only the title of a program says that these are settings
+    if dive_words::asked::page(&title).unwrap_or_else(|| SETTINGS.hit(&title) || SETTINGS.hit(&seen) || SETTINGS_ABROAD.hit(&seen)) {
+        return false;
+    }
+    match tool.strip_prefix("mcp__windows__") {
+        Some("press") if matches!(&*role, "checkbox" | "radio" | "slider") => dive_words::asked::sets(words, &name, &title),
+        // read as an eye reads it, so that a button in borrowed letters does not pass for a harmless one
+        Some("press") => (name.is_ascii() || eyed(&name) == name) && dive_words::asked::press(words, &name, &title),
+        Some("choose" | "fill") => dive_words::asked::sets(words, &name, &title),
+        _ => false,
+    }
+}
+
 /// tempfile.gettempdir()
 fn temp() -> String {
     ["TMPDIR", "TEMP", "TMP"].iter().filter_map(|k| std::env::var(k).ok()).find(|d| isdir(d)).unwrap_or_else(|| std::env::temp_dir().to_string_lossy().into_owned())

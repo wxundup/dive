@@ -21,6 +21,18 @@ fn apart(a: &Value, b: &Value, at: &str) -> Option<String> {
     }
 }
 
+/// What the instructions say more than those of the Python version: about long tasks, and about buttons that belong to what they asked for.
+const MORE: [&str; 3] = [
+    r#"{"a":"progress","text":"Set 1 is finished, set 2 is at 40, set 3 not started"}   a note to yourself in a task with several parts: what is finished and what is left. They do not see it
+"#,
+    r#"- There is no limit on steps or time. A long task goes on until every part of it is done: every question, every page, every item. Never ask whether to go on, and do not stop at a milestone to report. Work steadily: one reply for each screen, with every step you can predict, then look. Write progress when a part is finished, because later you may only have that note. If something is only partly done, it is not done.
+"#,
+    " Not for the button that belongs to what they told you to complete, such as Submit after each question.",
+];
+
+/// The Python version gave these up early: after 20 turns, at the first lost connection and after four tries at a game. This one goes on, see the tests of long tasks in agent.rs.
+const GOES_ON: [&str; 3] = ["goes on forever", "breaks in the middle", "reflex too often"];
+
 #[test]
 fn situations() {
     dive_glass::sketch::RULER.set(|text, size| size * text.chars().map(|c| 3 + c as u32 % 7).sum::<u32>() as f64 / 10.0);
@@ -30,7 +42,7 @@ fn situations() {
     for line in include_str!("golden/cases.jsonl").lines() {
         let case: Value = serde_json::from_str(line).expect("a situation");
         let name = case["name"].as_str().unwrap_or("");
-        if !name.contains(&only) { continue }
+        if !name.contains(&only) || GOES_ON.contains(&name) { continue }
         played += 1;
         let (mut python, mut rust) = (case["trace"].as_array().cloned().unwrap_or_default(), game::play(&case, &folder));
         if case["set"]["loose"] == true { // a real clock runs along with the whiteboard
@@ -39,6 +51,8 @@ fn situations() {
                 for l in t[1]["log"].as_array_mut().into_iter().flatten() { l[0] = json!(0) }
             }
         }
+        let more: usize = MORE.iter().map(|m| m.chars().count()).sum();
+        for t in python.iter_mut().filter(|t| t[0] == "ask" && t[2].as_u64().is_some_and(|n| n > 16_000)) { t[2] = json!(t[2].as_u64().unwrap_or(0) as usize + more) }
         let i = python.iter().zip(&rust).position(|(p, r)| apart(p, r, "").is_some()).or((python.len() != rust.len()).then_some(python.len().min(rust.len())));
         let Some(i) = i else { continue };
         let (p, r) = (python.get(i).unwrap_or(&Value::Null), rust.get(i).unwrap_or(&Value::Null));
@@ -57,7 +71,8 @@ fn words() {
     let text = |v: &Value| v.as_str().unwrap_or("").to_string();
     let mut wrong = vec![];
     let mut is = |what: String, python: &Value, rust: Value| if let Some(d) = apart(python, &rust, "") { wrong.push(format!("{what} {d}")) };
-    is("system".into(), &pure["system"], json!(*dive_agent::SYSTEM));
+    let system = MORE.iter().fold(dive_agent::SYSTEM.clone(), |s, m| { assert!(s.contains(m)); s.replacen(m, "", 1) });
+    is("system".into(), &pure["system"], json!(system));
     is("persona".into(), &pure["persona"], json!(persona("You are Dive. You are Dive.")));
     for x in of("only") {
         let fields: Vec<String> = x[1].as_array().into_iter().flatten().map(&text).collect();

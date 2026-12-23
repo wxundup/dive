@@ -17,7 +17,7 @@ use crate::{Agent, State};
 /// Seconds a conversation stays relevant.
 const KEEP_FOR: f64 = 600.0;
 /// Then start over, to stay fast and cheap.
-const KEEP_TURNS: usize = 30;
+pub(crate) const KEEP_TURNS: usize = 30;
 
 /// One conversation, and what it knows of the others.
 pub(crate) struct Talk {
@@ -408,9 +408,10 @@ impl Agent {
     }
     /// What Haiku needs to know when it takes over a task that another model began.
     pub(crate) fn handover(&self) -> String {
-        let (asked, did) = self.st(|s| (s.asked.clone(), last(&s.did, 12).to_vec()));
-        format!("\nYou take over a task under way. Everything the user said for it: {}. Steps that already ran: {}. Tasks before this one are finished, leave them. This is the screen now. Do what is left, or reply done.",
-            py::repr(&asked), if did.is_empty() { "none".into() } else { rows(&did) })
+        let (asked, did, n, progress) = self.st(|s| (s.asked.clone(), last(&s.did, 12).to_vec(), s.did.len(), s.progress.clone()));
+        let far = if progress.is_empty() { String::new() } else { format!(" How far it is, noted on the way: {}.", py::repr(&progress)) };
+        let steps = if n > did.len() { format!("{n} so far, the last ones are {}", rows(&did)) } else if did.is_empty() { "none".into() } else { rows(&did) };
+        format!("\nYou take over a task under way. Everything the user said for it: {}. Steps that already ran: {steps}.{far} Tasks before this one are finished, leave them. This is the screen now. Do what is left, or reply done.", py::repr(&asked))
     }
 
     // --- a head start -------------------------------------------------------

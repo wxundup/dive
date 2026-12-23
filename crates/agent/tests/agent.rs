@@ -155,3 +155,77 @@ fn a_correction_replaces_what_dive_wrote() {
     assert!(!replaced("My own notes. The meeting is on Monday", "The meeting is on Tuesday", false)); // their text is there too
     assert!(!replaced(old, "The meeting is on Tuesday", true)); // two lines of one command
 }
+
+/// Question `n` of a made-up quiz. Without a number it always looks the same.
+fn quiz(n: Option<usize>, press: &str) -> Value {
+    let of = n.map_or("Which one is right?".into(), |n| format!("Question about the word {}", ["river", "stone", "cloud", "lamp", "chair", "bread", "glass"].iter().cycle().skip(n).take(1 + n / 7).copied().collect::<Vec<_>>().join(" ")));
+    json!([["text", of, 0, 0, 390, 20, ""], ["radio", "First", 0, 30, 90, 50, ""], ["radio", "Second", 0, 60, 90, 80, ""], ["radio", "Third", 0, 90, 90, 110, ""], ["link", "Help", 0, 120, 90, 140, ""], ["link", "Home", 0, 150, 90, 170, ""], ["button", press, 200, 200, 300, 240, ""]])
+}
+/// Everything that happens when a task takes `n` questions, each with another screen after it if `moves`.
+fn long(n: usize, moves: bool, press: &str, say: &str, first: Vec<Value>) -> Vec<Value> {
+    let next: Vec<Value> = (1..=n).map(|i| json!([{"elements": quiz(moves.then_some(i), press)}])).collect();
+    let world = json!({"front": 1, "windows": [{"h": 1, "title": "Quiz - Browser", "elements": quiz(moves.then_some(0), press)}], "on": {format!("click:{press}"): next}});
+    let mut replies = first;
+    replies.extend((0..n).map(|_| json!("{\"a\":\"click\",\"id\":1}\n{\"a\":\"click\",\"id\":6}\n{\"a\":\"look\"}")));
+    replies.push(json!("{\"a\":\"say\",\"text\":\"All of it is finished.\"}"));
+    static TURN: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+    let mut t = TURN.lock().unwrap();
+    *t += 1;
+    let folder = std::env::temp_dir().join(format!("dive_agent_long_{}_{t}", std::process::id()));
+    game::play(&json!({"world": world, "replies": {"haiku": replies}, "say": [say]}), &folder)
+}
+fn of(all: &[Value], what: &str) -> Vec<Value> { all.iter().filter(|t| t[0] == what).cloned().collect() }
+fn clicks(all: &[Value]) -> usize { of(all, "click").len() }
+
+#[test]
+fn a_long_task_goes_on_until_it_is_finished() {
+    let all = long(75, true, "Submit", "complete this whole quiz for me", vec![json!("{\"a\":\"progress\",\"text\":\"Part one is finished\"}\n{\"a\":\"look\"}")]);
+    assert_eq!(clicks(&all), 150);
+    assert_eq!(of(&all, "result"), [json!(["result", "All of it is finished."])]);
+    assert!(of(&all, "confirm").is_empty()); // their request was the yes to every Submit
+    // a new conversation took over twice, and heard what it was for and how far it was
+    let over: Vec<_> = of(&all, "ask").into_iter().filter(|a| a[3].as_str().unwrap().contains("You take over a task under way")).collect();
+    assert_eq!(over.len(), 2);
+    for a in &over { for w in ["complete this whole quiz for me", "Part one is finished", "so far, the last ones are"] { assert!(a[3].as_str().unwrap().contains(w), "{w}: {}", a[3]) } }
+}
+#[test]
+fn steps_that_change_nothing_end_it() {
+    let all = long(75, false, "Submit", "complete this whole quiz for me", vec![]);
+    assert_eq!(clicks(&all), 12);
+    assert_eq!(of(&all, "result"), [json!(["result", "I stopped, because the same steps no longer changed anything"])]);
+    assert!(of(&all, "ask").iter().any(|a| a[3].as_str().unwrap().contains(SAME_AGAIN)));
+}
+#[test]
+fn looking_without_doing_anything_ends_it() {
+    let all = long(3, true, "Submit", "complete this whole quiz for me", vec![json!("{\"a\":\"look\"}"); 40]);
+    assert_eq!(clicks(&all), 0);
+    assert_eq!(of(&all, "ask").len(), 10);
+    assert_eq!(of(&all, "result"), [json!(["result", "I stopped, because I was not getting any further with this"])]);
+}
+#[test]
+fn it_does_not_stop_to_ask_whether_to_go_on() {
+    for stops in ["The score is 10 of 100. Keep going on this one?", "The first part is done. Next I'll go back and do the second."] {
+        let click = json!("{\"a\":\"click\",\"id\":1}\n{\"a\":\"click\",\"id\":6}\n{\"a\":\"look\"}");
+        let all = long(5, true, "Submit", "complete this whole quiz for me", vec![click, json!(json!({"a": "say", "text": stops}).to_string())]);
+        assert!(of(&all, "ask").iter().any(|a| a[3].as_str().unwrap().contains(GO_ON)), "{stops}");
+        assert_eq!((clicks(&all), of(&all, "result")), (12, vec![json!(["result", "All of it is finished."])]), "{stops}");
+    }
+    // what only they can give is theirs to hear
+    let all = long(5, true, "Submit", "complete this whole quiz for me", vec![json!("{\"a\":\"click\",\"id\":1}\n{\"a\":\"look\"}"), json!("{\"a\":\"say\",\"text\":\"You need to sign in, then I will continue.\"}")]);
+    assert_eq!(of(&all, "result"), [json!(["result", "You need to sign in, then I will continue."])]);
+}
+#[test]
+fn what_the_task_does_not_cover_still_asks() {
+    for (press, say) in [("Delete all", "complete this whole quiz for me"), ("Send", "look through this page for me"), ("Submit order", "complete this whole quiz for me"), ("Submit", "read this quiz to me but don't submit it")] {
+        assert_eq!(of(&long(1, true, press, say, vec![]), "confirm").len(), 1, "{press}: {say}");
+    }
+}
+#[test]
+fn a_lost_connection_does_not_end_a_task() {
+    let click = "{\"a\":\"click\",\"id\":1}\n{\"a\":\"click\",\"id\":6}\n{\"a\":\"look\"}";
+    let broken = json!([format!("{{\"a\":\"click\",\"id\":1}}\n"), {"fail": "the program ended"}]);
+    let all = long(4, true, "Submit", "complete this whole quiz for me", vec![json!(click), broken.clone(), broken]);
+    assert_eq!(of(&all, "result"), [json!(["result", "All of it is finished."])]);
+    let all = long(4, true, "Submit", "complete this whole quiz for me", vec![json!({"refuses": "no connection"}); 9]);
+    assert_eq!(of(&all, "failed").len(), 1); // but one that never worked is told at once
+}

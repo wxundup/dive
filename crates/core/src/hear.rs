@@ -633,14 +633,13 @@ impl Core {
                     self.show("listening", "", "Dropped", AFTER_NAME, &[])
                 };
             }
-            if takes_back(&rest) {
-                if self.set(|s| {
+            if takes_back(&rest)
+                && self.set(|s| {
                     s.called_off = now;
                     s.deciding > 0 && !s.running
                 }) {
                     (kind, left) = ("no", String::new()); // what they mean has not even begun
                 }
-            }
             rest = left;
             self.tell_agent();
         }

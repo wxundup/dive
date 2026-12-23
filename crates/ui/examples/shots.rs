@@ -100,7 +100,7 @@ fn main() {
     std::fs::create_dir_all(&out).expect("a folder");
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
     let mut x = Shots { s: Stage::new(false, (760.0, 1100.0), now * 1000.0), out, name: name.clone(), n: 0, now };
-    assert!(x.s.paint().has_fonts(), "set DIVE_HOME to a folder with ui/fonts");
+    assert!(x.s.paint().has_fonts(), "get the font first: dive --get-models --only-font");
     x.base(9);
     x.go(900.0);
     let run = json!({"running": true});

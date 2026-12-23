@@ -1,4 +1,4 @@
-//! The pretend desktop of tests/coherence.py: a browser, Notepad, a calculator, a chat, a form and a folder.
+//! the pretend desktop of the suite `coherence`: a browser, Notepad, a calculator, a chat, a form and a folder.
 use std::sync::Arc;
 
 use dive_desk::hands::parse_keys;
@@ -204,7 +204,7 @@ impl World {
 }
 
 /// The world behind a lock, as the hands and eyes share it.
-/// coherence.py made Dive's wait for a new window do nothing. Here the window in front looks different once after an app was started, which ends that wait at once.
+/// `coherence` made Dive's wait for a new window do nothing. Here the window in front looks different once after an app was started, which ends that wait at once.
 #[derive(Default)]
 pub struct Desk(pub Mutex<World>, Mutex<Option<std::thread::ThreadId>>);
 impl Desk {

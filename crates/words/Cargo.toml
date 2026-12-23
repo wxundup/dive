@@ -12,3 +12,6 @@ parking_lot = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Win32_System_Registry"] }
+
+[lints]
+workspace = true

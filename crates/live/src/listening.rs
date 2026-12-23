@@ -1,5 +1,5 @@
-//! tests/listening.py. `endings`: recorded Windows voices through the real speech models, no microphone. `talk`: whole conversations
-//! with the real Core and Haiku on the desktop of coherence.py. Held out: every sentence and name here is invented.
+//! `endings`: recorded Windows voices through the real speech models, no microphone. `talk`: whole conversations
+//! with the real Core and Haiku on the desktop of `coherence`. Held out: every sentence and name here is invented.
 use std::collections::HashMap;
 use std::io::Write;
 use std::os::windows::process::CommandExt;
@@ -125,7 +125,7 @@ fn clips(cases: &[Ending]) -> impl Fn(&str, &str) -> Vec<f32> {
     if std::fs::read_to_string(&done).map(|t| t.replace("\r\n", "\n")).ok().as_deref() != Some(text.as_str()) {
         let _ = std::fs::create_dir_all(&folder);
         let _ = std::fs::write(folder.join("list.txt"), &text);
-        let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/say.ps1");
+        let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("say.ps1");
         let status = std::process::Command::new("powershell").args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(script).arg(folder.join("list.txt")).arg(&folder).creation_flags(0x08000000).status();
         assert!(status.is_ok_and(|s| s.success()), "the voices could not be recorded");
         let _ = std::fs::write(&done, &text);

@@ -45,7 +45,7 @@ fn picture(h: HWND) -> image::RgbaImage {
         PrintWindow(h, dc, 2);
         let _ = GdiFlush();
         let all = std::slice::from_raw_parts(bits.cast::<u8>(), (w * hi * 4) as usize);
-        let out = image::RgbaImage::from_raw(w as u32, hi as u32, all.chunks_exact(4).flat_map(|c| [c[2], c[1], c[0], 255]).collect()).expect("a picture");
+        let out = image::RgbaImage::from_raw(w as u32, hi as u32, all.as_chunks::<4>().0.iter().flat_map(|c| [c[2], c[1], c[0], 255]).collect()).expect("a picture");
         let _ = (DeleteDC(dc), DeleteObject(b.into()));
         out
     }

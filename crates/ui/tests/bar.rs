@@ -180,7 +180,6 @@ fn at_rest_nothing_is_drawn() {
 }
 #[test]
 fn without_movement() {
-    fonts();
     let p = dive_ui::paint::Paint::new(true).unwrap();
     let mut a = dive_ui::app::App::new(p, (760.0, 1100.0), 0.0, 0.0, true);
     a.message(&settings(json!({})));

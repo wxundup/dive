@@ -66,13 +66,10 @@ fn launched_so_that_every_action_is_asked_about() {
     assert_eq!((&hooks["matcher"], &hooks["onFailure"]), (&Value::Null, &json!("block")), "every step goes through the hook");
 }
 
-/// The options are the same, one by one, as those of the Python version.
+/// Exactly these options, in this order: each of them keeps a job from doing more than it may.
 #[test]
-fn same_arguments_as_python() {
-    let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../background.py")).unwrap();
-    let start = source.find("\"--model\"").unwrap();
-    let part = &source[start..start + source[start..].find("--system-prompt").unwrap() + 20];
-    let theirs: Vec<String> = Re::new("\"(--[a-z-]+)\"").unwrap().captures_iter(part).map(|m| m.unwrap()[1].to_string()).collect();
+fn the_options_of_the_program() {
+    let theirs = ["--model", "--effort", "--input-format", "--output-format", "--include-partial-messages", "--replay-user-messages", "--verbose", "--tools", "--permission-prompt-tool", "--mcp-config", "--strict-mcp-config", "--setting-sources", "--no-session-persistence", "--system-prompt"];
     let c = Case::new();
     c.jobs.set_fast(true);
     let job = c.start("ok", "a");

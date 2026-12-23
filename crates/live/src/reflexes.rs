@@ -1,4 +1,4 @@
-//! tests/reflexes.py: `own [times] [names]` runs hand-written reflexes (no model), `haiku [game]` has the model write one from a screenshot,
+//! `own [times] [names]` runs hand-written reflexes (no model), `haiku [game]` has the model write one from a screenshot,
 //! `agent haiku <game>` is the whole agent. Nothing real is touched.
 use std::sync::Arc;
 
@@ -131,7 +131,7 @@ pub fn run_model(args: &Args) -> bool {
                 if let Some(new) = games::make(name, 3) {
                     *game.lock() = new;
                 }
-                let measured = dive_reflex::things(&game.lock().picture());
+                let measured = dive_reflex::things(game.lock().picture());
                 note = format!("{}\n\nMeasured in the picture now, color [x0,y0,x1,y1]: {measured}", dive_reflex::MANUAL);
                 continue;
             };

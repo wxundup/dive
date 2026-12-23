@@ -1,6 +1,6 @@
-//! tests/waiting.py: the two things Dive does while nobody looks, through the real Core with a real model: a job in the background, and
+//! the two things Dive does while nobody looks, through the real Core with a real model: a job in the background, and
 //! "when this has happened, do that". The job works in a temp folder, the condition is read from a small window of this test that is far off
-//! the screen and never takes the keyboard. The desktop is the pretend one of coherence.py. `waiting [haiku]`
+//! the screen and never takes the keyboard. The desktop is the pretend one of `coherence`. `waiting [haiku]`
 use std::io::{BufRead, BufReader};
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};

@@ -6,7 +6,7 @@ use dive_words::{intent, judge, persona, plain, repair, wake};
 
 fn load(name: &str) -> Vec<Value> {
     let path = format!("{}/tests/golden/{name}", env!("CARGO_MANIFEST_DIR"));
-    serde_json::from_str(&std::fs::read_to_string(path).expect("run tests/golden/words.py first")).expect("json")
+    serde_json::from_str(&std::fs::read_to_string(path).expect("the golden file")).expect("json")
 }
 
 /// Collects what differs, so that one run shows all of it.

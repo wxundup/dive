@@ -1,7 +1,0 @@
-crates/agent/src/lib.rs has every public signature. Names as in Python, with these differences:
-- run() gives Ok(None) where Python gave IGNORED. use() is use_model(), _drop() is drop_talks(), reader(ask=True) is has_reader(). who_for() always takes the prompt (words::judge::PROMPT).
-- agent.memory = Memory: set_memory(move || memory.brief()). agent.small = None: set_small(None).
-- confirm gets (reason, code), code is "" without a script. on_cue gets a dive_glass::cues::Cue.
-- `hands`, `eyes` and `commands` are public fields. For tests: Setup::with(folder, hands, eyes), brains and pc. Pc::default() shows and changes nothing; set the closures a test needs. Pc.has_claude is asked by the agent, so tests decide it there.
-- Added to Pc since the first version: has_key, watch, reader, clock. board is now an Option, and what it returns must be Send. With `..Pc::default()` nothing else changes. Pc.clock is a made-up time for tests: then everything runs on the calling thread, in a fixed order.
-- tests/game/mod.rs is a whole pretend PC (hands, eyes, models, whiteboard, clock) that plays a situation written as JSON.

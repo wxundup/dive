@@ -1,7 +1,7 @@
-//! Windows for the background worker: reads what is in them and works their controls, without the mouse, the keyboard or the focus. Python: quiet_tools.py
+//! Windows for the background worker: reads what is in them and works their controls, without the mouse, the keyboard or the focus.
 //!
 //! A small MCP server on stdin and stdout, one JSON message per line. It only uses what an app itself offers through UI Automation: Invoke, Toggle, Select, Expand
-//! and Value. The user can keep working meanwhile. Who may do what is decided in background.py before a call gets here. What this file promises for that:
+//! and Value. The user can keep working meanwhile. Who may do what is decided in the crate background before a call gets here. What this file promises for that:
 //! a control has to be named exactly as read_window shows it, kind included, so what was allowed is what gets pressed.
 use crate::screen::{cached_int, cached_text, cached_yes, condition, create, name, walk};
 use crate::text::{self, dumps, one_line, quoted, str_, strip, truthy};

@@ -93,7 +93,6 @@ fn on_its_own_desktop() {
     if station.eq_ignore_ascii_case("WinSta0") {
         return eprintln!("not on the desktop of the user");
     }
-    common::fonts();
     let calls = Arc::new(Mutex::new(vec![]));
     let heard = calls.clone();
     let ui = Ui::start_with(Arc::new(move |name: &str, v: Value| heard.lock().unwrap().push((name.to_string(), v))), Options { corner: Some((-6000, 80)), dpi: None });

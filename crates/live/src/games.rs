@@ -1,4 +1,4 @@
-//! The real-time games of tests/reflexes.py: they move on while Dive looks at them, drawn in the colors of the ones people play.
+//! The real-time games of the suite `reflexes`: they move on while Dive looks at them, drawn in the colors of the ones people play.
 use std::collections::{HashSet, VecDeque};
 use std::sync::LazyLock;
 use std::time::Instant;
@@ -635,7 +635,7 @@ impl Rules for Tiles {
         }
     }
     fn tap(&mut self, s: &mut State, x: f64, y: f64, _: f64) {
-        if s.over || !(440.0 <= x && x < 840.0 && 100.0 <= y && y < 800.0) {
+        if s.over || !((440.0..840.0).contains(&x) && (100.0..800.0).contains(&y)) {
             return;
         }
         let column = ((x - 440.0) / 100.0).floor() as i64;

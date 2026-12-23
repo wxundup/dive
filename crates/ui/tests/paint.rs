@@ -75,7 +75,6 @@ fn every_icon_is_a_path() {
 }
 #[test]
 fn text_is_cut_and_measured() {
-    common::fonts();
     let p = Paint::new(true).unwrap();
     let t = Type::new(Face::Strong, 15.0);
     let long = p.text("What does the second email say and does it need a reply", t, 120.0, ONE);

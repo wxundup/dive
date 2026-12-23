@@ -1,4 +1,4 @@
-//! The conversations of tests/coherence.py, word for word, and how each is judged. Everything said here is invented.
+//! The conversations of the suite `coherence`, word for word, and how each is judged. Everything said here is invented.
 use dive_types::re;
 
 use crate::co::World;

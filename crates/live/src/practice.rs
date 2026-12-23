@@ -1,4 +1,4 @@
-//! tests/practice.py: a window to practise on: a list to drag from, one to drop on, a slider, a drawing area. Writes its state to a file.
+//! a window to practise on: a list to drag from, one to drop on, a slider, a drawing area. Writes its state to a file.
 //! `practice <state file> [quiet] [offscreen]`. quiet: it does not take the keyboard. offscreen: for checking it without showing it.
 use std::cell::RefCell;
 use std::path::PathBuf;

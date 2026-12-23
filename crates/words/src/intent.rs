@@ -347,7 +347,7 @@ pub fn loose(rest: &str) -> bool {
 
 /// Seconds of quiet that end a sentence. Longer when it clearly is not finished, as in "No, ... the other one".
 ///
-/// done: how finished the voice sounded, 0 to 1, see turn.py. Words that need another one count more than the voice.
+/// done: how finished the voice sounded, 0 to 1, see turn.rs. Words that need another one count more than the voice.
 pub fn silence_needed(text: &str, done: Option<f64>) -> f64 {
     let rest = strip_wake(text).1;
     if text.is_empty() || rest.is_empty() {

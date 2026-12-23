@@ -1,16 +1,6 @@
 use dive_live::util::Args;
 
 fn main() {
-    // the models and speech models live in the Python version's folder
-    if std::env::var_os("DIVE_HOME").is_none() {
-        let beside = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../dive");
-        if let Ok(home) = beside.canonicalize() {
-            // canonicalize gives a \\?\ path, which other programs do not all understand
-            let home = home.to_string_lossy().trim_start_matches(r"\\?\").to_string();
-            // SAFETY: nothing else runs yet
-            unsafe { std::env::set_var("DIVE_HOME", home) };
-        }
-    }
     // the background jobs start this program again for their window tools, as they start dive.exe
     if std::env::args().nth(1).is_some_and(|a| a == "--controls") {
         dive_desk::controls::serve(&std::env::args().skip(2).collect::<Vec<_>>());

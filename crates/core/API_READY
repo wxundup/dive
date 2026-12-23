@@ -1,5 +1,0 @@
-crates/core compiles against the agent's signatures. `Core::new(Options { .. }) -> Arc<Core>`, all Options have defaults:
-- send, on_cue, folder (config.json, data/), listen (speech models and microphone), hands, eyes, brains, pc (dive_core::Pc), agent_pc (dive_agent::Pc). With `hands` given and no pc, both pc are pretend ones.
-- mind, ears, work, decide, clock stand in for the agent, the ears, the background jobs, the decision model and the time.
-Hearing: on_partial(text, forced), on_early, on_pause -> Option<f64>, on_heard. Typed: submit(text). Interface: call(name, value), snapshot(). Reading and changing: get(|s| ..), set(|s| ..) with State's public fields; no other call to the core inside those closures.
-`core.dive` is the real Agent, `core.quiet` the background work and conditions, `core.memory`, `core.judge`. close() ends all threads.

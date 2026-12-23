@@ -32,9 +32,11 @@ impl Brain for Scripted {
     }
     fn next(&self, check: Check) -> Result<Option<String>> {
         let line = { let mut now = self.now.lock(); if now.is_empty() { return Ok(None) } else { now.remove(0) } };
-        while line == "wait\n" {
-            check()?;
-            std::thread::sleep(Duration::from_millis(5));
+        if line == "wait\n" {
+            loop {
+                check()?;
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
         Ok(Some(line))
     }

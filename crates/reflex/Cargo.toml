@@ -16,3 +16,6 @@ num-bigint = "0.5"
 [dev-dependencies]
 serde_json = { workspace = true }
 bzip2 = "0.6"
+
+[lints]
+workspace = true

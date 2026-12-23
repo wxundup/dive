@@ -116,7 +116,7 @@ pub fn prepare(folder: &Path) -> Result {
                         .with_config_entry("session.optimized_model_external_initializers_min_size_in_bytes", "1024")?
                         .with_config_entry("session.save_external_prepacked_constant_initializers", "1")?;
                 }
-                Ok(o.commit_from_file(folder.join(part))?)
+                o.commit_from_file(folder.join(part))
             };
             build().map_err(fault)?;
         }

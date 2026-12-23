@@ -1,4 +1,4 @@
-//! The made-up apps of tests/everyday.py, which take as long to open as real ones, and a 2048 with its real rules.
+//! The made-up apps of the suite `everyday`, which take as long to open as real ones, and a 2048 with its real rules.
 use std::collections::HashMap;
 use std::sync::Arc;
 

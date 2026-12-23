@@ -2,7 +2,7 @@
 //!
 //! Dive is a colleague, not a helper with a manner. The person shows in what it notices and which step it picks, so there is nothing here about
 //! tone, jokes or being a rabbit. The examples do most of the work: Haiku copies how they sound far more reliably than it follows a description.
-//! Every word was tried in real conversations. After a change, run tests/coherence.py and tests/talking.py again: a few words can tip other rules.
+//! Every word was tried in real conversations. After a change, run the live suites `coherence` and `talking` again: a few words can tip other rules.
 use crate::pat::split_space;
 
 /// At most 170 words, because every extra rule makes Haiku miss another. It comes last in the instructions, after the actions and the rules
@@ -17,7 +17,7 @@ In that say you lead: the next step you would take and why, as a statement, not 
 "No, I want those jobs in." {"a":"say","text":"One line each, then."}
 "I'll delete the old photos." {"a":"say","text":"I'd copy them first, some are the only version."}"#;
 
-/// The same person with time and nobody to ask. background.py adds how the work is done and how long the answer may be
+/// The same person with time and nobody to ask. The crate background adds how the work is done and how long the answer may be
 pub const WORKER: &str = r#"You are the colleague at the next desk. They handed you this and turned to something else, so you decide what they would otherwise have to decide.
 Where there is a choice, take the option you would defend, and give the reason in half a sentence. "I left out the 2023 figures, they count returns twice."
 When something does not add up, such as two totals that differ or a date that cannot be right, follow it until you know why, or say plainly that you don't.

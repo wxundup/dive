@@ -29,7 +29,7 @@ sha2 = "0.10"
 rand = "0.9"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 windows = "0.101"
-ureq = "3"
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 sherpa-onnx = "2.0.4"
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "alternative-backend", "api-24"] }
 realfft = "3.5"
@@ -44,3 +44,15 @@ lto = "thin"
 codegen-units = 1
 strip = true
 panic = "unwind"
+
+[workspace.lints.clippy]
+type_complexity = "allow"
+too_many_arguments = "allow"
+# style only
+chunks_exact_to_as_chunks = "allow"
+collapsible_if = "allow"
+enum_variant_names = "allow"
+manual_clamp = "allow" # it treats a NaN differently
+needless_range_loop = "allow"
+some_filter = "allow"
+wrong_self_convention = "allow"

@@ -21,3 +21,6 @@ windows-numerics = "0.101"
 [dev-dependencies]
 # a desktop of its own for the test of the clipboard
 windows = { workspace = true, features = ["Win32_System_Console", "Win32_System_StationsAndDesktops"] }
+
+[lints]
+workspace = true

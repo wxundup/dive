@@ -82,7 +82,9 @@ pub fn fetch(item: Item, count: (usize, usize), path: &Path, say: Say) -> Result
 fn once((name, download, digest): Item, (file, of): (usize, usize), path: &Path, say: Say) -> std::result::Result<(), Trouble> {
     let address = if download.contains("://") { download.to_string() } else { format!("{FROM}{download}") };
     let wait = Some(Duration::from_secs(60));
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_connect(wait).timeout_recv_response(wait).timeout_per_read(wait).build().into();
+    // the encryption of Windows, with the certificates it trusts
+    let safe = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
+    let agent: ureq::Agent = ureq::Agent::config_builder().tls_config(safe).timeout_connect(wait).timeout_recv_response(wait).timeout_per_read(wait).build().into();
     // as it is: a server that packs it once more would hide its size
     let mut r = agent.get(&address).header("accept-encoding", "identity").call().map_err(dropped)?;
     let size = r.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0u64);

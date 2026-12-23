@@ -18,6 +18,7 @@ dive                  start it, or open the panel of the one that runs
 dive --hidden         start without opening the panel
 dive --do \"COMMAND\"   run one typed command and exit
 dive --get-models     download what is missing of the speech models and the font
+dive --forget-key     remove the stored OpenRouter key
 dive --version";
 
 fn main() {
@@ -34,6 +35,7 @@ fn main() {
         None | Some("--hidden") => run(args.is_empty()),
         Some("--do") if args.len() == 2 => one(&args[1]),
         Some("--get-models") => std::process::exit(dive_ears::get_models::main(&args[1..])),
+        Some("--forget-key") => dive_models::keystore::remove(),
         Some("--version") => println!("Dive {}", env!("CARGO_PKG_VERSION")),
         Some(a) => {
             println!("{HELP}");

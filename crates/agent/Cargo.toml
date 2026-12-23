@@ -21,3 +21,6 @@ windows = { workspace = true, features = ["Win32_Foundation", "Win32_UI_Accessib
 [dev-dependencies]
 base64.workspace = true
 windows = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse"] }
+
+[lints]
+workspace = true

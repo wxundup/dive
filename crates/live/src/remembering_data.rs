@@ -1,4 +1,4 @@
-// Written from tests/remembering.py, not by hand: not a word differs.
+// Written from the suite `remembering`, not by hand: not a word differs.
 fn days(name: &str) -> Vec<Vec<Task>> {
     if name == "Tavi" {
         return vec![

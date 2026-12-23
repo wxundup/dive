@@ -1,29 +1,11 @@
 # yours, never to be shared: settings, command history, saved commands
 config.json
 data/
-# big or rebuilt
-.venv/
-.tools/
-__pycache__/
+# built, or downloaded at the first start. The license of the font General Sans does not allow passing it on
+target*/
 models/
-ui-src/node_modules/
-ui-src/*.gen.*
-# the license of General Sans does not allow passing it on: get_models.py fetches it
-ui/fonts/*.woff2
-# notes, films and pictures from development
+ui/
+!crates/ui/
+dist/
+bench/
 TASKS.md
-spent.json
-bench/*
-!bench/claude_speed.py
-!bench/decide_dev.py
-!bench/decide_speed.py
-!bench/hints.py
-!bench/icon.py
-!bench/photo.py
-!bench/speed.py
-!bench/say-*.wav
-!bench/shots/
-bench/shots/*
-!bench/shots/.gitkeep
-target/
-target-*/

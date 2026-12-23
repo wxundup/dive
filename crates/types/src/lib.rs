@@ -261,7 +261,10 @@ pub trait Brain: Send + Sync {
 /// What the interface shows, as the messages the Python version sent to its page: {"type": "state", ...}, "step", "history", "settings" and so on.
 pub type Send_ = Arc<dyn Fn(Value) + Send + Sync>;
 
-/// The folder Dive lives in, with ui, models, config.json and data. DIVE_HOME names another one, for tests and development.
+/// The folder Dive lives in, with ui/fonts, models, config.json and data: the one of dive.exe, or of the project when cargo built it there.
+/// DIVE_HOME names another one.
 pub fn home() -> std::path::PathBuf {
-    std::env::var_os("DIVE_HOME").map(Into::into).unwrap_or_else(|| std::env::current_exe().ok().and_then(|p| p.parent().map(Into::into)).unwrap_or_default())
+    let me = std::env::current_exe().unwrap_or_default();
+    let project = || me.ancestors().filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("target"))).filter_map(|p| p.parent()).find(|p| p.join("crates").is_dir() && p.join("Cargo.toml").is_file());
+    std::env::var_os("DIVE_HOME").map(Into::into).or_else(|| project().map(Into::into)).or_else(|| me.parent().map(Into::into)).unwrap_or_default()
 }

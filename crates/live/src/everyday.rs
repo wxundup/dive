@@ -1,4 +1,4 @@
-//! tests/everyday.py: everyday requests from first word to finished, on made-up apps that take as long to open as real ones.
+//! everyday requests from first word to finished, on made-up apps that take as long to open as real ones.
 //! `everyday haiku [times] [-v] [-t] [part=1/3] [only=part of a name]`. Every name and text here is invented.
 use std::sync::Arc;
 
@@ -9,7 +9,7 @@ use crate::pretend::{Entry, nap, reprs};
 use crate::session::{FakeEars, Scene, Setting, upper_first};
 use crate::util::{Args, list, median, side_by_side};
 
-/// measured with bench/speed.py ears: when the streamed words, the careful words and the end of a sentence are there
+/// measured on this PC with recorded speech: when the streamed words, the careful words and the end of a sentence are there
 const EARLY: f64 = 0.17;
 const PAUSE: f64 = 0.30;
 

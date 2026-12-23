@@ -71,7 +71,7 @@ fn sum(v: &[f32]) -> f32 {
         return sum(&v[..half]) + sum(&v[half..]);
     }
     let (mut r, whole) = ([0f32; 8], v.len() / 8 * 8);
-    for c in v[..whole].chunks_exact(8) {
+    for c in v[..whole].as_chunks::<8>().0 {
         for (r, x) in r.iter_mut().zip(c) {
             *r += x;
         }

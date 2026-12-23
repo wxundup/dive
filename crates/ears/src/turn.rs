@@ -101,7 +101,7 @@ impl Turn {
         let env = runtime()?;
         let build = || -> ort::Result<Session> {
             // its threads sleep between two questions instead of turning in circles
-            Ok(Session::builder(env)?.with_intra_threads(2)?.with_inter_threads(1)?.with_intra_op_spinning(false)?.with_env_allocators()?.commit_from_file(path)?)
+            Session::builder(env)?.with_intra_threads(2)?.with_inter_threads(1)?.with_intra_op_spinning(false)?.with_env_allocators()?.commit_from_file(path)
         };
         let turn = Self(Mutex::new(build().map_err(fault)?));
         turn.finished(&vec![0.0; RATE])?; // warm up

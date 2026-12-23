@@ -54,7 +54,7 @@ impl Blocks {
             None => self.rest.extend_from_slice(&self.mono),
         }
         let whole = self.rest.len() / BLOCK * BLOCK;
-        for block in self.rest[..whole].chunks_exact(BLOCK) {
+        for block in self.rest[..whole].as_chunks::<BLOCK>().0 {
             give(block.to_vec());
         }
         self.rest.drain(..whole);

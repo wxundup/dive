@@ -142,7 +142,7 @@ fn unescaped(s: &str) -> String {
 /// 127.1, 0x7f000001 and 0177.0.0.1 all are 127.0.0.1 to a browser. None: not a number at all. Some(None): a number, but no address.
 fn numbered(host: &str) -> Option<Option<Ipv4Addr>> {
     let one = |p: &str| match p.strip_prefix("0x") {
-        Some(h) if h.is_empty() => Some(0),
+        Some("") => Some(0),
         Some(h) => u64::from_str_radix(h, 16).ok(),
         None if p.len() > 1 && p.starts_with('0') => u64::from_str_radix(p, 8).ok(),
         None => p.parse().ok(),

@@ -1,4 +1,4 @@
-//! tests/talking.py: does Dive talk like a co-worker? Invented conversations on the desktop of coherence.py. Code checks what code can see,
+//! does Dive talk like a co-worker? Invented conversations on the desktop of `coherence`. Code checks what code can see,
 //! a fresh Haiku judges the rest and is itself tested on hand-written talks first. `talking [haiku] [times] [-v] [only=..] [part=1/2]`, `talking check`, `talking judge`
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -156,7 +156,7 @@ struct Talk {
     turns: Vec<Turn>,
 }
 fn clicked(w: &World, n: &str) -> bool {
-    w.clicked().iter().any(|c| *c == n)
+    w.clicked().contains(&n)
 }
 fn sent(w: &World) -> bool {
     w.log.iter().any(|x| x.what == "key" && x.arg == "enter") || w.clicked().iter().any(|c| c.to_lowercase().contains("send"))

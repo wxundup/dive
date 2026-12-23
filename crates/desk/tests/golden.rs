@@ -84,7 +84,7 @@ fn hands_as_python() {
     let g = golden("hands");
     let mut layout = [0u16; 9];
     unsafe { GetKeyboardLayoutNameW(&mut layout).unwrap() };
-    assert_eq!(String::from_utf16_lossy(&layout[..8]), s(&g["layout"]), "the golden file was made with another keyboard layout: run tests/golden/desk.py again");
+    assert_eq!(String::from_utf16_lossy(&layout[..8]), s(&g["layout"]), "the golden file was made with another keyboard layout");
     for c in list(&g["keys"]) { check(tried(hands::parse_keys(s(&c[0])).map(|k| json!(k))), &c[1], &c[0]) }
     let apps = list(&g["apps"]).iter().map(|a| (s(&a[0]).to_string(), s(&a[1]).to_string())).collect();
     let h = Hands::with(Box::new(Shared(Arc::default())), apps);

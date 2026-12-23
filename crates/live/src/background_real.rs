@@ -1,4 +1,4 @@
-//! tests/background_real.py: four invented jobs with the real Claude Code program, checked with code, while watching that nothing shows or moves.
+//! four invented jobs with the real Claude Code program, checked with code, while watching that nothing shows or moves.
 //! Everything lives in a temp folder of made-up files. Every question a job asks is answered no. `[seconds to wait, 280] [keep] [haiku]`
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};

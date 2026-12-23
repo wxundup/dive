@@ -17,14 +17,14 @@ fn memory(when: &str) {
     println!("  memory {when}: {} MB of its own, {} MB in use now", c.PrivateUsage >> 20, c.WorkingSetSize >> 20);
 }
 fn wav(name: &str) -> Vec<f32> {
-    let b = std::fs::read(format!("bench/say-{name}.wav")).expect("run it from the folder of the project");
+    let b = std::fs::read(format!("tests/sounds/say-{name}.wav")).expect("run it from the folder of the project");
     let at = b.windows(4).position(|w| w == b"data").unwrap() + 8;
-    b[at..].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect()
+    b[at..].as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect()
 }
 /// As a microphone would: each block when its time has come.
 fn play(ears: &Ears, sound: &[f32]) -> Instant {
     let start = Instant::now();
-    for (i, b) in sound.chunks_exact(BLOCK).enumerate() {
+    for (i, b) in sound.as_chunks::<BLOCK>().0.iter().enumerate() {
         ears.play(b.to_vec());
         std::thread::sleep((start + Duration::from_millis(32) * (i as u32 + 1)).saturating_duration_since(Instant::now()));
     }

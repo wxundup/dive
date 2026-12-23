@@ -81,7 +81,7 @@ pub trait Pretend: Send + Sync + 'static {
 }
 
 /// The name of the control at a point, the first that holds it.
-pub fn hit<'a>(items: &'a [Element], x: f64, y: f64) -> Option<(usize, &'a Element)> {
+pub fn hit(items: &[Element], x: f64, y: f64) -> Option<(usize, &Element)> {
     items.iter().enumerate().find(|(_, e)| e.l as f64 <= x && x <= e.r as f64 && e.t as f64 <= y && y <= e.b as f64)
 }
 

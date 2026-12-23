@@ -1,4 +1,4 @@
-//! tests/coherence.py: whole conversations with loose ends, remarks, misheard names, "that" and "again". Real listening rules, a real model, a
+//! whole conversations with loose ends, remarks, misheard names, "that" and "again". Real listening rules, a real model, a
 //! simulated desktop. `coherence haiku [times] [-v] [only=part of a name] [fresh|talk|talk2]`
 use std::collections::HashSet;
 use std::sync::Arc;

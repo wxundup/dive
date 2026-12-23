@@ -1,4 +1,4 @@
-//! tests/remembering.py: ten days of two invented people, summed up day by day with real Haiku, then checked by code.
+//! ten days of two invented people, summed up day by day with real Haiku, then checked by code.
 //! Then five commands each that only make sense with memory, asked with and without brief() in front. -v prints what was kept and every answer.
 use std::sync::Arc;
 

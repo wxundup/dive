@@ -1,4 +1,4 @@
-//! Whole conversations with a real model against pretend desktops, judged by code: tests/*.py ported. Run with
+//! Whole conversations with a real model against pretend desktops, judged by code. Run with
 //! `cargo run --release -p dive-live -- <suite> ...`.
 pub mod co;
 pub mod co_cases;

@@ -9,10 +9,14 @@ description = "Voice control for Windows"
 dive-types = { workspace = true }
 dive-desk = { workspace = true }
 dive-ears = { workspace = true }
+dive-models = { workspace = true }
 dive-ui = { workspace = true }
 dive-glass = { workspace = true }
 dive-core = { workspace = true }
 windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+windows = { workspace = true, features = ["Win32_System_ProcessStatus", "Win32_System_SystemInformation"] }
 
 [build-dependencies]
 winresource = "0.1"
@@ -24,3 +28,6 @@ path = "src/lib.rs"
 [[bin]]
 name = "dive"
 path = "src/main.rs"
+
+[lints]
+workspace = true

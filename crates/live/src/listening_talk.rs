@@ -1,4 +1,4 @@
-//! The `talk` half of tests/listening.py: whole conversations in which something is taken back or changed, on the desktop of coherence.py.
+//! The `talk` half of the suite `listening`: whole conversations in which something is taken back or changed, on the desktop of `coherence`.
 //! "~" a new breath. "+" said while the task runs. "|": the first step has time to run before the rest is said.
 use std::sync::Arc;
 

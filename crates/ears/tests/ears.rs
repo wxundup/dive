@@ -15,7 +15,7 @@ fn golden(name: &str) -> Value {
     serde_json::from_slice(&std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))).unwrap()
 }
 fn wav(name: &str) -> Vec<f32> {
-    let b = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../bench/say-{name}.wav"))).unwrap();
+    let b = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../tests/sounds/say-{name}.wav"))).unwrap();
     let mut at = 12;
     loop {
         let size = u32::from_le_bytes(b[at + 4..at + 8].try_into().unwrap()) as usize;

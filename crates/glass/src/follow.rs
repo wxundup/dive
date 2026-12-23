@@ -304,7 +304,7 @@ impl Run {
         let mut cells = Vec::with_capacity(many * high);
         for row in part.rgb.chunks_exact((part.w * 3).max(1)) {
             // the grays of the Python version, so that its limits hold
-            cells.extend(row.chunks_exact(BAND * 3).map(|c| c.chunks_exact(3).map(|p| ((p[0] as u32 * 19595 + p[1] as u32 * 38470 + p[2] as u32 * 7471 + 0x8000) >> 16) as u16).sum::<u16>()));
+            cells.extend(row.as_chunks::<{ BAND * 3 }>().0.iter().map(|c| c.as_chunks::<3>().0.iter().map(|p| ((p[0] as u32 * 19595 + p[1] as u32 * 38470 + p[2] as u32 * 7471 + 0x8000) >> 16) as u16).sum::<u16>()));
         }
         let (mut free, late) = (vec![true; cells.len()], (g.speed.abs() + 4) as f64);
         self.marks(g, |all| for m in all.iter().filter(|m| m.seen > 0.0 || m.on) {
@@ -429,11 +429,10 @@ impl Run {
     /// Reads the window again when it looks different: marks land exactly on the words, new places get one, and places that are gone lose theirs.
     fn hunt(&mut self, g: &mut Group, new: &Look, area: Pixels, now: f64) {
         let Some((words, _)) = g.hunt.clone() else { return };
-        if g.job.as_ref().is_some_and(|j| j.0.get().is_some()) && let Some((job, then)) = g.job.take() {
-            if let Some(spots) = job.get().cloned().flatten() {
+        if g.job.as_ref().is_some_and(|j| j.0.get().is_some()) && let Some((job, then)) = g.job.take()
+            && let Some(spots) = job.get().cloned().flatten() {
                 self.found(g, &spots, g.sum - then, area);
             }
-        }
         if g.job.is_some() || now - g.looked < if now - g.moved < 0.3 { 0.12 } else { 0.3 } {
             return;
         }

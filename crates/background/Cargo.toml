@@ -25,3 +25,6 @@ name = "fake-claude"
 path = "tests/fake/claude.rs"
 test = false
 doc = false
+
+[lints]
+workspace = true

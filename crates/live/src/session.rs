@@ -221,7 +221,7 @@ impl Scene {
         nap(0.03); // the core says it rests just before it writes the history down
         asked
     }
-    /// The words as coherence.py and talking.py give them: streamed all at once, a pause, then the sentence. Returns when the pause was.
+    /// The words as `coherence` and `talking` give them: streamed all at once, a pause, then the sentence. Returns when the pause was.
     pub fn say(&self, ears: &FakeEars, text: &str, second: &str) -> f64 {
         let text = upper_first(text);
         *ears.other.lock() = if second.is_empty() { text.clone() } else { second.into() };

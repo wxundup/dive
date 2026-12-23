@@ -204,7 +204,7 @@ fn point(v: &Value) -> Option<(f64, f64)> {
     Some((v[0].as_f64()?, v[1].as_f64()?))
 }
 
-/// A flowchart laid out by sketch.py: boxes and arrows in a space `view.w` by `view.h`, shown at most `width` by `height`.
+/// A flowchart laid out by sketch.rs: boxes and arrows in a space `view.w` by `view.h`, shown at most `width` by `height`.
 /// `tip` is the id of the arrowhead, different for each chart in one document.
 pub fn flow(view: &Value, width: f64, height: f64, tip: &str) -> String {
     let (Some(w), Some(h)) = (view["w"].as_f64(), view["h"].as_f64()) else { return String::new() };

@@ -1,4 +1,4 @@
-//! tests/sim.py: recorded speech through the real speech models and a real Haiku against a simulated window. No microphone is ever opened and the
+//! recorded speech through the real speech models and a real Haiku against a simulated window. No microphone is ever opened and the
 //! desktop is never touched. `sim [haiku] [a] [b] [c] [g|g1|g2|g3] [f]`, a and b without any.
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
@@ -201,10 +201,10 @@ impl Sim {
     }
     /// Plays a recording in real time. Returns when its last word ended.
     fn say(&self, name: &str, tail: f64) -> f64 {
-        let path = dive_types::home().join("bench").join(format!("say-{name}.wav"));
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/sounds").join(format!("say-{name}.wav"));
         let bytes = std::fs::read(&path).unwrap_or_default();
         let data = bytes.windows(4).position(|w| w == b"data").map_or(&[][..], |i| &bytes[(i + 8).min(bytes.len())..]);
-        let mut a: Vec<f32> = data.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
+        let mut a: Vec<f32> = data.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
         if a.is_empty() {
             println!("there is no sound in {}", path.display());
         }
@@ -212,7 +212,7 @@ impl Sim {
         a.truncate(loud.min(a.len()));
         let end = now() + a.len() as f64 / 16000.0;
         a.resize(a.len() + (16000.0 * tail) as usize, 0.0);
-        for block in a.chunks_exact(512) {
+        for block in a.as_chunks::<512>().0 {
             self.ears.play(block.to_vec());
             nap(512.0 / 16000.0);
         }

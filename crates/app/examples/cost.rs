@@ -1,20 +1,46 @@
-//! What Dive costs. tests/cost.py starts it and measures the process; this side says when it is ready and plays a sound file instead of the microphone.
-//! cost --cost FOLDER SOUND.wav
+//! What the whole of Dive costs: start-up, processor and memory, in a throwaway folder. Takes a minute. It shows the real bar at the top of the
+//! screen, opens no microphone and calls no model: a recording is played into it instead.
+//! cargo run --release -p dive --example cost
 use std::time::{Duration, Instant};
-use dive_types::json;
 
-/// The settings in FOLDER say "mode": "key", so the microphone stays closed.
+use dive_types::json;
+use windows::Win32::Foundation::FILETIME;
+use windows::Win32::System::ProcessStatus::*;
+use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
+use windows::Win32::System::Threading::*;
+
+fn secs(t: FILETIME) -> f64 { ((t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64) as f64 / 1e7 }
+/// Seconds since this program was started, and seconds of one core it has used.
+fn so_far() -> (f64, f64) {
+    let (mut start, mut end, mut kernel, mut user) = Default::default();
+    unsafe {
+        GetProcessTimes(GetCurrentProcess(), &mut start, &mut end, &mut kernel, &mut user).expect("the times of this program");
+        (secs(GetSystemTimePreciseAsFileTime()) - secs(start), secs(kernel) + secs(user))
+    }
+}
+/// Megabytes that are only this program's own.
+fn memory() -> usize {
+    let mut m = PROCESS_MEMORY_COUNTERS_EX2 { cb: size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32, ..Default::default() };
+    unsafe { GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut m).cast(), m.cb) }.expect("the memory of this program");
+    m.PrivateWorkingSetSize as usize >> 20
+}
+
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    let (folder, sound) = (&args[2], std::fs::read(&args[3]).expect("the sound file"));
+    let sound = include_bytes!("../../../tests/sounds/say-story.wav");
     let at = sound.windows(4).position(|w| w == b"data").expect("a wav file") + 8;
     let talk: Vec<f32> = sound[at..].as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b) as f32 / 32768.0).collect();
     let mut n = 1u32;
     let noise: Vec<f32> = (0..64000).map(|_| { n ^= n << 13; n ^= n >> 17; n ^= n << 5; (n as f32 / u32::MAX as f32 - 0.5) * 0.0028 }).collect();
+
+    let folder = std::env::temp_dir().join(format!("dive_cost_{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder to work in");
+    // with push to talk the microphone stays closed
+    std::fs::write(folder.join("config.json"), r#"{"model": "haiku", "decider": "off", "mode": "key"}"#).expect("the settings");
+
     dive_desk::dpi_aware();
-    let app = dive_app::App::start(folder.into(), Default::default(), true, |_| std::process::exit(1));
+    let app = dive_app::App::start(folder.clone(), Default::default(), true, |_| std::process::exit(1));
     while app.seen().first.is_none() { std::thread::sleep(Duration::from_millis(2)) }
-    println!("window");
+    println!("window     after {:.2} s", so_far().0);
     let ears = loop {
         if let Some(e) = app.core().and_then(|c| c.ears()) { break e }
         std::thread::sleep(Duration::from_millis(10));
@@ -28,17 +54,23 @@ fn main() {
         }
     };
     play(&noise, 0.2);
-    println!("ears");
+    println!("listening  after {:.2} s", so_far().0);
     std::thread::sleep(Duration::from_secs(3));
-    for (name, secs) in [("quiet", 12.0), ("speech", 12.0), ("working", 8.0)] {
-        println!("phase {name}");
-        if name != "working" { play(if name == "quiet" { &noise } else { &talk }, secs); continue }
-        for i in 0..16 {
-            app.send(json!({"type": "state", "phase": "working", "text": format!("Step {i}"), "hint": "", "running": true, "kind": "click"}));
-            app.send(json!({"type": "step", "step": {"text": format!("Step {i}"), "kind": "click", "t": 1.0}}));
-            std::thread::sleep(Duration::from_millis(500));
+    for (name, secs) in [("quiet", 12.0), ("talk", 12.0), ("at work", 8.0)] {
+        let before = so_far();
+        if name == "at work" {
+            for i in 0..16 {
+                app.send(json!({"type": "state", "phase": "working", "text": format!("Step {i}"), "hint": "", "running": true, "kind": "click"}));
+                app.send(json!({"type": "step", "step": {"text": format!("Step {i}"), "kind": "click", "t": 1.0}}));
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        } else {
+            play(if name == "quiet" { &noise } else { &talk }, secs);
         }
+        let after = so_far();
+        println!("{name:10} {:.1} % of one core", 100.0 * (after.1 - before.1) / (after.0 - before.0));
     }
-    println!("end");
-    std::thread::sleep(Duration::from_secs(5));
+    println!("memory     {} MB", memory());
+    let _ = std::fs::remove_dir_all(folder);
+    std::process::exit(0);
 }

@@ -185,7 +185,7 @@ impl Desk for RealDesk {
     }
 }
 
-/// What the board needs of sketch.py: how big drawings are, and how they become Excalidraw's own elements.
+/// What the board needs of the crate glass: how big drawings are, and how they become Excalidraw's own elements.
 pub trait Sketch {
     type Item: Clone;
     fn bounds(&self, items: &[Self::Item]) -> Box4;

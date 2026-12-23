@@ -112,7 +112,7 @@ fn a_script_that_asks_opens_nothing() {
     let mut places = w.places("save sum.txt in my notes folder");
     let script = format!("'8' | Out-File '{0}\\sum.txt'; Remove-Item '{0}\\old.txt'", w.notes);
     assert_eq!(w.how("PowerShell", json!({"command": script}), &mut places), "ask");
-    assert_eq!(places.all, [w.own.clone()]);
+    assert_eq!(places.all, std::slice::from_ref(&w.own));
 }
 
 #[test]

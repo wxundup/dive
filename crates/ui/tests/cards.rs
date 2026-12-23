@@ -368,7 +368,7 @@ fn a_screen_reader_gets_all_of_it() {
     // every node is named once
     let tree = reader::tree(&mut s.app, 1.0);
     let mut ids: Vec<u64> = tree.nodes.iter().map(|n| n.0.0).collect();
-    (ids.sort(), ids.dedup());
+    ids.sort(); ids.dedup();
     assert_eq!(ids.len(), tree.nodes.len());
 }
 #[test]

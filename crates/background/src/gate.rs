@@ -2,7 +2,7 @@
 //! Three answers are possible: go on, no with a reason the model can work with, or ask the user. Whatever cannot be proven harmless is asked.
 //!
 //! Every rule of the Python version is here as it was there. Where that version let something through that it should not have, a second look follows that can only make
-//! the answer stricter, never looser. The cases are in tests/golden/background.py, marked "closed".
+//! the answer stricter, never looser. The cases are in tests/golden of this crate, marked "closed".
 use dive_types::{Value, json, py};
 
 use crate::place::{HOME, Place, Places, expanduser, inside, isabs, isdir, place, shown, there};

@@ -68,7 +68,7 @@ impl Color {
     /// 0 black to 255 white, halfway between the strongest and the weakest of the three.
     pub fn lightness(self) -> u8 {
         let (a, b) = (self.0.max(self.1).max(self.2) as u32, self.0.min(self.1).min(self.2) as u32);
-        ((a + b + 1) / 2) as u8
+        (a + b).div_ceil(2) as u8
     }
 }
 
@@ -384,7 +384,7 @@ impl Plate {
             let bitmap = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0)?;
             let dc = CreateCompatibleDC(None);
             let me = Self { old: SelectObject(dc, bitmap.into()), dc, bitmap, bits: bits.cast(), w: of.w, h: of.h, to };
-            for (to, from) in me.bytes().chunks_exact_mut(4).zip(of.rgb.chunks_exact(3)) {
+            for (to, from) in me.bytes().as_chunks_mut::<4>().0.iter_mut().zip(of.rgb.chunks_exact(3)) {
                 (to[0], to[1], to[2], to[3]) = (from[2], from[1], from[0], 255);
             }
             me.to.BindDC(me.dc, &RECT { left: 0, top: 0, right: of.w as i32, bottom: of.h as i32 })?;
@@ -406,7 +406,7 @@ impl Plate {
         }
     }
     pub fn picture(&self) -> Picture {
-        Picture { w: self.w, h: self.h, rgb: self.bytes().chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect() }
+        Picture { w: self.w, h: self.h, rgb: self.bytes().as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect() }
     }
 }
 impl Drop for Plate {
@@ -658,6 +658,12 @@ impl Bell {
     pub fn end(&self) {
         self.0.over.store(true, Ordering::Relaxed);
         self.ring();
+    }
+}
+
+impl Default for Bell {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

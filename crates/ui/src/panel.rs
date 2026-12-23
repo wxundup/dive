@@ -15,7 +15,7 @@ use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
 use windows::core::{PCWSTR, w};
 
-// Seconds until the answer starts, and what 1,000 replies cost on OpenRouter. Claude: bench/claude_speed.py, the rest: tests/coherence.py and tests/brains.py, December 2026.
+// Seconds until the answer starts, and what 1,000 replies cost on OpenRouter. Measured in December 2026, see docs/models.md.
 type Offer = [&'static str; 5];
 const PLAN: &str = "Your plan";
 const CLAUDE: [Offer; 4] = [["haiku", "Claude Haiku 5.5", "", "0.6 s", PLAN], ["sonnet", "Claude Sonnet 5.6", "", "0.6 s", PLAN], ["opus", "Claude Opus 5.6", "", "0.6 s", PLAN], ["auto", "Claude, picked per task", "", "", PLAN]];

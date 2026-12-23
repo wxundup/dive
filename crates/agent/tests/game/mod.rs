@@ -401,8 +401,8 @@ pub fn brains(g: &Arc<Game>) -> dive_agent::Brains {
 /// Plays one situation and returns everything that happened.
 pub fn play(case: &Value, folder: &std::path::Path) -> Vec<Value> {
     let g = played(case, folder);
-    let trace = std::mem::take(&mut *g.trace.lock());
-    trace
+    
+    std::mem::take(&mut *g.trace.lock())
 }
 pub fn played(case: &Value, folder: &std::path::Path) -> Arc<Game> {
     dive_words::wake::r#use(&[json!({"say": "Hey Dive", "heard": []})]).expect("a name");

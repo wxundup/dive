@@ -2,20 +2,8 @@
 #![allow(dead_code)]
 use dive_types::{Value, json};
 use dive_ui::stage::Stage;
-use std::sync::Once;
 
 pub const START: f64 = 1.7e9;
-/// The fonts lie next to Dive. Where they do not, Segoe is used and the sizes of the page cannot be checked.
-pub fn fonts() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        let there = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../dive");
-        if std::env::var_os("DIVE_HOME").is_none() && there.join("ui/fonts").is_dir() {
-            // on Windows this is safe with other threads around
-            unsafe { std::env::set_var("DIVE_HOME", there) }
-        }
-    });
-}
 pub fn tasks() -> Value {
     json!([
         {"at": START - 300.0, "command": "Write a shopping list in Notepad", "steps": [{"text": "Open Notepad", "kind": "open", "t": 0.7}], "result": "Done", "status": "done", "secs": 3.1},
@@ -39,7 +27,6 @@ pub fn settings(more: Value) -> Value {
     m
 }
 pub fn stage_high(high: f32) -> Stage {
-    fonts();
     let mut s = Stage::new(true, (760.0, high), START * 1000.0);
     s.send(settings(json!({})));
     s.send(json!({"type": "listening", "on": true, "problem": null}));

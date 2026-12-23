@@ -9,6 +9,7 @@ use parking_lot::Mutex;
 use windows::core::Result;
 
 use crate::glass::{Glass, Mark, Show, World, ease as out};
+use crate::numbers::{Labels, Tag};
 use crate::sketch::{Area, Spot};
 use crate::surface::{self, Act, Bell, Canvas, Color, Layer, Next, Paint, Sheet};
 
@@ -27,7 +28,8 @@ pub fn accent() -> Color {
     Color(r, g, b, 255)
 }
 
-/// What to show. k: click, type, scroll, drag, ask or clear, and mark or unmark for drawings that stay (glass).
+/// What to show. k: click, type, scroll, drag, ask or clear, and mark or unmark for drawings that stay (glass). "numbers" shows labels, "grid" the grid
+/// over an area, with a ring at `came` where a drag begins, and "hide" takes both away.
 #[derive(Clone, Debug, Default)]
 pub struct Cue {
     pub k: String,
@@ -46,6 +48,7 @@ pub struct Cue {
     pub words: Option<String>,
     /// unmark: only the drawings go, an answer that stayed open does not
     pub ink: bool,
+    pub tags: Vec<Tag>,
 }
 
 // --- how they look: k is how far along they are, s the pixels for each point of size ---
@@ -122,16 +125,16 @@ pub fn draw_trail(p: &Paint, start: Spot, way: &[Spot], fade: f64, s: f64) -> Re
 }
 
 // --- on the screen ---------------------------------------------------------------
-fn whole(a: Area) -> Pixels {
+pub(crate) fn whole(a: Area) -> Pixels {
     (a.0 as i32, a.1 as i32, a.2 as i32, a.3 as i32)
 }
 /// A window as large as one mark, with its picture in one or more pieces.
-struct Spread {
+pub(crate) struct Spread {
     _sheet: Sheet,
     layers: Vec<Layer>,
 }
 impl Spread {
-    fn new(on: &mut Canvas, area: Pixels, parts: &[Pixels]) -> Result<Self> {
+    pub(crate) fn new(on: &mut Canvas, area: Pixels, parts: &[Pixels]) -> Result<Self> {
         let dev = on.device()?;
         let sheet = Sheet::new(&dev, area)?;
         let mut layers = vec![];
@@ -142,12 +145,12 @@ impl Spread {
         }
         Ok(Self { _sheet: sheet, layers })
     }
-    fn draw(&self, paint: impl Fn(&Paint) -> Result<()>) -> Result<()> {
+    pub(crate) fn draw(&self, paint: impl Fn(&Paint) -> Result<()>) -> Result<()> {
         self.layers.iter().try_for_each(|l| l.draw(&paint))
     }
 }
 /// Says which parts of the screen Dive itself must not mistake for a change.
-fn own(world: &World, name: &str, masks: &[Area]) {
+pub(crate) fn own(world: &World, name: &str, masks: &[Area]) {
     for i in 0..4 {
         (world.own)(&format!("{name}{i}"), masks.get(i).map(|m| whole(*m)));
     }
@@ -296,20 +299,26 @@ impl Act for Marks {
 pub struct Cues {
     pub glass: Glass,
     inbox: Arc<Mutex<Vec<Cue>>>,
+    labels: Arc<Mutex<Option<Cue>>>,
     bell: Bell,
 }
 impl Cues {
     pub fn new(world: World) -> Self {
         let (world, bell, inbox) = (Arc::new(world), Bell::new(), Arc::new(Mutex::new(vec![])));
         let (glass, act) = Glass::parts(world.clone(), bell.clone(), true);
-        let mine = inbox.clone();
-        surface::stage(bell.clone(), vec![act, Box::new(move || Box::new(Marks { world, inbox: mine, outline: None, splash: None, trail: None }))]);
-        Self { glass, inbox, bell }
+        let (mine, labels) = (inbox.clone(), Arc::new(Mutex::new(None)));
+        let (there, given) = (world.clone(), labels.clone());
+        surface::stage(bell.clone(), vec![act, Box::new(move || Box::new(Marks { world, inbox: mine, outline: None, splash: None, trail: None })), Box::new(move || Box::new(Labels { world: there, inbox: given, now: None, on: vec![], drawn: true }))]);
+        Self { glass, inbox, labels, bell }
     }
     pub fn show(&self, m: Cue) {
         match m.k.as_str() {
             "mark" => self.glass.show(Show { marks: m.marks, hwnd: m.hwnd, words: m.words }),
             "unmark" => self.glass.wipe(),
+            "numbers" | "grid" | "hide" => {
+                *self.labels.lock() = Some(m);
+                self.bell.ring();
+            }
             _ => {
                 self.inbox.lock().push(m);
                 self.bell.ring();

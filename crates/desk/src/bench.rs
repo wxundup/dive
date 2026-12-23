@@ -2,6 +2,7 @@
 //!
 //! What a control does is decided in the crate background, by the name it is given here. So a named one is only ever worked by its name, never by its place.
 use crate::apart;
+use crate::canvas::Clipboard;
 use crate::controls::{self, Controls, No};
 use crate::hands::Hands;
 use crate::mcp::{self, Said, Tool};
@@ -53,6 +54,8 @@ pub struct Bench {
     told: HashMap<isize, Vec<String>>,
     /// where a program may keep what it needs for itself
     scratch: String,
+    /// what was copied here last. The clipboard of Windows is the user's
+    copied: Vec<(u32, Vec<u8>)>,
 }
 type Res<T = String> = std::result::Result<T, String>;
 fn why(e: No) -> String {
@@ -62,10 +65,16 @@ fn plain(e: dive_types::Fault) -> String {
     e.to_string()
 }
 
+/// Whether a step copies or pastes.
+fn clips(s: &Value) -> bool {
+    let is = |k: &str, how: &dive_types::Re| s[k].as_str().is_some_and(|t| how.is_match(t).unwrap_or(false));
+    is("keys", re!(r"(?i)(?:^|\s)(?:ctrl|control)\+(?:shift\+|alt\+)*(?:[cxv]|insert)(?:\s|$)|(?:^|\s)shift\+(?:insert|delete)(?:\s|$)")) || is("on", re!(r"(?i)\b(?:copy|cut|paste|copied)\b"))
+}
+
 impl Bench {
     pub fn new() -> windows::core::Result<Self> {
         let apps = crate::hands::installed().unwrap_or_default();
-        Ok(Self { ui: Controls::new()?, hands: Hands::with(Box::new(apart::Posted::default()), apps), programs: crate::hands::programs().unwrap_or_default(), looked: None, told: HashMap::new(), scratch: std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default() })
+        Ok(Self { ui: Controls::new()?, hands: Hands::with(Box::new(apart::Posted::default()), apps), programs: crate::hands::programs().unwrap_or_default(), looked: None, told: HashMap::new(), scratch: std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(), copied: vec![] })
     }
 
     // --- programs ---------------------------------------------------------------------
@@ -282,6 +291,21 @@ impl Bench {
             other => Err(format!("There is no step called “{other}”. There are: click, double, right, hover, type, keys, choose, scroll, drag, wait")),
         }
     }
+    /// Lends the clipboard for one step. There is only one on the PC, and programs know no other. The user has theirs back a moment later.
+    fn with_clipboard(&mut self, step: impl FnOnce(&mut Self) -> Res) -> Res {
+        use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
+        let theirs = Clipboard::lend().map_err(plain)?;
+        if !self.copied.is_empty() { theirs.fill(&self.copied, true).map_err(plain)? }
+        let (before, begun) = (unsafe { GetClipboardSequenceNumber() }, Instant::now());
+        let done = step(self);
+        while unsafe { GetClipboardSequenceNumber() } == before && begun.elapsed() < Duration::from_millis(400) { std::thread::sleep(Duration::from_millis(10)) }
+        if unsafe { GetClipboardSequenceNumber() } != before {
+            std::thread::sleep(Duration::from_millis(60)); // it writes one format after the other
+            if let Ok(new) = Clipboard::lend() { self.copied = new.into_kept() }
+        }
+        drop(theirs);
+        done
+    }
     /// Enter and space on a button press it, and Enter in a dialog presses its main button. That is done by name, so that it can be judged.
     fn keys(&self, hwnd: isize, combo: &str, times: u32) -> Res<()> {
         let low = combo.to_lowercase();
@@ -305,7 +329,8 @@ impl Bench {
             let new = windows().into_iter().find(|n| !before.contains(&n.0));
             if let Some(n) = new { trouble = Some(format!("Step {} and all after it did not happen: another window came up", i + 1)); self.settle(n.0, 1.5); break }
             if !unsafe { IsWindow(Some(h(w.0))) }.as_bool() { trouble = Some(format!("Step {} and all after it did not happen: the window is closed", i + 1)); break }
-            match self.step(&w, s) {
+            let did = if clips(s) { self.with_clipboard(|me| me.step(&w, s)) } else { self.step(&w, s) };
+            match did {
                 Ok(what) => done.push(what),
                 Err(e) => { trouble = Some(format!("Step {} did not work: {e}. Nothing after it happened", i + 1)); break }
             }

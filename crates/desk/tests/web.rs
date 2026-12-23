@@ -84,3 +84,23 @@ fn what_a_button_became_is_judged_anew_and_a_new_page_ends_the_steps() {
     has(&o.pages.tab(1, false).unwrap(), "# Second page");
     assert_eq!(std::fs::read_to_string(o.folder.join("got/x.txt")).unwrap(), "hello");
 }
+
+/// What a job copies stays with the job: the clipboard of the user is not even counted up.
+#[test]
+fn a_clipboard_of_its_own() {
+    let Some((o, page)) = open("clip", "clip.html") else { return };
+    unsafe extern "system" { fn GetClipboardSequenceNumber() -> u32; }
+    let before = unsafe { GetClipboardSequenceNumber() };
+    has(&page, "blue pot 77");
+    has(&o.act(json!([{"do":"click","on":"From"},{"do":"keys","keys":"ctrl+a ctrl+c"},{"do":"click","on":"To"},{"do":"keys","keys":"ctrl+v ctrl+v"}])), "\"To\" = \"blue pot 77blue pot 77\"");
+    assert_eq!(unsafe { GetClipboardSequenceNumber() }, before, "the clipboard of the user was touched (or they copied something just now)");
+    has(&o.act(json!([{"do":"click","on":"To"},{"do":"keys","keys":"ctrl+a ctrl+x"},{"do":"click","on":"Inside"},{"do":"keys","keys":"ctrl+v"}])), "\"Inside\" = \"blue pot 77blue pot 77\"");
+    has(&o.act(json!([{"do":"click","on":"Copy code"},{"do":"click","on":"To"},{"do":"keys","keys":"ctrl+v"}])), "\"To\" = \"code 4711\"");
+    has(&o.act(json!([{"do":"click","on":"Copy the old way"},{"do":"click","on":"To"},{"do":"keys","keys":"ctrl+a ctrl+v"}])), "\"To\" = \"blue pot 77\"");
+    has(&o.act(json!([{"do":"click","on":"Sheet"},{"do":"keys","keys":"ctrl+c ctrl+v"}])), "got 1|2 2");
+    has(&o.act(json!([{"do":"click","on":"Grid"},{"do":"keys","keys":"ctrl+c"},{"do":"click","on":"To"},{"do":"keys","keys":"ctrl+a ctrl+v"}])), "\"To\" = \"own cell\"");
+    // on another page it is still there
+    o.pages.go(&url("orders.html"), true).unwrap();
+    has(&o.act(json!([{"do":"click","on":"Name"},{"do":"keys","keys":"ctrl+a ctrl+v"}])), "own cell");
+    assert_eq!(unsafe { GetClipboardSequenceNumber() }, before, "the clipboard of the user was touched (or they copied something just now)");
+}

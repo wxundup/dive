@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>Copying</title>
+<label>From <input id="a" value="blue pot 77"></label>
+<label>To <input id="b"></label>
+<div id="rich" contenteditable aria-label="Letter" role="textbox">Dear <b>Ann</b></div>
+<button onclick="navigator.clipboard.writeText('code 4711').then(()=>say.textContent='copied')">Copy code</button>
+<button onclick="a.select();say.textContent=document.execCommand('copy')?'old way':'no'">Copy the old way</button>
+<div id="grid" tabindex="0" role="button" aria-label="Grid" onkeydown="if(event.ctrlKey&&event.key==='c'){event.preventDefault();navigator.clipboard.writeText('own cell')}">grid</div>
+<div id="t" tabindex="0" role="button" aria-label="Sheet">sheet</div><p id="cell">-</p>
+<iframe srcdoc="<label>Inside <input id=i></label>" title="Frame"></iframe>
+<p id="say">nothing</p>
+<script>
+t.addEventListener('copy',e=>{e.preventDefault();e.clipboardData.setData('text/plain','1\t2');e.clipboardData.setData('text/html','<table><tr><td>1<td>2</table>')});
+t.addEventListener('paste',e=>{e.preventDefault();cell.textContent='got '+e.clipboardData.getData('text/plain').replace('\t','|')+' '+e.clipboardData.types.length});
+</script>

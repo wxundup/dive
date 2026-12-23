@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const EYES: &str = include_str!("page.js");
+const CLIP: &str = include_str!("clip.js");
 /// Letters of a page in one answer. The rest is there to ask for.
 pub const MOST: usize = 9000;
 /// The numbers of a frame from elsewhere begin at its place in the list times this.
@@ -76,6 +77,15 @@ pub struct Pages {
     browser: Arc<Browser>,
     tabs: Mutex<Vec<Tab>>,
     folder: PathBuf,
+    /// what was copied last: words, and the same as a piece of a page
+    copied: Mutex<Copied>,
+}
+/// Text and HTML, and when it was copied.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Copied {
+    pub text: String,
+    pub html: String,
+    pub at: f64,
 }
 pub struct Shot {
     pub jpeg: String,
@@ -99,10 +109,54 @@ fn js(v: &str) -> String {
     Value::String(v.into()).to_string()
 }
 
+/// Runs a line in the page itself, beside its own scripts.
+fn evaluate(b: &Browser, session: &str, code: &str) -> Result<Value> {
+    let got = b.ask_for(session, "Runtime.evaluate", json!({"expression": code, "returnByValue": true}), 3.0)?;
+    if let Some(e) = got.get("exceptionDetails") { return failed(format!("The page could not do that: {}", py::head(&text(&e["exception"]["description"]), 200))) }
+    Ok(got["result"]["value"].clone())
+}
+/// Keeps what this page copies away from the clipboard of the user.
+pub fn private(b: &Browser, session: &str) {
+    let _ = b.ask_for(session, "Page.addScriptToEvaluateOnNewDocument", json!({"source": CLIP, "runImmediately": true}), 3.0);
+}
+const COPIED: &str = "__clip.at ? {text: __clip.text, html: __clip.html, at: __clip.at} : null";
+fn newer(got: &Value, copied: &mut Copied) {
+    let at = got["at"].as_f64().unwrap_or(0.0);
+    if at > copied.at { *copied = Copied { text: text(&got["text"]), html: text(&got["html"]), at } }
+}
+/// Before ctrl+c, ctrl+x or ctrl+v: keeps the browser from doing them itself. Without that the key is not sent at all.
+pub fn hush(b: &Browser, sessions: &[&str]) -> Result {
+    for s in sessions {
+        let _ = evaluate(b, s, CLIP);
+        if evaluate(b, s, "__clip.listen()").is_ok_and(|v| v == true) { return Ok(()) }
+    }
+    failed("Copying and pasting does not work here. Read the text and type it instead")
+}
+/// What ctrl+c, ctrl+x and ctrl+v do, after the page has heard of the key. sessions: the page, then its frames from elsewhere. The clipboard of Windows has no part in it.
+pub fn clipboard(b: &Browser, sessions: &[&str], what: &str, copied: &mut Copied) -> Result {
+    for s in sessions {
+        newer(&evaluate(b, s, COPIED).unwrap_or_default(), copied);
+        if evaluate(b, s, "__clip.taken")? == true {
+            newer(&evaluate(b, s, COPIED).unwrap_or_default(), copied);
+            return Ok(());
+        }
+        if what != "paste" {
+            if evaluate(b, s, &format!("__clip.take('{what}')"))? == "elsewhere" { continue }
+            newer(&evaluate(b, s, COPIED).unwrap_or_default(), copied);
+            return Ok(());
+        }
+        let done = evaluate(b, s, &format!("Object.assign(__clip, {{text: {}, html: {}, at: {}}}).give()", js(&copied.text), js(&copied.html), copied.at))?;
+        if done == "elsewhere" { continue }
+        if done != true && !copied.text.is_empty() { b.ask_for(s, "Input.insertText", json!({"text": copied.text}), 8.0)?; }
+        return Ok(());
+    }
+    Ok(())
+}
+
 impl Pages {
     /// folder: where downloads go.
     pub fn new(browser: Arc<Browser>, folder: PathBuf) -> Self {
-        Self { browser, tabs: Mutex::default(), folder }
+        Self { browser, tabs: Mutex::default(), folder, copied: Mutex::default() }
     }
     pub fn any(&self) -> bool {
         !self.tabs.lock().is_empty()
@@ -113,6 +167,7 @@ impl Pages {
         let b = &self.browser;
         let session = text(&b.ask("", "Target.attachToTarget", json!({"targetId": target, "flatten": true}))?["sessionId"]);
         for m in ["Page.enable", "Network.enable", "DOM.enable"] { b.ask(&session, m, json!({}))?; }
+        private(b, &session);
         b.ask(&session, "Target.setAutoAttach", json!({"autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true}))?;
         let _ = b.ask(&session, "Emulation.setFocusEmulationEnabled", json!({"enabled": true})); // every page believes it is the one in front
         Ok(Tab { target, session, ..Tab::default() })
@@ -161,6 +216,7 @@ impl Pages {
                 "Target.attachedToTarget" if p["targetInfo"]["type"] == "iframe" => {
                     let s = text(&p["sessionId"]);
                     let _ = self.browser.ask_for(&s, "Page.enable", json!({}), 3.0);
+                    private(&self.browser, &s);
                     t.apart.push((text(&p["targetInfo"]["targetId"]), s));
                 }
                 "Target.detachedFromTarget" => t.apart.retain(|a| p["sessionId"] != a.1.as_str()),
@@ -492,13 +548,17 @@ impl Pages {
         let key = named.clone().unwrap_or_else(|| if letter { sign.clone() } else { main.to_uppercase() });
         let code = if letter && main.chars().all(|c| c.is_ascii_alphabetic()) { format!("Key{}", main.to_uppercase()) } else if letter && main.chars().all(|c| c.is_ascii_digit()) { format!("Digit{main}") } else if low == "space" { "Space".into() } else { key.clone() };
         let writes = if held & 7 != 0 { "" } else if key == "Enter" { "\r" } else if letter { &sign } else { "" };
+        let clip = match (held & 6 != 0, low.as_str()) { (true, "c") => "copy", (true, "x") => "cut", (true, "v") => "paste", _ => "" };
+        let places: Vec<&str> = std::iter::once(t.session.as_str()).chain(t.apart.iter().map(|a| a.1.as_str())).collect();
+        if !clip.is_empty() { hush(&self.browser, &places)? }
         // what the browser itself does on such keys has to be named, because no real key was pressed
-        let does = match (held & 2 != 0, low.as_str()) { (true, "a") => vec!["selectAll"], (true, "c") => vec!["copy"], (true, "x") => vec!["cut"], (true, "v") => vec!["paste"], (true, "z") if held & 8 == 0 => vec!["undo"], (true, "y" | "z") => vec!["redo"], (true, "b") => vec!["bold"], (true, "i") => vec!["italic"], (true, "u") => vec!["underline"], _ => vec![] };
+        let does = match (held & 2 != 0, low.as_str()) { (true, "a") => vec!["selectAll"], (true, "z") if held & 8 == 0 => vec!["undo"], (true, "y" | "z") => vec!["redo"], (true, "b") => vec!["bold"], (true, "i") => vec!["italic"], (true, "u") => vec!["underline"], _ => vec![] };
         for _ in 0..times.clamp(1, 200) {
             let mut p = json!({"type": if writes.is_empty() { "rawKeyDown" } else { "keyDown" }, "key": key, "code": code, "windowsVirtualKeyCode": vk, "modifiers": held, "text": writes, "commands": does});
             self.browser.ask_until(&t.session, "Input.dispatchKeyEvent", p.clone(), 5.0, &|| self.stuck(t)).unwrap_or(Ok(Value::Null))?;
             (p["type"], p["text"]) = (json!("keyUp"), json!(""));
             self.browser.ask_until(&t.session, "Input.dispatchKeyEvent", p, 5.0, &|| self.stuck(t)).unwrap_or(Ok(Value::Null))?;
+            if !clip.is_empty() { clipboard(&self.browser, &places, clip, &mut self.copied.lock())? }
         }
         Ok(())
     }
@@ -704,6 +764,7 @@ impl Pages {
             }
         }
         self.settle(t, 0.06);
+        if let Ok(new) = evaluate(&self.browser, &t.session, COPIED) { newer(&new, &mut self.copied.lock()) } // a button of the page that copies
         self.opened(&mut tabs);
         let Some(t) = tabs.last_mut() else { return Ok("The page closed itself. No page is open now".into()) };
         if t.told.0.is_empty() { self.settle(t, 0.1) }

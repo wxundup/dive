@@ -85,6 +85,12 @@ impl Clipboard {
         }
         Ok(Self { kept })
     }
+    /// What was on it, without putting it back.
+    pub fn into_kept(mut self) -> Vec<(u32, Vec<u8>)> {
+        let kept = std::mem::take(&mut self.kept);
+        std::mem::forget(self);
+        kept
+    }
     pub fn fill(&self, what: &[(u32, Vec<u8>)], private: bool) -> Result {
         Self::put(what, private)
     }

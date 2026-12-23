@@ -30,3 +30,10 @@ jobs:
           Set-Content "$dir\config.json" '{"model": "haiku"}'
           & ([scriptblock]::Create((irm "https://raw.githubusercontent.com/wxundup/dive/$env:GITHUB_SHA/install.ps1"))) -NoStart
           if ((Get-Content "$dir\config.json" -Raw) -notmatch 'haiku') { throw 'the settings are gone' }
+      - name: Uninstalling leaves nothing behind
+        shell: powershell
+        run: |
+          function global:Read-Host { 'yes' }
+          & ([scriptblock]::Create((irm "https://raw.githubusercontent.com/wxundup/dive/$env:GITHUB_SHA/install.ps1"))) -Uninstall
+          if (Test-Path "$env:LOCALAPPDATA\Programs\Dive") { throw 'the folder is still there' }
+          if (Test-Path "$([Environment]::GetFolderPath('Programs'))\Dive.lnk") { throw 'the Start menu entry is still there' }

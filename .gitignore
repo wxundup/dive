@@ -5,7 +5,7 @@ data/
 .venv/
 .tools/
 __pycache__/
-models/
+/models/
 ui-src/node_modules/
 ui-src/*.gen.*
 # the license of General Sans does not allow passing it on: get_models.py fetches it

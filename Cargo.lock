@@ -631,6 +631,7 @@ dependencies = [
 name = "dive-desk"
 version = "1.0.0"
 dependencies = [
+ "base64 0.22.1",
  "dive-types",
  "fancy-regex",
  "image",

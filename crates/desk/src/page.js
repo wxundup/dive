@@ -50,6 +50,8 @@
       const above = e.closest('td')?.previousElementSibling; const t = before || (above ? words(above) : '') || tidy(e.parentElement?.firstChild?.nodeType === 3 ? e.parentElement.firstChild.data : ''); if (t && t.length < 60) return t;
       return tidy(e.name || e.id);
     }
+    const icon = e.getAttribute('data-testid') || e.getAttribute('data-icon') || e.querySelector?.('[data-icon]')?.getAttribute('data-icon') || (/(?:^|[\s-])(?:fa|icon|bi|mdi|ti|lucide)-([a-z][a-z-]{2,20})/i.exec([e, ...e.querySelectorAll?.('i,svg,span') || []].map(x => x.getAttribute('class') || '').join(' ')) || [])[1] || e.querySelector?.('use')?.getAttribute('href')?.split('#')[1];
+    if (icon) return tidy(icon.replace(/[-_]+/g, ' '));
     return e.localName === 'a' ? tidy((e.getAttribute('href') || '').split(/[/?#]/).filter(Boolean).pop()) : tidy(e.id?.length < 30 ? e.id?.replace(/[-_]+/g, ' ') : '');
   }
   const value = e => e.localName === 'select' ? [...e.selectedOptions].map(o => tidy(o.textContent)).join(', ') : e.type === 'password' ? (e.value ? 'hidden' : '') : tidy(e.isContentEditable || role(e) === 'choice' && !('value' in e) ? e.innerText : e.value ?? e.getAttribute('aria-valuetext') ?? e.getAttribute('aria-valuenow') ?? '');
@@ -135,7 +137,7 @@
     return { x, y, w: b.width, h: b.height };
   }
   const who = e => { if (!e) return null; const r = role(e) || 'item'; return { role: r, name: cut(name(e), 100), n: number(e), tag: e.localName, type: e.type || '', password: e.type === 'password', disabled: !!e.disabled || e.ariaDisabled === 'true', edit: !!e.isContentEditable || e.matches('textarea') || r === 'field',
-    many: e.matches('textarea') || !!e.isContentEditable, value: r === 'field' || r === 'choice' ? cut(value(e), 400) : '', form: button(e) }; };
+    many: e.matches('textarea') || !!e.isContentEditable, value: r === 'field' || r === 'choice' ? cut(value(e), 400) : '', form: button(e), href: e.localName === 'a' ? e.href : '' }; };
   // what Enter would press here
   function button(e) {
     const f = e.form || e.closest?.('form'); const b = f?.querySelector('button[type=submit],input[type=submit],button:not([type])');
@@ -154,7 +156,7 @@
       const m = modal(), root = m || document.body || document.documentElement;
       const all = root ? lines(root) : [];
       const doc = document.scrollingElement || document.documentElement;
-      return { title: document.title, url: location.href, lines: all, modal: !!m, ready: document.readyState, scroll: [Math.round(doc.scrollTop), doc.scrollHeight, innerHeight], cursor: document.activeElement && document.activeElement !== document.body ? number(document.activeElement) : 0 };
+      return { title: document.title, url: location.href, lines: all, modal: !!m, ready: document.readyState, scroll: [Math.round(doc.scrollTop), doc.scrollHeight, innerHeight], signed: /\b(?:sign|log) ?out\b|\babmelden\b|\bdéconnexion\b|\bcerrar sesión\b/i.test(document.body?.innerText.slice(0, 200000) || '') || /^(?:mail|outlook|webmail)\./.test(location.host) };
     },
     // where to press it, after bringing it into view
     spot(n, still) {

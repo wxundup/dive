@@ -55,7 +55,7 @@ fn a_form_a_question_a_dialog_a_drag_and_a_frame() {
     has(&o.act(json!([{"do":"click","on":99}])), "There is no 99");
     let m = o.pages.mean(&[json!({"do":"type","on":3,"text":"Ann","enter":true})]).unwrap();
     assert_eq!(m[0].iter().map(|m| (m.what, m.name.as_str())).collect::<Vec<_>>(), [("fill", "Name"), ("press", "Send order")]);
-    let shot = o.pages.look(Some(15)).unwrap();
+    let shot = o.pages.look(Some(&json!(15))).unwrap();
     assert!(shot.jpeg.len() > 2000);
     has(&shot.text, "Only 15, canvas");
     // places are counted in the last picture, which shows the canvas three times as large at most
@@ -68,7 +68,7 @@ fn what_a_button_became_is_judged_anew_and_a_new_page_ends_the_steps() {
     has(&page, "[5 choice \"Color\" = \"Red\" closed]");
     let two = o.act(json!([{"do":"click","on":1},{"do":"click","on":1}]));
     has(&two, "Step 2 and all after it did not happen: it would now press “Pay now”");
-    assert_ne!(o.pages.at().0, "PAID");
+    assert_ne!(o.pages.at().title, "PAID");
     has(&o.act(json!([{"do":"choose","on":"Color","option":"Blue"}])), "\"Color\" = \"Blue\"");
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pages/second.html");
     has(&o.act(json!([{"do":"upload","on":"file","file":file}])), "second.html");

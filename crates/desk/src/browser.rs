@@ -36,6 +36,15 @@ pub fn profile() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from).join("Dive").join("browser")
 }
 
+/// Opens it in front of the user with that profile, to sign in somewhere.
+pub fn show(profile: &Path, url: &str) -> Result<std::process::Child> {
+    let Some(exe) = program() else { return failed("There is no browser that Dive can work: Edge, Chrome, Brave, Vivaldi or another one built on Chromium") };
+    std::fs::create_dir_all(profile).map_err(|e| Fault::Failed(e.to_string()))?;
+    let mut c = std::process::Command::new(exe);
+    c.arg(format!("--user-data-dir={}", profile.display())).args(["--no-first-run", "--no-default-browser-check", "--allow-browser-signin=false", "--disable-sync", "--new-window", url]);
+    c.spawn().map_err(|e| Fault::Failed(format!("Dive's own browser did not start: {e}")))
+}
+
 /// All that ends together, also when Dive itself dies.
 pub struct Cage(Held);
 impl Cage {

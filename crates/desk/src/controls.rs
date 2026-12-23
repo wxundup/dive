@@ -156,6 +156,40 @@ impl Controls {
         Ok(c)
     }
 
+    /// Where a control is on the screen. It is brought into view first.
+    pub(crate) fn area(&self, hwnd: isize, label: &str) -> Said<dive_types::Area> {
+        let c = self.find(hwnd, label)?;
+        if unsafe { c.e.CurrentIsOffscreen() }.is_ok_and(|b| b.as_bool()) && let Some(p) = pattern::<IUIAutomationScrollItemPattern>(&c.e, UIA_ScrollItemPatternId) {
+            let _ = unsafe { p.ScrollIntoView() };
+            std::thread::sleep(Duration::from_millis(80));
+        }
+        let r = win::area(unsafe { c.e.CurrentBoundingRectangle()? });
+        if r.2 <= r.0 || r.3 <= r.1 { return no(format!("{label} is not to be seen now")) }
+        Ok(r)
+    }
+    fn named(&self, e: &IUIAutomationElement) -> Option<(&'static str, String)> {
+        let kind = unsafe { e.CurrentControlType() }.ok()?.0;
+        let role = ROLES.iter().find(|r| r.0 == kind)?.1;
+        Some((role, py::head(&one_line(&name(unsafe { e.CurrentName() })).replace('"', "'"), 80).to_string()))
+    }
+    /// The control at a place that does something and has a name.
+    pub(crate) fn at(&self, x: i32, y: i32) -> Option<(&'static str, String)> {
+        let walker = unsafe { self.auto.ControlViewWalker() }.ok()?;
+        let mut e = unsafe { self.auto.ElementFromPoint(windows::Win32::Foundation::POINT { x, y }) }.ok()?;
+        for _ in 0..3 {
+            if let Some(n) = self.named(&e).filter(|n| matches!(n.0, "button" | "link" | "menuitem" | "checkbox" | "radio" | "splitbutton") && !n.1.is_empty()) { return Some(n) }
+            e = unsafe { walker.GetParentElement(&e) }.ok()?;
+        }
+        None
+    }
+    /// What has the keyboard.
+    pub(crate) fn focused(&self) -> Option<(&'static str, String)> {
+        self.named(&unsafe { self.auto.GetFocusedElement() }.ok()?)
+    }
+    pub(crate) fn secret_here(&self) -> bool {
+        unsafe { self.auto.GetFocusedElement().and_then(|e| e.CurrentIsPassword()) }.is_ok_and(|b| b.as_bool())
+    }
+
     pub fn list_windows(&self) -> String {
         let rows: Vec<_> = windows().iter().map(|w| format!("{}  ({})", w.1, w.2)).collect();
         format!("{HEAD}{}", if rows.is_empty() { "No windows are open".into() } else { rows.join("\n") })
@@ -373,6 +407,7 @@ impl Server {
 }
 /// One message per line in, one answer per line out, until the other side closes. dive.exe --controls comes here before anything else starts.
 pub fn serve(_args: &[String]) {
+    if crate::apart::here() { return crate::bench::serve() } // on the desktop of a job there are programs to work
     let mut server = Server::default();
     let mut out = std::io::stdout();
     for line in std::io::stdin().lock().split(b'\n') {

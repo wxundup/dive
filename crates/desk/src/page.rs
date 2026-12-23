@@ -62,6 +62,15 @@ struct Tab {
     asked: HashSet<String>,
     title: String,
     url: String,
+    /// whether it looks like a page that knows who the user is
+    signed: bool,
+}
+/// The page in front, for whoever decides about a step.
+#[derive(Clone, Debug, Default)]
+pub struct At {
+    pub title: String,
+    pub url: String,
+    pub signed: bool,
 }
 pub struct Pages {
     browser: Arc<Browser>,
@@ -232,7 +241,8 @@ impl Pages {
     fn which(t: &Tab, v: &Value) -> Option<u64> {
         number(v).or_else(|| {
             let want = v.as_str()?.to_lowercase();
-            let want = want.trim().trim_matches(['"', '“', '”']);
+            let want = want.replace(['"', '“', '”'], "");
+            let want = want.trim();
             let all: Vec<(u64, String, String)> = t.told.2.iter().flat_map(|l| dive_types::re!(r#"\[(\d+) ([a-z ]+?) "([^"]*)""#).captures_iter(l.as_str()).flatten().filter_map(|c| Some((c[1].parse().ok()?, c[2].to_string(), c[3].to_lowercase()))).collect::<Vec<_>>()).collect();
             let one = |is: &dyn Fn(&(u64, String, String)) -> bool| { let mut hits = all.iter().filter(|a| is(a)); hits.next().filter(|_| hits.next().is_none()).map(|a| a.0) };
             one(&|a| a.2 == want).or_else(|| one(&|a| a.1 == want)).or_else(|| one(&|a| format!("{} {}", a.1, a.2) == want || format!("{} {}", a.2, a.1) == want)).or_else(|| if want.len() > 2 { one(&|a| a.2.starts_with(want)) } else { None })
@@ -290,7 +300,7 @@ impl Pages {
         let place = |u: &str| u.split('#').next().unwrap_or("").to_string();
         let new = place(&t.told.0) != place(&url) || t.told.1 != title && t.told.2.is_empty();
         let before = std::mem::replace(&mut t.told, (url.clone(), title.clone(), lines.iter().map(|l| l.0.clone()).collect())).2;
-        (t.title, t.url, t.new) = (title.clone(), url.clone(), false);
+        (t.title, t.url, t.new, t.signed) = (title.clone(), url.clone(), false, about["signed"] == true);
         let mut out = notes;
         out.push(format!("Page: {title}  {}", py::head(&url, 200)));
         if about["modal"] == true { out.push("A dialog is open. Only what is in it can be used now:".into()) }
@@ -311,22 +321,7 @@ impl Pages {
             return Ok(out.join("\n"));
         }
         if only_new && !new {
-            let had: HashSet<&str> = before.iter().map(String::as_str).collect();
-            let fresh: Vec<usize> = (0..lines.len()).filter(|i| !had.contains(lines[*i].0.as_str())).collect();
-            let gone = { let now: HashSet<&str> = lines.iter().map(|l| l.0.as_str()).collect(); before.iter().filter(|l| !now.contains(l.as_str())).count() };
-            if fresh.is_empty() && gone == 0 { out.push("Nothing on the page changed".into()); return Ok(out.join("\n")) }
-            let size: usize = fresh.iter().map(|i| lines[*i].0.len()).sum();
-            if fresh.len() * 2 <= lines.len().max(8) && size < MOST {
-                out.push(format!("What is new or different ({gone} lines are gone, all other lines are as before):"));
-                let mut last = usize::MAX;
-                for i in fresh {
-                    // the line above says where this is
-                    if i > 0 && last != i - 1 && last != i.wrapping_sub(2) { out.push(format!("  after: {}", py::head(&lines[i - 1].0, 90))) }
-                    out.push(lines[i].0.clone());
-                    last = i;
-                }
-                return Ok(out.join("\n"));
-            }
+            if let Some(d) = crate::mcp::difference(&before, &t.told.2, MOST) { out.push(d); return Ok(out.join("\n")) }
         }
         let total: usize = lines.iter().map(|l| l.0.len() + 1).sum();
         let first = lines.iter().position(|l| l.1).unwrap_or(0);
@@ -339,8 +334,9 @@ impl Pages {
         Ok(out.join("\n"))
     }
     /// A picture of what is in view, or of one thing. One pixel in it is one pixel of the page, so places in it can be used as they are.
-    pub fn look(&self, on: Option<u64>) -> Result<Shot> {
+    pub fn look(&self, on: Option<&Value>) -> Result<Shot> {
         self.with(|me, t| {
+            let on = match on { Some(v) => Some(Self::which(t, v).ok_or_else(|| Fault::Failed(format!("There is no single “{}” on the page. Use its number", text(v))))?), None => None };
             me.catch_up(t);
             if t.question.is_some() { return failed("The page shows a question first. Read the page") }
             let mut ask = json!({"format": "jpeg", "quality": 72});
@@ -403,9 +399,8 @@ impl Pages {
         self.catch_up(t);
         self.told(t, None, "", false)
     }
-    /// The title and address of the page in front, for whoever decides about a step.
-    pub fn at(&self) -> (String, String) {
-        self.tabs.lock().last().map_or(Default::default(), |t| (t.title.clone(), t.url.clone()))
+    pub fn at(&self) -> At {
+        self.tabs.lock().last().map_or(Default::default(), |t| At { title: t.title.clone(), url: t.url.clone(), signed: t.signed })
     }
     /// What each step would do, before any of them happens.
     pub fn mean(&self, steps: &[Value]) -> Result<Vec<Vec<Meaning>>> {
@@ -433,7 +428,7 @@ impl Pages {
                         };
                         field = Some(v.clone());
                         let role = text(&v["role"]);
-                        if kind == "right" || matches!(role.as_str(), "field" | "canvas" | "place" | "") { Meaning::default() } else { as_is(if matches!(role.as_str(), "checkbox" | "radio" | "switch") { "switch" } else { "press" }, &v, String::new()) }
+                        if kind == "right" || matches!(role.as_str(), "field" | "canvas" | "place" | "") { Meaning::default() } else { as_is(if matches!(role.as_str(), "checkbox" | "radio" | "switch") { "switch" } else { "press" }, &v, text(&v["href"])) }
                     }
                     "type" => {
                         let v = on.map(thing).or(field.clone()).unwrap_or_else(|| me.run(t, &Self::main(t), "dive.cursor()").unwrap_or_default());

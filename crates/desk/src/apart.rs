@@ -52,6 +52,31 @@ impl Drop for Desk {
         unsafe { let _ = CloseDesktop(self.0); }
     }
 }
+/// Runs the rest of this command line on the desktop called `name`, with the same input and output, and returns its exit code. All that it starts comes up there too.
+/// skip: how many parts of the line belong to this program.
+pub fn run_on(name: &str, skip: usize) -> i32 {
+    use windows::Win32::System::Console::*;
+    let line = unsafe { windows::Win32::System::Environment::GetCommandLineW().to_string() }.unwrap_or_default();
+    let mut rest = line.as_str();
+    for _ in 0..skip {
+        let (mut quoted, mut end) = (false, rest.len());
+        for (i, c) in rest.char_indices() { if c == '"' { quoted = !quoted } else if c == ' ' && !quoted { end = i; break } }
+        rest = rest[end..].trim_start();
+    }
+    let Ok(desk) = Desk::open(name) else { return 3 };
+    let started = desk.start(rest, None, |s| unsafe {
+        s.dwFlags = STARTF_USESTDHANDLES;
+        [s.hStdInput, s.hStdOutput, s.hStdError] = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|h| GetStdHandle(h).unwrap_or_default());
+        for h in [s.hStdInput, s.hStdOutput, s.hStdError] { let _ = SetHandleInformation(h, HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT); }
+    }, true);
+    let Ok((child, _)) = started else { return 3 };
+    let mut code = 1;
+    unsafe {
+        WaitForSingleObject(child.0, INFINITE);
+        let _ = GetExitCodeProcess(child.0, &mut code);
+    }
+    code as i32
+}
 
 /// The desktop this program was started on.
 fn desktop() -> String {

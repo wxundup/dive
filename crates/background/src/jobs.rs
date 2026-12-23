@@ -8,22 +8,26 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Duration;
 
+use dive_desk::browser::Browser;
+use dive_desk::page::{Meaning, Pages};
 use dive_types::{Fault, Value, failed, json, now, py};
 use parking_lot::{Condvar, Mutex};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::JobObjects::*;
 
-use crate::gate::{ALWAYS_ASK, Stop, asked_for, control, gate, home_documents, target};
+use crate::gate::{ALWAYS_ASK, Stop, asked_for, control, gate, home_documents, in_program, on_page, page_step, program_step, target, together};
 use crate::place::{Places, basename, inside, join, realpath};
 use crate::script::NO_WINDOW;
+use crate::private::Private;
 use crate::text::{pyint, pystr, squeeze, strip, told, told_or, truthy};
+use crate::tools::{self, Web};
 use crate::web::urlsplit;
 
 pub const TIERS: [(&str, &str); 3] = [("opus", "claude-opus-5-6"), ("sonnet", "claude-sonnet-5-6"), ("haiku", "claude-haiku-5-5")];
-pub const AT_ONCE: usize = 3;
+pub const AT_ONCE: usize = 4;
 pub const SILENT: f64 = 240.0; // seconds without any sign of life, or without a connection, until a job counts as stuck
 pub const THINKS: f64 = 180.0; // seconds of thinking in one go, without doing anything, until a job is ended
 pub const OFTEN: f64 = 0.3; // seconds between two calls of on_change for one job
@@ -146,6 +150,12 @@ pub struct Setup {
     pub claude: Box<dyn Fn() -> dive_types::Result<Vec<String>> + Send + Sync>,
     /// the command line that starts the tools for windows: this program with --controls
     pub controls: Vec<String>,
+    /// what starts a program on a desktop of its own, before the name of that desktop: this program with --on-desk. Empty: a job runs where Dive does, and works the windows that are open there
+    pub desk: Vec<String>,
+    /// the browser nobody sees
+    pub web: Arc<Web>,
+    /// whether the user's connectors to Claude, such as their mail and calendar, come along
+    pub connectors: bool,
     /// who the worker is: persona::WORKER
     pub worker: String,
     /// seconds without a sign of life until a job counts as stuck
@@ -158,7 +168,7 @@ impl Default for Setup {
         let me = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         Self {
             on_change: Box::new(|_| ()), on_done: Box::new(|_| ()), confirm: Box::new(|_, _| false), folder: None, claude: Box::new(|| Ok(vec![dive_models::claude::claude_exe()?.to_string_lossy().into_owned()])),
-            controls: vec![me, "--controls".into()], worker: dive_words::persona::WORKER.into(), silent: SILENT, thinks: THINKS,
+            controls: vec![me.clone(), "--controls".into()], desk: vec![me, "--on-desk".into()], web: Arc::default(), connectors: true, worker: dive_words::persona::WORKER.into(), silent: SILENT, thinks: THINKS,
         }
     }
 }
@@ -273,7 +283,7 @@ impl Office {
     fn find(&self, id: &str) -> Option<Arc<Work>> {
         self.all.lock().iter().find(|w| w.id == id).cloned()
     }
-    /// Starts what waits, as long as fewer than three are running.
+    /// Starts what waits, as long as there is room.
     fn next(self: &Arc<Self>) {
         let mut waits = vec![];
         {
@@ -386,8 +396,12 @@ struct Known {
     links: HashSet<String>,
     /// the addresses it wrote itself before it was shown them
     own: HashSet<String>,
-    /// by the id of a step: whether its result comes from somewhere else, and not from what the job itself wrote
-    outside: HashMap<String, bool>,
+    /// by the id of a step: where its result comes from, when that is not what the job itself wrote. "": a public place. Otherwise the site, or "pc" for what lies on this PC
+    outside: HashMap<String, String>,
+    /// what it read that is the user's own business
+    private: Private,
+    /// what the steps on a page were judged to be, by the step
+    meant: HashMap<String, Vec<Vec<Meaning>>>,
     asks: HashMap<String, Ask>,
     /// what holds for the rest of the job
     answers: HashMap<String, bool>,
@@ -411,6 +425,7 @@ struct Work {
     known: Mutex<Known>,
     news: (Sender<News>, Mutex<Option<Receiver<News>>>),
     cleared: (Mutex<bool>, Condvar),
+    pages: OnceLock<(Arc<Browser>, Arc<Pages>)>,
 }
 rules! {
     LINK = r#"https?://[^\s"'<>\\)\]]+"#;
@@ -424,7 +439,7 @@ impl Work {
         let (tell, news) = channel();
         Self {
             office, id: job.id.clone(), running: false.into(), gone: false.into(), scratch: Mutex::default(), places: Mutex::new(Places { all: vec![], words: job.task.clone() }), program: Mutex::default(), pen: Mutex::default(),
-            talk: Mutex::new(Talk { more: Some(vec![]), heard: now(), ..Default::default() }), known: Mutex::default(), news: (tell, Mutex::new(Some(news))), cleared: Default::default(), job: Mutex::new(job),
+            talk: Mutex::new(Talk { more: Some(vec![]), heard: now(), ..Default::default() }), known: Mutex::default(), news: (tell, Mutex::new(Some(news))), cleared: Default::default(), pages: OnceLock::new(), job: Mutex::new(job),
         }
     }
     fn over(&self) -> bool {
@@ -466,14 +481,21 @@ impl Work {
         let set = &self.office.set;
         let mut exe = (set.claude)()?.into_iter();
         let mut controls = set.controls.iter();
-        let server = json!({"mcpServers": {"windows": {"command": controls.next(), "args": controls.collect::<Vec<_>>(), "env": {"DIVE_PIDS": std::process::id().to_string()}}}});
+        let tools = json!({"command": controls.next(), "args": controls.collect::<Vec<_>>(), "env": {"DIVE_PIDS": std::process::id().to_string()}});
+        let inside = |name: &str| json!({"type": "sdk", "name": name}); // Dive itself answers for these
+        let own = !set.desk.is_empty();
+        let server = json!({"mcpServers": if own { json!({"windows": inside("windows"), "web": inside("web"), "desk": tools}) } else { json!({"windows": tools, "web": inside("web")}) }});
         let job = self.job.lock().clone();
+        if own { exe = set.desk.iter().cloned().chain([format!("{}-{}-{}", dive_desk::apart::NAME, std::process::id(), job.id)]).chain(exe).collect::<Vec<_>>().into_iter() }
         let system = SYSTEM.trim_end().replace("{today}", &today()).replace("{folder}", &job.folder);
         let system = [&set.worker, &system].into_iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
         let mut c = Command::new(exe.next().unwrap_or_default());
         c.args(exe).args(["-p", "--model", &job.model, "--effort", &job.effort, "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--replay-user-messages", "--verbose"])
-            .args(["--tools", "Read,Glob,Grep,Write,Edit,PowerShell,WebSearch,WebFetch", "--permission-prompt-tool", "stdio", "--mcp-config", &server.to_string(), "--strict-mcp-config"])
+            .args(["--tools", "Read,Glob,Grep,Write,Edit,PowerShell,WebSearch,WebFetch", "--permission-prompt-tool", "stdio", "--mcp-config", &server.to_string()])
             .args(["--setting-sources", "", "--no-session-persistence", "--system-prompt", &system]);
+        if !set.connectors {
+            c.arg("--strict-mcp-config");
+        }
         if self.office.fast.load(SeqCst) && job.tier != "haiku" {
             c.args(["--settings", r#"{"fastMode": true}"#]);
         }
@@ -515,7 +537,7 @@ impl Work {
             let _ = tell.send(News::End);
         });
         // The hook sees every step before it happens. Without it Claude Code lets some through on its own judgment. If the hook fails, the step does not happen
-        self.send(&json!({"type": "control_request", "request_id": "start", "request": {"subtype": "initialize", "hooks": {"PreToolUse": [{"matcher": null, "hookCallbackIds": ["gate"], "timeout": 120, "onFailure": "block"}]}}}));
+        self.send(&json!({"type": "control_request", "request_id": "start", "request": {"subtype": "initialize", "sdkMcpServers": if own { json!(["windows", "web"]) } else { json!(["web"]) }, "hooks": {"PreToolUse": [{"matcher": null, "hookCallbackIds": ["gate"], "timeout": 120, "onFailure": "block"}]}}}));
         let context = strip(&job.context);
         let first = if context.is_empty() { job.task.clone() } else { format!("What was going on when they asked, for you to understand the task:\n{context}\n\nThe task, in their words:\n{}", job.task) };
         self.say(|talk| Some(std::iter::once(first).chain(talk.more.take().into_iter().flatten().map(|m| format!("They added: {m}"))).collect::<Vec<_>>().join("\n\n")));
@@ -523,6 +545,9 @@ impl Work {
     }
 
     fn kill(&self) {
+        if let Some((_, pages)) = self.pages.get() {
+            pages.close();
+        }
         let mut program = self.program.lock();
         if let Some(cage) = program.0.take() {
             cage.end();
@@ -742,14 +767,16 @@ impl Work {
     /// Remembers the addresses in what it wants to do, and whether the result of it will come from somewhere else.
     fn writes_itself(&self, tool: &str, given: &Value, id: Option<&str>) {
         let outside = match tool {
-            "WebSearch" | "WebFetch" | "mcp__windows__read_window" | "mcp__windows__list_windows" => true,
+            "WebSearch" | "WebFetch" => Some(String::new()),
             "Read" | "Grep" => {
                 let scratch = self.scratch.lock().clone();
                 let path = realpath(&join(&scratch, &told(given, if tool == "Read" { "file_path" } else { "path" }))).unwrap_or_default();
                 let job = self.job.lock();
-                !path.is_empty() && ![&job.folder, &scratch].iter().any(|d| inside(&path, d) || tool == "Grep" && inside(d, &path)) && !job.files.iter().any(|f| inside(f, &path))
+                (!path.is_empty() && ![&job.folder, &scratch].iter().any(|d| inside(&path, d) || tool == "Grep" && inside(d, &path)) && !job.files.iter().any(|f| inside(f, &path))).then(|| "pc".into())
             }
-            _ => false,
+            t if t.starts_with("mcp__web__") => Some(self.pages.get().map(|p| p.1.at()).filter(|at| at.signed).and_then(|at| urlsplit(&at.url).ok()).map_or(String::new(), |u| u.host())),
+            t if t.starts_with("mcp__") => Some("pc".into()),
+            _ => None,
         };
         let mut known = self.known.lock();
         for link in links(&given.to_string()) {
@@ -757,15 +784,18 @@ impl Work {
                 known.own.insert(link);
             }
         }
-        if let Some(id) = id {
-            known.outside.insert(id.into(), outside);
+        if let (Some(id), Some(from)) = (id, outside) {
+            known.outside.insert(id.into(), from);
         }
     }
     /// What a step gave back.
     fn shown(&self, content: &Value) {
         let mut known = self.known.lock();
         for b in content.as_array().into_iter().flatten() {
-            if b["tool_use_id"].as_str().is_some_and(|id| known.outside.get(id) == Some(&true)) {
+            if let Some(from) = b["tool_use_id"].as_str().and_then(|id| known.outside.get(id)).cloned() {
+                if !from.is_empty() {
+                    known.private.read(&from, &b["content"]);
+                }
                 for link in links(&b.to_string()) {
                     if !known.own.contains(&link) {
                         known.links.insert(link);
@@ -806,12 +836,56 @@ impl Work {
                         _ => json!({"behavior": "deny", "message": text}),
                     })
                 }
+                Some("mcp_message") => {
+                    let reply = tools::answer(&request["message"], request["server_name"].as_str().unwrap_or(""), &|start| self.pages(start), &|given| self.known.lock().meant.remove(&key("mcp__web__act", &Value::Object(given.clone()))));
+                    Ok(json!({"mcp_response": reply.unwrap_or_else(|| json!({"jsonrpc": "2.0", "result": {}, "id": 0}))}))
+                }
                 _ => Err("not supported".into()),
             }
         };
         // a step nobody could judge does not happen
         let out = catch_unwind(AssertUnwindSafe(decide)).unwrap_or_else(|_| Err("RuntimeError".into()));
         self.send(&out.map_or_else(|e| failed(&e), |r| json!({"type": "control_response", "response": {"subtype": "success", "request_id": id, "response": r}})));
+    }
+
+    /// Its pages in the browser. start: open that if there are none yet.
+    fn pages(&self, start: bool) -> dive_types::Result<Arc<Pages>> {
+        if let Some((browser, pages)) = self.pages.get() {
+            return if browser.alive() { Ok(pages.clone()) } else { failed("Your browser has closed. This task goes on without it") };
+        }
+        if !start {
+            return failed("No page is open yet. Open one with go");
+        }
+        let browser = self.office.set.web.browser()?;
+        let folder = PathBuf::from(&self.job.lock().folder);
+        Ok(self.pages.get_or_init(|| (browser.clone(), Arc::new(Pages::new(browser, folder)))).1.clone())
+    }
+    /// Several steps in one call, each judged by what it does.
+    fn steps(&self, tool: &str, given: &Value, cwd: &str, places: &mut Places) -> Result<Value, Stop> {
+        let words = places.words.clone();
+        let places = std::cell::RefCell::new(places);
+        let known = self.known.lock();
+        let refused = |key: &str| known.answers.get(key) == Some(&false);
+        if tool == "mcp__desk__act" {
+            together(&in_program(given), &|d| program_step(d, &words, &mut places.borrow_mut(), cwd, &refused))?;
+            return Ok(given.clone());
+        }
+        let no = |e: Fault| Stop::No(e.to_string());
+        let pages = self.pages(false).map_err(no)?;
+        let steps = given["steps"].as_array().cloned().unwrap_or_default();
+        let meant = pages.mean(&steps).map_err(no)?;
+        let at = pages.at();
+        let host = urlsplit(&at.url).map(|u| u.host()).unwrap_or_default();
+        together(&on_page(&meant, &at.title), &|d| {
+            page_step(d, &words, &mut places.borrow_mut(), cwd, &refused)?;
+            if d.tool == "fill" && !at.signed && let Some(from) = known.private.leaves(&told(&d.given, "text"), &host, &words) {
+                return Err(Stop::Ask { reason: format!("It wants to put something from {from} into {host}"), code: told(&d.given, "text"), key: format!("switch private {host}") });
+            }
+            Ok(())
+        })?;
+        drop(known);
+        self.known.lock().meant.insert(key(tool, given), meant);
+        Ok(given.clone())
     }
 
     /// (allow, deny or ask, why, input). An "ask" from the hook makes Claude Code send can_use_tool, which has no time limit.
@@ -825,7 +899,7 @@ impl Work {
         // judged with a copy, because PowerShell may take a moment and more can be said meanwhile
         let mut places = self.places.lock().clone();
         let kept = places.all.len();
-        let mut got = gate(tool, given, cwd, &mut places);
+        let mut got = if matches!(tool, "mcp__web__act" | "mcp__desk__act") { self.steps(tool, given, cwd, &mut places) } else { gate(tool, given, cwd, &mut places) };
         if let Ok(new) = &got {
             let mut mine = self.places.lock();
             for p in places.all.drain(kept..) {
@@ -838,6 +912,13 @@ impl Work {
             if tool == "WebFetch" && known.saw && !known.links.contains(&url) && !mine.words.contains(&url) && (urlsplit(&url).map_or(true, |u| !u.query.is_empty()) || url.chars().count() > 160) {
                 got = Err(Stop::ask("It has read things on this PC and wants to open an address it put together itself", &url)); // which could carry them away
             }
+            if tool == "mcp__web__go" && !known.links.contains(&url) && !mine.words.contains(&url) && let Ok(u) = urlsplit(&url) {
+                let carries = format!("{} {}", u.path, u.query).replace(['+', '/', '=', '&', '-', '_'], " ").replace("%20", " ");
+                let long = u.query.chars().count() > 300;
+                if long || known.private.leaves(&carries, &u.host(), "").is_some() {
+                    got = Err(Stop::No(format!("Do not write what you read into an address. Open https://{} and use the search or the form there", u.host())));
+                }
+            }
         }
         if let Err(Stop::Ask { key: own, .. }) = &got
             && self.known.lock().answers.get(own) != Some(&false)
@@ -845,7 +926,7 @@ impl Work {
         {
             got = Ok(given.clone()); // their task was the yes to it
         }
-        let new = match got {
+        let mut new = match got {
             Ok(new) => new,
             Err(Stop::No(why)) => {
                 self.step(&format!("Not allowed: {}", said(tool, given).0), "no");
@@ -860,7 +941,18 @@ impl Work {
         if tool == "PowerShell" {
             self.busy_for(new["timeout"].as_i64().unwrap_or(0));
         }
-        if matches!(tool, "Read" | "Grep" | "Glob" | "PowerShell" | "mcp__windows__read_window" | "mcp__windows__list_windows") {
+        if tool == "mcp__desk__open" && let Some(file) = new["file"].as_str().filter(|f| !f.is_empty()) {
+            // what they did not name as something to change is worked on as a copy
+            let strange = crate::place::place(file, cwd).is_ok_and(|p| self.places.lock().strange(&p).is_some());
+            if strange {
+                let folder = self.job.lock().folder.clone();
+                let copy = join(&folder, basename(file));
+                let made = std::fs::create_dir_all(&folder).and_then(|_| if Path::new(&copy).exists() { Ok(0) } else { std::fs::copy(file, &copy) });
+                if let Err(e) = made { return Ok(("deny", format!("The file could not be copied: {e}"), Value::Null)) }
+                new["file"] = copy.into();
+            }
+        }
+        if matches!(tool, "Read" | "Grep" | "Glob" | "PowerShell") || tool.starts_with("mcp__windows__") || tool.starts_with("mcp__desk__") || tool.starts_with("mcp__claude_ai_") {
             self.known.lock().saw = true;
         }
         if matches!(tool, "Write" | "Edit")
@@ -938,7 +1030,7 @@ impl Work {
             }
             drop(known);
             self.step(if ok { "You allowed it" } else { "You said no" }, "note");
-            told.push(if ok { format!("- Yes: {tool} with exactly {given}") } else { format!("- No: {}. It does not happen, and there is no other way to the same end", said(&tool, &given).0) });
+            told.push(if ok && tool == "mcp__web__act" { format!("- Yes: {}. Find it on the page again, its number may have changed, and do that step alone", e.reason.trim_start_matches("It wants to ")) } else if ok { format!("- Yes: {tool} with exactly {given}") } else { format!("- No: {}. It does not happen, and there is no other way to the same end", said(&tool, &given).0) });
         }
         let told = format!("The user has answered about what you left open:\n{}\nDo now what they allowed, each once and exactly as it was. If a window may have changed meanwhile, read it first. Then do what was waiting for it, and give your final answer about the whole task.", told.join("\n"));
         self.say(|_| Some(told));
@@ -1049,7 +1141,40 @@ pub fn said(tool: &str, given: &Value) -> (String, &'static str) {
         _ => {}
     }
     let control = control(given).map_or("something".into(), |c| c.1);
+    let steps = || {
+        let all: Vec<String> = given["steps"].as_array().into_iter().flatten().take(3).filter_map(|s| {
+            let on = told_or(s, "on");
+            let on = on.split_once('"').map_or(on.clone(), |x| x.1.trim_end_matches('"').into());
+            let on = Some(on).filter(|o| !o.is_empty() && o.parse::<u64>().is_err());
+            Some(match s["do"].as_str()? {
+                "type" => format!("type “{}”", py::head(&told_or(s, "text"), 40)),
+                "choose" => format!("choose {}", told_or(s, "option")),
+                "keys" => format!("press {}", told_or(s, "keys")),
+                "click" | "double" | "right" => on.map_or("click".into(), |o| format!("press {o}")),
+                "drag" => "draw or drag".into(),
+                "wait" => "wait".into(),
+                "answer" => "answer".into(),
+                "upload" => format!("give it {}", base(&told_or(s, "file"))),
+                d => d.into(),
+            })
+        }).collect();
+        let more = given["steps"].as_array().map_or(0, Vec::len).saturating_sub(3);
+        let line = all.join(", ");
+        let mut c = line.chars();
+        c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or("Work".into()) + &if more > 0 { format!(" and {more} more") } else { String::new() }
+    };
     let text = match tool {
+        "mcp__web__go" => { let u = told(given, "url"); let host = urlsplit(&u).map(|u| u.netloc).unwrap_or_default(); return (format!("Open {}", if host.is_empty() { base(&u) } else { host.trim_start_matches("www.").into() }), "read") }
+        "mcp__web__page" => return ("Read the page".into(), "read"),
+        "mcp__web__look" => return ("Look at the page".into(), "read"),
+        "mcp__web__tabs" => return ("Change the page".into(), "read"),
+        "mcp__web__act" => steps(),
+        "mcp__desk__act" => format!("{} in {title}", steps()),
+        "mcp__desk__open" => format!("Open {} out of sight", Some(told_or(given, "app")).filter(|a| !a.is_empty()).unwrap_or_else(|| base(&told(given, "file")))),
+        "mcp__desk__windows" => "See what is open on its desktop".into(),
+        "mcp__desk__read" => format!("Read {}", if title.is_empty() { "the window" } else { &title }),
+        "mcp__desk__look" => format!("Look at {}", if title.is_empty() { "the window" } else { &title }),
+        t if t.starts_with("mcp__claude_ai_") => { let (s, n) = t[15..].rsplit_once("__").unwrap_or(("", t)); let n = n.replace(['_', '-'], " "); format!("{}: {n}", s.replace('_', " ")) }
         "mcp__windows__list_windows" => "See which windows are open".into(),
         "mcp__windows__read_window" => format!("Read the window {title}"),
         "mcp__windows__press" => format!("Press {control} in {title}"),

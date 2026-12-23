@@ -7,7 +7,9 @@ mod text;
 mod gate;
 mod jobs;
 mod place;
+mod private;
 mod script;
+mod tools;
 mod web;
 
 pub use gate::{ALWAYS_ASK, CLOSED, HIDDEN, REFUSED, SCRIPT, SECRET, Stop, asked_for, gate};
@@ -15,4 +17,5 @@ pub use jobs::{AT_ONCE, Job, Jobs, OFTEN, SILENT, Setup, Step, THINKS, TIERS, ju
 pub use place::{Places, expanduser, expandvars, ext, inside, isabs, join, normcase, normpath, place, realpath, short, shown, split, splitroot};
 pub use script::{end_reader, parse};
 pub use text::Rule;
+pub use tools::Web;
 pub use web::{Url, public, urlsplit};

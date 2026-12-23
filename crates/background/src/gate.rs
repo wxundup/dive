@@ -70,6 +70,18 @@ rules! {
         r"skicka|radera|kop|betala|ta bort|slet|kob|betal)\b");
     SETTINGS_ABROAD = r"(?i)\b(?:parametres|reglages|configuracion|ajustes|impostazioni|instellingen|configuracoes|ustawienia|installningar|indstillinger|innstillinger|systemsteuerung|panneau de configuration)\b";
 }
+rules! {
+    /// What reaches beyond the desktop of a job: other people, money, the PC itself. All else there happens to copies and to files of its own.
+    OUTWARD = concat!(r"(?i)\b(?:send|e-?mail|post|publish|tweet|share|invite|call|upload|pay|buy|purchase|order|check ?out|donate|subscribe|transfer|withdraw|(?:un)?install|update|upgrade|sign (?:in|out|up)|log (?:in|out)|authorize|grant|allow|restart|shut ?down|format disk|factory|",
+        r"macros?|execute|deploy|passwords?|senden|absenden|kaufen|bestellen|installieren|envoyer|acheter|installer|enviar|comprar|instalar|invia|acquista|installa|verzenden|kopen|installeren)\b");
+    /// Files that run when they are opened
+    RUNS = r"(?i)\.(?:exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|msi|msp|reg|lnk|url|scr|hta|cpl|jar|py|pyw|ahk|appx|msix|appinstaller|inf|chm)$";
+    A_PATH = r#"^\s*"?(?:[A-Za-z]:[\\/]|\\\\|~[\\/]|%)"#;
+    /// What a connector only looks up
+    LOOKS_UP = r"(?i)^(?:search|list|get|read|fetch|query|find|view|show|describe|check|lookup|guide|suggest|count|export)(?:[_-]|$|[A-Z])";
+    MAKES = r"(?i)^(?:create|add|insert|make|draft|update|edit|set|schedule|write|append|put|label|respond|batch|copy)(?:[_-]|$|[A-Z])";
+    ASKS_MAKES = r"(?i)\b(?:create|add|insert|make|draft|update|edit|change|set|schedule|write|put|plan|book|remind|label|sort|fill|enter|move|note|save|organi[sz]e|respond|accept|decline)\b";
+}
 /// These open something in front of the user.
 const OPENS: [&str; 7] = ["start-process", "saps", "start", "invoke-item", "ii", "explorer", "explorer.exe"];
 /// What a search through many files leaves out. ripgrep tells Secrets.txt from secrets.txt, Windows does not, so every letter stands in both cases. It splits at the spaces.
@@ -272,6 +284,133 @@ fn windows(tool: &str, given: &Value) -> Result<(), Stop> {
     }
 }
 
+/// One step on a page or in a program, as what it does: the tool of windows it is like, and its input.
+pub struct Does {
+    pub tool: &'static str,
+    pub given: Value,
+    /// said in the words of the user when it has to be asked
+    pub reason: String,
+}
+/// Judges steps that come together. Nothing of them happens when one is refused. One that needs a yes has to come alone, so that it is clear what they said yes to.
+pub fn together(all: &[Vec<Does>], judge: &dyn Fn(&Does) -> Result<(), Stop>) -> Result<(), Stop> {
+    for (i, step) in all.iter().enumerate() {
+        for d in step {
+            match judge(d) {
+                Ok(()) => {}
+                Err(Stop::Ask { reason, .. }) if all.len() > 1 => {
+                    let what = reason.strip_prefix("It wants to ").unwrap_or(&reason).to_string();
+                    return no(format!("Step {} needs a yes of its own: {what}. Nothing of this call has happened. Do the steps before it first, then send that one alone", i + 1));
+                }
+                Err(Stop::No(why)) => return no(format!("Step {}: {why}. Nothing of this call has happened", i + 1)),
+                Err(s) => return Err(s),
+            }
+        }
+    }
+    Ok(())
+}
+/// What the steps on a page mean, in the terms of the rules for windows. The page stands there like a window of a browser.
+pub fn on_page(meant: &[Vec<dive_desk::page::Meaning>], title: &str) -> Vec<Vec<Does>> {
+    let window = format!("{title} - Chromium");
+    let one = |m: &dive_desk::page::Meaning| -> Option<Does> {
+        let name = m.name.replace('"', "'");
+        let role = match m.role.as_str() { "field" | "file" | "color" => "edit", "choice" | "list" => "combobox", "menu item" => "menuitem", "tree item" => "treeitem", "switch" => "checkbox", r if !r.is_empty() && !r.contains(' ') => r, _ => "button" };
+        let control = format!("{role} \"{}\"", py::head(&name, 200));
+        let at = format!("“{}”", py::head(title, 80));
+        Some(match m.what {
+            "press" => Does { tool: "press", given: json!({"window": window, "control": control, "link": m.value}), reason: format!("It wants to press “{name}” in {at}") },
+            "switch" => Does { tool: "press", given: json!({"window": window, "control": control}), reason: format!("It wants to switch “{name}” in {at}") },
+            "fill" => Does { tool: "fill", given: json!({"window": window, "control": control, "text": m.value}), reason: format!("It wants to fill in “{name}” in {at}") },
+            "choose" => Does { tool: "choose", given: json!({"window": window, "control": control, "option": m.value}), reason: format!("It wants to choose “{}” for “{name}” in {at}", m.value) },
+            "upload" => Does { tool: "upload", given: json!({"window": window, "control": control, "file": m.value}), reason: format!("It wants to give the file “{}” to {at}", crate::place::basename(&m.value)) },
+            "answer" => Does { tool: "answer", given: json!({"window": window, "control": format!("button \"{name}\""), "question": m.value}), reason: format!("It wants to say yes to “{}” in {at}", py::head(&m.value, 160)) },
+            _ => return None,
+        })
+    };
+    meant.iter().map(|s| s.iter().filter_map(one).collect()).collect()
+}
+/// The same for steps in a program on the desktop of the job.
+pub fn in_program(given: &Value) -> Vec<Vec<Does>> {
+    let window = told_or(given, "window");
+    let step = |s: &Value| -> Vec<Does> {
+        let (on, at) = (told_or(s, "on"), format!("“{}”", py::head(&window, 80)));
+        let does = |tool, given: Value, reason: String| vec![Does { tool, given, reason }];
+        match told_or(s, "do").as_str() {
+            "click" | "double" if !on.is_empty() => does("press", json!({"window": window, "control": on}), format!("It wants to press {on} in {at}")),
+            "type" => does("fill", json!({"window": window, "control": on, "text": told_or(s, "text")}), format!("It wants to type “{}” in {at}", py::head(&told_or(s, "text"), 120))),
+            "choose" => does("choose", json!({"window": window, "control": on, "option": told_or(s, "option")}), format!("It wants to choose “{}” in {at}", told_or(s, "option"))),
+            _ => vec![],
+        }
+    };
+    given["steps"].as_array().map(|a| a.iter().map(step).collect()).unwrap_or_default()
+}
+/// One step on a page. The rules are those for a window of the user, only that a link must not lead into their own network.
+pub fn page_step(d: &Does, words: &str, places: &mut Places, cwd: &str, refused: &dyn Fn(&str) -> bool) -> Result<(), Stop> {
+    let ask = |code: String| Stop::ask(&d.reason, &code);
+    let settle = |s: Stop, asked: bool| match &s { Stop::Ask { key, .. } if asked && !refused(key) => Ok(()), _ => Err(s) };
+    let title = told(&d.given, "window");
+    let label = control(&d.given).map_or(String::new(), |c| c.1);
+    match d.tool {
+        "answer" => {
+            let q = told(&d.given, "question");
+            let asked = !dive_words::asked::costs(&q) && asked_for("mcp__windows__press", &d.given, words) && (dive_words::asked::heavy(&label) || !dive_words::asked::heavy(&q));
+            settle(ask(q), asked)
+        }
+        "upload" => {
+            let file = told(&d.given, "file");
+            let p = place(&file, cwd)?;
+            if !std::path::Path::new(&p.full).is_file() { return no(format!("There is no file {file}")) }
+            let stem = crate::place::basename(&file).rsplit_once('.').map_or(file.clone(), |x| x.0.to_string()).to_lowercase();
+            let asked = places.strange(&p).is_none() && dive_words::asked::gives(words) || words.to_lowercase().contains(&stem) && stem.chars().count() > 3;
+            settle(ask(p.full), asked && !dive_words::asked::holds_back(words))
+        }
+        _ => {
+            if d.tool == "press" && let Some(link) = Some(told_or(&d.given, "link")).filter(|l| l.starts_with("http")) && let Err(Stop::No(why)) = here(&link, words) { return no(why) }
+            // an icon without any name. Only where nothing is held back and no money is near
+            if d.tool == "press" && label.is_empty() && !dive_words::asked::holds_back(words) && !dive_words::asked::costs(&title) { return Ok(()) }
+            match windows(d.tool, &d.given) {
+                Err(Stop::Ask { code, key, .. }) => settle(Stop::Ask { reason: d.reason.clone(), code, key }, asked_for(&format!("mcp__windows__{}", d.tool), &d.given, words)),
+                r => r,
+            }
+        }
+    }
+    .map_err(|s| match s { Stop::Ask { reason, code, key } if code.is_empty() => Stop::Ask { reason, code: format!("{label} in {title}"), key }, s => s })
+}
+/// One step in a program on the desktop of the job, where it works on copies: only what reaches beyond it needs a yes.
+pub fn program_step(d: &Does, words: &str, places: &mut Places, cwd: &str, refused: &dyn Fn(&str) -> bool) -> Result<(), Stop> {
+    let title = told(&d.given, "window");
+    if CLOSED.hit(&title) || CLOSED.hit(&eyed(&title)) { return no(HIDDEN) }
+    let label = squeeze(&told(&d.given, "control"));
+    if !label.is_empty() && control(&d.given).is_none() { return no("Name the control exactly as desk read shows it, for example: button \"Next\"") }
+    let text = told_or(&d.given, "text");
+    if d.tool == "fill" && !text.contains('\n') && A_PATH.surely(&text) {
+        let p = place(text.trim().trim_matches('"'), cwd)?; // where it would save, or what it would open
+        let there = std::path::Path::new(&p.full).is_file();
+        if let Some(bad) = places.strange(&p) { return if there { no(format!("{} is not a file of this task. Open it with desk open, which makes a copy", shown(bad))) } else { Err(Stop::ask(&format!("It wants to save {}", shown(bad)), bad)) } }
+        return Ok(());
+    }
+    let name = control(&d.given).map_or(String::new(), |c| c.1);
+    if d.tool != "press" || !(OUTWARD.hit(&name) || OUTWARD.hit(&eyed(&name))) { return Ok(()) }
+    let s = Stop::ask(&d.reason, &label);
+    let asked = asked_for("mcp__windows__press", &d.given, words);
+    match &s { Stop::Ask { key, .. } if asked && !refused(key) => Ok(()), _ => Err(s) }
+}
+/// An address for the browser of the jobs: the open web, a page the job made itself, and what the user named with its number, such as localhost:3000.
+fn here(url: &str, words: &str) -> Result<(), Stop> {
+    let Err(why) = public(url) else { return Ok(()) };
+    let u = crate::web::urlsplit(url)?;
+    let named = !u.netloc.is_empty() && matches!(u.scheme.as_str(), "http" | "https") && !u.netloc.contains('@') && words.to_lowercase().contains(&u.netloc.to_lowercase());
+    if named { Ok(()) } else { Err(why) }
+}
+/// A tool of one of the user's connectors to Claude, such as their mail or calendar.
+fn connector(tool: &str, given: &Value, words: &str) -> Result<(), Stop> {
+    let (server, name) = tool.trim_start_matches("mcp__claude_ai_").rsplit_once("__").unwrap_or(("", tool));
+    if LOOKS_UP.surely(name) { return Ok(()) }
+    let (does, server) = (name.replace(['_', '-'], " "), server.replace('_', " "));
+    let s = Stop::ask(&format!("It wants to {does} in {server}"), &serde_json::to_string_pretty(given).unwrap_or_default());
+    let asked = dive_words::asked::press(words, &does, "") || MAKES.surely(name) && ASKS_MAKES.surely(words) && !dive_words::asked::holds_back(words);
+    if asked { Ok(()) } else { Err(s) }
+}
+
 /// Whether a step the gate asks about is part of what the user asked for in `words`, so that their task is the yes to it. Only steps in open windows can be: scripts are shown
 /// as they are, and files outside the folder of the job and unusual addresses are not what a task means by itself.
 pub fn asked_for(tool: &str, given: &Value, words: &str) -> bool {
@@ -306,6 +445,33 @@ pub fn gate(tool: &str, given: &Value, cwd: &str, folders: &mut Places) -> Resul
     let or_here = |v: &Value| Some(told_or(v, "path")).filter(|p| !p.is_empty()).unwrap_or_else(|| cwd.into());
     match tool {
         t if t.starts_with("mcp__windows__") => windows(&t[14..], &given)?,
+        "mcp__web__go" => {
+            let url = told(&given, "url");
+            let local = Some(url.trim()).map(|u| u.strip_prefix("file:///").or_else(|| u.strip_prefix("file://")).unwrap_or(u)).filter(|u| url.trim().starts_with("file:") || A_PATH.surely(u));
+            if let Some(path) = local { // a page it made, to see how it looks
+                let p = place(path, cwd)?;
+                if !dive_types::re!(r"(?i)\.(?:html?|svg|png|jpe?g|gif|webp|pdf|txt|md|csv|json)$").is_match(&p.full).unwrap_or(false) || folders.strange(&p).is_some() { return no("Only pages and pictures from the folder of this task open here. Read other files with the file tools") }
+                given["url"] = format!("file:///{}", p.full.replace('\\', "/")).into();
+            } else {
+                let url = if url.contains("://") { url } else { format!("https://{}", url.trim()) };
+                here(&url, &folders.words)?;
+                given["url"] = url.into();
+            }
+        }
+        "mcp__web__page" | "mcp__web__look" | "mcp__web__tabs" | "mcp__desk__windows" => {}
+        "mcp__desk__read" | "mcp__desk__look" => {
+            let title = told_or(&given, "window");
+            if CLOSED.hit(&title) || CLOSED.hit(&eyed(&title)) { return no(HIDDEN) }
+        }
+        "mcp__desk__open" => {
+            let file = told_or(&given, "file");
+            if !file.is_empty() {
+                let p = place(&file, cwd)?;
+                if RUNS.hit(&p.full) { return no("That file is a program or a script. Only documents are opened") }
+                if !std::path::Path::new(&p.full).is_file() { return no(format!("There is no file {file}")) }
+                given["file"] = p.full.into();
+            }
+        }
         "Read" => drop(place(&told(&given, "file_path"), cwd)?),
         "Glob" => {
             let pattern = told(&given, "pattern");
@@ -356,6 +522,7 @@ pub fn gate(tool: &str, given: &Value, cwd: &str, folders: &mut Places) -> Resul
             given["timeout"] = wait.min(SCRIPT * 1000).into();
             given["run_in_background"] = false.into();
         }
+        t if t.starts_with("mcp__claude_ai_") => connector(t, &given, &folders.words)?,
         _ => return no("There is no such tool here"),
     }
     Ok(given)

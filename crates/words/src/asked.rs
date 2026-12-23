@@ -65,6 +65,18 @@ fn names_only(words: &str, label: &str) -> bool {
 pub fn heavy(text: &str) -> bool {
     MONEY.is_match(text) || LASTING.is_match(text) || HEAVY.is_match(text)
 }
+/// Whether this speaks of money.
+pub fn costs(text: &str) -> bool {
+    MONEY.is_match(text)
+}
+/// Whether they want to see it before it happens, or not have it happen.
+pub fn holds_back(words: &str) -> bool {
+    HOLDS_BACK.is_match(words)
+}
+/// Whether they asked to hand something over to others: send, post, upload, attach.
+pub fn gives(words: &str) -> bool {
+    ASKS_POSTS.is_match(words) || ASKS_SENDS.is_match(words)
+}
 /// The same for only moving a task along, without what reaches other people or removes something.
 pub fn moves_along(words: &str, label: &str, place: &str) -> bool {
     ORDINARY.is_match(label.trim()) && press(words, label, place)

@@ -373,7 +373,7 @@ impl Hands {
         let name = name.trim_matches([' ', '.']);
         if names().any(|a| a == name) { return Some(name.into()) }
         // words in an app's name that nobody says
-        let plain = re!(r"\A(?:app|desktop|studio|launcher|player|browser|client|beta|preview|for|windows|new|classic|x64|64-bit|[\d.]+)\z");
+        let plain = re!(r"\A\(?(?:app|desktop|studio|launcher|player|browser|client|beta|preview|for|windows|new|classic|x64|64-bit|[\d.]+)\)?\z");
         let mut full: Vec<&str> = names().filter(|a| a.strip_prefix(name).and_then(|r| r.strip_prefix(' ')).is_some_and(|r| split(r).all(|w| plain.is_match(w).unwrap_or(false)))).collect();
         if full.is_empty() {
             let end = format!(" {name}");
@@ -392,7 +392,8 @@ impl Hands {
         let mut out: Vec<&str> = names().filter(|a| a.contains(name) && !a.contains("uninstall")).collect();
         out.sort_by_key(|a| a.chars().count());
         out.extend(difflib::close_matches(name, names(), 3, 0.5));
-        out.into_iter().take(4).map(Into::into).collect()
+        let mut seen = std::collections::HashSet::new();
+        out.into_iter().filter(|a| seen.insert(*a)).take(4).map(Into::into).collect()
     }
     /// What Windows calls the app, or in words why there is none to open.
     pub fn app_to_open(&self, name: &str) -> Result<String> {
@@ -506,8 +507,8 @@ pub fn windows() -> Vec<(isize, String)> {
         (cloaked == 0 && win::class(hwnd) != "Progman").then_some((hwnd, title))
     }).collect()
 }
-/// Every app in the start menu as (name in small letters, what Windows calls it). Asked from the shell itself: that takes milliseconds, where PowerShell took a second.
-pub fn installed() -> windows::core::Result<Vec<(String, String)>> {
+/// Every app in the start menu: its name in small letters, what Windows calls it, and the item itself. Asked from the shell: that takes milliseconds, where PowerShell took a second.
+fn each_app(take: &mut dyn FnMut(String, String, IShellItem)) -> windows::core::Result<()> {
     use windows::Win32::System::Com::*;
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -519,19 +520,46 @@ pub fn installed() -> windows::core::Result<Vec<(String, String)>> {
             CoTaskMemFree(Some(p.0 as _));
             s
         };
-        let mut out: Vec<(String, String)> = vec![];
         loop {
             let (mut some, mut n) = ([const { None }; 32], 0);
             let _ = all.Next(&mut some, Some(&mut n));
-            if n == 0 { return Ok(out) }
+            if n == 0 { return Ok(()) }
             for i in some.into_iter().flatten() {
                 let (Some(name), Some(id)) = (read(&i, SIGDN_NORMALDISPLAY), read(&i, SIGDN_PARENTRELATIVEPARSING)) else { continue };
                 let name = name.to_lowercase();
-                if name.is_empty() { continue }
-                match out.iter_mut().find(|a| a.0 == name) { Some(a) => a.1 = id, None => out.push((name, id)) }
+                if !name.is_empty() { take(name, id, i) }
             }
         }
     }
+}
+/// Every app in the start menu as (name in small letters, what Windows calls it).
+pub fn installed() -> windows::core::Result<Vec<(String, String)>> {
+    let mut out: Vec<(String, String)> = vec![];
+    each_app(&mut |name, id, _| match out.iter_mut().find(|a| a.0 == name) { Some(a) => a.1 = id, None => out.push((name, id)) })?;
+    Ok(out)
+}
+/// The program file behind each app, with what it is started with. Apps from the store have none: only Windows itself can start those.
+pub fn programs() -> windows::core::Result<Vec<(String, String, String)>> {
+    use windows::Win32::Storage::EnhancedStorage::{PKEY_Link_Arguments, PKEY_Link_TargetParsingPath};
+    let mut out = vec![];
+    each_app(&mut |_, id, item| unsafe {
+        let Ok(item) = windows::core::Interface::cast::<IShellItem2>(&item) else { return };
+        let read = |key| -> Option<String> {
+            let p = item.GetString(key).ok()?;
+            let s = p.to_string().ok();
+            windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as _));
+            s
+        };
+        if let Some(exe) = read(&PKEY_Link_TargetParsingPath).filter(|e| e.to_lowercase().ends_with(".exe")) { out.push((id, exe, read(&PKEY_Link_Arguments).unwrap_or_default())) }
+    })?;
+    Ok(out)
+}
+/// The program that opens files of this kind, ".ods" for example.
+pub fn opens(ext: &str) -> Option<String> {
+    let (ext, mut n) = (HSTRING::from(ext), 1024u32);
+    let mut buf = vec![0u16; n as usize];
+    unsafe { AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, &ext, windows::core::w!("open"), Some(windows::core::PWSTR(buf.as_mut_ptr())), &mut n) }.ok().ok()?;
+    Some(String::from_utf16_lossy(&buf[..(n as usize).saturating_sub(1)])).filter(|p| std::path::Path::new(p).is_file())
 }
 fn registry(root: HKEY, path: &str, value: &str) -> Option<String> {
     let (path, value, mut n) = (HSTRING::from(path), HSTRING::from(value), 0u32);

@@ -27,6 +27,9 @@ fn main() {
         dive_desk::dpi_aware();
         return dive_desk::controls::serve(&args[1..]);
     }
+    if let [on, desk, _, ..] = &args[..] && on == "--on-desk" {
+        std::process::exit(dive_desk::apart::run_on(desk, 3)); // a background job, on a desktop of its own
+    }
     if !args.is_empty() {
         unsafe { let _ = AttachConsole(ATTACH_PARENT_PROCESS); } // a program with windows has no console of its own to print to
     }

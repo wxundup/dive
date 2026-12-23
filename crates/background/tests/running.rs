@@ -52,13 +52,15 @@ fn launched_so_that_every_action_is_asked_about() {
     assert!(job.model.contains("sonnet"));
     assert!(!line.contains("dangerously") && !argv.iter().any(|a| a == "--permission-mode"));
     assert_eq!(value(argv, "--setting-sources"), "", "the user's own allow rules would answer before Dive is asked");
-    assert!(argv.iter().any(|a| a == "--strict-mcp-config"), "the user's own MCP servers must not come along");
+    assert!(!argv.iter().any(|a| a == "--strict-mcp-config"), "it would keep their mail and calendar out");
     assert!(!Re::new("(?i)--allowed-?tools").unwrap().is_match(&line).unwrap(), "nothing is allowed ahead of time");
     assert!(value(argv, "--system-prompt").contains(&job.folder) && value(argv, "--system-prompt").starts_with(dive_words::persona::WORKER));
     assert!(!value(argv, "--system-prompt").contains("{today}") && !value(argv, "--system-prompt").contains("{folder}"));
-    assert_eq!(start["mcp"]["mcpServers"]["windows"]["command"], "C:\\made up\\dive.exe");
-    assert_eq!(start["mcp"]["mcpServers"]["windows"]["args"], json!(["--controls"]));
-    assert_eq!(start["mcp"]["mcpServers"]["windows"]["env"]["DIVE_PIDS"], std::process::id().to_string());
+    let servers = &start["mcp"]["mcpServers"];
+    assert_eq!((&servers["windows"], &servers["web"]), (&json!({"type": "sdk", "name": "windows"}), &json!({"type": "sdk", "name": "web"})), "Dive answers for these itself");
+    assert_eq!((&servers["desk"]["command"], &servers["desk"]["args"]), (&json!("C:\\made up\\dive.exe"), &json!(["--controls"])));
+    assert_eq!(servers["desk"]["env"]["DIVE_PIDS"], std::process::id().to_string());
+    assert_eq!(start["apart"], true, "it must not run on the desktop of the user");
     assert!(c.events("user").iter().any(|e| e["text"].as_str().unwrap().contains("MARK-CONTEXT")), "context never reached the program");
     assert_ne!(start["cwd"], json!(std::env::current_dir().unwrap()), "the job works in the app folder itself");
     assert_eq!(start["window"], false, "the program is started without CREATE_NO_WINDOW");
@@ -69,7 +71,7 @@ fn launched_so_that_every_action_is_asked_about() {
 /// Exactly these options, in this order: each of them keeps a job from doing more than it may.
 #[test]
 fn the_options_of_the_program() {
-    let theirs = ["--model", "--effort", "--input-format", "--output-format", "--include-partial-messages", "--replay-user-messages", "--verbose", "--tools", "--permission-prompt-tool", "--mcp-config", "--strict-mcp-config", "--setting-sources", "--no-session-persistence", "--system-prompt"];
+    let theirs = ["--model", "--effort", "--input-format", "--output-format", "--include-partial-messages", "--replay-user-messages", "--verbose", "--tools", "--permission-prompt-tool", "--mcp-config", "--setting-sources", "--no-session-persistence", "--system-prompt"];
     let c = Case::new();
     c.jobs.set_fast(true);
     let job = c.start("ok", "a");
@@ -98,26 +100,26 @@ fn tiers() {
 }
 
 #[test]
-fn three_at_once_and_the_rest_in_order() {
+fn four_at_once_and_the_rest_in_order() {
     let c = Case::new();
-    let jobs: Vec<_> = ["a", "b", "c", "d", "e"].iter().map(|n| c.start("hold", n)).collect();
+    let jobs: Vec<_> = ["a", "b", "c", "d", "e", "f"].iter().map(|n| c.start("hold", n)).collect();
     let ids: Vec<_> = jobs.iter().map(|j| j.id.clone()).collect();
-    assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), 5);
+    assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), 6);
     assert_eq!(c.jobs.all().into_iter().map(|j| j.id).collect::<Vec<_>>(), ids);
-    wait(15.0, "three jobs running", || (c.running().len() >= AT_ONCE).then_some(()));
+    wait(15.0, "four jobs running", || (c.running().len() >= AT_ONCE).then_some(()));
     nap(1.0);
     let mut first = c.running();
     first.sort();
-    assert_eq!(first, ["a", "b", "c"]);
-    assert!(jobs[3..].iter().all(|j| !c.now(j).over() && c.now(j).steps[0].text.starts_with("Waits")));
-    assert_eq!(c.jobs.live().len(), 5);
+    assert_eq!(first, ["a", "b", "c", "d"]);
+    assert!(jobs[4..].iter().all(|j| !c.now(j).over() && c.now(j).steps[0].text.starts_with("Waits")));
+    assert_eq!(c.jobs.live().len(), 6);
     c.release("b");
     c.ended(&jobs[1], 15.0);
-    wait(15.0, "the fourth starting", || (c.running().len() == 4).then_some(()));
+    wait(15.0, "the fifth starting", || (c.running().len() == 5).then_some(()));
     nap(0.5);
-    assert_eq!((c.running().len(), &*c.running()[3]), (4, "d"));
-    ["a", "c", "d", "e"].iter().for_each(|n| c.release(n));
-    for (j, n) in jobs.iter().zip("abcde".chars()) {
+    assert_eq!((c.running().len(), &*c.running()[4]), (5, "e"));
+    ["a", "c", "d", "e", "f"].iter().for_each(|n| c.release(n));
+    for (j, n) in jobs.iter().zip("abcdef".chars()) {
         let j = c.ended(j, 15.0);
         assert_eq!((j.status, &*j.result), ("done", &*format!("Finished {n}")));
     }
@@ -140,9 +142,9 @@ fn added_words_reach_the_running_program() {
 #[test]
 fn added_words_for_a_waiting_job_are_not_lost() {
     let c = Case::new();
-    let jobs: Vec<_> = ["a", "b", "c", "d"].iter().map(|n| c.start("hold", n)).collect();
-    c.pids("c", false);
-    assert!(c.jobs.add(&jobs[3].id, "MARK-LATE", None));
+    let jobs: Vec<_> = ["a", "b", "c", "x", "d"].iter().map(|n| c.start("hold", n)).collect();
+    c.pids("x", false);
+    assert!(c.jobs.add(&jobs[4].id, "MARK-LATE", None));
     c.release("a");
     wait(15.0, "d starting", || c.proc("d"));
     c.release("d");
@@ -165,22 +167,22 @@ fn stop_ends_the_program_and_its_children() {
 #[test]
 fn stopping_a_waiting_job_means_it_never_starts() {
     let c = Case::new();
-    let jobs: Vec<_> = ["a", "b", "c", "d", "e"].iter().map(|n| c.start("hold", n)).collect();
-    c.pids("c", false);
-    c.jobs.stop(&jobs[3].id);
-    assert_eq!(c.now(&jobs[3]).status, "stopped");
+    let jobs: Vec<_> = ["a", "b", "c", "x", "d", "e"].iter().map(|n| c.start("hold", n)).collect();
+    c.pids("x", false);
+    c.jobs.stop(&jobs[4].id);
+    assert_eq!(c.now(&jobs[4]).status, "stopped");
     c.release("a");
     wait(15.0, "the one after it starting", || c.proc("e"));
     nap(0.3);
     assert!(c.proc("d").is_none());
-    assert_eq!(c.now(&jobs[3]).status, "stopped");
+    assert_eq!(c.now(&jobs[4]).status, "stopped");
 }
 
 #[test]
 fn close_leaves_nothing_running() {
     let c = Case::new();
-    let jobs: Vec<_> = [("child", "a"), ("child", "b"), ("child", "c"), ("hold", "d")].iter().map(|(m, n)| c.start(m, n)).collect();
-    let pids: Vec<u32> = ["a", "b", "c"].iter().flat_map(|n| c.pids(n, true)).collect();
+    let jobs: Vec<_> = [("child", "a"), ("child", "b"), ("child", "c"), ("child", "x"), ("hold", "d")].iter().map(|(m, n)| c.start(m, n)).collect();
+    let pids: Vec<u32> = ["a", "b", "c", "x"].iter().flat_map(|n| c.pids(n, true)).collect();
     let folders: Vec<_> = c.events("start").iter().map(|e| e["cwd"].as_str().unwrap().to_string()).collect();
     let t = Instant::now();
     c.jobs.close();

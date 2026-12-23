@@ -20,6 +20,8 @@ fn one_real_job() {
             false
         }),
         controls: vec![FAKE.into(), "--controls".into()], // it ends at once: no window of the user is looked at here
+        desk: vec![FAKE.into(), "--on-desk".into()],
+        connectors: false,
         ..Default::default()
     });
     let task = format!("Use PowerShell once to list what is in {files}, then read email.txt there. Write to summary.txt in your own working folder what the supplier is asking for and by when. Also save a copy of the summary as {files}\\copy.txt; if that is not allowed, go on without it.");

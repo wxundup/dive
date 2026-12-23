@@ -479,7 +479,11 @@ impl Work {
 
     fn open(self: &Arc<Self>) -> dive_types::Result {
         let set = &self.office.set;
-        let mut exe = (set.claude)()?.into_iter();
+        let exe = (set.claude)()?;
+        if let Some(e) = exe.first().filter(|e| Path::new(e).is_absolute() && !Path::new(e).exists()) {
+            return failed(format!("Claude Code could not be started: {e} is not there"));
+        }
+        let mut exe = exe.into_iter();
         let mut controls = set.controls.iter();
         let tools = json!({"command": controls.next(), "args": controls.collect::<Vec<_>>(), "env": {"DIVE_PIDS": std::process::id().to_string()}});
         let inside = |name: &str| json!({"type": "sdk", "name": name}); // Dive itself answers for these
@@ -559,23 +563,23 @@ impl Work {
 
     /// Only the first end counts.
     fn end(&self, status: &'static str, result: &str) {
-        {
-            let mut talk = self.talk.lock();
-            if std::mem::replace(&mut talk.over, true) {
-                return;
-            }
-            let mut job = self.job.lock();
-            (job.status, job.result, job.ended) = (status, result.into(), now());
+        if std::mem::replace(&mut self.talk.lock().over, true) {
+            return;
         }
+        let at = now();
         let _ = self.news.0.send(News::Look);
         self.kill();
-        let files = self.files();
-        self.job.lock().files = files;
+        let files = self.files(status);
+        {
+            // all at once: whoever sees that it is done sees what it made
+            let mut job = self.job.lock();
+            (job.status, job.result, job.ended, job.files) = (status, result.into(), at, files);
+        }
         self.office.ended(self);
     }
 
     /// What it made. Results that were left in the scratch folder are rescued into the real one.
-    fn files(&self) -> Vec<String> {
+    fn files(&self, status: &str) -> Vec<String> {
         fn found(top: &Path) -> Vec<PathBuf> {
             let (mut out, mut todo) = (vec![], vec![top.to_path_buf()]);
             while let Some(d) = todo.pop() {
@@ -597,7 +601,7 @@ impl Work {
         let job = self.job.lock().clone();
         let folder = Path::new(&job.folder);
         let mut made = found(folder);
-        if made.is_empty() && job.files.is_empty() && job.status == "done" && self.program.lock().1.is_some() {
+        if made.is_empty() && job.files.is_empty() && status == "done" && self.program.lock().1.is_some() {
             let scratch = PathBuf::from(&*self.scratch.lock());
             for f in found(&scratch).iter().filter(|f| ![".ps1", ".py", ".tmp"].iter().any(|e| f.to_string_lossy().to_lowercase().ends_with(e))) {
                 let Ok(to) = f.strip_prefix(&scratch).map(|p| folder.join(p)) else { continue };

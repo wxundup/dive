@@ -103,6 +103,7 @@ impl Case {
             folder: Some(folder.clone()),
             claude: Box::new(move || Ok(exe.clone())),
             controls: vec!["C:\\made up\\dive.exe".into(), "--controls".into()],
+            desk: vec![FAKE.into(), "--on-desk".into()],
             silent,
             thinks: silent.min(dive_background::THINKS),
             ..Default::default()

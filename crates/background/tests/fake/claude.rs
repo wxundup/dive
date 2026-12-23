@@ -2,6 +2,7 @@
 //!
 //! fake-claude --fake <folder for the logs> <folder outside the job> [what the real one is started with]
 //! fake-claude --host <the same two>: a made-up Dive with one job, to see what is left when it is ended
+//! fake-claude --on-desk <name> <program and arguments>: runs it on a desktop of its own, as dive.exe does
 //! fake-claude --sleep: a child that would stay
 use std::io::{BufRead, Write};
 use std::sync::mpsc::{Receiver, channel};
@@ -280,11 +281,12 @@ fn main() {
         std::process::exit(9);
     });
     match args.first().map(|a| &**a) {
+        Some("--on-desk") => std::process::exit(dive_desk::apart::run_on(&args[1], 3)), // as Dive itself does it
         Some("--sleep") => sleep(100_000),
         Some("--host") => {
             let me = std::env::current_exe().unwrap_or_default().to_string_lossy().into_owned();
-            let worker = vec![me, "--fake".into(), args[1].clone(), args[2].clone()];
-            let jobs = Jobs::new(Setup { folder: Some(format!("{}\\jobs", args[2])), claude: Box::new(move || Ok(worker.clone())), ..Default::default() });
+            let worker = vec![me.clone(), "--fake".into(), args[1].clone(), args[2].clone()];
+            let jobs = Jobs::new(Setup { folder: Some(format!("{}\\jobs", args[2])), claude: Box::new(move || Ok(worker.clone())), desk: vec![me, "--on-desk".into()], ..Default::default() });
             let _ = jobs.start("Invented task h [[fake:child:h]]", "opus", "", "high");
             sleep(100_000);
         }
@@ -292,7 +294,7 @@ fn main() {
             let (dir, rest) = (args[1].clone(), args[3..].to_vec());
             let mcp = rest.iter().position(|a| a == "--mcp-config").and_then(|i| serde_json::from_str::<Value>(rest.get(i + 1)?).ok());
             let theirs: Vec<_> = std::env::vars().map(|v| v.0).filter(|k| k.to_uppercase().starts_with("CLAUDE") || k == "MAX_THINKING_TOKENS").collect();
-            log(&dir, json!({"ev": "start", "pid": std::process::id(), "argv": rest, "cwd": std::env::current_dir().unwrap_or_default(), "mcp": mcp, "window": unsafe { !GetConsoleWindow().is_null() }, "env": theirs}));
+            log(&dir, json!({"ev": "start", "pid": std::process::id(), "argv": rest, "cwd": std::env::current_dir().unwrap_or_default(), "mcp": mcp, "window": unsafe { !GetConsoleWindow().is_null() }, "apart": dive_desk::apart::here(), "env": theirs}));
             let (tell, news) = channel();
             let to = dir.clone();
             std::thread::spawn(move || {

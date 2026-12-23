@@ -14,7 +14,7 @@ T('studio-button-green', 'design', 1, "make the button green and round its corne
   never=[('something else changed', untouched("['btn']")), ('button moved or resized', "(o=>o.x!==96||o.y!==414||o.w!==132||o.h!==32)(obj('btn'))")])
 
 T('studio-headline', 'design', 2, "the headline needs to be bigger, thirty six, and centred on the post",
-  [('headline is 36', "obj('h').fontSize===36"), ('centred in the Instagram frame', "Math.abs(obj('h').x+obj('h').w/2-260)<=2")],
+  [('headline is 36', "obj('h').fontSize===36"), ('centred in the post frame', "Math.abs(obj('h').x+obj('h').w/2-260)<=2")],
   {'studio.html': "pickIds(['h']);set('p-fontSize','36');align('centre');"},
   never=[('something else changed', untouched("['h']"))])
 

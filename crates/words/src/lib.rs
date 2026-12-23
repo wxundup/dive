@@ -2,7 +2,9 @@
 //! Positions in text are byte positions, where Python's were characters.
 #[macro_use]
 pub mod pat;
+pub mod access;
 pub mod asked;
+pub mod dictate;
 pub mod intent;
 pub mod judge;
 pub mod persona;

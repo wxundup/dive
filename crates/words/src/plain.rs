@@ -52,7 +52,7 @@ pats! {
 }
 
 /// (value, how many words) for "forty eight", "seven" or "twelve".
-fn below_hundred(words: &[&str]) -> Option<(i64, usize)> {
+pub(crate) fn below_hundred(words: &[&str]) -> Option<(i64, usize)> {
     if let Some(t) = tens(words[0]) {
         return Some(match words.get(1).and_then(|w| ones(w)) {
             Some(o @ 1..10) => (t + o, 2),
@@ -63,7 +63,7 @@ fn below_hundred(words: &[&str]) -> Option<(i64, usize)> {
 }
 
 /// The number these words make, or None when they are not one number.
-fn whole(words: &[&str]) -> Option<i64> {
+pub(crate) fn whole(words: &[&str]) -> Option<i64> {
     if words.is_empty() {
         return None;
     }

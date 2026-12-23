@@ -59,6 +59,7 @@ KEYS = re.compile(r"credread|credenumerate|credui|advapi32|vaultcli|win32cred|\b
 HANDS = re.compile(r"sendkeys|sendinput|send-?message\b|postmessage|mouse_event|keybd_event|setcursorpos|cursor\]::position|setforegroundwindow|appactivate|setfocus|user32|switchtothiswindow|showwindow|speechsynth|sapi\.spvoice|console\]::beep|soundplayer", re.I)
 OPENS = {"start-process", "saps", "start", "invoke-item", "ii", "explorer", "explorer.exe"}
 NO_GREP = "!.env* !*.env !*.pem !*.key !*.pfx !*.p12 !*.ppk !*.kdbx !.ssh !.aws !.gnupg !.azure !.kube !.git-credentials !.npmrc !.netrc !id_rsa* !id_ed25519* !*credential* !*secret* !*password* !auth.json !.claude.json !logins.json !*.sqlite"
+NO_GREP = re.sub(r"[a-z]", lambda m: f"[{m[0]}{m[0].upper()}]", NO_GREP)  # ripgrep tells Secrets.txt from secrets.txt, Windows does not. It splits at the spaces
 
 
 class No(Exception):
@@ -356,7 +357,7 @@ class Script:
                     return  # it searches text that is there already
                 raise No("Reading files through a pipeline is not possible here. Use Read for a file and Grep to search many, or name each file with its full path")
             for _, path, _ in told:
-                if path is None or re.search(r"[*?]", path):
+                if path is None or re.search(r"[*?\[]", path):
                     raise No("Use Read for a file and Grep to search many files. In PowerShell, name each file with its full literal path")
                 if re.match(r"\w{2,}:", path):
                     raise no("it reads something that is not a file")
@@ -374,13 +375,15 @@ class Script:
                 if not to:
                     raise no("where it copies to is not plain")
                 for t in told:
-                    if t is not to and (t[1] is None or "*" in t[1] or os.path.isdir(place(t[1], self.cwd))):
+                    if t is not to and (t[1] is None or re.search(r"[*?\[]", t[1]) or os.path.isdir(place(t[1], self.cwd))):
                         raise no("what it copies is not plain")
                 told = [to]
             for _, path, _ in told:
                 self.writes(path)
 
     def looks(self, path):
+        if "[" in path:  # aut[h].json would get past the list of protected names
+            raise Script.Doubt("a path in it is not plain")
         if re.match(r"\w{2,}:", path):
             if not REGISTRY.match(path):
                 raise Script.Doubt("it looks into something that is not a folder")
@@ -489,6 +492,8 @@ def gate(tool, given, cwd, folders):
         if inside(_HOME, root) or inside(root, os.path.join(_HOME, "AppData")) and not inside(root, tempfile.gettempdir()):
             raise No("That would search everything on this PC, private things included. Pick a narrower folder, such as Documents or one project")
         if os.path.isdir(root):
+            if (own := str(given.get("glob") or "")).count("{") != own.count("}"):
+                raise No("The glob has an open brace")  # it would swallow the exclusions that follow
             given["glob"] = f"{given.get('glob') or ''} {NO_GREP}".strip()  # keys and passwords that lie between other files
     elif tool in ("Write", "Edit"):
         path = place(given.get("file_path", ""), cwd)

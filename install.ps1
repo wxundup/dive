@@ -23,14 +23,18 @@ function Install-Dive {
     $uvHash = '4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f'
     $keep = 'config.json', 'data', 'models', '.venv', '.tools'  # yours, or slow to get again
 
+    function Test-Dive([string]$at) {  # another project may have an app.py too, and a .venv that is not ours to replace
+        -not ('app.py', 'get_models.py', 'prompt_nemotron.txt', 'ui\app.js', 'quiet_tools.py' | Where-Object { -not (Test-Path -LiteralPath (Join-Path $at $_) -PathType Leaf) })
+    }
+
     if ($Folder) { $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Folder) }
-    elseif ($Here -and (Test-Path -LiteralPath (Join-Path $Here 'app.py'))) { $dir = $Here }
+    elseif ($Here -and (Test-Dive $Here)) { $dir = $Here }
     else { $dir = Join-Path $env:LOCALAPPDATA 'Programs\Dive' }
     $dir = $dir.TrimEnd('\')
     $tools = Join-Path $dir '.tools'
     $mark = Join-Path $tools 'installed'  # only in a folder this installer made: it may replace and remove what is in there
     $made = Test-Path -LiteralPath $mark
-    $copy = -not $made -and (Test-Path -LiteralPath (Join-Path $dir 'app.py'))
+    $copy = -not $made -and (Test-Dive $dir)
     $python = Join-Path $dir '.venv\Scripts\python.exe'
     $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Dive.lnk'
 

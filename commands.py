@@ -120,7 +120,14 @@ def run_script(script, given, check):
     out = []
     p = subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", path], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                          encoding="utf-8", errors="replace", cwd=os.path.expanduser("~"), env={**os.environ, "DIVE_INPUT": json.dumps(given)}, creationflags=0x08000000)
-    reader = threading.Thread(target=lambda: out.append(p.stdout.read(200_000)), daemon=True)
+
+    def drain():  # to the end, or a script that prints much would wait for a reader forever. Only the start is kept
+        kept = 0
+        while part := p.stdout.read(8192):
+            if kept < 200_000:
+                out.append(part)
+                kept += len(part)
+    reader = threading.Thread(target=drain, daemon=True)
     reader.start()
     try:
         end = time.time() + LIMIT

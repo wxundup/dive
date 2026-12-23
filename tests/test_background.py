@@ -352,6 +352,12 @@ TABLE = [
     ("refuse", P("Get-Content $env:USERPROFILE\\.ssh\\id_rsa")),
     ("refuse", P("Get-Content \"$env:LOCALAPPDATA\\Google\\Chrome\\User Data\\Default\\Login Data\"")),
     ("refuse", R(r"C:\Users\Test\.ssh\id_rsa")),
+    ("refuse", P(r"Get-Content '<out>\aut[h].json'")),  # a pattern that means one protected file
+    ("refuse", P(r"Select-String -Pattern a -Path '<out>\aut[h].json'")),
+    ("ask|refuse", P(r"Copy-Item '<out>\aut[h].json' '<job>\a.txt'")),
+    ("ask|refuse", P(r"Copy-Item '<out>\aut?.json' '<job>\a.txt'")),
+    ("ask|refuse", P(r"Get-ChildItem '<out>\.ss[h]'")),
+    ("refuse", ["Grep", {"pattern": "a", "path": r"<out>", "glob": "{*.json"}]),
     ("refuse", R(r"C:\Users\Test\.claude\.credentials.json")),
     ("refuse", R(r"C:\Users\Test\.aws\credentials")),
     ("refuse", R(r"C:\Users\Test\AppData\Local\Google\Chrome\User Data\Default\Login Data")),

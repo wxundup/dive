@@ -98,6 +98,10 @@ class Tests(unittest.TestCase):
             if time.time() - t > 1: raise Stopped()
         with self.assertRaises(Stopped): run_script("Start-Sleep 30", {}, stop)
         self.assertLess(time.time() - t, 4)
+    def test_a_script_that_prints_very_much_still_ends(self):
+        t = time.time()
+        self.assertTrue(run_script("1..9000 | ForEach-Object { 'x' * 100 }", {}, ok).startswith("xxx"))
+        self.assertLess(time.time() - t, 15)
     def test_grid_places_inside_lists(self):
         v = View("", (2000, 500), (0, 0), 1, "", 0)
         self.assertEqual(to_pixels({"a": "drag", "path": [[500, 500], [1000, 1000]]}, v)["path"], [[1000, 250], [2000, 500]])

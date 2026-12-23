@@ -96,7 +96,7 @@ const money=(n,c='$')=>(n<0?'-':'')+c+Math.abs(n).toLocaleString('en-US',{minimu
 const rng=seed=>()=>(seed=(seed*48271)%2147483647)/2147483647;
 const pick=(r,a)=>a[Math.floor(r()*a.length)];
 const hue=s=>`hsl(${[...String(s)].reduce((a,c)=>a*31+c.charCodeAt(0),7)%360} 45% 42%)`;
-const avatar=n=>`<span class="av" style="background:${hue(n)}" aria-hidden="true">${esc(n.split(' ').map(w=>w[0]).slice(0,2).join(''))}</span>`;
+const avatar=n=>`<span class="av" style="background:${hue(n)}" aria-hidden="true">${esc(n.split(' ').map(w=>w.replace(/[^\p{L}\p{N}]/gu,'')[0]).filter(Boolean).slice(0,2).join(''))}</span>`;
 const plain=o=>o&&typeof o==='object'&&!Array.isArray(o);
 function merge(a,b){
   if(b===undefined)return a;
@@ -176,7 +176,7 @@ const ME='Jordan Reyes';
 const REACTS=['👍','❤️','🎉','👀','✅','😂'];
 let seq=0;
 const M=(chat,from,text,time,o={})=>({id:o.id||'x'+(++seq),chat,from,text,time,reactions:{},...o});
-function filler(msgs,chat,who,lines,n,seed,day='Mon'){const r=rng(seed);for(let i=0;i<n;i++)msgs.push(M(chat,pick(r,who),lines[(i*7+seed)%lines.length],`${day} ${String(8+Math.floor(i*9/n)).padStart(2,'0')}:${String((i*13)%60).padStart(2,'0')}`,{old:1}));}
+function filler(msgs,chat,who,lines,n,seed,day='Mon'){const r=rng(seed);for(let i=0;i<n;i++)msgs.push(M(chat,pick(r,who),lines[(i*7+seed)%lines.length],`${day} ${String(8+Math.floor(i*9/n)).padStart(2,'0')}:${String(Math.floor(i*540/n)%60).padStart(2,'0')}`,{old:1}));}
 const chat=id=>D.chats.find(c=>c.id===id);
 const msg=id=>D.msgs.find(m=>m.id===id);
 const inChat=id=>D.msgs.filter(m=>m.chat===id&&!m.parent);
@@ -227,9 +227,9 @@ function startChat(o){
 }
 /*</kit-chat>*/
 const CHATS=[...['general','launch','design','finance','ops','client-bluefin','client-tidewater','client-copperleaf','hiring','random','it-help'].map(n=>({id:n,name:'#'+n,kind:'channel'})),
-  ...['Sam Okafor','Sam Ortiz','Samira Haddad','Priya Nair','Tom Becker','Aiko Tanaka'].map(n=>({id:n.split(' ')[0].toLowerCase()+n.split(' ')[1][0],name:n,kind:'dm'}))];
+  ...['Sam Okafor','Sam Ortiz','Samira Haddad','Priya Nair','Tom Becker','Aiko Tanaka'].map(n=>({id:n.toLowerCase().replace(' ','-'),name:n,kind:'dm'}))];
 CHATS[1].topic='Spring campaign launch, 30 March';
-for(const [id,n] of [['ops',3],['finance',2],['samh',1],['general',5]])CHATS.find(c=>c.id===id).unread=n;
+for(const [id,n] of [['ops',3],['finance',2],['samira-haddad',1],['general',5]])CHATS.find(c=>c.id===id).unread=n;
 const MSGS=[];
 const TEAM=['Priya Nair','Tom Becker','Samira Haddad','Sam Ortiz','Sam Okafor','Aiko Tanaka'];
 filler(MSGS,'launch',TEAM,['Draft of the landing page is up.','Can someone check the copy on slide 4?','I moved the standup to 10.','Vendor confirmed the banner stock.','The press list has 42 names now.','Printed proofs arrive tomorrow.','Who owns the signage for the pop-up?','Email sequence is scheduled.','Photos from the shoot are in the drive.','Budget line for video is approved.'],34,3);
@@ -245,7 +245,7 @@ MSGS.push(M('design','Sam Ortiz','Poster options A, B and C are in the board. Ne
 filler(MSGS,'general',TEAM,['Morning all.','Fire drill at 11 on Thursday.','Coffee beans are in the cupboard.','Welcome to the new intern, Noor.','Please book leave before April.'],30,11);
 filler(MSGS,'ops',['Samira Haddad','Tom Becker'],['Courier booked.','Printer on floor two is jammed again.','New chairs arrive Friday.','Alarm code changes Monday.'],18,13);
 for(const [i,c] of ['client-bluefin','client-tidewater','client-copperleaf','hiring','random','it-help'].entries())filler(MSGS,c,TEAM,['Call notes are in the folder.','Following up tomorrow.','Sounds good.','Can you share the latest version?','Done.','Sent it over.','Lunch run in ten.'],8+i,20+i);
-MSGS.push(M('samo','Sam Ortiz','Do you have five minutes for the Tidewater logo?','Wed 08:55'),M('samk','Sam Okafor','The quarter numbers look fine. Talk at 2?','Tue 17:40'),M('samh','Samira Haddad','Can you cover reception from 12 to 1 on Friday?','Wed 09:05'),M('priyan','Priya Nair','Board deck draft by tomorrow, please.','Tue 18:00'),M('tomb','Tom Becker','Noodles Thursday?','Tue 12:00'),M('aikot','Aiko Tanaka','Proofs signed.','Mon 15:00'));
+MSGS.push(M('sam-ortiz','Sam Ortiz','Do you have five minutes for the Tidewater logo?','Wed 08:55'),M('sam-okafor','Sam Okafor','The quarter numbers look fine. Talk at 2?','Tue 17:40'),M('samira-haddad','Samira Haddad','Can you cover reception from 12 to 1 on Friday?','Wed 09:05'),M('priya-nair','Priya Nair','Board deck draft by tomorrow, please.','Tue 18:00'),M('tom-becker','Tom Becker','Noodles Thursday?','Tue 12:00'),M('aiko-tanaka','Aiko Tanaka','Proofs signed.','Mon 15:00'));
 function side(){return ['channel','dm'].map(k=>`<h3>${k==='channel'?'Channels':'Direct messages'}</h3>`+D.chats.filter(c=>c.kind===k).sort((a,b)=>!!b.pinned-!!a.pinned).map(c=>`<div class="item ${V.chat===c.id?'sel':''} ${c.unread?'unread':''}" role="link" tabindex="0" data-act="openChat:${c.id}" data-ctx="chatActions:${c.id}"><span class="fill cut">${esc(c.name)}${c.muted?' <span class="mut">(muted)</span>':''}</span>${c.unread?`<span class="badge">${c.unread}</span>`:''}</div>`).join('')).join('');}
 function line(m,inThread){const n=replies(m.id).length;return `<div class="m" id="${inThread?'t-':'m-'}${m.id}" data-ctx="msgActions:${m.id}">${avatar(m.from)}<div class="fill"><b>${esc(m.from)}</b> <span class="mut">${m.time}${m.edited?' (edited)':''}${m.pinned?' · pinned':''}${m.forwardedFrom?' · forwarded from '+esc(m.forwardedFrom):''}</span>${m.quote?`<div class="quote">${esc(msg(m.quote)?.text||'')}</div>`:''}<div>${richText(m.text)}</div><div>${reactions(m)}</div>${!inThread&&n?`<button class="link" data-act="openThread:${m.id}">${n} repl${n>1?'ies':'y'}</button>`:''}</div>
 <div class="tools">${ib('smile','reactPick:'+m.id,'React')}${inThread?'':ib('reply','openThread:'+m.id,'Reply in thread')}${ib('more','msgActions:'+m.id,'More actions')}</div></div>`;}

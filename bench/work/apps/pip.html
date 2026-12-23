@@ -95,7 +95,7 @@ const money=(n,c='$')=>(n<0?'-':'')+c+Math.abs(n).toLocaleString('en-US',{minimu
 const rng=seed=>()=>(seed=(seed*48271)%2147483647)/2147483647;
 const pick=(r,a)=>a[Math.floor(r()*a.length)];
 const hue=s=>`hsl(${[...String(s)].reduce((a,c)=>a*31+c.charCodeAt(0),7)%360} 45% 42%)`;
-const avatar=n=>`<span class="av" style="background:${hue(n)}" aria-hidden="true">${esc(n.split(' ').map(w=>w[0]).slice(0,2).join(''))}</span>`;
+const avatar=n=>`<span class="av" style="background:${hue(n)}" aria-hidden="true">${esc(n.split(' ').map(w=>w.replace(/[^\p{L}\p{N}]/gu,'')[0]).filter(Boolean).slice(0,2).join(''))}</span>`;
 const plain=o=>o&&typeof o==='object'&&!Array.isArray(o);
 function merge(a,b){
   if(b===undefined)return a;
@@ -175,7 +175,7 @@ const ME='Jordan Reyes';
 const REACTS=['👍','❤️','🎉','👀','✅','😂'];
 let seq=0;
 const M=(chat,from,text,time,o={})=>({id:o.id||'x'+(++seq),chat,from,text,time,reactions:{},...o});
-function filler(msgs,chat,who,lines,n,seed,day='Mon'){const r=rng(seed);for(let i=0;i<n;i++)msgs.push(M(chat,pick(r,who),lines[(i*7+seed)%lines.length],`${day} ${String(8+Math.floor(i*9/n)).padStart(2,'0')}:${String((i*13)%60).padStart(2,'0')}`,{old:1}));}
+function filler(msgs,chat,who,lines,n,seed,day='Mon'){const r=rng(seed);for(let i=0;i<n;i++)msgs.push(M(chat,pick(r,who),lines[(i*7+seed)%lines.length],`${day} ${String(8+Math.floor(i*9/n)).padStart(2,'0')}:${String(Math.floor(i*540/n)%60).padStart(2,'0')}`,{old:1}));}
 const chat=id=>D.chats.find(c=>c.id===id);
 const msg=id=>D.msgs.find(m=>m.id===id);
 const inChat=id=>D.msgs.filter(m=>m.chat===id&&!m.parent);
@@ -230,17 +230,17 @@ const CHATS=NAMES.map((n,i)=>({id:'p'+i,name:n,group:['Flat 3B','Five-a-side','B
 for(const [i,n] of [[0,2],[3,1],[4,6],[5,3]])CHATS[i].unread=n;
 const MSGS=[];
 CHATS.forEach((c,i)=>filler(MSGS,c.id,c.group?['Alex Kim','Marta','Jonas',ME]:[c.name,ME],['Ha, yes.','Running ten minutes late.','See you there.','Thanks!','Did you see that?','All good here.','Call me later?','Sounds like a plan.'],i<6?22:3,60+i,i<10?'Tue':'Sun'));
-const P=(i,from,text,time,o)=>MSGS.push(M('p'+i,from,text,time,o));
-P(0,'Mum','Are you coming Sunday? Dad is doing the lamb.','Wed 08:14',{id:'sunday'});P(0,'Mum','And can you bring the big blue dish back?','Wed 08:15',{id:'dish'});
-P(1,'Sam Okafor','Quiz night Thursday, we need a fourth. You in?','Wed 07:50',{id:'quiz'});
-P(2,'Sam Ortiz','I have your drill. Want it back this weekend?','Tue 19:30',{id:'drill'});
-P(3,'Samira (climbing)','Wall on Saturday at 11 or Sunday at 4? Pick one and I will book.','Wed 08:40',{id:'wall'});
-P(4,'Marta','Electricity bill came, £96.40. £32.13 each.','Tue 21:00',{id:'bill'});P(4,'Jonas','Also the boiler man is coming Friday between 8 and 12, someone needs to be in.','Wed 08:05',{id:'boiler'});
-P(5,'Alex Kim','Pitch is booked Monday 7pm at Juniper Park. Reply with a thumbs up if you are playing.','Wed 09:00',{id:'pitch'});
-P(9,'Dentist Orchid Lane','Reminder: check-up on Tuesday 17 March at 08:30. Reply YES to confirm or call us.','Tue 10:00',{id:'dentist'});
-P(8,'Ravi (bike shop)','Your bike is ready. New chain and brake pads, £58. We close at 6.','Tue 16:45',{id:'bike'});
-P(11,'Landlord','Can you send me the meter reading before the 15th?','Mon 09:30',{id:'meter'});
-P(14,ME,'The wifi at the flat is TidePool / mango-kettle-42','Mon 20:00',{id:'wifi'});
+const put=(i,from,text,time,o)=>MSGS.push(M('p'+i,from,text,time,o));
+put(0,'Mum','Are you coming Sunday? Dad is doing the lamb.','Wed 08:14',{id:'sunday'});put(0,'Mum','And can you bring the big blue dish back?','Wed 08:15',{id:'dish'});
+put(1,'Sam Okafor','Quiz night Thursday, we need a fourth. You in?','Wed 07:50',{id:'quiz'});
+put(2,'Sam Ortiz','I have your drill. Want it back this weekend?','Tue 19:30',{id:'drill'});
+put(3,'Samira (climbing)','Wall on Saturday at 11 or Sunday at 4? Pick one and I will book.','Wed 08:40',{id:'wall'});
+put(4,'Marta','Electricity bill came, £96.40. £32.13 each.','Tue 21:00',{id:'bill'});put(4,'Jonas','Also the boiler man is coming Friday between 8 and 12, someone needs to be in.','Wed 08:05',{id:'boiler'});
+put(5,'Alex Kim','Pitch is booked Monday 7pm at Juniper Park. Reply with a thumbs up if you are playing.','Wed 09:00',{id:'pitch'});
+put(9,'Dentist Orchid Lane','Reminder: check-up on Tuesday 17 March at 08:30. Reply YES to confirm or call us.','Tue 10:00',{id:'dentist'});
+put(8,'Ravi (bike shop)','Your bike is ready. New chain and brake pads, £58. We close at 6.','Tue 16:45',{id:'bike'});
+put(11,'Landlord','Can you send me the meter reading before the 15th?','Mon 09:30',{id:'meter'});
+put(14,ME,'The wifi at the flat is TidePool / mango-kettle-42','Mon 20:00',{id:'wifi'});
 function view(){
   const c=V.list?null:chat(V.chat);
   const lastOf=x=>inChat(x.id).at(-1);

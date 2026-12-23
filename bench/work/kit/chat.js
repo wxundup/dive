@@ -3,7 +3,7 @@ const ME='Jordan Reyes';
 const REACTS=['👍','❤️','🎉','👀','✅','😂'];
 let seq=0;
 const M=(chat,from,text,time,o={})=>({id:o.id||'x'+(++seq),chat,from,text,time,reactions:{},...o});
-function filler(msgs,chat,who,lines,n,seed,day='Mon'){const r=rng(seed);for(let i=0;i<n;i++)msgs.push(M(chat,pick(r,who),lines[(i*7+seed)%lines.length],`${day} ${String(8+Math.floor(i*9/n)).padStart(2,'0')}:${String((i*13)%60).padStart(2,'0')}`,{old:1}));}
+function filler(msgs,chat,who,lines,n,seed,day='Mon'){const r=rng(seed);for(let i=0;i<n;i++)msgs.push(M(chat,pick(r,who),lines[(i*7+seed)%lines.length],`${day} ${String(8+Math.floor(i*9/n)).padStart(2,'0')}:${String(Math.floor(i*540/n)%60).padStart(2,'0')}`,{old:1}));}
 const chat=id=>D.chats.find(c=>c.id===id);
 const msg=id=>D.msgs.find(m=>m.id===id);
 const inChat=id=>D.msgs.filter(m=>m.chat===id&&!m.parent);

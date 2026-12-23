@@ -8,7 +8,7 @@ const money=(n,c='$')=>(n<0?'-':'')+c+Math.abs(n).toLocaleString('en-US',{minimu
 const rng=seed=>()=>(seed=(seed*48271)%2147483647)/2147483647;
 const pick=(r,a)=>a[Math.floor(r()*a.length)];
 const hue=s=>`hsl(${[...String(s)].reduce((a,c)=>a*31+c.charCodeAt(0),7)%360} 45% 42%)`;
-const avatar=n=>`<span class="av" style="background:${hue(n)}" aria-hidden="true">${esc(n.split(' ').map(w=>w[0]).slice(0,2).join(''))}</span>`;
+const avatar=n=>`<span class="av" style="background:${hue(n)}" aria-hidden="true">${esc(n.split(' ').map(w=>w.replace(/[^\p{L}\p{N}]/gu,'')[0]).filter(Boolean).slice(0,2).join(''))}</span>`;
 const plain=o=>o&&typeof o==='object'&&!Array.isArray(o);
 function merge(a,b){
   if(b===undefined)return a;

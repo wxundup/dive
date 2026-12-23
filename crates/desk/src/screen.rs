@@ -34,9 +34,16 @@ pub fn own(name: &str, area: Option<Area>) {
     if let Some(a) = area { all.push((name.into(), a)) }
 }
 
+/// Where Dive's bar is, asked anew at every look because it moves by itself.
+static SHAPE: std::sync::OnceLock<Box<dyn Fn() -> Option<Area> + Send + Sync>> = std::sync::OnceLock::new();
+pub fn shape(at: impl Fn() -> Option<Area> + Send + Sync + 'static) {
+    let _ = SHAPE.set(Box::new(at));
+}
+
 /// Paints over what Dive shows, so it neither reads itself nor waits for its own animation to end. only: just the ones that start with this.
 /// each: bytes for one pixel.
 fn without_us(px: &mut [u8], (w, h): (usize, usize), each: usize, mon: Area, only: &str) {
+    if let Some(b) = SHAPE.get().and_then(|at| at()) { cover(px, (w, h), each, mon, b) }
     for (name, b) in OWN.lock().iter() {
         if name.starts_with(only) { cover(px, (w, h), each, mon, *b) }
     }

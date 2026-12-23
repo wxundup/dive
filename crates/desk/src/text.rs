@@ -1,5 +1,5 @@
 //! Python's ways with words and numbers that this crate relies on, beyond dive_types::py.
-use dive_types::{Value, py, re};
+use dive_types::{Value, re};
 
 /// str.isspace(): Unicode's spaces and the four separators.
 pub fn is_space(c: char) -> bool {

@@ -129,9 +129,12 @@ pub trait Hearing: Send + Sync {
     fn done(&self) -> f64;
     /// Whether the speech model knows this word without a hint.
     fn knows(&self, word: &str) -> bool;
+    /// Sound from a file instead of the microphone, 16 kHz in blocks of 512, for tests.
+    fn play(&self, _block: Vec<f32>) {}
 }
 impl Hearing for Ears {
     fn listen(&self, on: bool) { self.listen(on) }
+    fn play(&self, block: Vec<f32>) { self.play(block) }
     fn hold(&self, down: bool) { self.hold(down) }
     fn set_mic(&self, mic: Option<String>) { self.set_mic(mic) }
     fn set_expecting(&self, on: bool) { self.set_expecting(on) }

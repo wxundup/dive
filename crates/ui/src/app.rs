@@ -109,6 +109,9 @@ pub struct Held {
     pub shift: bool,
     pub ctrl: bool,
 }
+/// Milliseconds between two pictures of something that only pulses in its place.
+const LOOPS: f64 = 15.0;
+
 /// What a pressed mouse is moving.
 #[derive(Clone, Copy, PartialEq)]
 enum Drag {
@@ -432,7 +435,10 @@ impl App {
             }
             self.old = shape;
         }
-        let next = if self.moving || self.living || self.dirty || self.pip_next.is_none() { now } else { self.next.min(self.pip_next.unwrap_or(f64::INFINITY)) };
+        let next = if self.moving || self.dirty || self.pip_next.is_none() { now } else {
+            // dots that only pulse need no 180 pictures a second, whatever the screen can show. Whatever moves gets them all
+            self.next.min(self.pip_next.unwrap_or(f64::INFINITY)).min(if self.living { now + LOOPS } else { f64::INFINITY })
+        };
         Frame { damage: damage.both(&Rect::new(0.0, 0.0, self.inner.0, self.inner.1)), next }
     }
     pub fn pip_box(&self) -> Rect {

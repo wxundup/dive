@@ -387,13 +387,13 @@ fn numbers(v: &Value) -> Vec<usize> {
 
 /// The font goes into the file. Without it, the report shows in the font of the system.
 fn styles(home: &Path) -> String {
-    let css = include_str!("../../../ui/report.css");
+    let css = include_str!("report.css");
     let css = re!(r"url\((fonts/[\w-]+\.woff2)\)").replace_all(css, |m: &fancy_regex::Captures<str>| match std::fs::read(home.join("ui").join(&m[1])) {
         Ok(font) => format!("url(data:font/woff2;base64,{})", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, font)),
         Err(_) => "local('General Sans')".into(),
     });
     // what the drawings need that the React page did with a script: the mark under the pointer
-    css.into_owned() + include_str!("../../../ui/charts.css") + ".c-line .hit{opacity:0}.c-line .hit:hover{opacity:1}.c-line .hit rect{fill:transparent}.c-line .at{display:none}.c-line svg:has(.hit:hover) .rest{opacity:0}.c-line:has(.hit:hover) .ends span:not(.at){display:none}\n"
+    css.into_owned() + include_str!("charts.css") + ".c-line .hit{opacity:0}.c-line .hit:hover{opacity:1}.c-line .hit rect{fill:transparent}.c-line .at{display:none}.c-line svg:has(.hit:hover) .rest{opacity:0}.c-line:has(.hit:hover) .ends span:not(.at){display:none}\n"
 }
 
 /// The report as one file that opens anywhere, also without a network. It can only show things: the page has no scripts and no way to load or send anything.

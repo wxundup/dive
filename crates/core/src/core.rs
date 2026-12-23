@@ -588,7 +588,7 @@ impl Core {
     pub(crate) fn asking<Q>(&self, what: Q) -> Asking<Q> {
         Asking { what, guest: self.clock.guest() }
     }
-    pub(crate) fn ears(&self) -> Option<Arc<dyn Hearing>> {
+    pub fn ears(&self) -> Option<Arc<dyn Hearing>> {
         self.ears.lock().clone()
     }
     /// For tests: hears through this from now on.

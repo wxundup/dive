@@ -276,7 +276,7 @@ impl Listener {
     pub fn new(calls: Calls) -> Result<Self> {
         let [stream, v3, v2] = folders();
         if [&stream, &v3, &v2].iter().any(|f| !f.join(speech::PARTS[0]).exists()) || !vad_model().exists() || !turn::model().exists() {
-            return failed("The speech models are missing. Run get_models.py, then start Dive again");
+            return failed("The speech models are missing. Start Dive again to get them");
         }
         speech::runtime()?;
         for folder in [&stream, &v3, &v2] {

@@ -1,0 +1,8 @@
+//! The icon, the version and what Windows should know about dive.exe.
+fn main() {
+    println!("cargo::rerun-if-changed=pip.ico");
+    println!("cargo::rerun-if-changed=dive.manifest");
+    let mut about = winresource::WindowsResource::new();
+    about.set("ProductName", "Dive").set("FileDescription", "Dive").set("OriginalFilename", "dive.exe").set("LegalCopyright", "MIT license").set_icon("pip.ico").set_manifest_file("dive.manifest");
+    about.compile_for("dive").expect("the resources of dive.exe");
+}

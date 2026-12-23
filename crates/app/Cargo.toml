@@ -3,23 +3,23 @@ name = "dive"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "Voice control for Windows"
 
 [dependencies]
 dive-types = { workspace = true }
-dive-words = { workspace = true }
-dive-models = { workspace = true }
 dive-desk = { workspace = true }
 dive-ears = { workspace = true }
 dive-ui = { workspace = true }
-dive-agent = { workspace = true }
-dive-core = { workspace = true }
 dive-glass = { workspace = true }
-dive-memory = { workspace = true }
-dive-reflex = { workspace = true }
-dive-background = { workspace = true }
-serde_json = { workspace = true }
-fancy-regex = { workspace = true }
-parking_lot = { workspace = true }
+dive-core = { workspace = true }
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[lib]
+name = "dive_app"
+path = "src/lib.rs"
 
 [[bin]]
 name = "dive"

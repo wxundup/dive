@@ -1,0 +1,60 @@
+# Models, and what is sent where
+
+Which model answers, what it costs, and what leaves your PC.
+
+## Models
+
+Settings, Model, lists the ones you connected. When a model on OpenRouter fails, Claude Haiku takes over if Claude Code is installed, otherwise ChatGPT if you are signed in.
+
+Measured in December 2026 with the scripts in `tests/`. Conversations: `coherence.py`, 20 made-up ones with corrections, remarks and misheard words. Pointing: `eyes.py`, 24 clicks on made-up screenshots.
+
+| Model | First action | 1,000 replies | Conversations | Pointing |
+| --- | --- | --- | --- | --- |
+| GLM 5.3 Flash + GPT-6 Luna | 0.5 s | $0.31 | 19 to 20 of 20 | 22 of 24 |
+| GPT-6 Luna | 0.8 s | $0.08 | 19 of 20 | 22 of 24 |
+| DeepSeek 4.1 Flash | 0.5 s | $0.16 | 18 of 20 | 16 of 24 |
+| Qwen4 | 0.9 s | $0.18 | not run | see `cloud.py` |
+| Claude Haiku 5.5 | 0.9 s | your plan | 20 of 20 | 24 of 24 |
+
+### Fast mode
+
+The switch asks Claude Code for its [fast mode](https://code.claude.com/docs/en/fast-mode) with Sonnet and Opus. Anthropic bills that to usage credits, not to your plan, and decides which models have it. In December 2026 the page did not list Sonnet 5.6, and Opus 5.6 only for some. Without it, Claude answers at its normal speed and Settings says why.
+
+### Claude
+
+Dive starts your own, unmodified Claude Code, which uses the account you signed in to there. Dive never sees that sign-in. Anthropic does not let other apps offer a Claude login or route requests through people's Claude plans on their behalf, so read [its rules](https://code.claude.com/docs/en/legal-and-compliance) before you build on this part.
+
+### ChatGPT
+
+Dive uses OpenAI's [sign-in for open source apps](https://developers.openai.com/siwc/token-sharing-open-source). Each person registers their own client while signing in, so the code holds no client ID or secret. The tokens are encrypted by Windows for your user in `%LOCALAPPDATA%\Dive\chatgpt.bin`. Dive picks the quickest model your plan has, and **ChatGPT model** in Settings changes it. Usage counts against your plan. **Manage usage** opens the page where you can set a limit for Dive.
+
+### OpenRouter
+
+`cloud.py` holds the list. GLM 5.3 Flash answers when the window describes its own controls, and GPT-6 Luna when a screenshot goes along, because GLM alone hits 16 of 24. If GLM is down, Luna takes its place. DeepSeek and Qwen4 give places on a 1000 by 1000 grid, because with pixels they miss more. Only hosts that do not collect data are allowed. To try another model, add a line to `MODELS` and run the scripts above.
+
+### Nemotron
+
+"Nemotron, free" uses NVIDIA Nemotron 3 Nano Omni on OpenRouter's free endpoint. The key is kept in Windows Credential Manager.
+
+- `prompt_nemotron.txt` is its own prompt: controls by name, few broad steps, worked examples. `nemotron.py` turns those steps into Dive's actions and stops steps nobody asked for, such as saving, or deleting when the command was to archive.
+- Harder commands get up to 250 tokens of reasoning, simple ones none.
+- Haiku takes over when Nemotron is slow, down, out of free requests or unsure, when you correct it mid-task, and when a picture is needed.
+- What it is sent: your words, the names and contents of the controls in the active window, and open window titles. No screenshots. NVIDIA's trial terms say it may use what it receives to improve its models, and ask you not to send personal information.
+- Free limit: 20 requests a minute, and 1,000 a day once 10 credits were bought, otherwise 50.
+
+## Decisions
+
+With an OpenRouter key, a decision model helps: a small model that only answers yes, no or which one, in about 0.2 s. It helps to tell whether a sentence is for Dive and complete, whether it belongs in the background, how much thought it needs, whether a condition has come true, and whether a harmless-looking step may cost you something. It can add a question before a step, never remove one. When it is busy, Dive's own rules and the judge decide.
+
+- **Free model** is Perplexity Decider. Free limits apply, and at busy times it refuses some calls.
+- **Paid model** is Jev from Typesafe, about $0.01 for 1,000 decisions.
+- **Off** sends nothing there.
+- What it is sent: the sentence, the last things you told Dive, window titles and, while Dive waits for a condition, the text of that window without what you typed into fields. Only hosts that do not collect data are allowed.
+
+"Claude, picked per task" uses it too. Small orders go to Haiku, talk and harder work to Sonnet, and the hardest to Opus.
+
+## Limits and privacy
+
+- A command that goes to Haiku or ChatGPT sends your words, the names of the controls in the active window, open window titles and, when needed, a screenshot of the active screen, or of another screen when the command is about it, to Anthropic or OpenAI. The paid models on OpenRouter get the same through OpenRouter. What a script printed goes to the model too. Audio stays here.
+- Windows blocks control of apps running as administrator.
+- The checks before risky steps match button names, known chat apps and the model's own warnings. They can miss one.

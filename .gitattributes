@@ -1,0 +1,10 @@
+* text=auto
+*.cmd -text
+*.png binary
+*.ico binary
+*.wav binary
+*.webp binary
+*.gif binary
+ui/app.js linguist-generated -diff
+ui/report.js linguist-generated -diff
+ui-src/package-lock.json linguist-generated -diff

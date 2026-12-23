@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="desk.css">
+<style>
+.row { display: grid; grid-template-columns: repeat(6, 1fr); height: 100%; } .mood { position: relative; overflow: hidden; padding: 18px 8px 0; text-align: center; font-weight: 600; font-size: 16px; line-height: 1.2; }
+.mood canvas { position: absolute; left: 50%; bottom: -12px; transform: translateX(-50%); }
+</style><div class="row">
+<div class="mood" style="background:#2c6e49;color:#fff">That’s for me<canvas></canvas></div><div class="mood" style="background:#f3b34c">That’s for<br>someone else<canvas></canvas></div>
+<div class="mood" style="background:#d9583f;color:#fff">Let me think<canvas></canvas></div><div class="mood" style="background:#1b1816;color:#fff">Is that a yes?<canvas></canvas></div>
+<div class="mood" style="background:#2f5f9e;color:#fff">Done<canvas></canvas></div><div class="mood" style="background:#9cc9b0">Not listening<canvas></canvas></div></div><script src="../../bench/film/art.js"></script>

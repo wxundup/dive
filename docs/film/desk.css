@@ -1,0 +1,13 @@
+/* The made-up desktop of the README films. The rabbit gets a meadow. */
+@font-face { font-family: "General Sans"; src: url(../../ui/fonts/general-sans-500.woff2) format("woff2"); font-weight: 500; }
+@font-face { font-family: "General Sans"; src: url(../../ui/fonts/general-sans-600.woff2) format("woff2"); font-weight: 600; }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; }
+body { background: #2c6e49; font: 500 15px/1.4 "General Sans", "Segoe UI", sans-serif; color: #1f2a24; user-select: none; }
+.win { position: absolute; left: 60px; right: 60px; top: 74px; bottom: -20px; background: #fff; border-radius: 12px 12px 0 0; overflow: hidden; display: flex; flex-direction: column; }
+.bar { height: 40px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; background: #e3ebe5; font-size: 13px; font-weight: 600; color: #46554c; }
+.bar svg { width: 60px; height: 10px; }
+.main { flex: 1; min-height: 0; padding: 26px 30px; }
+h1 { font-size: 26px; line-height: 1.15; font-weight: 600; letter-spacing: -.015em; }
+button { font: inherit; font-weight: 600; color: inherit; border: 1.5px solid #c3cfc7; background: #fff; border-radius: 8px; height: 40px; padding: 0 16px; }
+button.go { background: #1f2a24; border-color: #1f2a24; color: #fff; }

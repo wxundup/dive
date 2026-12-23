@@ -44,6 +44,8 @@ const WHOLE: f32 = 710.0;
 const GRACE: f64 = 200.0;
 /// Milliseconds until it goes away when there is nothing to show.
 const HIDES: f64 = 700.0;
+/// how long work in the background stays on show when Dive is to hide
+const READS: f64 = 6000.0;
 
 type Call = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
@@ -388,22 +390,6 @@ fn calm() -> bool {
     }
     !on.as_bool()
 }
-/// Whether another program covers the whole screen it is on, such as a game or a film.
-pub fn game_in_front() -> bool {
-    unsafe {
-        let h = GetForegroundWindow();
-        if h.is_invalid() {
-            return false;
-        }
-        let mut name = [0u16; 32];
-        let n = GetClassNameW(h, &mut name).max(0) as usize;
-        if ["Progman", "WorkerW", "XamlExplorerHostIslandWindow"].contains(&String::from_utf16_lossy(&name[..n]).as_str()) {
-            return false;
-        }
-        let (mut at, full) = (RECT::default(), monitor(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST)).0);
-        GetWindowRect(h, &mut at).is_ok() && at.left <= full.left && at.top <= full.top && at.right >= full.right && at.bottom >= full.bottom && !IsZoomed(h).as_bool()
-    }
-}
 /// The whole screen, and the part of it that the task bar leaves.
 fn monitor(m: HMONITOR) -> (RECT, RECT) {
     let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -495,7 +481,7 @@ impl Shape {
                 self.hover(false);
             }
             if self.hides.is_some_and(|t| now >= t) {
-                self.hide();
+                if self.over { self.hides = Some(now + HIDES) } else { self.hide() } // not from under the mouse
             }
             let drew = self.visible && now >= self.next;
             if drew {
@@ -671,10 +657,11 @@ impl Shape {
     }
     fn settle(&mut self) {
         let s = &self.app.s;
-        let away = s.phase == "idle" && !s.idle_mark || matches!(s.phase.as_str(), "idle" | "research") && self.options.corner.is_none() && game_in_front();
-        if !self.app.open && away {
+        let filled = matches!(s.phase.as_str(), "idle" | "research") && self.options.corner.is_none() && dive_desk::screen::filled();
+        let reads = s.phase == "research" && !s.is_on("idle_mark"); // seen to begin, then out of the way until there is something to show
+        if !self.app.open && (filled || reads || s.phase == "idle" && !s.idle_mark) {
             if self.visible && self.hides.is_none() {
-                self.hides = Some(self.now() + HIDES);
+                self.hides = Some(self.now() + if reads && !filled { READS } else { HIDES });
             }
         } else {
             self.appear();

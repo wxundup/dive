@@ -10,9 +10,13 @@ fn main() {
         let _ = dive_live::waiting::window();
         return;
     }
+    if std::env::args().nth(1).is_some_and(|a| a == "--quiz-window") {
+        let _ = dive_live::quiz::window();
+        return;
+    }
     let mut args = Args(std::env::args().skip(1).collect());
     if args.0.is_empty() {
-        eprintln!("dive-live <sim|coherence|everyday|talking|practice|remembering|waiting|background_real|listening|reflexes> ...");
+        eprintln!("dive-live <sim|coherence|everyday|talking|practice|remembering|waiting|background_real|quiz|listening|reflexes> ...");
         std::process::exit(2);
     }
     let suite = args.0.remove(0);
@@ -26,6 +30,7 @@ fn main() {
         "practice" => dive_live::practice::run(&args.0),
         "coherence" => dive_live::coherence::run(&args),
         "everyday" => dive_live::everyday::run(&args),
+        "quiz" => dive_live::quiz::run(&args),
         "waiting" => dive_live::waiting::run(&args),
         "sim" => dive_live::sim::run(&args),
         "talking" => dive_live::talking::run(&args),

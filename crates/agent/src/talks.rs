@@ -351,13 +351,19 @@ impl Agent {
         }
         Ok(())
     }
+    /// The programs that wait step back while nobody needs them, and come back at the first word.
+    pub fn step_back(&self, on: bool) {
+        self.all().iter().for_each(|b| b.brain.rest(on));
+    }
+    fn all(&self) -> Vec<Arc<Talk>> {
+        self.st(|s| s.brain.iter().chain(s.parked.iter().map(|x| &x.1)).chain(s.spares.iter().map(|x| &x.1)).chain(&s.small).chain(&s.judges).cloned().collect())
+    }
     pub fn close(&self) {
         {
             let _one = self.refilling.lock(); // one that is being started is there before the lock is free
             self.st(|s| s.closed = true);
         }
-        let all = self.st(|s| s.brain.iter().chain(s.parked.iter().map(|x| &x.1)).chain(s.spares.iter().map(|x| &x.1)).chain(&s.small).chain(&s.judges).cloned().collect::<Vec<_>>());
-        all.iter().for_each(|b| b.brain.close());
+        self.all().iter().for_each(|b| b.brain.close());
     }
 
     // --- what they know ---

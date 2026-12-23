@@ -358,14 +358,14 @@ impl Quiet {
         again.is_some()
     }
 
-    /// A job wants to do something that needs a yes. It waits for a quiet moment, and as long as it takes: no answer is not a no.
+    /// A job wants to do something that needs a yes. It waits for a quiet moment, not in the middle of a game or a film, and as long as it takes: no answer is not a no.
     /// When they do something else instead, the question steps aside and comes back when that is done, once. After that it waits in the panel.
     fn ask(&self, reason: &str, code: &str) -> bool {
         let Some(core) = self.core.upgrade() else { return false };
         let job = self.work.live().into_iter().find(|j| j.status == "asking" && reason.contains(&format!("“{}”", j.title)));
         let over = || self.work.closed() || job.as_ref().is_some_and(|job| !self.work.live().iter().any(|j| j.id == job.id));
         let mut asked = 0;
-        while core.until(EVER, || over() || core.free()) && !over() {
+        while core.back(&over) {
             asked += 1;
             if let Some(yes) = core.confirm_for(reason, code, job.clone(), &over) {
                 return yes;

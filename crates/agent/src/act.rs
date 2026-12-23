@@ -161,8 +161,8 @@ impl Agent {
             ("click", Some(p), Some(v)) => self.name_at(p).unwrap_or_else(|| v.label_at(p.0, p.1).into()), // unreadable: fall back to the last look
             _ => String::new(),
         };
-        // the button that belongs to what they asked for: "finish this quiz" is the yes to every Submit in it
-        let covered = !label.is_empty() && !no && view.as_ref().is_some_and(|v| dive_words::asked::moves_along(&asked, &label, &v.title));
+        // the button that belongs to what they asked for: "finish this quiz" is the yes to every Submit in it. When the model says that this one deletes, sends or costs something, it is asked about
+        let covered = !label.is_empty() && !no && !full(a, "risk").is_some_and(|r| dive_words::asked::heavy(&str_(r))) && view.as_ref().is_some_and(|v| dive_words::asked::moves_along(&asked, &label, &v.title));
         if let Some(risk) = full(a, "risk").filter(|_| !covered) {
             let edit = || -> R<bool> { Ok(match (&view, some(a, "id")) { (Some(v), Some(id)) => element(v, id)?.role == "edit", _ => false }) };
             // nothing is sent by writing it. Ask at the step that does it, when they can see what it is

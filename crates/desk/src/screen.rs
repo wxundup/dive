@@ -83,6 +83,22 @@ pub fn at(x: i32, y: i32) -> Area {
     let all = screens();
     all.iter().copied().find(|s| s.0 <= x && x < s.2 && s.1 <= y && y < s.3).unwrap_or(all[0])
 }
+/// Whether another program covers the whole screen it is on, such as a game, a film or a presentation.
+pub fn filled() -> bool {
+    unsafe {
+        let window = GetForegroundWindow();
+        if window.is_invalid() {
+            return false;
+        }
+        let mut name = [0u16; 32];
+        let n = GetClassNameW(window, &mut name).max(0) as usize;
+        if ["Progman", "WorkerW", "XamlExplorerHostIslandWindow"].contains(&String::from_utf16_lossy(&name[..n]).as_str()) {
+            return false;
+        }
+        let (mut at, Some(full)) = (RECT::default(), monitor(window.0 as isize)) else { return false };
+        GetWindowRect(window, &mut at).is_ok() && at.left <= full.0 && at.top <= full.1 && at.right >= full.2 && at.bottom >= full.3 && !IsZoomed(window).as_bool()
+    }
+}
 fn info(m: HMONITOR) -> Option<MONITORINFO> {
     let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
     unsafe { GetMonitorInfoW(m, &mut i) }.as_bool().then_some(i)

@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 dive-types = { workspace = true }
+dive-desk = { workspace = true }
 parking_lot = { workspace = true }
 image = { workspace = true }
 accesskit = "0.24.1"

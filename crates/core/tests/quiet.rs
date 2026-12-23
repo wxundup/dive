@@ -178,6 +178,68 @@ fn result() {
         assert!(s.all("agent", "learn_about")[0][4].as_str().unwrap().contains("Sorted into four topics"));
     });
 }
+/// Something covers their whole screen, or no longer.
+fn fills(s: &Stage, on: bool) { s.w.now.lock()["filled"] = json!(on) }
+#[test]
+fn a_question_waits_for_the_end_of_the_film() {
+    with(json!({"filled": true, "jobs": [[["ask", 0.1, "Delete two files", ""]]]}), |s| {
+        s.submit(NOTES);
+        s.wait(600.0);
+        assert!(!s.core.get(|s| s.asking) && answers(s).is_empty());
+        fills(s, false);
+        s.wait(2.5);
+        assert!(s.core.get(|s| s.asking));
+        s.core.answer(true);
+        s.wait(0.1);
+        assert_eq!(answers(s), [true]);
+    });
+}
+#[test]
+fn a_result_waits_for_the_end_of_the_film() {
+    with(json!({"filled": true}), |s| {
+        s.submit(NOTES);
+        s.wait(5.0);
+        s.jobs.end("job1", "done", "Sorted into four topics.", vec![]);
+        s.wait(600.0);
+        assert_eq!(s.core.get(|s| (s.state["phase"].clone(), s.kept.is_some(), s.history[0]["result"].clone())), (json!("idle"), false, json!("Sorted into four topics.")));
+        fills(s, false);
+        s.wait(2.5);
+        assert_eq!(s.core.get(|s| (s.state["phase"].clone(), s.state["card"]["text"].clone())), (json!("say"), json!("Sorted into four topics.")));
+    });
+}
+#[test]
+fn it_steps_back_while_nobody_needs_it() {
+    let rests = |s: &Stage| s.w.now.lock()["rests"] == true;
+    with(json!({"plan": [["do", 90.0, "Open it", "open"], ["end", "Done"]]}), |s| {
+        s.wait(30.0);
+        assert!(!rests(s));
+        s.wait(30.0);
+        assert!(rests(s));
+        s.submit("open the calculator");
+        assert!(!rests(s), "at once");
+        s.wait(80.0);
+        assert!(!rests(s), "not while it works");
+        s.wait(70.0);
+        assert!(rests(s));
+        s.core.on_partial("we should paint the kitchen green this summer", false);
+        s.wait(0.1);
+        assert!(rests(s), "people talk to each other");
+        s.core.key(0xA3, true); // the talk key
+        s.wait(0.1);
+        assert!(!rests(s));
+    });
+}
+#[test]
+fn the_history_keeps_the_end_of_a_long_task() {
+    let mut plan: Vec<Value> = (0..1500).map(|i| json!(["do", 0.1, format!("Step {i}"), "click"])).collect();
+    plan.push(json!(["end", "Done"]));
+    with(json!({"plan": plan}), |s| {
+        s.submit("complete the whole quiz");
+        s.wait(200.0);
+        let steps = s.core.get(|s| s.history[0]["steps"].clone());
+        assert_eq!((steps.as_array().unwrap().len(), steps[199]["text"].clone()), (200, json!("Step 1499")));
+    });
+}
 #[test]
 fn stopped_job_is_no_news() {
     with(free(), |s| {

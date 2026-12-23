@@ -694,7 +694,7 @@ impl Agent {
             // a list that says little may hide what changes, so there only the wide limit counts
             if before.controls() < RICH && ends < 100 { continue }
             if *n >= ends { return Err("I stopped, because the same steps no longer changed anything") }
-            if *n >= warns && (*n - warns) % warns == 0 { hint = hint.or(Some(says)) }
+            if *n >= warns && (*n - warns).is_multiple_of(warns) { hint = hint.or(Some(says)) }
         }
         Ok(hint)
     }

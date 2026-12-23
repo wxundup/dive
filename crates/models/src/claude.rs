@@ -452,6 +452,10 @@ impl Brain for Claude {
         self.drop_reply()
     }
 
+    fn rest(&self, on: bool) {
+        crate::ease::helper(HANDLE(self.child.lock().as_raw_handle() as _), on);
+    }
+
     fn close(&self) {
         self.wanted.fetch_add(1, Ordering::SeqCst);
         if let Some(job) = &self.job {

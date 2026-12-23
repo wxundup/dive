@@ -686,7 +686,7 @@ pub fn stage_on(clock: Arc<Virtual>, defaults: &Value, talk: &Value, fast: Arc<V
     }
     let folder = std::env::temp_dir().join(format!("dive_core_{}_{}", std::process::id(), N.fetch_add(1, SeqCst)));
     std::fs::create_dir_all(folder.join("data")).unwrap();
-    let mut cfg = json!({"model": "auto", "decider": if now["reads"] == json!([]) { "off" } else { "free" }});
+    let mut cfg = json!({"model": "auto", "idle_mark": true, "decider": if now["reads"] == json!([]) { "off" } else { "free" }});
     for (k, v) in now["cfg"].as_object().unwrap() {
         cfg[k] = v.clone();
     }
@@ -732,6 +732,8 @@ pub fn stage_on(clock: Arc<Virtual>, defaults: &Value, talk: &Value, fast: Arc<V
             open_page: Arc::new(move |url| g.note("pc", &[json!("open_page"), json!(url)])),
             open_file: Arc::new(move |path| h.note("pc", &[json!("open_file"), json!(Path::new(path).file_name().unwrap().to_string_lossy())])),
             button: Arc::new(move || (i.is("button"), false)),
+            busy: { let w = w.clone(); Arc::new(move || w.is("filled")) },
+            rest: { let w = w.clone(); Arc::new(move |on| w.now.lock()["rests"] = json!(on)) },
             apps: Arc::new(|| APPS.map(String::from).to_vec()),
             ..Default::default()
         }),

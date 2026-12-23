@@ -7,7 +7,7 @@ use dive_types::{Fault, Value, View, json, py, re};
 use dive_words::intent::{STOP, approval, hailed, interrupts, strip_wake};
 use dive_words::persona;
 
-use crate::core::{AFTER_QUESTION, AFTER_TASK, Core, EVER, hit, list, tenth};
+use crate::core::{AFTER_QUESTION, AFTER_TASK, Core, EVER, STEPS, hit, list, tenth};
 use crate::hear::{NEW_TALK, needs_thought};
 use crate::quiet;
 
@@ -179,7 +179,7 @@ impl Core {
             });
             return self.idle();
         }
-        self.set(|s| s.keep_entry(json!({"at": s.started, "command": command, "steps": steps, "result": result, "status": status, "secs": tenth(secs)})));
+        self.set(|s| s.keep_entry(json!({"at": s.started, "command": command, "steps": steps[steps.len().saturating_sub(STEPS)..], "result": result, "status": status, "secs": tenth(secs)})));
         self.write_history();
         self.send(self.history_event());
         self.memory.note(&command, &result, status, &steps);
@@ -356,7 +356,7 @@ impl Core {
 
     /// A job in the background has ended. The result waits in the bar until they close it, and Dive knows about it.
     pub(crate) fn job_done(&self, job: &Job) {
-        let steps: Vec<Value> = job.steps[job.steps.len().saturating_sub(60)..].iter().map(|s| json!({"text": s.text, "kind": s.kind, "t": tenth((s.t - job.began).max(0.0))})).collect();
+        let steps: Vec<Value> = job.steps[job.steps.len().saturating_sub(STEPS)..].iter().map(|s| json!({"text": s.text, "kind": s.kind, "t": tenth((s.t - job.began).max(0.0))})).collect();
         self.set(|s| s.keep_entry(json!({
             "at": job.began, "command": job.task, "steps": steps, "result": job.result, "status": job.status, "secs": tenth(job.ended - job.began), "job": job.id, "files": job.files, "folder": job.folder,
         })));
@@ -368,6 +368,10 @@ impl Core {
         }
         let files = if job.files.is_empty() { String::new() } else { format!(" Files: {}", list(&job.files[..job.files.len().min(5)])) };
         self.agent.learn_about(&job.task, &format!("{}{files}", job.result), "do this in the background");
+        let job = job.clone();
+        self.surface(move |c| c.show_job(&job));
+    }
+    fn show_job(&self, job: &Job) {
         if job.status == "done" {
             let mut card = json!({"title": job.title, "text": job.result, "view": null});
             if !job.files.is_empty() {

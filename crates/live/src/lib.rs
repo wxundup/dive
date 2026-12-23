@@ -8,6 +8,7 @@ pub mod pretend;
 pub mod util;
 pub mod games;
 pub mod pyrandom;
+pub mod quiz;
 pub mod reflexes;
 pub mod listening;
 pub mod remembering;

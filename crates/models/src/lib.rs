@@ -4,6 +4,7 @@ pub mod chatgpt;
 pub mod claude;
 pub mod cloud;
 pub mod decide;
+pub mod ease;
 pub mod http;
 pub mod keystore;
 pub mod nemotron;

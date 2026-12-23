@@ -38,6 +38,18 @@ Text recognition, clicks and the answers of the models take as long as before, b
 
 Three things pay for most of this. Listening, the interface and the actions are threads of one program that hand each other data instead of sending it between processes. The interface is drawn with Direct2D instead of in a web page. The speech models are kept in a form that Windows can map into memory. Those prepared copies take 3.6 GB more on the disk. With less than 6 GB free, Dive leaves them out and loads the models as they were downloaded, which is slower.
 
+### While you do not use it
+
+Measured with the bar hidden and a recording of a quiet room.
+
+| | At work | 45 seconds after the last use |
+| --- | --- | --- |
+| Dive itself, share of one core | 11 to 24 % | about 1 % |
+| Memory of Dive itself | 415 MB | 232 MB |
+| Memory of a waiting Claude Haiku | 45 MB | 11 to 20 MB |
+
+Then Windows gives the processor and the memory to every other program first. The first word for Dive lifts that. When people talk near the microphone, the speech model has to listen for the name, which takes about three quarters of one core while they talk. Push to talk avoids that: the microphone stays closed.
+
 To repeat the measurement of the whole program, run `cargo run --release -p dive --example cost`.
 
 ## Parts

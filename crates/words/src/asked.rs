@@ -7,7 +7,7 @@ pats! {
     /// Filling something in is not yet handing it in
     pub(crate) ONLY_FILLS = r"(?i)\bfill\b";
     pub(crate) HANDS_IN = r"(?i)\b(?:submit|complete|finish|do|send|save|hand|turn|apply|register|sign (?:me )?up|book|create|add|solve|answer|until|till)\b";
-    pub(crate) MONEY = concat!(r"(?i)\b(?:pay|payments?|buy|purchase|check ?out|(?:place|submit|confirm|complete|review) (?:your |my |the )?order|order now|donat\w+|bid|subscri\w+|upgrade|free trial|trial|transfer|withdraw|deposit|book|reserve|rent|tip|bezahlen|kaufen|bestellen)\b|[$€£]\s?\d");
+    pub(crate) MONEY = r"(?i)\b(?:pay|payments?|buy|purchase|check ?out|(?:place|submit|confirm|complete|review) (?:your |my |the )?order|order now|donat\w+|bid|subscri\w+|upgrade|free trial|trial|transfer|withdraw|deposit|book|reserve|rent|tip|bezahlen|kaufen|bestellen)\b|[$€£]\s?\d";
     pub(crate) MONEY_PLACE = r"(?i)\b(?:check ?out|payments?|billing|shopping (?:cart|bag|basket)|your (?:cart|basket|bag|order)|bank(?:ing)?|paypal|wallet|invoice|purchase)\b";
     /// Rights, accounts and what cannot be taken back
     pub(crate) LASTING = concat!(r"(?i)\b(?:permanent\w*|forever|for good|format|erase|factory|deactivat\w+|(?:delete|close|remove) (?:my |your |this )?account|recycle bin|authori[sz]e|grant|allow|unblock|block|sign (?:in|out|up)|log (?:in|out)|password|(?:un)?install|update|restart|shut ?down|firewall|run|execute|deploy|enable|disable|",
@@ -24,10 +24,14 @@ pats! {
     pub(crate) ASKS_POSTS = r"(?i)\b(?:post|reply|publish|tweet|comment|upload|attach)\b";
     pub(crate) SHARES = r"(?i)\b(?:share|invite)\b";
     pub(crate) REMOVES = r"(?i)\b(?:delete|remove|discard|trash|clear|empty|reset|cancel)\b";
-    pub(crate) ASKS_REMOVES = r"(?i)\b(?:delete|remove|discard|trash|clear|clean|empty|reset|cancel|get rid)\b";
+    pub(crate) ASKS_REMOVES = r"(?i)\b(?:delete|remove|discard|trash|clear|empty|reset|cancel|get rid)\b";
     pub(crate) MOVES = r"(?i)\b(?:move|rename|archive|replace|overwrite|merge)\b";
     pub(crate) ASKS_MOVES = r"(?i)\b(?:move|rename|archive|replace|overwrite|merge|organi[sz]e|sort|tidy|clean)\b";
     pub(crate) JOINS = r"(?i)\b(?:like|follow|vote|join|leave|accept|agree)\b";
+    /// The kinds above that reach others or remove something, in any form: "Deletes the entry"
+    pub(crate) HEAVY = r"(?i)\b(?:delet|remov|eras|discard|trash|clear|empt|reset|cancel|wip|send|sent|shar|invit|post(?:s|ed|ing)?\b|publish|tweet|upload|forward|buy|purchas|pay|charg|spend|cost|order(?:s|ed|ing)?\b|replac|overwrit)\w*";
+    /// What the buttons above are called, and small words that say nothing about what it is done to
+    pub(crate) DOES = r"^(?:send|reply|respond|forward|post|publish|tweet|comment|upload|attach|share|invite|delete|remove|discard|trash|clear|empty|reset|cancel|move|rename|archive|replace|overwrite|merge|like|follow|vote|join|leave|accept|agree|a|an|the|it|thi|that|to|and|now|ye|ok|me|message|email|mail|item|selected)$";
     /// The browser says whose title this is: the page's, so words such as "Properties" in it mean nothing
     pub(crate) BROWSER = r"(?i)[-—]\s*(?:google chrome|chromium|thorium|mozilla firefox|(?:microsoft\W{0,3})?edge|brave|opera\w*|vivaldi|arc|zen browser|librewolf|waterfox)\s*$";
     pub(crate) BROWSER_SETTINGS = r"(?i)^\W*(?:settings|extensions|passwords?|preferences|einstellungen)\b|\b(?:account|security|privacy) settings\b";
@@ -42,13 +46,24 @@ pub fn press(words: &str, label: &str, place: &str) -> bool {
     if label.is_empty() { return false }
     if label.split_whitespace().count() > A_NAME { return !MONEY.is_match(label) }
     if MONEY.is_match(label) || LASTING.is_match(label) { return false }
+    if ORDINARY.is_match(label) && page(place).is_none() && !names_only(words, place) && heavy(place) { return false } // "OK" in a window called "Delete file"
     if ORDINARY.is_match(label) { return !ONLY_FILLS.is_match(words) || HANDS_IN.is_match(words) }
     let kinds = [(&SENDS, &ASKS_SENDS), (&POSTS, &ASKS_POSTS), (&SHARES, &SHARES), (&REMOVES, &ASKS_REMOVES), (&MOVES, &ASKS_MOVES), (&JOINS, &JOINS)];
     let mut any = false;
     kinds.iter().filter(|k| k.0.is_match(label)).all(|k| {
         any = true;
         k.1.is_match(words)
-    }) && any
+    }) && any && names_only(words, label)
+}
+/// Whether the button speaks of nothing they did not speak of: "delete the old attempts" is no yes to "Delete course".
+fn names_only(words: &str, label: &str) -> bool {
+    let split = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(|w| w.trim_end_matches('s').to_string()).filter(|w| !w.is_empty()).collect::<Vec<_>>();
+    let theirs = split(words);
+    split(label).iter().all(|w| theirs.contains(w) || DOES.is_match(w))
+}
+/// Whether this speaks of money, of rights and accounts, of other people, or of something that will be gone. An "OK" to that is not just the next step.
+pub fn heavy(text: &str) -> bool {
+    MONEY.is_match(text) || LASTING.is_match(text) || HEAVY.is_match(text)
 }
 /// The same for only moving a task along, without what reaches other people or removes something.
 pub fn moves_along(words: &str, label: &str, place: &str) -> bool {
@@ -71,7 +86,7 @@ mod tests {
     #[test]
     fn the_task_is_the_yes() {
         for (words, label) in [("complete these two exercises for me", "Submit"), ("do the quiz", "Submit answer"), ("finish my form", "Save and continue"), ("fill in the form and submit it", "Submit"), ("keep going until it says 100", "Next"), ("play it", "New game"),
-            ("reply to Dana that friday works", "Send"), ("text Mira that I'm late", "Send message"), ("delete the old drafts folder", "Delete"), ("clean up my inbox", "Archive"), ("post this on the forum", "Post reply"), ("do the quiz", "The team should delete the old rule and start over"),
+            ("reply to Dana that friday works", "Send"), ("text Mira that I'm late", "Send message"), ("delete the old drafts folder", "Delete"), ("delete the old attempts", "Delete old attempts"), ("remove the attempt from May", "Delete attempts"), ("clean up my inbox", "Archive"), ("post this on the forum", "Post reply"), ("do the quiz", "The team should delete the old rule and start over"),
             ("do the exercise, don't stop until it's done", "Submit"), ("do the exercise", "Yes")]
         {
             assert!(press(words, label, PAGE), "{words} / {label}");
@@ -81,11 +96,18 @@ mod tests {
     fn what_was_not_asked_for_is_asked_about() {
         for (words, label) in [("fill in the form", "Submit"), ("do the quiz but don't submit it", "Submit"), ("finish it and let me check before", "Submit"), ("write a draft reply to Dana", "Send"), ("summarize the emails from Bob", "Send"), ("summarize my inbox", "Delete"), ("do the quiz", "Share"),
             ("order more paper", "Place order"), ("buy the cheapest one", "Buy now"), ("do the form", "Pay $12.00"), ("delete everything in there", "Delete permanently"), ("finish the setup", "Install"), ("do the quiz", "Sign in"), ("do the quiz", "Allow"), ("mach das", "Löschen"), ("do the quiz", ""),
-            ("reply to Dana", "Send and delete")]
+            ("reply to Dana", "Send and delete"), ("delete the old attempts", "Delete course"), ("clean up my inbox", "Delete"), ("send Dana the list", "Send invoice"), ("clear the cart notes", "Reset progress")]
         {
             assert!(!press(words, label, PAGE), "{words} / {label}");
         }
         assert!(!press("finish it", "Continue", "Checkout - Thorium") && !press("finish it", "Confirm", "PayPal: payment - Mozilla Firefox"));
+    }
+    #[test]
+    fn an_ok_to_something_heavy_is_no_next_step() {
+        assert!(press("finish it", "OK", "Installer notes") && !press("finish it", "OK", "Delete file") && !press("finish it", "Yes", "Confirm removal"));
+        assert!(press("delete the file", "OK", "Delete file"));
+        for t in ["Deletes the entry", "This sends it to 40 people", "Removes all rows", "Charges the card", "Overwrites the old file"] { assert!(heavy(t), "{t}") }
+        for t in ["Submits the answer", "Hands in this question", "Moves on to the next one", "Completes the quiz"] { assert!(!heavy(t), "{t}") }
     }
     #[test]
     fn live_work_only_moves_along() {

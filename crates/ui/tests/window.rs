@@ -140,5 +140,34 @@ fn tray_icons() {
 }
 #[test]
 fn looks_for_games_without_harm() {
-    dive_ui::shape::game_in_front();
+    dive_desk::screen::filled();
+}
+#[test]
+fn out_of_the_way_when_not_needed() {
+    let ui = Ui::start_with(Arc::new(|_: &str, _: Value| ()), Options { corner: Some((-12000, 80)), dpi: None });
+    let mut s = settings(json!({}));
+    s["settings"]["idle_mark"] = json!(false);
+    ui.send(s);
+    let reads = |text: &str| ui.send(json!({"type": "state", "phase": "research", "text": text, "hint": "How glass is made", "kind": "read"}));
+    // work in the background is seen to begin, and is gone although it goes on
+    ui.send(json!({"type": "state", "phase": "say", "text": "I am reading about it"}));
+    until("the bar", || ui.visible());
+    reads("Search glass");
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(3) {
+        reads("Read a page");
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(ui.visible());
+    }
+    until("gone", || !ui.visible());
+    reads("Read another page");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!ui.visible(), "its steps do not bring it back");
+    // what it found does, and then it stays
+    ui.send(json!({"type": "state", "phase": "say", "text": "Sand and heat", "card": {"title": "Glass", "text": "Sand and heat"}}));
+    until("the answer", || ui.visible());
+    std::thread::sleep(Duration::from_millis(900));
+    assert!(ui.visible());
+    ui.send(json!({"type": "state", "phase": "idle", "text": "", "idleMark": false}));
+    until("gone again", || !ui.visible());
 }

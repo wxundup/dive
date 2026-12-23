@@ -129,7 +129,7 @@ fn talks() {
         events += log.len();
         let mut wrong = compare(x["log"].as_array().unwrap(), &log);
         for (file, python) in x["files"].as_object().unwrap() {
-            let rust = std::fs::read_to_string(s.folder.join(file)).map(|t| dated(&t)).unwrap_or_default();
+            let rust = std::fs::read_to_string(s.folder.join(file)).map(|t| dated(&t).replace(r#""idle_mark":true,"#, "")).unwrap_or_default(); // staying on show was the default then, so the stage asks for it
             let written = |t: &str| (re!(r"\d+(?:\.\d+)?(?:e-?\d+)?").replace_all(t, "#").into_owned(), serde_json::from_str::<Value>(t).unwrap_or_default());
             let ((p, pv), (r, rv)) = (written(python.as_str().unwrap()), written(&rust));
             if wrong.is_none() && (python.as_str().unwrap().contains("\r\n") && p != r || !same(&pv, &rv)) {

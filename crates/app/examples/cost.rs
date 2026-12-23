@@ -1,4 +1,4 @@
-//! What the whole of Dive costs: start-up, processor and memory, in a throwaway folder. Takes a minute. It shows the real bar at the top of the
+//! What the whole of Dive costs: start-up, processor and memory, in a throwaway folder. Takes a minute and a half. It shows the real bar at the top of the
 //! screen, opens no microphone and calls no model: a recording is played into it instead.
 //! cargo run --release -p dive --example cost
 use std::time::{Duration, Instant};
@@ -34,8 +34,9 @@ fn main() {
 
     let folder = std::env::temp_dir().join(format!("dive_cost_{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("a folder to work in");
-    // with push to talk the microphone stays closed
-    std::fs::write(folder.join("config.json"), r#"{"model": "haiku", "decider": "off", "mode": "key"}"#).expect("the settings");
+    // with push to talk the microphone stays closed, and there is none called like this
+    let mode = std::env::args().nth(1).unwrap_or("key".into());
+    std::fs::write(folder.join("config.json"), json!({"model": "haiku", "decider": "off", "mode": mode, "microphone": "none"}).to_string()).expect("the settings");
 
     dive_desk::dpi_aware();
     let app = dive_app::App::start(folder.clone(), Default::default(), true, |_| std::process::exit(1));
@@ -55,8 +56,14 @@ fn main() {
     };
     play(&noise, 0.2);
     println!("listening  after {:.2} s", so_far().0);
-    std::thread::sleep(Duration::from_secs(3));
-    for (name, secs) in [("quiet", 12.0), ("talk", 12.0), ("at work", 8.0)] {
+    std::thread::sleep(Duration::from_secs(1));
+    let only = std::env::args().nth(2);
+    for (name, secs) in [("quiet", 8.0), ("talk", 10.0), ("at work", 8.0), ("not in use", 10.0)] {
+        if only.as_ref().is_some_and(|o| o != name) { continue }
+        if name == "not in use" { // as after the last command
+            app.send(json!({"type": "state", "phase": "idle", "text": "", "idleMark": false}));
+            play(&noise, dive_core::core::RESTS + 20.0);
+        }
         let before = so_far();
         if name == "at work" {
             for i in 0..16 {
@@ -65,12 +72,11 @@ fn main() {
                 std::thread::sleep(Duration::from_millis(500));
             }
         } else {
-            play(if name == "quiet" { &noise } else { &talk }, secs);
+            play(if name == "talk" { &talk } else { &noise }, secs);
         }
         let after = so_far();
-        println!("{name:10} {:.1} % of one core", 100.0 * (after.1 - before.1) / (after.0 - before.0));
+        println!("{name:10} {:.1} % of one core, {} MB, {}", 100.0 * (after.1 - before.1) / (after.0 - before.0), memory(), if app.seen().visible { "on show" } else { "hidden" });
     }
-    println!("memory     {} MB", memory());
     let _ = std::fs::remove_dir_all(folder);
     std::process::exit(0);
 }

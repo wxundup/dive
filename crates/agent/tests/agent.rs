@@ -223,9 +223,16 @@ fn what_the_task_does_not_cover_still_asks() {
 #[test]
 fn a_lost_connection_does_not_end_a_task() {
     let click = "{\"a\":\"click\",\"id\":1}\n{\"a\":\"click\",\"id\":6}\n{\"a\":\"look\"}";
-    let broken = json!([format!("{{\"a\":\"click\",\"id\":1}}\n"), {"fail": "the program ended"}]);
+    let broken = json!(["{\"a\":\"click\",\"id\":1}\n", {"fail": "the program ended"}]);
     let all = long(4, true, "Submit", "complete this whole quiz for me", vec![json!(click), broken.clone(), broken]);
     assert_eq!(of(&all, "result"), [json!(["result", "All of it is finished."])]);
     let all = long(4, true, "Submit", "complete this whole quiz for me", vec![json!({"refuses": "no connection"}); 9]);
     assert_eq!(of(&all, "failed").len(), 1); // but one that never worked is told at once
+}
+#[test]
+fn a_warning_of_the_model_about_something_heavy_still_asks() {
+    for (risk, asks) in [("Submits this answer", 0), ("Deletes the entry", 1), ("Sends it to the whole class", 1)] {
+        let all = long(0, true, "Submit", "complete this whole quiz for me", vec![json!(json!({"a": "click", "id": 6, "risk": risk}).to_string())]);
+        assert_eq!(of(&all, "confirm").len(), asks, "{risk}");
+    }
 }

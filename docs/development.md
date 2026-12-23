@@ -56,6 +56,7 @@ cargo run --release -p dive-live -- coherence haiku
 | `sim` | Recorded speech through the speech models, with a simulated window |
 | `remembering` | Ten days of an invented person |
 | `waiting`, `background_real` | A condition and background jobs, on made-up files and windows |
+| `quiz haiku` | A background job of about 45 steps in a window on a desktop of its own |
 | `reflexes own`, `reflexes haiku`, `reflexes agent haiku snake` | Practice games that move on while Dive looks at them |
 
 A model does not answer the same way twice, so run a suite more than once before you believe a small difference.

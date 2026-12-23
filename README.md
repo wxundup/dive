@@ -46,7 +46,7 @@ Read [install.ps1](install.ps1) before you run it, as with any script from the i
 
 <img src="docs/media/yes.webp" width="100%" alt="Dive asks whether to place the order for a carrot cake. After the spoken change it picks lemon, asks again, and places the order after a yes.">
 
-Dive asks before it sends, deletes, buys or runs a script. It recognizes these steps by rules and by the model's own warning, and can miss one, so keep an eye on it.
+Dive asks before it sends, deletes, buys or runs a script. The buttons that belong to your task, such as Submit in "finish this exercise", need no second yes. It recognizes these steps by rules and by the model's own warning, and can miss one, so keep an eye on it.
 
 ## It draws on your screen
 
@@ -78,7 +78,8 @@ Talk to someone else in the middle of a task and Dive leaves it alone. Pip comes
 
 | Say | What happens |
 | --- | --- |
-| "In the background, compare the three offers in Downloads" | A second Claude does the work without your mouse, keyboard or focus |
+| "In the background, compare the three offers in Downloads" | A second Claude does the work without your mouse, keyboard or focus, and keeps its questions for the end |
+| "Complete all three exercises on this page" | It goes on until all of it is done, however many steps that takes |
 | "When the export is done, close the window" | Dive watches that window and acts when it happens |
 | "Research how lyrics affect students, with a diagram" | It reads the web and makes a report with its sources |
 | "Rename every photo in this folder to lowercase" | It writes a script, shows it to you and runs it after your yes |

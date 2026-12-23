@@ -18,6 +18,8 @@ pub trait Mind: Send + Sync {
     fn stop(&self);
     fn take_steers(&self) -> Vec<String>;
     fn close(&self);
+    /// Nobody needs it for now, or again.
+    fn step_back(&self, _on: bool) {}
 
     fn use_model(&self, model: &str, gpt: &str, fast: bool);
     /// The small model may remember that there was no key.
@@ -72,6 +74,7 @@ impl Mind for Agent {
     fn stop(&self) { self.stop() }
     fn take_steers(&self) -> Vec<String> { self.take_steers() }
     fn close(&self) { self.close() }
+    fn step_back(&self, on: bool) { self.step_back(on) }
 
     fn use_model(&self, model: &str, gpt: &str, fast: bool) { self.use_model(model, gpt, fast) }
     fn forget_small(&self) { self.set_small(None) }

@@ -148,7 +148,7 @@ pub struct State {
 }
 impl Default for State {
     fn default() -> State {
-        let settings = json!({"wake": [{"say": "Hey Dive", "heard": []}], "mode": "wake", "talk_key": "right ctrl", "idle_mark": true, "look": {"coat": "apricot", "ears": "paddle", "wear": "none"},
+        let settings = json!({"wake": [{"say": "Hey Dive", "heard": []}], "mode": "wake", "talk_key": "right ctrl", "idle_mark": false, "look": {"coat": "apricot", "ears": "paddle", "wear": "none"},
             "fast": false, "background_model": "opus", "decider": "free", "memory": true});
         let no = String::new;
         State {

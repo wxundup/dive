@@ -4,10 +4,11 @@ Everything you can say and set. To install it, see the [README](../README.md).
 
 ## Use
 
-- Start it from the Start menu. Dive is Pip, the small character at the top of the screen. Click it, or its tray icon, to type a command, see past ones or change settings. Click elsewhere or press Esc to close it. Quit from the tray icon.
+- Start it from the Start menu. Dive is Pip, a small character that comes to the top of the screen when you call it and leaves when it is done. Say "Hey Dive", hold Right Ctrl while you talk, or click its tray icon to type a command, see past ones or change settings. Click elsewhere or press Esc to close it. Quit from the tray icon.
 - Pip stays in its place and a dark bar grows out from under it with what it hears and does. Its ears tell you who it thinks you are talking to: both up means it is listening to you, one up with the eyes turned away means it takes your words for talk with someone else, folded means asleep. Steps already done stay as small icons, key presses show as keycaps.
 - Settings, Character changes Pip's color, ears and what it wears. The color is also used for the marks on the screen and the tray icon.
-- Pip leaves the screen while a game or film fills it, moves to the screen you are working on, and shows in recordings and screen shares.
+- While you do not need it, nothing of Dive is on the screen. To keep Pip there, turn on Settings, Character, **Stay on screen when idle**. It still leaves while a game or film fills the screen.
+- Pip moves to the screen you are working on, and shows in recordings and screen shares.
 - On the screen itself, Dive outlines each control it uses, and marks clicks, drags and scrolling where they happen.
 - "Hey Dive, open Notepad" works hands-free. You can also hold Right Ctrl while you talk.
 - Call it what you like. Settings, **Wake phrase** takes up to five: "Hey Jarvis", "Computer", "Assistant" or a word you made up. Or say "from now on I call you Jarvis". The microphone beside a phrase learns how you say it: say it three times and Dive keeps how it was heard. With an everyday word such as "computer", a sentence that only begins with that word is checked before Dive acts on it.
@@ -20,6 +21,8 @@ Everything you can say and set. To install it, see the [README](../README.md).
 - Tired of the name? Settings, **Listen**, "To any command" does without it. Dive then decides for each sentence whether it was meant for it.
 - Changed your mind? "Actually never mind", "scratch that", "you know what, don't", "just kidding" or "forget the second one" take back all or part of what you said. The same words inside a message you dictate stay in it.
 - Before it sends, deletes, buys or runs something in a terminal, it asks, and you can answer out loud. See [Saying yes or no](#saying-yes-or-no).
+- A long task has no limit on steps or time: "complete all three exercises", "go through every page". Dive goes on until all of it is done. It stops when it gets nowhere: ten looks or failed tries in a row, or the same steps again and again on a screen that does not change. A model that says nothing for 25 seconds is given up too, 60 when it writes code. Esc or "stop" ends it at any time.
+- What you asked for needs no second yes. "Finish this exercise" covers its Submit and Next buttons, unless you said something like "but don't submit it".
 - Say a whole list in one go: "Hey Dive, put Anna in the name field, then set the size to large, and ...". Each step runs once you start on the next, while you keep talking.
 - Background ("this is for my sister"), conditions and things you take back ("actually no, don't") are not acted on. Anything risky waits until you have stopped talking.
 
@@ -92,7 +95,10 @@ A model needs about a second for each answer, which is too slow for a moving gam
 
 - "Switch to background mode" sends every task there until you say "normal mode".
 - "How is the background job going?", "tell the background job to skip March", "stop the background job". Point at Pip, or open the panel, to see each step.
-- Results go to a folder of their own in Documents, or where you said. A new document, table or picture where you asked for it needs no yes. Changing a file, sending, deleting, buying, installing, and any script Dive cannot prove harmless do. The question waits for a quiet moment.
+- Results go to a folder of their own in Documents, or where you said. A new document, table or picture where you asked for it needs no yes. Changing a file, buying, installing, and any script Dive cannot prove harmless do.
+- What the task itself asks for needs no yes either: "complete the quiz" covers its answers and Submit, and "delete the old attempts" covers the button Delete old attempts, but not Delete course.
+- What is left to ask waits until all the rest is done, and then comes one question after another. Neither a question nor a result appears while a game, film or presentation fills your screen.
+- A job may run for hours as long as it does something. If it only thinks for three minutes, or shows no sign of life for four, Dive ends it and says so.
 - It needs Claude Code and uses your plan.
 
 ## When something has happened

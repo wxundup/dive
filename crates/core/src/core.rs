@@ -29,7 +29,7 @@ use crate::quiet::Quiet;
 
 pub const KEY_CODES: [(&str, u16); 7] = [("right ctrl", 0xA3), ("right alt", 0xA5), ("right shift", 0xA1), ("caps lock", 0x14), ("f8", 0x77), ("f9", 0x78), ("f10", 0x79)];
 const ESCAPE: u16 = 0x1B;
-pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| match json!({"mode": "wake", "wake": &*wake::DEFAULT, "talk_key": "right ctrl", "microphone": null, "idle_mark": true, "model": "haiku", "chatgpt_model": null, "fast": false,
+pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| match json!({"mode": "wake", "wake": &*wake::DEFAULT, "talk_key": "right ctrl", "microphone": null, "idle_mark": false, "model": "haiku", "chatgpt_model": null, "fast": false,
     "background_model": "opus", "decider": "free", "memory": true, "look": {"coat": "apricot", "ears": "paddle", "wear": "none"}}) {
     Value::Object(o) => o,
     _ => Map::new(),
@@ -54,6 +54,12 @@ pub const KEEP: usize = 200;
 const CLICKS: f64 = 0.02;
 /// How often a talk key that is held is looked at, in case Windows kept its release to itself, as it does behind a password prompt.
 const HELD: f64 = 0.05;
+/// seconds without words, a command or a question until Dive and its programs step back, see Core::rests
+pub const RESTS: f64 = 45.0;
+/// what a history entry keeps of the steps of a long task: its last ones
+pub const STEPS: usize = 200;
+/// how often it is looked whether they are done with what fills their screen
+const LOOKS: f64 = 2.0;
 /// seconds between two looks whether there is something to sum up
 const SWEEP: f64 = 5.0;
 pub(crate) const EVER: f64 = f64::INFINITY;
@@ -295,6 +301,10 @@ impl State {
     }
     pub(crate) fn phase_is(&self, any: &[&str]) -> bool {
         any.contains(&self.phase())
+    }
+    /// Something goes on that Dive has to be quick for. What people say to each other is not: scout_on means the words may be for Dive.
+    fn wakeful(&self) -> bool {
+        self.running || self.scout_on || self.asking || self.held || self.teaching.is_some() || !self.jobs.is_empty()
     }
     pub(crate) fn keep_entry(&mut self, entry: Value) {
         self.history.insert(0, entry);
@@ -1063,6 +1073,7 @@ impl Core {
             let now = self.now();
             self.set(|s| {
                 let steps = if s.jobs.is_empty() { vec![] } else { s.jobs.remove(0).steps };
+                let steps = &steps[steps.len().saturating_sub(STEPS)..];
                 let mut entry = json!({"at": job.at, "command": job.question, "steps": steps, "result": result, "status": status, "secs": tenth(now - job.at)});
                 if let Some(name) = &name {
                     entry["report"] = json!(name);
@@ -1073,27 +1084,33 @@ impl Core {
             if let Ok((_, report)) = &done {
                 self.agent.learn_about(&job.question, &research::told(report), "research");
                 self.memory.note(&job.question, "Made a report", "done", &[]);
-                let picture = if truthy(&report["diagram"]) { &report["diagram"] } else { &report["chart"] };
-                self.keep(Some((&result, json!({"title": report["title"], "text": result, "view": picture["view"], "report": name}))));
-                let now = self.now();
-                self.set(|s| {
-                    (s.window_until, s.question) = (now + AFTER_QUESTION, false);
-                    s.told.push(job.question.clone());
-                    s.told.drain(..s.told.len().saturating_sub(3));
-                    s.ended_at = now;
-                });
             }
-            if self.get(|s| !s.running && s.phase_is(&["idle", "research", "say"])) {
-                if status == "error" { self.show("error", &result, "", 10.0, &[]) } else { self.idle() }
-            }
-            if done.is_ok() {
-                if !job.then.is_empty() {
-                    self.afterwards(&job.then, 0);
-                } else if self.get(|s| s.orders == job.orders && !s.running) && self.eyes.front() == job.front {
-                    self.open_report(name.as_deref().unwrap_or("")); // nobody has turned to something else meanwhile, so it cannot get in the way
-                }
-            }
+            self.surface(move |c| c.show_report(&job, done.ok().map(|d| d.1), &result, status, name.as_deref()));
             self.send(self.history_event());
+        }
+    }
+    /// The end of some research: the answer, or what went wrong.
+    fn show_report(&self, job: &Research, report: Option<Value>, result: &str, status: &str, name: Option<&str>) {
+        if let Some(report) = &report {
+            let picture = if truthy(&report["diagram"]) { &report["diagram"] } else { &report["chart"] };
+            self.keep(Some((result, json!({"title": report["title"], "text": result, "view": picture["view"], "report": name}))));
+            let now = self.now();
+            self.set(|s| {
+                (s.window_until, s.question) = (now + AFTER_QUESTION, false);
+                s.told.push(job.question.clone());
+                s.told.drain(..s.told.len().saturating_sub(3));
+                s.ended_at = now;
+            });
+        }
+        if self.get(|s| !s.running && s.phase_is(&["idle", "research", "say"])) {
+            if status == "error" { self.show("error", result, "", 10.0, &[]) } else { self.idle() }
+        }
+        if report.is_some() {
+            if !job.then.is_empty() {
+                self.afterwards(&job.then, 0);
+            } else if self.get(|s| s.orders == job.orders && !s.running) && self.eyes.front() == job.front {
+                self.open_report(name.unwrap_or("")); // nobody has turned to something else meanwhile, so it cannot get in the way
+            }
         }
     }
     /// Does it when nothing else is going on. hwnd: the window that "it" stands for, or 0.
@@ -1110,6 +1127,30 @@ impl Core {
     /// Nothing runs, nobody talks and no question is open.
     pub fn free(&self) -> bool {
         self.get(|s| !(s.running || s.talking || s.asking))
+    }
+    /// Whether they are in the middle of something that fills the screen, such as a game, a film or a presentation.
+    pub(crate) fn away(&self) -> bool {
+        (self.pc.busy)()
+    }
+    /// Shows something nobody waits for in front of the screen: now, or once they are back from what fills their screen.
+    pub(crate) fn surface(&self, show: impl FnOnce(&Core) + Send + 'static) {
+        if !self.away() {
+            return show(self);
+        }
+        if self.get(|s| !s.running && s.phase_is(&["research"])) {
+            self.idle();
+        }
+        self.go("surface", move |c| if c.back(&|| false) { show(c) });
+    }
+    /// Waits until nothing runs, nobody talks, no question is open and nothing fills the screen. False: it is over, or Dive ends.
+    pub(crate) fn back(&self, over: &dyn Fn() -> bool) -> bool {
+        while self.until(EVER, || over() || self.free()) && !over() {
+            if !self.away() {
+                return true;
+            }
+            self.until(self.now() + LOOKS, over);
+        }
+        false
     }
     pub fn open_report(&self, name: &str) {
         let path = self.reports.join(Path::new(name).file_name().unwrap_or_default());
@@ -1191,11 +1232,19 @@ impl Core {
     }
     /// Acts on keys, and on what was to happen at some moment. Between them it sleeps.
     fn watch(&self) {
-        let mut swept = 0.0;
+        let (mut swept, mut woke, mut rests) = (0.0, self.now(), false);
         loop {
             let seen = self.clock.rings();
             if self.closed() {
                 return;
+            }
+            if self.get(State::wakeful) {
+                woke = self.now();
+            }
+            if rests != (self.now() - woke >= RESTS) {
+                rests = !rests;
+                (self.pc.rest)(rests);
+                self.agent.step_back(rests);
             }
             for (vk, down) in self.set(|s| std::mem::take(&mut s.keys)) {
                 if vk != ESCAPE {

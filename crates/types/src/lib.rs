@@ -255,6 +255,8 @@ pub trait Brain: Send + Sync {
     fn next(&self, check: Check) -> Result<Option<String>>;
     /// Drops the rest of a reply nobody needs.
     fn cancel(&self) -> Result;
+    /// Nobody needs it for now, or again: a program of its own then stays out of the way.
+    fn rest(&self, _on: bool) {}
     fn close(&self);
 }
 

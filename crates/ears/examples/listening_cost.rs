@@ -47,6 +47,13 @@ fn main() {
         println!("{n}: last word to text {:.2} s  {}", (last.0 - start).as_secs_f64() - end, last.1);
     };
     ["fill", "long", "fix", "after"].into_iter().for_each(say);
+    if std::env::args().any(|a| a == "rest") {
+        println!("stepped back, as Dive is after a while without use:");
+        dive_models::ease::me(true);
+        play(&ears, &vec![0.0; 16000 * 5]);
+        ["fill", "long", "fix", "after"].into_iter().for_each(say);
+        return;
+    }
     let talk: Vec<f32> = ["story", "list", "chat", "change", "long"].iter().flat_map(|n| wav(n)).collect();
     let (t, c) = (Instant::now(), cpu());
     play(&ears, &talk);

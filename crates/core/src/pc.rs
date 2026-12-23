@@ -23,6 +23,10 @@ pub struct Pc {
     pub has_key: Arc<dyn Fn() -> bool + Send + Sync>,
     /// Whether another app is recording.
     pub on_a_call: Arc<dyn Fn() -> bool + Send + Sync>,
+    /// Whether something fills the screen they look at, such as a game, a film or a presentation.
+    pub busy: Arc<dyn Fn() -> bool + Send + Sync>,
+    /// Steps back while nobody needs Dive (true), and comes back.
+    pub rest: Arc<dyn Fn(bool) + Send + Sync>,
     /// (what the settings keep, what is shown)
     pub microphones: Arc<dyn Fn() -> Vec<(String, String)> + Send + Sync>,
     /// Installed apps by name.
@@ -43,7 +47,7 @@ pub struct Pc {
 impl Default for Pc {
     fn default() -> Self {
         Self {
-            has_claude: Arc::new(|| false), has_key: Arc::new(|| false), on_a_call: Arc::new(|| false), microphones: Arc::new(Vec::new), apps: Arc::new(Vec::new), is_window: Arc::new(|_| false),
+            has_claude: Arc::new(|| false), has_key: Arc::new(|| false), on_a_call: Arc::new(|| false), busy: Arc::new(|| false), rest: Arc::new(|_| ()), microphones: Arc::new(Vec::new), apps: Arc::new(Vec::new), is_window: Arc::new(|_| false),
             reader: Arc::new(|| Box::new(|_, _| String::new())), open_file: Arc::new(|_| ()), open_page: Arc::new(|_| ()), down: Arc::new(|_| false), button: Arc::new(|| (false, false)), keys: false,
         }
     }
@@ -54,6 +58,8 @@ impl Pc {
             has_claude: Arc::new(dive_agent::has_claude),
             has_key: Arc::new(|| !dive_models::keystore::load().is_empty()),
             on_a_call: Arc::new(dive_words::judge::on_a_call),
+            busy: Arc::new(dive_desk::screen::filled),
+            rest: Arc::new(dive_models::ease::me),
             microphones: Arc::new(dive_ears::mic::microphones),
             apps: Arc::new(move || hands.apps()),
             is_window: Arc::new(|hwnd| unsafe { IsWindow(Some(HWND(hwnd as _))) }.as_bool()),

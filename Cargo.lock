@@ -647,6 +647,7 @@ version = "1.0.0"
 dependencies = [
  "bzip2 0.6.1",
  "cpal",
+ "dive-models",
  "dive-types",
  "dive-words",
  "ort",
@@ -758,6 +759,7 @@ version = "1.0.0"
 dependencies = [
  "accesskit",
  "accesskit_windows",
+ "dive-desk",
  "dive-types",
  "image",
  "parking_lot",

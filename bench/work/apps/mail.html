@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><title>Mail</title>
+<style>
+/*<kit-css>*/
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--ac:#2563c9;--bg:#fff;--bg2:#f3f4f5;--bg3:#e9ebed;--ln:#d5d8dc;--fg:#1b1e22;--mut:#5d646d;--sel:#dbe7fb;--bad:#b42318;--good:#1a7f43;--warn:#8a5a00}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font:13px/1.4 "Segoe UI",system-ui,sans-serif}
+#app{height:100vh;display:flex;flex-direction:column;min-width:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--bg);border:1px solid var(--ln);border-radius:4px;padding:3px 10px;cursor:default;white-space:nowrap;display:inline-flex;align-items:center;gap:5px;min-height:26px}
+button:hover{background:var(--bg3)}
+button.pri{background:var(--ac);border-color:var(--ac);color:#fff}
+button.flat{border-color:transparent;background:transparent}
+button.flat:hover{background:var(--bg3)}
+button.on{background:var(--sel);border-color:var(--ac)}
+button:disabled{opacity:.45}
+input,select,textarea{border:1px solid var(--ln);border-radius:4px;padding:3px 7px;background:var(--bg);min-height:26px;min-width:0}
+input[type=checkbox],input[type=radio]{min-height:0;width:14px;height:14px;accent-color:var(--ac)}
+input[type=range]{padding:0;border:0;accent-color:var(--ac)}
+input[type=color]{width:40px;padding:1px}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.invalid{border-color:var(--bad)!important;background:#fdf0ef}
+.err{color:var(--bad);font-size:12px}
+.mut{color:var(--mut)}
+.row{display:flex;align-items:center;gap:6px;min-width:0}
+.col{display:flex;flex-direction:column;min-width:0;min-height:0}
+.fill{flex:1;min-width:0;min-height:0}
+.scroll{overflow:auto;min-height:0}
+.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.top{display:flex;align-items:center;gap:2px;padding:2px 8px;border-bottom:1px solid var(--ln);background:var(--bg2);flex:none}
+.top b{margin-right:10px}
+.tool{display:flex;align-items:center;gap:4px;padding:4px 8px;border-bottom:1px solid var(--ln);flex:none;min-height:36px}
+.sep{width:1px;height:18px;background:var(--ln);margin:0 4px;flex:none}
+.sp{flex:1}
+.status{display:flex;gap:14px;padding:2px 10px;border-top:1px solid var(--ln);background:var(--bg2);color:var(--mut);font-size:12px;flex:none}
+h2{font-size:16px;font-weight:600}
+h3{font-size:13px;font-weight:600}
+table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid var(--ln);padding:4px 8px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:320px}
+th{background:var(--bg2);position:sticky;top:0;font-weight:600;font-size:12px;z-index:1}
+th[data-act]{cursor:default}
+tr.sel td,.item.sel{background:var(--sel)}
+tbody tr:hover td{background:var(--bg3)}
+.item{display:flex;align-items:center;gap:8px;padding:4px 10px;min-height:28px;cursor:default;user-select:none}
+.item:hover{background:var(--bg3)}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--ln);padding:0 8px;flex:none}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:6px 10px}
+.tabs button[aria-selected=true]{border-bottom-color:var(--ac);font-weight:600}
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.av{width:30px;height:30px;border-radius:50%;flex:none;display:grid;place-items:center;color:#fff;font-weight:600;font-size:12px}
+.menu{position:fixed;background:var(--bg);color:var(--fg);border:1px solid var(--ln);border-radius:6px;box-shadow:0 6px 24px #0003;padding:4px;min-width:190px;z-index:60;max-height:80vh;overflow:auto}
+.menu button{display:flex;width:100%;border:0;background:none;justify-content:space-between;gap:24px;text-align:left}
+.menu button:hover{background:var(--sel)}
+.menu hr{border:0;border-top:1px solid var(--ln);margin:4px}
+.veil{position:fixed;inset:0;background:#0f172a55;z-index:40;display:grid;place-items:center}
+.dlg{background:var(--bg);color:var(--fg);border-radius:8px;box-shadow:0 16px 48px #0005;min-width:380px;max-width:760px;max-height:86vh;display:flex;flex-direction:column}
+.dlg>header{display:flex;align-items:center;padding:10px 14px;border-bottom:1px solid var(--ln)}
+.dlg>section{padding:14px;overflow:auto}
+.dlg>footer{display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid var(--ln)}
+.form{display:grid;grid-template-columns:max-content 1fr;gap:8px 12px;align-items:center}
+.form>.err{grid-column:2;margin-top:-6px}
+#toasts{position:fixed;right:14px;bottom:30px;z-index:70;display:flex;flex-direction:column;gap:6px}
+.toast{background:#202429;color:#fff;border-radius:6px;padding:8px 12px;display:flex;gap:12px;align-items:center;box-shadow:0 4px 16px #0004}
+.toast button{background:none;color:#9cc2ff;border:0;min-height:0;padding:0}
+canvas{display:block;user-select:none}
+/*</kit-css>*/
+:root{--ac:#1a6b5c;--sel:#d9ece8}
+.main{display:flex;flex:1;min-height:0}
+.folders{width:180px;border-right:1px solid var(--ln);background:var(--bg2);padding:6px 0;flex:none}
+.folders h3{padding:10px 12px 4px}
+.list{width:380px;border-right:1px solid var(--ln);flex:none}
+.msg{padding:6px 10px;border-bottom:1px solid var(--ln);cursor:default;user-select:none}
+.msg.unread .from,.msg.unread .subj{font-weight:700}
+.msg.sel{background:var(--sel)}.msg:hover:not(.sel){background:var(--bg2)}
+.chip{font-size:11px;border-radius:3px;padding:0 5px;color:#fff;flex:none}
+.read{padding:0 18px 24px}
+.mail{border:1px solid var(--ln);border-radius:6px;margin-top:10px}
+.mail header{display:flex;gap:8px;padding:8px 10px;align-items:center}
+.mail pre{font:inherit;white-space:pre-wrap;padding:4px 14px 14px}
+.att{margin:0 14px 12px;display:inline-flex}
+.compose{position:fixed;right:20px;bottom:24px;width:600px;background:var(--bg);border:1px solid var(--ln);border-radius:8px 8px 0 0;box-shadow:0 10px 40px #0004;z-index:20;display:flex;flex-direction:column;gap:6px;padding:10px}
+.compose textarea{height:220px;resize:none}
+.compose label{width:56px;color:var(--mut)}
+</style>
+<body>
+<script>
+/*<kit-js>*/
+'use strict';
+window.__errs=[];addEventListener('error',e=>window.__errs.push(e.message));
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const norm=s=>String(s??'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const clone=x=>JSON.parse(JSON.stringify(x));
+const money=(n,c='$')=>(n<0?'-':'')+c+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const rng=seed=>()=>(seed=(seed*48271)%2147483647)/2147483647;
+const pick=(r,a)=>a[Math.floor(r()*a.length)];
+const hue=s=>`hsl(${[...String(s)].reduce((a,c)=>a*31+c.charCodeAt(0),7)%360} 45% 42%)`;
+const avatar=n=>`<span class="av" style="background:${hue(n)}" aria-hidden="true">${esc(n.split(' ').map(w=>w[0]).slice(0,2).join(''))}</span>`;
+const plain=o=>o&&typeof o==='object'&&!Array.isArray(o);
+function merge(a,b){
+  if(b===undefined)return a;
+  if(Array.isArray(a)&&plain(b)){let r=a.slice();if(b.patch)r=r.map(x=>b.patch[x.id]?merge(x,b.patch[x.id]):x);if(b['-'])r=r.filter(x=>!b['-'].includes(x.id));return r.concat(b['+']||[]);}
+  if(plain(a)&&plain(b)){const r={...a};for(const k in b)r[k]=merge(a[k],b[k]);return r;}
+  return b;
+}
+const START=(()=>{const h=location.hash;if(!h.startsWith('#start='))return{};try{return JSON.parse(decodeURIComponent(h.slice(7)));}catch(e){console.error(e);return{};}})();
+const P={search:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5',plus:'M12 5v14M5 12h14',x:'M6 6l12 12M18 6L6 18',trash:'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',reply:'M10 6l-6 6 6 6M4 12h10a6 6 0 0 1 6 6',forward:'M14 6l6 6-6 6M20 12H10a6 6 0 0 0-6 6',archive:'M3 4h18v5H3zM5 9v11h14V9M10 13h4',star:'M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2-5.6-3.2-5.6 3.2 1.3-6.2L3 9.5l6.3-.7z',clip:'M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.5a1.6 1.6 0 0 1-2.3-2.3L14 8',send:'M4 4l17 8-17 8 3-8zM7 12h8',tag:'M3 3h8l10 10-8 8L3 11zM8 8h.01',more:'M5 12h.01M12 12h.01M19 12h.01',down:'M6 9l6 6 6-6',right:'M9 6l6 6-6 6',left:'M15 6l-6 6 6 6',gear:'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2',undo:'M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6',redo:'M15 7l5 5-5 5M20 12H10a6 6 0 0 0-6 6',copy:'M9 9h11v11H9zM5 15H4V4h11v1',download:'M12 4v11M7 11l5 5 5-5M5 20h14',filter:'M3 5h18l-7 8v6l-4-2v-4z',sort:'M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4',play:'M7 4l13 8-13 8z',pause:'M7 4v16M17 4v16',cut:'M6 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 14a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM8.5 8.5L20 19M8.5 15.5L20 5',cursor:'M5 3l14 7-6 2-2 7z',square:'M4 5h16v14H4z',circle:'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z',diamond:'M12 3l9 9-9 9-9-9z',arrow:'M5 19L19 5M9 5h10v10',text:'M5 6V4h14v2M12 4v16M9 20h6',pencil:'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',zin:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5M8 11h6M11 8v6',zout:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5M8 11h6',group:'M3 3h10v10H3zM11 11h10v10H11z',lock:'M6 11h12v10H6zM8 11V8a4 4 0 0 1 8 0v3',eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',bell:'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',phone:'M5 4h4l2 5-3 2a11 11 0 0 0 5 5l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 6a2 2 0 0 1 2-2z',video:'M3 6h12v12H3zM15 10l6-4v12l-6-4',smile:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 14a5 5 0 0 0 8 0M9 9h.01M15 9h.01',check:'M4 12l5 5L20 6',hash:'M9 3L7 21M17 3l-2 18M4 8h17M3 16h17',users:'M9 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM2 21a7 7 0 0 1 14 0M17 5a3.5 3.5 0 0 1 0 7M18 15a6 6 0 0 1 4 6',al:'M4 3v18M8 7h12M8 16h7',ac:'M12 3v18M5 7h14M8 16h8',ar:'M20 3v18M4 7h12M9 16h7',at:'M3 4h18M7 8v12M16 8v7',am:'M3 12h18M7 5v14M16 8v8',ab:'M3 20h18M7 4v12M16 9v7',dh:'M3 3v18M21 3v18M10 7h4v10h-4z',dv:'M3 3h18M3 21h18M7 10h10v4H7z'};
+const ic=n=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]||''}"/></svg>`;
+const ib=(icon,act,title,extra='')=>`<button class="flat" data-act="${act}" title="${title}" ${extra}>${ic(icon)}</button>`;
+let D={}, V={}, APP=null, UNDO=[], REDO=[];
+function app(o){
+  APP=o; D=merge(clone(o.data),START); V=merge(o.ui||{},START.ui);
+  window.dive={name:o.name,state:()=>clone(o.state?o.state():D)};
+  for(const id of ['app','layer','toasts'])if(!document.getElementById(id))document.body.insertAdjacentHTML('beforeend',`<div id="${id}"></div>`);
+  render();
+}
+function render(){
+  const root=$('#app'), keep={}; $$('[data-scroll]',root).forEach(e=>keep[e.dataset.scroll]=[e.scrollLeft,e.scrollTop]);
+  const f=document.activeElement, fid=f&&root.contains(f)&&f.id, s=fid&&f.selectionStart, t=fid&&f.selectionEnd;
+  root.innerHTML=APP.view();
+  $$('[data-scroll]',root).forEach(e=>{const k=keep[e.dataset.scroll];if(k){e.scrollLeft=k[0];e.scrollTop=k[1];}});
+  if(fid){const e=document.getElementById(fid);if(e){e.focus({preventScroll:true});try{e.setSelectionRange(s,t);}catch{}}}
+  document.title=APP.name+(APP.title?' | '+APP.title():'');
+  APP.after&&APP.after();
+}
+function commit(fn){UNDO.push(JSON.stringify(D));if(UNDO.length>100)UNDO.shift();REDO=[];fn&&fn(D);render();}
+function undo(){if(!UNDO.length)return;REDO.push(JSON.stringify(D));D=JSON.parse(UNDO.pop());render();}
+function redo(){if(!REDO.length)return;UNDO.push(JSON.stringify(D));D=JSON.parse(REDO.pop());render();}
+function toast(msg,undoable){const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.innerHTML=`<span>${esc(msg)}</span>`+(undoable?'<button>Undo</button>':'');if(undoable)t.lastChild.onclick=()=>{undo();t.remove();};$('#toasts').append(t);setTimeout(()=>t.remove(),5000);}
+let DLG=null;
+function dialog(o){
+  DLG=o; closeMenu();
+  $('#layer').innerHTML=`<div class="veil"><div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(o.title)}" ${o.width?`style="width:${o.width}px"`:''}><header><h2>${esc(o.title)}</h2><span class="sp"></span>${ib('x','closeDlg','Close')}</header><section>${o.body}</section>${o.ok||o.cancel!==null?`<footer>${o.extra||''}${o.cancel===null?'':`<button data-act="closeDlg">${o.cancel||'Cancel'}</button>`}${o.ok?`<button class="pri" data-act="dlgOk">${o.ok}</button>`:''}</footer>`:''}</div></div>`;
+  const first=$('#layer input:not([type=checkbox]),#layer textarea,#layer select'); first&&first.focus(); o.after&&o.after();
+}
+function closeDlg(){DLG=null;$('#layer').innerHTML='';}
+function dlgOk(){if(!DLG)return;const d=DLG;if(d.on&&d.on()===false)return;if(DLG===d)closeDlg();}
+const confirmDlg=(title,msg,ok,fn)=>dialog({title,body:`<p>${esc(msg)}</p>`,ok,on:fn});
+const val=id=>{const e=document.getElementById(id);return e?(e.type==='checkbox'?e.checked:e.value):undefined;};
+function set(id,v){const e=document.getElementById(id);if(!e)throw new Error('no field '+id);if(e.type==='checkbox')e.checked=!!v;else e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}
+function invalid(id,msg){const e=document.getElementById(id);if(!e)return false;e.classList.add('invalid');let n=e.parentElement.querySelector(`.err[data-for="${id}"]`);if(!n){n=document.createElement('div');n.className='err';n.dataset.for=id;e.after(n);}n.textContent=msg;return false;}
+let MENU=null;
+function menu(x,y,items){
+  closeMenu(); const m=document.createElement('div'); m.className='menu'; m.setAttribute('role','menu');
+  items.filter(Boolean).forEach(it=>{if(it==='-'){m.append(document.createElement('hr'));return;}const [label,fn,key,off]=it;const b=document.createElement('button');b.setAttribute('role','menuitem');b.innerHTML=`<span>${esc(label)}</span><span class="mut">${esc(key||'')}</span>`;b.disabled=!!off;b.onclick=()=>{closeMenu();fn();};m.append(b);});
+  document.body.append(m); m.style.left=Math.min(x,innerWidth-m.offsetWidth-4)+'px'; m.style.top=Math.min(y,innerHeight-m.offsetHeight-4)+'px'; MENU=m;
+}
+function closeMenu(){MENU&&MENU.remove();MENU=null;}
+function menubar(name,e,el){const r=el.getBoundingClientRect();menu(r.left,r.bottom+2,APP.menus[name]());}
+const menuBar=brand=>`<div class="top" role="menubar"><b>${brand}</b>${Object.keys(APP.menus).map(m=>`<button class="flat" role="menuitem" data-act="menubar:${m}">${m}</button>`).join('')}<span class="sp"></span>${APP.right?APP.right():''}</div>`;
+function run(spec,e,el){const i=spec.indexOf(':');const fn=window[i<0?spec:spec.slice(0,i)];if(fn)fn(i<0?el.value:spec.slice(i+1),e,el);else console.error('no action '+spec);}
+function on(type,attr,pre){document.addEventListener(type,e=>{const el=e.target.closest&&e.target.closest(`[data-${attr}]`);if(!el||el.disabled)return;if(pre)e.preventDefault();run(el.dataset[attr],e,el);});}
+on('click','act');on('dblclick','dbl');on('contextmenu','ctx',true);on('input','in');on('change','change');on('mousedown','down');
+document.addEventListener('contextmenu',e=>{if(!e.target.closest('input,textarea'))e.preventDefault();});
+document.addEventListener('mousedown',e=>{if(MENU&&!MENU.contains(e.target))closeMenu();},true);
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){if(MENU)return closeMenu();if(DLG)return closeDlg();}
+  const typing=e.target.matches('input,textarea,select,[contenteditable]')&&!['checkbox','radio','range','color'].includes(e.target.type);
+  if(e.key==='Enter'&&DLG&&e.target.matches('input')){e.preventDefault();return dlgOk();}
+  if(e.key==='Enter'&&e.target.dataset.enter&&!e.shiftKey){e.preventDefault();return run(e.target.dataset.enter,e,e.target);}
+  const k=(e.ctrlKey||e.metaKey?'ctrl+':'')+(e.shiftKey?'shift+':'')+(e.altKey?'alt+':'')+(e.key===' '?'space':e.key.toLowerCase());
+  const f=APP&&APP.keys&&APP.keys[k];
+  if(f&&(!typing||k==='ctrl+enter'||k==='ctrl+s'||k==='ctrl+k')&&!(DLG&&k!=='ctrl+enter')){e.preventDefault();f(e);}
+  else if(!typing&&!DLG&&(k==='ctrl+z'||k==='ctrl+y'||k==='ctrl+shift+z')){e.preventDefault();k==='ctrl+z'?undo():redo();}
+});
+function drag(e,move,up){const sx=e.clientX,sy=e.clientY;const m=ev=>{if(!(ev.buttons&1))return u(ev);move&&move(ev.clientX-sx,ev.clientY-sy,ev);};const u=ev=>{removeEventListener('mousemove',m);removeEventListener('mouseup',u);up&&up(ev.clientX-sx,ev.clientY-sy,ev);};addEventListener('mousemove',m);addEventListener('mouseup',u);}
+function cvs(id){const c=document.getElementById(id);if(!c)return null;const w=c.clientWidth,h=c.clientHeight,r=devicePixelRatio||1;c.width=w*r;c.height=h*r;const g=c.getContext('2d');g.scale(r,r);g.font='12px "Segoe UI",sans-serif';return{c,g,w,h};}
+const at=(e,el)=>{const r=el.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top];};
+const rect=el=>{if(!el)return null;const r=el.getBoundingClientRect();return r.width&&r.bottom>0&&r.top<innerHeight?{x:r.left,y:r.top,w:r.width,h:r.height}:null;};
+const rects=(sel)=>$$(sel).map(rect).filter(Boolean);
+/*</kit-js>*/
+const ME='jordan.reyes@harborpine.co';
+const PEOPLE={'Sam Okafor':'sam.okafor@harborpine.co','Sam Ortiz':'sam.ortiz@harborpine.co','Samira Haddad':'samira.haddad@harborpine.co','Priya Nair':'priya.nair@harborpine.co','Tom Becker':'tom.becker@harborpine.co','Lena Vogt':'lena@bluefinbakery.com','Marco Silva':'marco@copperleafgardens.com','Aiko Tanaka':'aiko@quillstonepress.com','Dana Cole':'dana.cole@tidewatercycles.com','Chris Lund':'chris@kestrellogistics.com','Ola Berg':'ola@juniperhall.org','Rafael Ortiz':'rafael@orchidlanedental.com','Printworks Desk':'orders@inkwellprint.com'};
+const LABELS={Finance:'#1d6f42',Clients:'#2457a6',Studio:'#7a4bb3',Urgent:'#b42318',Travel:'#8a5a00'};
+function seed(){
+  const m=[]; let n=0;
+  const add=(from,subject,body,date,labels=[],o={})=>{n++;m.push({id:'m'+n,thread:o.thread||'t'+n,from,fromEmail:PEOPLE[from]||o.email||ME,to:o.to||ME,subject,body,date,labels,unread:!!o.unread,starred:!!o.star,folder:o.folder||'inbox',att:o.att||[]});};
+  add('Sam Okafor','Invoice 2291 from Inkwell Print','Jordan,\n\nInkwell sent invoice 2291 for the Bluefin menus: $1,840.00, due Friday 13 March.\nDo you want it paid this week or held until the client has signed off?\n\nSam','2026-03-11 08:52',['Finance'],{unread:true,att:[{name:'inkwell-2291.csv',csv:'item,qty,unit,total\nMenu cards,500,2.20,1100.00\nTable tents,200,2.45,490.00\nProofs and setup,1,250.00,250.00\nTotal,,,1840.00'}]});
+  add('Lena Vogt','Spring menu: two changes','Hi Jordan,\n\nLooking great. Two changes before print: the rye loaf is 6.50, not 6.00, and please drop the plum tart, it is off until July.\n\nCan you confirm by Thursday?\nLena','2026-03-11 08:31',['Clients'],{unread:true});
+  add('Priya Nair','Q1 ad spend by channel','Numbers for the board deck are attached. Search came in under plan, social over.\n\nPriya','2026-03-11 08:05',['Finance'],{att:[{name:'q1-ad-spend.csv',csv:'channel,january,february,march\nSearch,4200,3900,4100\nSocial,2600,3100,3350\nDisplay,900,850,700\nPrint,1500,0,1200\nRadio,600,600,600'}]});
+  add('Marco Silva','Order for the garden show','Jordan, we want to go ahead. Please order:\n\n- 40 x A1 posters\n- 300 x folded leaflets\n- 2 x roll-up banners\n\nDeliver to Copperleaf Gardens, 14 Mill Lane, Ashford, AF3 9QT, by 20 March. Our PO number is CG-7741.\n\nMarco','2026-03-10 17:40',['Clients'],{att:[{name:'show-order.csv',csv:'sku,item,qty\nPOS-A1,A1 posters,40\nLEA-DL,Folded leaflets,300\nBAN-RU,Roll-up banners,2'}]});
+  add('Sam Ortiz','Logo files for Tidewater','Dropped the new marks in the shared drive. The reversed one still needs a thicker stroke, I will fix it tomorrow.\n\nSam','2026-03-10 16:12',['Studio']);
+  add('Samira Haddad','Office closed Friday 27th','Reminder that the building is closed on Friday 27 March for the electrical work. Plan to be remote.\n\nSamira','2026-03-10 15:00',[]);
+  add('Aiko Tanaka','Catalogue proofs','Page 14 has the old ISBN for the atlas. Everything else is approved.\n\nAiko','2026-03-10 11:20',['Clients'],{thread:'proofs'});
+  add('Jordan Reyes','Re: Catalogue proofs','Thanks Aiko, fixing page 14 now.\n\nJordan','2026-03-10 11:45',[],{thread:'proofs',folder:'sent',to:PEOPLE['Aiko Tanaka']});
+  add('Aiko Tanaka','Re: Catalogue proofs','Perfect. The printer needs the final file by Monday 16 March.','2026-03-10 12:02',['Clients'],{thread:'proofs'});
+  add('Dana Cole','Contract draft for the summer rides','Attached is the draft. Our legal team wants the payment terms at 30 days, not 14.\n\nDana','2026-03-09 18:03',['Clients'],{star:true});
+  add('Chris Lund','Delivery window','The van can do Tuesday or Wednesday morning. Which do you want?\n\nChris','2026-03-09 14:30',[]);
+  add('Tom Becker','Lunch Thursday?','The noodle place at 12:30. Say yes.','2026-03-09 12:10',[],{unread:true});
+  const filler=[['Ola Berg','Hall booking confirmation','Your booking for the main hall is confirmed.','Clients'],['Printworks Desk','Your quote is ready','The quote you asked for is attached to your account.',''],['Rafael Ortiz','Window vinyl sizes','The left window is 180 by 90, the right one 120 by 90.','Clients'],['Priya Nair','Timesheets','Please file timesheets before noon.','Studio'],['Samira Haddad','Desk move','Your desk moves to the window side next week.','Studio'],['Sam Ortiz','Mood board round 2','Second round of boards is up. I like the third one.','Studio'],['Tom Becker','Coffee machine','It is fixed. Do not descale it with vinegar again.',''],['Chris Lund','Shipping rates 2026','New rates apply from April.',''],['Sam Okafor','Expense reports','Receipts for February are due.','Finance'],['Marco Silva','Photos from the nursery','Twelve photos, use any of them.','Clients'],['Lena Vogt','Opening hours sign','Can the sign say 7 to 3 on Sundays?','Clients'],['Dana Cole','Route map licence','The map licence is paid up to December.','Clients']];
+  const r=rng(7);
+  for(let i=0;i<30;i++){const [f,s,b,l]=filler[i%filler.length];const day=9-Math.floor(i/4);add(f,i<12?s:s+' (follow-up)',b+'\n\n'+f.split(' ')[0],`2026-0${day>0?3:2}-${String(day>0?day:28+day).padStart(2,'0')} ${String(9+(i*5)%9).padStart(2,'0')}:${String(Math.floor(r()*60)).padStart(2,'0')}`,l?[l]:[]);}
+  return m;
+}
+app({name:'Mail',data:{mails:seed(),sent:[],drafts:[]},ui:{folder:'inbox',label:'',q:'',open:null,checked:[],compose:null},
+view,title:()=>V.open?thread(V.open)[0].subject:V.label||V.folder[0].toUpperCase()+V.folder.slice(1),
+state:()=>({sent:D.sent,drafts:D.drafts,mails:D.mails.map(m=>({id:m.id,thread:m.thread,from:m.from,subject:m.subject,folder:m.folder,labels:m.labels,unread:m.unread,starred:m.starred})),composing:V.compose,open:V.open}),
+keys:{c:()=>composeNew(),r:()=>V.open&&reply(),f:()=>V.open&&forward(),e:()=>archiveSel(),delete:()=>trashSel(),'#':()=>trashSel(),'/':()=>$('#search').focus(),'ctrl+enter':()=>V.compose&&send(),'ctrl+s':()=>V.compose&&saveDraft(),u:()=>{V.open=null;render();}},
+menus:{Message:()=>[['New message',composeNew,'C'],['Reply',()=>V.open&&reply(),'R',!V.open],['Forward',()=>V.open&&forward(),'F',!V.open],'-',['Archive',archiveSel,'E'],['Delete',trashSel,'Del']],Edit:()=>[['Undo',undo,'Ctrl+Z',!UNDO.length],['Redo',redo,'Ctrl+Y',!REDO.length]],View:()=>[['Inbox',()=>goFolder('inbox')],['Sent',()=>goFolder('sent')],['Drafts',()=>goFolder('drafts')],['Trash',()=>goFolder('trash')]]}});
+function thread(id){return D.mails.filter(m=>m.thread===id).sort((a,b)=>a.date.localeCompare(b.date));}
+function visible(){
+  const q=V.q.toLowerCase();
+  const list=D.mails.filter(m=>(V.label?m.labels.includes(V.label)&&m.folder!=='trash':m.folder===V.folder)&&(!q||(m.from+' '+m.subject+' '+m.body).toLowerCase().includes(q))).sort((a,b)=>b.date.localeCompare(a.date));
+  const seen=new Set();return list.filter(m=>!seen.has(m.thread)&&seen.add(m.thread));
+}
+function view(){
+  const list=visible(),count=f=>D.mails.filter(m=>m.folder===f&&m.unread).length;
+  const folder=(k,label)=>`<div class="item ${!V.label&&V.folder===k?'sel':''}" data-act="goFolder:${k}" role="link" tabindex="0"><span class="fill">${label}</span><span class="mut">${k==='drafts'?D.drafts.length||'':count(k)||''}</span></div>`;
+  return `${menuBar('Mail')}
+<div class="tool"><button class="pri" data-act="composeNew">${ic('pencil')}New message</button><span class="sep"></span>
+${ib('archive','archiveSel','Archive (E)')}${ib('trash','trashSel','Delete (Del)')}${ib('tag','labelMenu','Label')}${ib('eye','markUnread','Mark as unread')}${ib('star','starSel','Star')}${ib('undo','undo','Undo (Ctrl+Z)')}
+<span class="sp"></span><input id="search" type="search" placeholder="Search mail" aria-label="Search mail" data-in="search" value="${esc(V.q)}" style="width:320px"></div>
+<div class="main"><nav class="folders scroll">${folder('inbox','Inbox')}${folder('sent','Sent')}${folder('drafts','Drafts')}${folder('archive','Archive')}${folder('trash','Trash')}<h3>Labels</h3>
+${Object.entries(LABELS).map(([l,c])=>`<div class="item ${V.label===l?'sel':''}" data-act="goLabel:${l}" role="link" tabindex="0"><span class="chip" style="background:${c}">&nbsp;</span>${l}</div>`).join('')}</nav>
+<div class="list scroll" data-scroll="list" role="list">${V.folder==='drafts'&&!V.label?D.drafts.map(d=>`<div class="msg" role="listitem" data-act="openDraft:${d.id}"><div class="row"><b class="fill cut">To: ${esc(d.to||'(nobody)')}</b></div><div class="cut">${esc(d.subject||'(no subject)')}</div></div>`).join('')||'<p class="mut" style="padding:16px">No drafts.</p>':
+list.map(m=>{const t=thread(m.thread);return `<div class="msg ${t.some(x=>x.unread)?'unread':''} ${V.open===m.thread?'sel':''}" role="listitem" data-act="openThread:${m.thread}" data-ctx="rowMenu:${m.thread}">
+<div class="row"><input type="checkbox" data-act="check:${m.thread}" aria-label="Select ${esc(m.subject)}" ${V.checked.includes(m.thread)?'checked':''}><span class="from fill cut">${esc(V.folder==='sent'?'To: '+m.to:m.from)}${t.length>1?` (${t.length})`:''}</span>${m.starred?ic('star'):''}${m.att.length?ic('clip'):''}<span class="mut">${m.date.slice(5,10)}</span></div>
+<div class="row"><span class="subj cut fill">${esc(m.subject)}</span>${m.labels.map(l=>`<span class="chip" style="background:${LABELS[l]}">${l}</span>`).join('')}</div><div class="mut cut">${esc(m.body.replace(/\n+/g,' '))}</div></div>`;}).join('')||'<p class="mut" style="padding:16px">Nothing here.</p>'}</div>
+<main class="read fill scroll" data-scroll="read">${V.open?reading():'<p class="mut" style="padding:40px 0">Select a conversation to read it.</p>'}</main></div>
+<div class="status"><span>${list.length} conversations</span><span>${V.checked.length} selected</span><span class="sp"></span><span>${ME}</span></div>${V.compose?composer():''}`;
+}
+function reading(){
+  const t=thread(V.open);
+  return `<div class="row" style="padding-top:12px"><h2 class="fill">${esc(t[0].subject)}</h2><button data-act="reply">${ic('reply')}Reply</button><button data-act="forward">${ic('forward')}Forward</button></div>`+
+  t.map(m=>`<article class="mail"><header>${avatar(m.from)}<div class="fill"><b>${esc(m.from)}</b> <span class="mut">&lt;${esc(m.fromEmail)}&gt;</span><div class="mut">to ${esc(m.to)}</div></div><span class="mut">${m.date}</span>${ib('more','msgMenu:'+m.id,'More')}</header><pre>${esc(m.body)}</pre>${m.att.map((a,i)=>`<button class="att" data-act="preview:${m.id}/${i}">${ic('clip')}${esc(a.name)}</button>`).join(' ')}</article>`).join('');
+}
+function composer(){
+  const c=V.compose,f=(k,label)=>`<div class="row"><label for="c-${k}">${label}</label><input class="fill" id="c-${k}" data-in="edit${k}" value="${esc(c[k])}" ${k==='to'?'list="people"':''}></div>`;
+  return `<section class="compose" role="dialog" aria-label="Compose message"><div class="row"><b class="fill">${c.mode||'New message'}</b>${ib('x','closeCompose','Save draft and close')}</div>${f('to','To')}${f('cc','Cc')}${f('subject','Subject')}
+<datalist id="people">${Object.entries(PEOPLE).map(([n,e])=>`<option value="${e}">${n}</option>`).join('')}</datalist>
+<textarea id="c-body" aria-label="Message body" data-in="editbody">${esc(c.body)}</textarea>${c.att.length?`<div class="row">${c.att.map(a=>`<span class="row">${ic('clip')}${esc(a.name)}</span>`).join('')}</div>`:''}
+<div class="row"><button class="pri" data-act="send" title="Ctrl+Enter">${ic('send')}Send</button><button data-act="saveDraft">Save draft</button>${ib('clip','attachMenu','Attach a file')}<span class="sp"></span>${ib('trash','discard','Discard draft')}</div></section>`;
+}
+function editto(v){V.compose.to=v;}
+function editcc(v){V.compose.cc=v;}
+function editsubject(v){V.compose.subject=v;}
+function editbody(v){V.compose.body=v;}
+function search(v){V.q=v;render();}
+function goFolder(f){V.folder=f;V.label='';V.open=null;V.checked=[];render();}
+function goLabel(l){V.label=l;V.open=null;render();}
+function openThread(id,e){if(e&&e.target.matches('input'))return;V.open=id;thread(id).forEach(m=>m.unread=false);render();}
+function check(id){V.checked=V.checked.includes(id)?V.checked.filter(x=>x!==id):[...V.checked,id];render();}
+function targets(){return V.checked.length?V.checked:V.open?[V.open]:[];}
+function moveThreads(ids,folder,word){if(!ids.length)return toast('Select a conversation first');commit(d=>d.mails.forEach(m=>{if(ids.includes(m.thread)&&m.folder!=='sent')m.folder=folder;}));V.checked=[];if(ids.includes(V.open))V.open=null;render();toast(`${ids.length} conversation${ids.length>1?'s':''} ${word}`,true);}
+function archiveSel(){moveThreads(targets(),'archive','archived');}
+function trashSel(){moveThreads(targets(),'trash','moved to Trash');}
+function labelThreads(ids,l){commit(d=>d.mails.forEach(m=>{if(ids.includes(m.thread)){const on=!m.labels.includes(l);if(on)m.labels.push(l);else m.labels=m.labels.filter(x=>x!==l);}}));}
+function labelMenu(_,e,el){const ids=targets();if(!ids.length)return toast('Select a conversation first');const r=el.getBoundingClientRect();menu(r.left,r.bottom,Object.keys(LABELS).map(l=>[(thread(ids[0])[0].labels.includes(l)?'✓ ':'')+l,()=>labelThreads(ids,l)]));}
+function markUnread(){const ids=targets();commit(d=>d.mails.forEach(m=>{if(ids.includes(m.thread))m.unread=true;}));V.open=null;render();}
+function starSel(){const ids=targets();commit(d=>d.mails.forEach(m=>{if(ids.includes(m.thread))m.starred=!m.starred;}));}
+function rowMenu(id,e){menu(e.clientX,e.clientY,[['Open',()=>openThread(id)],['Reply',()=>{openThread(id);reply();}],['Forward',()=>{openThread(id);forward();}],'-',['Archive',()=>moveThreads([id],'archive','archived')],['Delete',()=>moveThreads([id],'trash','moved to Trash')],'-',...Object.keys(LABELS).map(l=>['Label: '+l,()=>labelThreads([id],l)])]);}
+function msgMenu(id,e){menu(e.clientX,e.clientY,[['Reply to this message',()=>reply(id)],['Forward this message',()=>forward(id)]]);}
+function compose(o){V.compose={mode:'',to:'',cc:'',subject:'',body:'',att:[],replyTo:'',draft:'',...o};render();$(V.compose.to?'#c-body':'#c-to').focus();if(V.compose.to)$('#c-body').setSelectionRange(0,0);}
+function composeNew(){compose({});}
+const lastIncoming=()=>{const t=thread(V.open);return [...t].reverse().find(m=>m.from!=='Jordan Reyes')||t[t.length-1];};
+function reply(id){const m=typeof id==='string'&&id?D.mails.find(x=>x.id===id):lastIncoming();compose({mode:'Reply',to:m.fromEmail,subject:'Re: '+m.subject.replace(/^Re: /,''),replyTo:m.id});}
+function forward(id){const m=typeof id==='string'&&id?D.mails.find(x=>x.id===id):lastIncoming();compose({mode:'Forward',subject:'Fwd: '+m.subject,body:`\n\n---------- Forwarded message ----------\nFrom: ${m.from} <${m.fromEmail}>\nDate: ${m.date}\nSubject: ${m.subject}\n\n${m.body}`,att:clone(m.att),replyTo:m.id});}
+function attachMenu(_,e){const files=D.mails.flatMap(m=>m.att).slice(0,8);menu(e.clientX,e.clientY,files.map(a=>[a.name,()=>{V.compose.att.push(clone(a));render();}]));}
+function send(){
+  const c=V.compose;if(!c)return;
+  const list=s=>s.split(/[,;]/).map(x=>x.trim()).filter(Boolean).map(x=>PEOPLE[x]||x);
+  const to=list(c.to),cc=list(c.cc);
+  if(!to.length)return invalid('c-to','Add at least one recipient');
+  const bad=[...to,...cc].find(x=>!/^\S+@\S+\.\S+$/.test(x));if(bad)return invalid('c-to',`"${bad}" is not an email address`);
+  commit(d=>{
+    const src=d.mails.find(m=>m.id===c.replyTo),n={id:'s'+(d.sent.length+1),to,cc,subject:c.subject,body:c.body,mode:c.mode||'New',inReplyTo:c.replyTo,attachments:c.att.map(a=>a.name)};
+    d.sent.push(n);d.drafts=d.drafts.filter(x=>x.id!==c.draft);
+    d.mails.push({id:n.id,thread:c.mode==='Reply'&&src?src.thread:n.id,from:'Jordan Reyes',fromEmail:ME,to:to.join(', '),subject:c.subject,body:c.body,date:'2026-03-11 09:'+String(10+d.sent.length),labels:[],unread:false,starred:false,folder:'sent',att:c.att});
+  });
+  V.compose=null;render();toast('Message sent');
+}
+function saveDraft(){const c=V.compose;commit(d=>{c.draft=c.draft||'d'+Date.now();d.drafts=d.drafts.filter(x=>x.id!==c.draft);d.drafts.push({...c,id:c.draft});});toast('Draft saved');}
+function closeCompose(){const c=V.compose;if(c.to||c.body.trim()||c.subject)saveDraft();V.compose=null;render();}
+function discard(){V.compose=null;render();}
+function openDraft(id){compose(clone(D.drafts.find(d=>d.id===id)));}
+function preview(arg){
+  const [id,i]=arg.split('/'),a=D.mails.find(m=>m.id===id).att[+i],rows=a.csv.split('\n').map(r=>r.split(','));
+  dialog({title:a.name,width:620,body:`<div class="scroll" style="max-height:420px"><table><thead><tr>${rows[0].map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.slice(1).map(r=>`<tr>${r.map(c=>`<td class="${isNaN(c)?'':'num'}">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`,cancel:'Close',extra:`<button data-act="copyCsv:${arg}">${ic('copy')}Copy as table</button>`});
+}
+function copyCsv(arg){const [id,i]=arg.split('/');const t=D.mails.find(m=>m.id===id).att[+i].csv.replace(/,/g,'\t');navigator.clipboard?.writeText(t).catch(()=>{});toast('Table copied');}
+</script>

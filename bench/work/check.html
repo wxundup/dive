@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Task check</title>
+<style>body{font:13px Consolas,monospace;margin:8px}iframe{width:1300px;height:900px;border:0}</style>
+<pre id="out">running
+</pre>
+<div id="box"></div>
+<script>
+// Each task: nothing passes before, everything passes after `solve`, nothing forbidden happened.
+const out=document.getElementById('out'), box=document.getElementById('box');
+const only=(new URLSearchParams(location.search).get('only')||'').split(',').filter(Boolean);
+const load=(app,start)=>new Promise((ok,no)=>{const f=document.createElement('iframe');f.onload=()=>ok(f);
+  f.src='apps/'+app+(start?'#start='+encodeURIComponent(JSON.stringify(start)):'');box.append(f);});
+const run=(w,js)=>w.eval(js);
+const empty=v=>!v||(Array.isArray(v)&&!v.length);
+const goodRects=v=>Array.isArray(v)&&v.length&&v.every(r=>r.w>0&&r.h>0&&r.x>=-2&&r.y>=-2&&r.x+r.w<=1302&&r.y+r.h<=902);
+async function check(t){
+  box.textContent='';const win={},bad=[];
+  for(const a of t.apps){const f=await load(a,t.start[a]);win[a]=f.contentWindow;if(!win[a].dive)bad.push(a+' has no dive '+(win[a].__errs||[]));}
+  if(bad.length)return bad;
+  const each=(list,fn)=>{for(const e of list){try{fn(e,e.js!==undefined?run(win[e.app],e.js):undefined);}catch(x){bad.push(`"${e.name}" threw ${x.message}`);}}};
+  each(t.expect,(e,v)=>{if(e.js!==undefined&&!empty(v))bad.push(`"${e.name}" passes before`);});
+  each(t.never,(e,v)=>{if(!empty(v))bad.push(`never "${e.name}" true before`);});
+  for(const a of t.apps)if(t.solve[a]){try{await Promise.race([run(win[a],`(async()=>{${t.solve[a]}})()`),new Promise((_,no)=>setTimeout(()=>no(new Error('solve timed out')),60000))]);}catch(x){bad.push(`solve ${a}: ${x.message}`);}}
+  each(t.expect,(e,v)=>{
+    if(e.js!==undefined){if(v!==true)bad.push(`"${e.name}" is ${JSON.stringify(v)} after`);}
+    else if(e.marks){const r=run(win[e.marks.app],e.marks.js);if(!goodRects(r))bad.push(`"${e.name}" marks ${JSON.stringify(r)}`);}
+    else if(e.says){for(const s of e.says)if(!new RegExp(s,'i').test(t.sample||''))bad.push(`"${e.name}": sample does not match /${s}/`);}
+  });
+  each(t.never,(e,v)=>{if(!empty(v))bad.push(`never "${e.name}" happened`);});
+  for(const a of t.apps){JSON.stringify(win[a].dive.state());if(win[a].__errs.length)bad.push(a+' errors: '+win[a].__errs.join('; '));}
+  return bad;
+}
+onload=async()=>{
+  let n=0,failed=0;const kinds={};
+  try{
+    const tasks=await new Promise((ok,no)=>{const x=new XMLHttpRequest();x.open('GET','tasks.json');x.onload=()=>ok(JSON.parse(x.responseText));x.onerror=()=>no(new Error('tasks.json: allow file access from files'));x.send();});
+    out.textContent='';
+    for(const t of tasks){
+      if(only.length&&!only.some(o=>t.id===o||t.apps.includes(o+'.html')||t.kind===o))continue;
+      let bad;try{bad=await check(t);}catch(x){bad=[x.message];}
+      n++;kinds[t.kind]=(kinds[t.kind]||0)+1;if(bad.length)failed++;
+      out.textContent+=`${bad.length?'FAIL':'ok  '} ${t.id} [${t.kind} ${t.level}]${bad.length?' : '+bad.join(' | '):''}\n`;
+    }
+    box.textContent='';
+    out.textContent+=Object.entries(kinds).map(([k,v])=>k+' '+v).join(', ')+`\nTOTAL ${n} tasks, FAILED ${failed}\n`;
+  }catch(x){out.textContent+='harness error: '+x.message+'\n';}
+};
+</script>

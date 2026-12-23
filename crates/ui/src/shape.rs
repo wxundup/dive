@@ -47,10 +47,11 @@ const HIDES: f64 = 700.0;
 
 type Call = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
-/// For tests: a place far off the screen, without the keyboard, the tray, and what other windows do.
+/// For tests: a place far off the screen, without the keyboard, the tray, and what other windows do. dpi: as on a screen with this one.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Options {
     pub corner: Option<(i32, i32)>,
+    pub dpi: Option<u32>,
 }
 /// What others need to know about where Dive is. All in screen pixels: left, top, right, bottom.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -534,9 +535,8 @@ impl Shape {
                 self.glass = None;
                 if let Ok(p) = Paint::new(false) {
                     self.glass = Glass::new(&p, self.shown).ok();
-                    self.app.p = p;
+                    self.app.renew(p);
                 }
-                self.app.change();
                 self.next = now + if self.glass.is_some() { 0.0 } else { 1000.0 };
                 return;
             }
@@ -620,7 +620,7 @@ impl Shape {
             }
             let (mut dpi, mut same) = (96, 96);
             let _ = GetDpiForMonitor(self.screen, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
-            let dpr = dpi as f32 / 96.0;
+            let dpr = self.options.dpi.unwrap_or(dpi) as f32 / 96.0;
             let (room_w, room_h) = ((area.right - area.left) as f32 / dpr, (area.bottom - area.top) as f32 / dpr);
             let (w, h) = (SIZE.0.min(room_w).floor(), SIZE.1.min(room_h).floor());
             let left = area.left + ((((room_w - 1.0) / 2.0).floor() - (w / 2.0).floor()) * dpr).round() as i32;
@@ -955,13 +955,22 @@ impl Shape {
         self.eat = key == Key::Space && self.app.field().is_none();
         self.app.key_down(key, held);
     }
+    /// Opens the clipboard. Another program may have it for a moment, such as one that keeps what was copied.
+    fn clipboard(&self) -> bool {
+        (0..5).any(|n| {
+            if n > 0 {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            unsafe { OpenClipboard(Some(self.hand)) }.is_ok()
+        })
+    }
     fn cut(&mut self) {
         self.copy(true);
     }
     fn copy(&mut self, cut: bool) {
         if let Some(s) = self.app.copied(cut) {
             unsafe {
-                if OpenClipboard(Some(self.hand)).is_ok() {
+                if self.clipboard() {
                     let _ = EmptyClipboard();
                     let s = wide(&s);
                     if let Ok(m) = GlobalAlloc(GMEM_MOVEABLE, s.len() * 2) {
@@ -981,7 +990,7 @@ impl Shape {
     fn paste(&mut self) {
         let mut s = String::new();
         unsafe {
-            if self.app.field().is_some() && OpenClipboard(Some(self.hand)).is_ok() {
+            if self.app.field().is_some() && self.clipboard() {
                 if let Ok(h) = GetClipboardData(CF_UNICODETEXT) {
                     let m = HGLOBAL(h.0);
                     let from = GlobalLock(m).cast::<u16>();

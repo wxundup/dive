@@ -1,0 +1,628 @@
+//! Carries out one action, with every check that comes before it.
+use std::collections::HashSet;
+
+use dive_desk::commands::{Save, fill};
+use dive_desk::hands::parse_keys;
+use dive_glass::cues::Cue;
+use dive_glass::sketch;
+use dive_memory::research;
+use dive_models::nemotron;
+use dive_types::{Element, Fault, Map, Value, difflib, json, py};
+use dive_words::persona::plainer;
+
+use crate::Agent;
+use crate::patterns::*;
+use crate::pc::Watch;
+use crate::pure::{RICH, describe, element, only_message, pat, same, with};
+use crate::py::{E, R, dumps, full, int, items, kind_of, list, need, num, one_line, or_empty, place, repr, round2, run, some, split, str_, strip, text, val, valued, word};
+
+const NO_WINDOW: &str = "no open window with that title";
+
+fn spot(e: &Element) -> (f64, f64) {
+    e.center()
+}
+fn holds(e: &Element, (x, y): (f64, f64)) -> bool {
+    e.l as f64 <= x && x <= e.r as f64 && e.t as f64 <= y && y <= e.b as f64
+}
+fn space(e: &Element) -> i64 {
+    (e.r - e.l) as i64 * (e.b - e.t) as i64
+}
+/// Something is written in it.
+fn filled(e: &Element) -> bool {
+    pat!(r#"value=(['"]).+\1"#).is_match(&e.state)
+}
+fn button(a: &Value) -> &str {
+    a.get("button").and_then(Value::as_str).unwrap_or("left")
+}
+/// The key held down meanwhile.
+fn hold(a: &Value) -> R<Option<&str>> {
+    match full(a, "hold") {
+        None => Ok(None),
+        Some(Value::String(k)) => Ok(Some(k)),
+        Some(v) => val(format!("'{}' object has no attribute 'lower'", kind_of(v))),
+    }
+}
+/// int(a.get(key, 1))
+fn often(a: &Value, key: &str) -> R<i64> {
+    a.get(key).map_or(Ok(1), int)
+}
+
+impl Agent {
+    /// Where on the screen. end "2" is the second end of a drag.
+    fn point(&self, a: &Value, end: &str) -> R<Option<(f64, f64)>> {
+        let key = |k: &str| format!("{k}{end}");
+        if let Some(on) = some(a, &key("on")) { return Ok(Some(spot(&self.named_control(on)?))) }
+        if let Some(id) = some(a, &key("id")) { return Ok(Some(spot(element(&*self.view()?, id)?))) }
+        if end.is_empty() && let Some(at) = a.get("at").filter(|v| v.is_array()) {
+            let (x, y) = place(at)?;
+            return Ok(Some(self.view()?.to_screen(x, y)));
+        }
+        let Some(x) = some(a, &key("x")) else { return Ok(None) };
+        let view = self.view()?;
+        let y = need(a, &key("y"))?;
+        Ok(Some(view.to_screen(num(x)?, num(y)?)))
+    }
+    /// The control with this name, as the screen is now. A window that is still loading gets a moment.
+    pub(crate) fn named_control(&self, name: &Value) -> R<Element> {
+        let Some(name) = name.as_str() else { return val(format!("expected string or bytes-like object, got '{}'", kind_of(name))) };
+        let end = self.now() + 4.0;
+        loop {
+            let view = self.look();
+            match nemotron::find(name, &view, &[]) {
+                Ok(i) => return Ok(view.elements[i].clone()),
+                Err(r) if self.now() > end => return val(r.why),
+                Err(_) => self.hands.pause(0.15)?,
+            }
+        }
+    }
+
+    /// A list of steps inside another one. Each still passes every check that a single action does.
+    fn play(&self, steps: &mut Value, depth: usize) -> R {
+        if depth > 3 { return val("too many lists inside each other") }
+        let mut other;
+        let steps = match steps {
+            Value::Array(a) => a,
+            Value::String(_) | Value::Object(_) => {
+                other = match steps { Value::Object(o) => o.keys().map(|k| json!(k)).collect(), s => list(s, usize::MAX)? };
+                &mut other
+            }
+            v => return val(format!("'{}' object is not iterable", kind_of(v))),
+        };
+        for s in steps {
+            let kind = if s.is_object() { s.get("a").unwrap_or(&Value::Null) } else { &*s };
+            if !s.is_object() || kind.is_null() || kind.as_str().is_some_and(|k| ["look", "done", "hold", "learn", "run", "reflex", "board", "show", "research", "wake", "when"].contains(&k)) {
+                return val(format!("{} cannot be inside a list of steps", repr(kind)));
+            }
+            if self.st(|s| { s.budget -= 1; s.budget < 0 }) { return run("stopped, because that is more than 400 steps") }
+            self.act(s, depth)?;
+        }
+        Ok(())
+    }
+
+    // --- before anything happens ---
+    /// The new text is another version of what Dive itself wrote in an earlier command, and that is all there is in the field. Models forget to say "clear" then.
+    fn corrects(&self, a: &Value, point: Option<(f64, f64)>) -> R<bool> {
+        let ((old, when), t0) = self.st(|s| (s.typed.clone(), s.t0));
+        let new = str_(need(a, "text")?);
+        if when == t0 || old.chars().count() < 8 || same(&old, &new) || difflib::ratio(&old.to_lowercase(), &new.to_lowercase()) < 0.7 { return Ok(false) }
+        let view = self.view()?;
+        let mut fields = view.elements.iter().filter(|e| ["edit", "document", "combobox"].contains(&e.role.as_str()) && point.map_or_else(|| e.state.contains("focused"), |p| holds(e, p)));
+        let (Some(only), None) = (fields.next(), fields.next()) else { return Ok(false) };
+        Ok(pat!(r#"value=(['"])(.*)\1"#).captures(&only.state).is_some_and(|there| same(&there[2], py::head(&old, 80))))
+    }
+    /// A field of one line that already has something in it: "make the city Rome" means instead of what is there. Models often leave out "clear".
+    fn replaces(&self, a: &Value) -> R<bool> {
+        let point = if some(a, "on").is_none() { self.point(a, "")? } else { None };
+        let (clicked, asked) = self.st(|s| (s.clicked, s.asked.clone()));
+        let point = point.or(clicked); // it often clicks the field first and types in the next step
+        let view = self.view()?;
+        let Some(e) = point.and_then(|p| view.elements.iter().filter(|e| e.role == "edit" && holds(e, p)).min_by_key(|e| space(e))) else { return Ok(false) };
+        if ADDING.is_match(&asked) { return Ok(false) }
+        Ok((e.b - e.t) as f64 <= 48.0 * self.eyes.dpi(self.eyes.front()) && !pat!(r"(?i)^(?:message|reply|comment|chat|text editor)").is_match(&e.name) && filled(e))
+    }
+    /// In a chat, words without a place go to the message field. Some apps put the cursor there by themselves, some do not.
+    fn message_field(&self) -> Option<(f64, f64)> {
+        if !self.messaging() { return None }
+        let elements = self.eyes.look(0.35, None, &[]).elements;
+        let mut fields = elements.iter().filter(|e| e.role == "edit" && pat!(r"(?i)^(?:message|type a message|reply|write a message)\b").is_match(&e.name));
+        let (Some(only), None) = (fields.next(), fields.next()) else { return None };
+        (!elements.iter().any(|e| e.state.contains("focused") && ["edit", "document", "combobox"].contains(&e.role.as_str()))).then(|| spot(only))
+    }
+    /// Whether the window in front is one where messages are written.
+    pub fn messaging(&self) -> bool {
+        let hwnd = self.eyes.front();
+        MESSAGING.is_match(&format!("{} {}", self.eyes.process(hwnd), self.eyes.title(hwnd)))
+    }
+    fn name_at(&self, (x, y): (f64, f64)) -> Option<String> {
+        self.eyes.name_at(x as i32, y as i32)
+    }
+
+    fn script(&self, name: Option<&str>, script: &str, given: &Map<String, Value>, about: &str) -> R {
+        if self.commands.needs_yes(script, given, name)? {
+            self.let_them_finish()?;
+            let inputs: String = given.iter().map(|(k, v)| format!("\n{k} = {}", str_(v))).collect();
+            if !(self.confirm)(strip(&format!("Run this script? {about}")), &(script.to_string() + &inputs)) {
+                self.st(|s| s.refused = format!("to run the script {}", name.filter(|n| !n.is_empty()).unwrap_or(about)));
+                return Err(E::Stop);
+            }
+            self.hands.begin();
+            self.commands.allow(name.unwrap_or(""), script, given)?;
+        }
+        let out = (self.pc.run_script)(script, given, &|| self.hands.check())?;
+        self.st(|s| s.output = Some(out));
+        self.hands.begin();
+        Ok(())
+    }
+
+    /// Why this action needs a yes, or None. The model's own flag is only one of the checks.
+    fn risk(&self, a: &Value, kind: &str, point: Option<(f64, f64)>) -> R<Option<String>> {
+        let view = self.st(|s| s.view.clone());
+        if let Some(risk) = full(a, "risk") {
+            let edit = || -> R<bool> { Ok(match (&view, some(a, "id")) { (Some(v), Some(id)) => element(v, id)?.role == "edit", _ => false }) };
+            // nothing is sent by writing it. Ask at the step that does it, when they can see what it is
+            let harmless = if kind == "type" { !or_empty(a, "text").contains('\n') } else { kind == "click" && edit()? };
+            if !harmless { return Ok(Some(str_(risk))) }
+            self.st(|s| s.warned = str_(risk));
+        }
+        if kind == "click" && let (Some(point), Some(view)) = (point, &view) {
+            let label = self.name_at(point).unwrap_or_else(|| view.label_at(point.0, point.1).into()); // unreadable: fall back to the last look
+            if RISKY.is_match(&label) { return Ok(Some(format!("Click “{label}”"))) }
+            if let Some(harmful) = self.st(|s| s.harmful.clone())
+                && !label.is_empty()
+                && (MAY_COST.is_match(&label) || COSTLY_PLACE.is_match(&view.title))
+            {
+                let mut named = a.clone();
+                named["on"] = json!(label);
+                if harmful(&named, view, &view.title) { return Ok(Some(format!("Click “{label}”"))) }
+            }
+        }
+        if kind != "key" && kind != "type" { return Ok(None) }
+        let hwnd = self.eyes.front();
+        let keys = if kind == "key" { valued(parse_keys(text(a, "k")?))? } else { vec![] };
+        if keys.contains(&0x0D) || kind == "type" && str_(need(a, "text")?).contains('\n') {
+            if TERMINALS.is_match(&self.eyes.process(hwnd)) { return Ok(Some("Run this in the terminal".into())) }
+            if self.messaging() {
+                let (typed, t0, warned) = self.st(|s| (s.typed.clone(), s.t0, s.warned.clone()));
+                let text = if kind == "type" { strip(&word(a, "text")).to_string() } else if typed.1 == t0 { typed.0 } else { String::new() };
+                return Ok(Some(if !text.is_empty() { format!("Send “{}” in {}?", py::head(&text, 200), py::head(&self.eyes.title(hwnd), 60)) } else if !warned.is_empty() { warned } else { "Press Enter here, which may send a message".into() }));
+            }
+        }
+        if kind == "key" {
+            let is = |other: &[u16]| keys.iter().all(|k| other.contains(k)) && other.iter().all(|k| keys.contains(k));
+            if is(&[0x5B, b'R' as u16]) || is(&[0x5B, b'X' as u16]) { return Ok(Some("Open the Windows command menu".into())) }
+            if is(&[0x10, 0x2E]) || keys.contains(&0x2E) && self.eyes.process(hwnd) == "explorer" { return Ok(Some("Delete the selected item".into())) }
+        }
+        Ok(None)
+    }
+
+    /// Nothing that is hard to take back happens while they may still say "but don't".
+    pub(crate) fn let_them_finish(&self) -> R {
+        loop {
+            let rung = self.rung();
+            if !self.talking() { break }
+            self.hands.check()?;
+            self.rest(rung, 0.01);
+        }
+        let parts = self.st(|s| s.parts.join(" "));
+        if parts.is_empty() { Ok(()) } else { run(format!("held back, because the user first added: {}. Write it again only if they still want it", py::repr(&parts))) }
+    }
+
+    /// Marks the control on the screen that this is about. Typing without a place goes to the last one, or the one with the cursor in it.
+    fn show(&self, kind: &str, point: Option<(f64, f64)>) {
+        let (view, last) = self.st(|s| (s.view.clone(), s.last_box));
+        let elements = view.as_ref().map_or(&[][..], |v| &v.elements);
+        let mut area = last;
+        if let Some(p) = point {
+            area = elements.iter().filter(|e| holds(e, p)).min_by_key(|e| space(e)).map(Element::area);
+            self.st(|s| s.last_box = area);
+        } else if area.is_none() {
+            area = elements.iter().find(|e| e.state.contains("focused")).map(Element::area);
+        }
+        let area = area.filter(|b| b.2 - b.0 <= 1400 && b.3 - b.1 <= 700); // a whole page: an outline would say nothing
+        let ((x, y), came) = (point.unwrap_or_default(), self.hands.cursor());
+        (self.on_cue)(Cue { k: kind.into(), x, y, area: area.map(|b| (b.0 as f64, b.1 as f64, b.2 as f64, b.3 as f64)), came: Some((came.0 as f64, came.1 as f64)), ..Default::default() });
+    }
+
+    // --- one action ---
+    pub(crate) fn act(&self, a: &mut Value, depth: usize) -> R {
+        let mut twice;
+        let a = if a["a"] == "double" { // what it sometimes writes for a double click
+            twice = a.clone();
+            twice["a"] = json!("click");
+            twice["count"] = json!(2);
+            &mut twice
+        } else { a };
+        let kind = word(a, "a");
+        let kind = kind.as_str();
+        if depth == 0 { self.st(|s| s.budget = 400) }
+        if kind == "bad" { return val(full(a, "why").map_or("that line was not valid JSON".into(), str_)) }
+        self.hands.check()?;
+        let h = &*self.hands;
+        let key = word(a, "k").to_lowercase();
+        if ["type", "key", "click", "drag", "set", "scroll", "hover"].contains(&kind)
+            && let Some(adrift) = self.st(|s| s.adrift.take())
+            && self.eyes.front() == adrift
+            && !(kind == "key" && GLOBAL_KEY.is_match(&key))
+        {
+            return run("the browser did not come to the front, so this would have gone to the window from before. Look, and use focus to go to the browser");
+        }
+        if ["type", "key", "click", "set", "repeat", "each"].contains(&kind) { self.wait_until_ready()? }
+        let mut point = if ["click", "type", "scroll", "hover", "set", "drag"].contains(&kind) { self.point(a, "")? } else { None };
+        if ["click", "type", "key", "drag", "scroll", "hover", "set", "board"].contains(&kind) && self.eyes.is_elevated(self.eyes.front()) {
+            return run("the active window runs as administrator, so Windows blocks control of it");
+        }
+        if self.st(|s| s.careful).is_some_and(|c| c == self.eyes.front()) {
+            if ["click", "url", "focus", "open"].contains(&kind) || kind == "key" && ["ctrl+n", "ctrl+t", "ctrl+l", "ctrl+k", "ctrl+f"].contains(&&*key) {
+                self.st(|s| s.careful = None);
+            } else if kind == "type" && point.is_none() { // once; the model may insist when they do mean this document
+                self.st(|s| s.careful = None);
+                return val(OPEN_ALREADY);
+            }
+        }
+        if self.st(|s| s.fixing) && self.talking() && (kind == "key" && key == "ctrl+s" || kind == "click" && point.is_some_and(|p| SAVES.is_match(&self.name_at(p).unwrap_or_default()))) {
+            self.let_them_finish()?; // they are in the middle of a correction: it may end in "and don't save it"
+        }
+        if kind == "type" && self.messaging() {
+            let fields: Vec<String> = self.st(|s| s.view.clone()).map_or(vec![], |v| v.elements.iter().filter(|e| e.role == "edit").map(|e| e.name.clone()).collect());
+            let only = only_message(&str_(need(a, "text")?), &fields);
+            let nothing = strip(&only).is_empty();
+            a["text"] = only.into();
+            if nothing { return Ok(()) }
+        }
+        let whole = a;
+        let a = &*whole;
+        if !["repeat", "each", "use"].contains(&kind) { // their steps show themselves
+            if kind == "set" && some(a, "on").is_some() { need(a, "value")?; }
+            (self.on_step)(&describe(a, self.st(|s| s.view.clone()).as_deref()), kind);
+        }
+        if let Some(reason) = self.risk(a, kind, point)? {
+            self.let_them_finish()?;
+            self.show("ask", point);
+            let yes = (self.confirm)(&reason, "");
+            if !yes { self.st(|s| s.refused = reason) }
+            self.cue("clear");
+            if !yes { return Err(E::Stop) }
+            h.begin(); // the user may have moved the mouse while deciding
+        }
+        let now = self.now();
+        let once = kind == "click" && a.get("count").is_none_or(|c| c.as_f64() == Some(1.0) || *c == true) && full(a, "hold").is_none();
+        self.st(|s| {
+            s.log.push((round2(now - s.t0), a.clone()));
+            if kind != "type" { s.clicked = point.filter(|_| once) }
+        });
+        self.noted(a);
+        match kind {
+            "click" => {
+                let Some((x, y)) = point else { return val("click needs id or x,y") };
+                self.show("click", point);
+                h.click(x, y, button(a), often(a, "count")?.clamp(1, 3) as u32, hold(a)?)?;
+            }
+            "type" => {
+                point = point.or_else(|| self.message_field());
+                self.show("type", point);
+                if let Some((x, y)) = point {
+                    h.click(x, y, "left", 1, None)?;
+                    h.pause(0.02)?;
+                }
+                if full(a, "clear").is_some() || self.corrects(a, point)? || self.replaces(a)? { h.keys("ctrl+a")? }
+                self.st(|s| s.clicked = None);
+                let text = str_(need(a, "text")?);
+                h.type_text(&text)?;
+                self.st(|s| s.typed = (text, s.t0));
+            }
+            "key" => {
+                let k = text(a, "k")?;
+                if full(a, "times").is_some() || full(a, "ms").is_some() {
+                    h.press(k, often(a, "times")?.clamp(1, 200) as u32, full(a, "ms").map_or(Ok(0.0), num)?.clamp(0.0, 10000.0) as u32)?;
+                } else {
+                    h.keys(k)?;
+                }
+            }
+            "scroll" => {
+                let (x, y) = match point {
+                    Some(p) => p,
+                    None => {
+                        let (l, t, r, b) = self.eyes.frame(self.eyes.front()).map_or_else(|| run("the window in front is gone"), Ok)?;
+                        ((l + r) as f64 / 2.0, (t + b) as f64 / 2.0)
+                    }
+                };
+                let dy = num(need(a, "dy")?)?;
+                (self.on_cue)(Cue { k: kind.into(), x, y, dy, ..Default::default() });
+                h.scroll(x, y, if dy.abs() < 1.0 { dy.signum() * dy.abs().ceil() } else { dy.round() } as i32)?; // the hands turn whole notches
+            }
+            "drag" => {
+                let points = match full(a, "path") {
+                    Some(path) => {
+                        let view = self.view()?;
+                        list(path, 400)?.iter().map(|p| place(p).map(|(x, y)| view.to_screen(x, y))).collect::<R<Vec<_>>>()?
+                    }
+                    None => point.into_iter().chain(self.point(a, "2")?).collect(),
+                };
+                if points.len() < 2 { return val("drag needs a start and an end") }
+                (self.on_cue)(Cue { k: kind.into(), points: points.clone(), ..Default::default() });
+                h.drag(&points, button(a), hold(a)?)?;
+            }
+            "hover" => {
+                let Some((x, y)) = point else { return val("hover needs id or x,y") };
+                self.show("hover", point);
+                h.move_to(x, y)?;
+                h.pause(0.35)?;
+            }
+            "set" => {
+                let Some((x, y)) = point else { return val("set needs id or x,y") };
+                self.show("set", point);
+                let role = match some(a, "id") { Some(id) => element(&*self.view()?, id)?.role.clone(), None => String::new() };
+                let written = role == "edit" || role == "combobox";
+                if written { need(a, "value")?; }
+                if written && !pat!(r"\A[\d.]+%?\z").is_match(&word(a, "value")) { // some models use it for words as well
+                    h.click(x, y, "left", 1, None)?;
+                    h.pause(0.05)?;
+                    if role == "edit" { h.keys("ctrl+a")? }
+                    h.type_text(&word(a, "value"))?;
+                    if role == "combobox" { h.keys("enter")? }
+                } else {
+                    self.eyes.set_value(x as i32, y as i32, &str_(need(a, "value")?))?;
+                }
+            }
+            "repeat" => {
+                let times = int(need(a, "times")?)?.clamp(1, 100);
+                let mut steps = need(a, "do")?.clone();
+                let done = (0..times).try_for_each(|_| self.play(&mut steps, depth + 1));
+                whole["do"] = steps; // with what became of its words
+                done?;
+            }
+            "each" => {
+                for thing in list(need(a, "of")?, 100)? { self.play(&mut with(need(a, "do")?, &thing), depth + 1)? }
+            }
+            "run" => {
+                let given = items(a, "inputs")?;
+                let ps = text(a, "ps")?;
+                self.commands.needs_yes(ps, &given, None)?; // refuses the ones that may never run, before anything is kept
+                let about = a.get("about").map(str_).unwrap_or_default();
+                self.script(None, ps, &given, &about)?;
+                if let Some(name) = full(a, "name") { // kept once it has worked
+                    let (name, inputs) = (str_(name), given.keys().cloned().collect::<Vec<_>>());
+                    valued(self.commands.save(&name, Save { about: &about, say: a.get("say"), inputs: &inputs, ps: Some(ps), ..Default::default() }))?;
+                    self.commands.allow(py::head(&one_line(&name), 40), ps, &given)?;
+                }
+            }
+            "reflex" => self.reflex(a)?,
+            "learn" => {
+                let ps = full(a, "ps").map(|_| text(a, "ps")).transpose()?;
+                if let Some(ps) = ps {
+                    self.commands.needs_yes(ps, &Map::new(), None)?;
+                } else if pat!(r#""(?:id|x|y|id2|x2|y2|path|at)":"#).is_match(&dumps(a.get("do").unwrap_or(&Value::Null))) {
+                    return val("saved steps cannot use numbers or places. Point with \"on\" and the name of the control");
+                }
+                let inputs: Vec<String> = match full(a, "inputs") { None => vec![], Some(Value::Object(o)) => o.keys().cloned().collect(), Some(v) => list(v, usize::MAX)?.iter().map(str_).collect() };
+                let about = a.get("about").map(str_).unwrap_or_default();
+                valued(self.commands.save(&str_(need(a, "name")?), Save { about: &about, say: a.get("say"), inputs: &inputs, do_: a.get("do"), ps }))?;
+            }
+            "use" => {
+                let (c, given) = (self.commands.get(&str_(need(a, "name")?))?, items(a, "inputs")?);
+                let (name, inputs) = (word(&c, "name"), c.get("inputs").and_then(Value::as_array).cloned().unwrap_or_default());
+                let lost: Vec<String> = inputs.iter().map(str_).filter(|i| !given.contains_key(i)).collect();
+                if !lost.is_empty() { return val(format!("{name} needs {}", lost.join(", "))) }
+                if full(&c, "ps").is_some() {
+                    self.script(Some(&name), text(&c, "ps")?, &given, &or_empty(&c, "about"))?;
+                } else {
+                    self.play(&mut fill(need(&c, "do")?, &given), depth + 1)?;
+                }
+            }
+            "open" => {
+                let before = self.eyes.front();
+                let app = text(a, "app")?;
+                let watch = self.watch();
+                if h.open_app(app)? {
+                    h.pause(0.04)?;
+                    let reused = self.has_work();
+                    let careful = reused.then(|| self.eyes.front());
+                    self.st(|s| (s.reused, s.careful) = (reused, careful));
+                } else {
+                    self.st(|s| s.reused = false);
+                    self.wait_for_window(before, watch)?;
+                    let now = self.eyes.front();
+                    self.st(|s| s.opening = Some(now));
+                }
+            }
+            "url" => {
+                let before = self.eyes.front();
+                let old: HashSet<String> = h.windows().into_iter().map(|w| self.eyes.title(w.0)).collect();
+                let now = self.now();
+                self.st(|s| s.loading = Some((old, now)));
+                let watch = self.watch();
+                h.open_url(text(a, "u")?)?;
+                self.wait_for_browser(before, watch)?;
+            }
+            "focus" => {
+                let hwnd = self.window(a)?;
+                let watch = self.watch();
+                h.focus(hwnd)?;
+                self.wait_for_focus(hwnd, watch)?;
+            }
+            "move" => {
+                text(a, "title")?;
+                let (hwnd, n) = (self.window(a), int(need(a, "screen")?)?);
+                let (hwnd, screens) = (hwnd?, self.eyes.screens());
+                if n < 1 || n as usize > screens.len() { return run(format!("there are only {} screens", screens.len())) }
+                h.to_screen(hwnd, (self.pc.work_area)(screens[n as usize - 1]))?;
+                h.pause(0.05)?;
+            }
+            "wait" => {
+                if self.st(|s| s.loading.is_some()) {
+                    self.wait_for_page()?;
+                } else {
+                    self.eyes.wait_ready(&|| h.check(), a.get("ms").map_or(Ok(300.0), num)?.min(3000.0) / 1000.0)?;
+                }
+            }
+            "say" => {
+                let line = plainer(&str_(need(a, "text")?));
+                self.st(|s| s.said = line);
+            }
+            "mark" => self.mark(a)?,
+            "research" => self.research(a)?,
+            "when" => {
+                let (what, then) = (one_line(&or_empty(a, "if")), one_line(&or_empty(a, "then")));
+                if split(&what).nth(1).is_none() { return val("when needs the whole condition in \"if\"") }
+                let hwnd = if full(a, "title").is_some() { self.window(a)? } else { self.eyes.front() };
+                if hwnd == 0 { return run(NO_WINDOW) }
+                let Some(on_when) = self.st(|s| s.on_when.clone()) else { return run("that cannot be done here") };
+                on_when(py::head(&what, 300), py::head(&then, 600), hwnd, &self.eyes.title(hwnd))?;
+                self.st(|s| s.said = "I’m watching for it".into());
+            }
+            "wake" => {
+                let phrase = one_line(&or_empty(a, "phrase"));
+                let wrong = match self.st(|s| s.on_wake.clone()) { Some(f) => f(&phrase, full(a, "add").is_some()), None => Some("that cannot be changed here".into()) };
+                if let Some(wrong) = wrong.filter(|w| !w.is_empty()) { return val(wrong) }
+                self.st(|s| s.said = format!("From now on, say “{phrase}”"));
+            }
+            "unmark" => {
+                self.st(|s| {
+                    s.ink.clear();
+                    s.kept.clear();
+                });
+                self.cue("unmark");
+            }
+            "draw" => self.draw(a)?,
+            "board" => self.change_board(a)?,
+            "show" => {
+                let card = valued(sketch::card(a))?;
+                self.st(|s| {
+                    s.said = ["text", "title"].iter().find_map(|k| full(&card, k)).map_or("Here it is".into(), str_);
+                    s.kept_for = s.asked.clone();
+                    s.card = Some(card);
+                });
+            }
+            _ => return val(format!("unknown action {kind}")),
+        }
+        if ["open", "url", "focus"].contains(&kind) { self.st(|s| (s.went, s.last_box) = (true, None)) }
+        if ["click", "key"].contains(&kind) { h.pause(0.015)? }
+        Ok(())
+    }
+
+    /// The window with this title.
+    fn window(&self, a: &Value) -> R<isize> {
+        let title = text(a, "title")?;
+        let low = title.to_lowercase();
+        let found = self.hands.find_window(title).or_else(|| self.hands.windows().into_iter().find(|w| w.1.to_lowercase().contains(&low)));
+        found.filter(|w| w.0 != 0).map_or_else(|| run(NO_WINDOW), |w| Ok(w.0))
+    }
+    /// Whether the window that was already open holds text that new typing could spoil. A calculator or a player does not.
+    fn has_work(&self) -> bool {
+        self.eyes.look(0.35, None, &[]).elements.iter().any(|e| e.role == "document" || e.role == "edit" && filled(e))
+    }
+
+    // --- waiting for windows -------------------------------------------------
+    fn watch(&self) -> Option<Box<dyn Watch>> {
+        self.pc.watch.as_ref().map(|w| w())
+    }
+    /// Until something about the windows changes, or this many seconds.
+    fn until(&self, watch: &Option<Box<dyn Watch>>, seconds: f64) -> R {
+        match watch {
+            Some(w) => {
+                w.wait(seconds);
+                self.hands.check()?;
+            }
+            None => self.hands.pause(seconds)?,
+        }
+        Ok(())
+    }
+    /// A new window takes keys once it shows something to act on. Slow apps first show an empty window or a logo.
+    fn wait_until_ready(&self) -> R {
+        let Some(hwnd) = self.st(|s| s.opening.take()).filter(|h| *h != 0) else { return Ok(()) };
+        let (begun, watch) = (self.now(), self.watch());
+        while self.now() < begun + 5.0 && self.eyes.front() == hwnd {
+            let view = self.eyes.look(0.35, None, &[]);
+            if view.elements.iter().any(|e| e.state.contains("focused")) || view.controls() >= RICH || view.controls() > 0 && self.now() - begun > 0.8 { break }
+            self.until(&watch, 0.03)?;
+        }
+        Ok(())
+    }
+    /// Until the page they asked for has its title and has stopped moving.
+    pub(crate) fn wait_for_page(&self) -> R {
+        let Some((old, since)) = self.st(|s| s.loading.take()) else { return Ok(()) };
+        let (mut title, mut steady, watch) = (None, self.now(), self.watch());
+        while self.now() - since < 3.5 {
+            let now = self.eyes.title(self.eyes.front());
+            if title.as_ref() != Some(&now) { steady = self.now() }
+            if !old.contains(&now) && !LOADING.is_match(&now) && self.now() - steady > 0.12 { break }
+            title = Some(now);
+            self.until(&watch, 0.02)?;
+        }
+        self.settle()
+    }
+    /// A page opens in a moment, or in seconds when the browser was closed. Until it is in front, keys would go to the window from before.
+    fn wait_for_browser(&self, before: isize, watch: Option<Box<dyn Watch>>) -> R {
+        let exe = (self.pc.browser)().unwrap_or_default();
+        let name = std::path::Path::new(&exe).file_stem().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let there = name.is_empty() || self.eyes.process(before) == name;
+        if there || watch.is_none() { self.hands.pause(0.2)? }
+        if there { return Ok(()) }
+        let end = self.now() + if watch.is_some() { 5.2 } else { 5.0 };
+        while self.now() < end {
+            if self.eyes.process(self.eyes.front()) == name { return Ok(self.hands.pause(0.1)?) }
+            self.until(&watch, 0.03)?;
+        }
+        self.st(|s| s.adrift = Some(before).filter(|b| *b != 0));
+        Ok(())
+    }
+    fn wait_for_window(&self, before: isize, watch: Option<Box<dyn Watch>>) -> R {
+        let end = self.now() + 4.0;
+        while self.now() < end && [before, 0].contains(&self.eyes.front()) { self.until(&watch, 0.015)? }
+        Ok(self.hands.pause(0.1)?)
+    }
+    fn wait_for_focus(&self, hwnd: isize, watch: Option<Box<dyn Watch>>) -> R {
+        if watch.is_some() && self.eyes.front() != hwnd { // Windows tells when it is there. It needs a moment more to give one of its fields the cursor
+            self.until(&watch, 0.04)?;
+            self.hands.pause(0.01)?;
+        } else {
+            self.hands.pause(0.04)?;
+        }
+        for _ in 0..20 {
+            if self.eyes.front() == hwnd { return Ok(()) }
+            self.until(&watch, 0.02)?;
+        }
+        run("Windows did not bring that window to the front")
+    }
+
+    // --- research -----------------------------------------------------------
+    fn research(&self, a: &Value) -> R {
+        let mut q = one_line(&["q", "question"].iter().find_map(|k| full(a, k)).map(str_).unwrap_or_default());
+        if split(&q).nth(1).is_none() { return val("research needs the whole question in q") }
+        let reader = self.reader()?; // says so now when nobody can do it
+        loop { // the rest of what they say may still be part of the question
+            let rung = self.rung();
+            if !self.talking() { break }
+            self.hands.check()?;
+            self.rest(rung, 0.02);
+        }
+        let more = self.st(|s| {
+            let (more, parts) = std::mem::take(&mut s.parts).into_iter().partition(|p| ALSO_RESEARCH.is_match(p));
+            s.parts = parts;
+            more
+        });
+        let more: Vec<String> = more;
+        for m in more { q = format!("{q}. {m}") }
+        let mut then = strip(&or_empty(a, "then")).to_string();
+        if then.is_empty() && let Some(m) = DRAW_THERE.find(&q) {
+            let there = m.as_str().to_lowercase();
+            then = "Draw the diagram of these findings ".to_string() + if there.contains("screen") { "on the screen" } else if there.starts_with("tl") { "in tldraw. Open tldraw.com first if it is not in front" } else { "in Excalidraw. Open excalidraw.com first if it is not in front" };
+        }
+        if let Some(on_research) = self.st(|s| s.on_research.clone()) {
+            on_research(&q, &then, full(a, "instead").is_some());
+            self.st(|s| (s.sent, s.said) = (true, "I’m reading up on it".into()));
+            return Ok(());
+        }
+        // without Core there is nobody to do it in the background
+        let step = self.on_step.clone();
+        let stop = || if self.hands.stopped() { Err(Fault::Stopped) } else { Ok(()) };
+        let report = research::run(&q, move |text, kind| step(text, kind), &stop, |q, saw, check| reader(q, saw, check), &|v| sketch::card(v))?;
+        let view = ["diagram", "chart"].iter().find_map(|k| full(&report, k)).and_then(|d| d.get("view")).cloned().unwrap_or(Value::Null);
+        self.st(|s| {
+            s.news.push(research::told(&report));
+            s.said = word(&report, "answer");
+            s.card = Some(json!({"title": report["title"], "text": report["answer"], "view": view}));
+        });
+        Ok(())
+    }
+}

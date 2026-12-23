@@ -1,0 +1,151 @@
+//! Plays the talks of tests/golden/core.py to the Rust core and compares every event and call with what the Python core did.
+mod common;
+use std::sync::Arc;
+
+use common::{START, dated, event, stage};
+use dive_core::{hear, quiet};
+use dive_types::{Value, json, re};
+
+const APART: f64 = 0.0601; // Python looked every 10 to 50 milliseconds, here a bell rings. Two things nearer than that may change places
+const LATE: f64 = 0.13;
+
+fn numbers(s: &str) -> (Vec<f64>, String) {
+    let re = re!(r"\d+(?:\.\d+)?");
+    (re.find_iter(s).flatten().map(|m| m.as_str().parse().unwrap()).collect(), re.replace_all(s, "#").into_owned())
+}
+/// Equal, apart from times that differ by a moment.
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => {
+            let (x, y) = (x.as_f64().unwrap(), y.as_f64().unwrap());
+            x == y || (x - y).abs() <= LATE && (x.fract() != 0.0 || y.fract() != 0.0)
+        }
+        (Value::String(x), Value::String(y)) => x == y || {
+            let ((n, x), (m, y)) = (numbers(x), numbers(y));
+            x == y && (re!(r"# (?:s|seconds) ago|in # s$|[0-9a-f]{8}|minutes ago").is_match(&x).unwrap() || x.contains("a#")) && n.iter().zip(&m).all(|(n, m)| n == m || (n - m).abs() <= 1.0)
+        },
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same(x, y)),
+        (Value::Object(x), Value::Object(y)) => x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w) || k == "id" && w.as_str().is_some_and(|w| w.len() == 8) && v.as_str().is_some_and(|v| v.len() == 8))),
+        _ => a == b,
+    }
+}
+fn at(e: &Value) -> f64 {
+    e[0].as_f64().unwrap()
+}
+/// None, or what is different.
+fn compare(python: &[Value], rust: &[Value]) -> Option<String> {
+    // whether there is something to sum up is looked at every five seconds, and Python's grew longer with every sleep. So only how often counts
+    let split = |all: &'_ [Value]| -> (Vec<Value>, usize) {
+        let rest: Vec<Value> = all.iter().filter(|e| e[2] != "ask_once").cloned().collect();
+        let n = all.len() - rest.len();
+        (rest, n)
+    };
+    let ((python, n), (rust, m)) = (split(python), split(rust));
+    if n.abs_diff(m) > 1 {
+        return Some(format!("    summed up {m} times, in Python {n}"));
+    }
+    let mut left: Vec<&Value> = rust.iter().collect();
+    for (i, p) in python.iter().enumerate() {
+        let near = left.iter().take_while(|r| at(r) <= at(left[0]) + APART).position(|r| same(&json!(p.as_array().unwrap()[1..]), &json!(r.as_array().unwrap()[1..])) && (at(p) - at(r)).abs() <= LATE);
+        match near {
+            Some(n) => {
+                left.remove(n);
+            }
+            None => {
+                let show = |all: &[&Value]| all.iter().take(4).map(|e| format!("      {}", e.to_string().chars().take(420).collect::<String>())).collect::<Vec<_>>().join("\n");
+                let python: Vec<&Value> = python[i.saturating_sub(2)..].iter().collect();
+                return Some(format!("    at {i}\n    python (from two before)\n{}\n    rust\n{}", show(&python), show(&left)));
+            }
+        }
+    }
+    (!left.is_empty()).then(|| format!("    more in rust: {}", left[0]))
+}
+
+fn golden(name: &str) -> Value {
+    serde_json::from_slice(&std::fs::read(format!("{}/tests/golden/{name}.json", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap()
+}
+
+#[test]
+fn functions() {
+    let g = golden("functions");
+    let strings = |v: &Value| v.as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let all = [&quiet::MAYBE, &quiet::PLAIN, &quiet::NOT_WORK, &quiet::MODE_ON, &quiet::MODE_OFF, &quiet::STOP_JOB, &quiet::HOW_JOB, &quiet::TELL_JOB, &quiet::TELL_ME, &quiet::CALLED_OFF, &quiet::NOT_ANY_MORE, &quiet::CHANGES, &quiet::CLOSES, &quiet::TIMED];
+    for x in g["lines"].as_array().unwrap() {
+        let s = x[0].as_str().unwrap();
+        let hits: String = all.iter().map(|p| if p.is_match(s) { 'x' } else { '.' }).collect();
+        assert_eq!(hits, x[1], "{s:?}");
+        let tell = quiet::TELL_JOB.captures(s).and_then(|m| m.name("what").or(m.name("what2")).map(|m| m.as_str().to_string()));
+        assert_eq!(json!(tell), x[2], "{s:?}");
+        assert_eq!(json!(quiet::NOT_ANY_MORE.captures(s).map(|m| m["verb"].to_string())), x[3], "{s:?}");
+        assert_eq!((json!(hear::plainly_small(s)), json!(hear::needs_thought(s))), (x[4].clone(), x[5].clone()), "{s:?}");
+    }
+    for x in g["moved"].as_array().unwrap() {
+        assert_eq!(hear::moved(&strings(&x[0]), &strings(&x[1]), x[2].as_u64().unwrap() as usize), x[3].as_u64().unwrap() as usize, "{x}");
+    }
+    for x in g["due"].as_array().unwrap() {
+        let s = x[0].as_str().unwrap();
+        for (now, want) in g["moments"].as_array().unwrap().iter().zip(x[1].as_array().unwrap()) {
+            let got = quiet::due(s, now.as_f64().unwrap());
+            assert!(got.is_some() == want.is_number() && got.is_none_or(|g| (g - want.as_f64().unwrap()).abs() < 0.001), "{s:?} at {now}: {got:?}, in Python {want}");
+        }
+    }
+    for x in g["cap"].as_array().unwrap() {
+        assert_eq!(quiet::cap(x[0].as_str().unwrap()), x[1]);
+    }
+    for x in g["title"].as_array().unwrap() {
+        assert_eq!(dive_core::core::dive_title(x[0].as_str().unwrap()), x[1]);
+    }
+    let path = std::env::temp_dir().join(format!("dive_core_{}_json", std::process::id())).join("deep").join("x.json");
+    dive_core::files::write_json(&path, &g["json"][0]).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), g["json"][1].as_str().unwrap());
+    assert_eq!(dive_core::files::read_json(&path).unwrap(), g["json"][0]);
+    std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap()).unwrap();
+}
+
+#[test]
+fn talks() {
+    let all = golden("talks");
+    assert_eq!(all["start"].as_f64(), Some(START));
+    let (only, fast) = (std::env::var("TALK").unwrap_or_default(), Arc::new(all["fast"].clone()));
+    let (mut bad, mut n, mut events) = (vec![], 0, 0);
+    for x in all["talks"].as_array().unwrap() {
+        let (talk, name) = (&x["talk"], x["talk"]["name"].as_str().unwrap());
+        if !name.contains(&only) {
+            continue;
+        }
+        n += 1;
+        if std::env::var_os("NAMES").is_some() {
+            eprintln!("{name}");
+        }
+        let s = stage(&all["defaults"], talk, fast.clone());
+        s.w.clock.sleep(1.0);
+        s.play(&talk["steps"]);
+        s.w.clock.sleep(talk["rest"].as_f64().unwrap_or(12.0));
+        for m in s.core.snapshot() {
+            s.w.note("snapshot", &[event(m)]);
+        }
+        let log: Vec<Value> = std::mem::take(&mut *s.w.log.lock());
+        let log: Vec<Value> = serde_json::from_str(&dated(&json!(log).to_string())).unwrap();
+        events += log.len();
+        let mut wrong = compare(x["log"].as_array().unwrap(), &log);
+        for (file, python) in x["files"].as_object().unwrap() {
+            let rust = std::fs::read_to_string(s.folder.join(file)).map(|t| dated(&t)).unwrap_or_default();
+            let written = |t: &str| (re!(r"\d+(?:\.\d+)?(?:e-?\d+)?").replace_all(t, "#").into_owned(), serde_json::from_str::<Value>(t).unwrap_or_default());
+            let ((p, pv), (r, rv)) = (written(python.as_str().unwrap()), written(&rust));
+            if wrong.is_none() && (python.as_str().unwrap().contains("\r\n") && p != r || !same(&pv, &rv)) {
+                wrong = Some(format!("    {file}\n    python {p}\n    rust {r}"));
+            }
+        }
+        let missing = std::mem::take(&mut *s.w.missing.lock());
+        s.close();
+        if wrong.is_none() && !missing.is_empty() {
+            wrong = Some(format!("    asked for actions Python never asked for: {missing:?}"));
+        }
+        if let Some(why) = wrong {
+            bad.push(format!("{name}: {}\n{why}", talk["steps"]));
+        }
+    }
+    println!("{n} talks, {events} events, {} differ", bad.len());
+    let shown: usize = std::env::var("SHOW").ok().and_then(|s| s.parse().ok()).unwrap_or(5);
+    assert!(bad.is_empty(), "{} of {n} differ\n{}", bad.len(), bad.iter().take(shown).cloned().collect::<Vec<_>>().join("\n"));
+}

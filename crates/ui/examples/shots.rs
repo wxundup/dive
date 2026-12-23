@@ -65,6 +65,11 @@ impl Shots {
         self.s.send(json!({"type": "history", "tasks": all}));
         self.st("idle", "", "", json!({}));
     }
+    fn card(&mut self, card: Value) {
+        self.st("say", "x", "", json!({"card": card}));
+        self.go(1300.0);
+        self.snap(0.0);
+    }
     fn open(&mut self) {
         self.s.send(json!({"type": "open"}));
     }
@@ -81,6 +86,11 @@ impl Shots {
         self.press(&all[n].clone());
         self.go(600.0);
     }
+}
+/// The cards the page was measured with (tests/golden/ui.py).
+fn sample() -> Vec<Value> {
+    let all: Value = include_str!("../tests/golden/cards.json").parse().expect("cards");
+    all.as_array().expect("a list").iter().map(|c| c["card"].clone()).collect()
 }
 const LONG: &str = "What does the second email say and does it need a reply before the end of the week, because I am away from Thursday";
 const DANA: &str = "Dana wants to know if Friday lunch works. She needs an answer by Thursday.";
@@ -152,12 +162,8 @@ fn main() {
             x.snap(0.0);
         }
         "cards" => {
-            for (title, text, kind) in [("Hours this week", "Tuesday was the longest day, with 9 hours.", "bars"), ("Visitors since March", "Up by about a third, with one dip in June.", "line"), ("The two plans compared", "The yearly plan saves $24.", "table"), ("Turn on two-step sign-in", "", "steps"),
-                ("How a mail is handled", "Only mail from people needs you.", "flow"), ("Profit by quarter", "The second quarter lost money.", "bars"), ("Build steps", "", "flow"),
-                ("A very long title that the model wrote although it was asked for a short one", &format!("And a text without spaces: {}", "abcdefghij".repeat(9)), "table")] {
-                x.st("say", if text.is_empty() { title } else { text }, "", json!({"card": {"title": title, "text": text, "view": {"kind": kind}}}));
-                x.go(1300.0);
-                x.snap(0.0);
+            for card in sample().into_iter().take(8) {
+                x.card(card);
             }
             x.st("idle", "", "", json!({}));
             x.s.send(json!({"type": "ink", "on": true}));
@@ -172,12 +178,8 @@ fn main() {
                 x.go(900.0);
                 x.snap(230.0);
             }
-            let long = format!("Music with lyrics lowered memory scores a little in a study of 136 students. Instrumental music made no clear difference, although many students feel that it helps. {}",
-                "The evidence comes from small studies, mostly with college students, so it points in a direction and settles nothing. ".repeat(3));
-            for (title, text, kind) in [("Lyrics and instrumental music while studying", long, "flow"), ("Lyrics against silence, drop in score", "Lyrics lowered every score a little. ".repeat(9), "bars")] {
-                x.st("say", "x", "", json!({"card": {"title": title, "text": text.trim(), "view": {"kind": kind}, "report": "a.html"}}));
-                x.go(1300.0);
-                x.snap(0.0);
+            for card in sample().into_iter().filter(|c| c["title"].as_str().is_some_and(|t| t.starts_with("Lyrics"))) {
+                x.card(card);
             }
             x.open();
             x.go(700.0);

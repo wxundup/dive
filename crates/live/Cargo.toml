@@ -12,9 +12,17 @@ dive-desk = { workspace = true }
 serde_json = { workspace = true }
 fancy-regex = { workspace = true }
 parking_lot = { workspace = true }
-dive-glass = { workspace = true }
 dive-memory = { workspace = true }
 dive-ears = { workspace = true }
 dive-background = { workspace = true }
 dive-agent = { workspace = true }
 dive-core = { workspace = true }
+dive-reflex = { workspace = true }
+ab_glyph = "0.2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+rand = { workspace = true }
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Controls", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
+
+[[bin]]
+name = "dive-live"
+path = "src/main.rs"

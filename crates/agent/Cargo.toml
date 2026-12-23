@@ -5,13 +5,19 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-dive-types = { workspace = true }
-dive-words = { workspace = true }
-dive-models = { workspace = true }
-dive-desk = { workspace = true }
-serde_json = { workspace = true }
-fancy-regex = { workspace = true }
-parking_lot = { workspace = true }
-dive-glass = { workspace = true }
-dive-memory = { workspace = true }
-dive-reflex = { workspace = true }
+dive-types.workspace = true
+dive-words.workspace = true
+dive-models.workspace = true
+dive-desk.workspace = true
+dive-glass.workspace = true
+dive-memory.workspace = true
+dive-reflex.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+parking_lot.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+fast_image_resize = "6"
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+base64.workspace = true
+windows = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse"] }

@@ -1,0 +1,1269 @@
+//! Connects listening, the agent and the interface. Knows nothing about how things look.
+//!
+//! What changes sits in one `State` behind one lock, which is never held while anything outside is called: `get` and `set` take a closure that only
+//! touches the state. Whoever waits for something in it waits with `until`, and `set` rings the bell when one of those things changed.
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::{Arc, LazyLock, Weak};
+
+use dive_agent::{Agent, Brains, OnCue};
+use dive_background::Job;
+use dive_glass::cues::Cue;
+use dive_memory::memory::Memory;
+use dive_memory::research;
+use dive_models::decide::{self as deciding, Answers, Decider, Reading};
+use dive_models::signin::{self, Account};
+use dive_models::{chatgpt, claude, cloud, keystore};
+use dive_types::{Eyes, Fault, Hands, Map, Re, Result, Send_, Value, View, json, py};
+use dive_words::judge::{self, Judge};
+use dive_words::wake;
+use parking_lot::Mutex;
+
+use crate::clock::{Clock, Guest, Real};
+use crate::files::{read_json, write_json};
+use crate::keys::Keys;
+use crate::mind::{Hearing, Mind, Works};
+use crate::pc::Pc;
+use crate::quiet::Quiet;
+
+pub const KEY_CODES: [(&str, u16); 7] = [("right ctrl", 0xA3), ("right alt", 0xA5), ("right shift", 0xA1), ("caps lock", 0x14), ("f8", 0x77), ("f9", 0x78), ("f10", 0x79)];
+const ESCAPE: u16 = 0x1B;
+pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| match json!({"mode": "wake", "wake": &*wake::DEFAULT, "talk_key": "right ctrl", "microphone": null, "idle_mark": true, "model": "haiku", "chatgpt_model": null, "fast": false,
+    "background_model": "opus", "decider": "free", "memory": true, "look": {"coat": "apricot", "ears": "paddle", "wear": "none"}}) {
+    Value::Object(o) => o,
+    _ => Map::new(),
+});
+/// who works in the background
+pub const BEHIND: [&str; 3] = ["opus", "sonnet", "auto"];
+pub const DECIDERS: [(&str, Option<&str>); 3] = [("free", Some(deciding::FREE)), ("jev", Some(deciding::JEV)), ("off", None)];
+/// the best of the paid ones
+pub const CHEAP: &str = cloud::MODELS[0].name;
+const CLAUDES: [&str; 4] = ["haiku", "sonnet", "opus", "auto"];
+/// seconds; a shorter press of the talk key allows what Dive asks
+pub const TAP: f64 = 0.35;
+/// how often a new phrase is said to learn it, and how many seconds that may take
+pub const TEACH: usize = 3;
+pub const TEACH_FOR: f64 = 25.0;
+/// seconds in which the name is not needed again
+pub const AFTER_TASK: f64 = 15.0;
+pub const AFTER_QUESTION: f64 = 25.0;
+pub const AFTER_NAME: f64 = 8.0;
+pub const KEEP: usize = 200;
+/// How often it is looked whether they clicked beside something that is on show, and only then. Windows remembers a click between two looks.
+const CLICKS: f64 = 0.02;
+/// How often a talk key that is held is looked at, in case Windows kept its release to itself, as it does behind a password prompt.
+const HELD: f64 = 0.05;
+/// seconds between two looks whether there is something to sum up
+const SWEEP: f64 = 5.0;
+pub(crate) const EVER: f64 = f64::INFINITY;
+
+/// What an untested action or a test needs instead of the real thing. `None`: the real one, on this PC.
+pub struct Options {
+    /// Delivers an event to the interface. Called from any thread.
+    pub send: Send_,
+    pub on_cue: OnCue,
+    /// With config.json and data. Another one than dive_types::home() also keeps the ChatGPT sign-in and what jobs make, so tests bring their own.
+    pub folder: PathBuf,
+    /// Load the speech models and open the microphone.
+    pub listen: bool,
+    pub hands: Option<Arc<dyn Hands>>,
+    pub eyes: Option<Arc<dyn Eyes>>,
+    pub brains: Option<Brains>,
+    /// Without one it is the real PC if hands is None too, and otherwise a pretend one.
+    pub pc: Option<Pc>,
+    pub agent_pc: Option<dive_agent::Pc>,
+    pub clock: Option<Arc<dyn Clock>>,
+    /// These stand in for the agent, the ears, the jobs in the background and the decision model.
+    pub mind: Option<Arc<dyn Mind>>,
+    pub ears: Option<Arc<dyn Hearing>>,
+    pub work: Option<Works>,
+    pub decide: Option<Decide>,
+}
+/// (state, questions, how long to wait) -> the answers
+pub type Decide = Arc<dyn Fn(&Value, &Value, f64) -> Option<Answers> + Send + Sync>;
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            send: Arc::new(|_| ()), on_cue: Arc::new(|_| ()), folder: dive_types::home(), listen: false, hands: None, eyes: None, brains: None, pc: None, agent_pc: None, clock: None, mind: None, ears: None, work: None, decide: None,
+        }
+    }
+}
+
+/// The decision model that is chosen now.
+pub(crate) struct Decides {
+    now: Mutex<Decider>,
+    instead: Option<Decide>,
+}
+impl Decides {
+    fn get(&self) -> Decider {
+        self.now.lock().clone()
+    }
+    pub fn on(&self) -> bool {
+        self.now.lock().model().is_some()
+    }
+    fn choose(&self, name: &str) {
+        let model = decider(name);
+        let mut now = self.now.lock();
+        if now.model() != model {
+            *now = Decider::new(model);
+        }
+    }
+    pub fn ask(&self, (state, questions): (&Value, &Value), wait: f64) -> Option<Answers> {
+        match &self.instead {
+            Some(f) if self.on() => f(state, questions, wait),
+            Some(_) => None,
+            None => self.get().ask(state, questions, wait),
+        }
+    }
+    pub fn warm(&self) {
+        if self.instead.is_none() {
+            self.get().warm();
+        }
+    }
+}
+fn decider(name: &str) -> Option<&'static str> {
+    DECIDERS.iter().find(|d| d.0 == name).and_then(|d| d.1)
+}
+
+/// A question on its way to a thread of its own, see Clock::guest.
+pub struct Asking<Q> {
+    pub what: Q,
+    guest: Option<Box<dyn Guest>>,
+}
+thread_local!(static GUEST: std::cell::RefCell<Option<Box<dyn Guest>>> = const { std::cell::RefCell::new(None) });
+impl<Q> Asking<Q> {
+    fn begin(self) -> Q {
+        if let Some(g) = self.guest {
+            g.enter();
+            GUEST.set(Some(g));
+        }
+        self.what
+    }
+}
+
+/// Research under way.
+#[derive(Clone)]
+pub struct Research {
+    id: u64,
+    pub question: String,
+    then: String,
+    at: f64,
+    steps: Vec<Value>,
+    stop: Arc<AtomicBool>,
+    orders: u64,
+    front: isize,
+}
+/// The phrase being learned.
+#[derive(Clone)]
+pub struct Teaching {
+    pub say: String,
+    pub heard: Vec<String>,
+    pub until: f64,
+}
+
+pub struct State {
+    pub cfg: Map<String, Value>,
+    /// newest first
+    pub history: Vec<Value>,
+    pub muted: bool,
+    pub mic_problem: Option<String>,
+    pub limits: Value,
+    pub notes: Map<String, Value>,
+    pub gpts: Vec<(String, String)>,
+    /// what the interface was told last
+    pub state: Value,
+    pub idle_at: Option<f64>,
+    pub steps: Vec<Value>,
+    pub closed: bool,
+
+    /// research under way; the answer that stays open; how many commands so far
+    pub jobs: Vec<Research>,
+    pub(crate) reading: bool,
+    pub kept: Option<(String, Value)>,
+    pub(crate) drawn: bool,
+    pub teaching: Option<Teaching>,
+    pub orders: u64,
+
+    // --- hearing
+    pub heard_at: f64,
+    pub talking: bool,
+    pub same_thought: bool,
+    pub window_until: f64,
+    pub question: bool,
+    pub named: bool,
+    /// a loose end as (words, sure), how long it waits, and the one this sentence completes
+    pub carry: Option<(String, bool)>,
+    pub carry_until: f64,
+    pub before: (String, bool),
+    /// this sentence is certainly for Dive: its name was said, the talk key held, or judge.rs said so
+    pub sure: bool,
+    /// the sentence, when it begins with the name but that may be just the ordinary word
+    pub everyday: String,
+    /// the words of the sentence being said now that judge.rs found to be for Dive
+    pub vouched: String,
+    /// talking with someone else; sentences waiting for an answer; one ear is up
+    pub aside: bool,
+    pub deciding: usize,
+    pub pricked: bool,
+    pub told: Vec<String>,
+    pub ended_at: f64,
+    pub call: bool,
+    pub called_at: f64,
+    pub said: Vec<String>,
+    /// a request without the name, and when; when they last called everything off
+    pub unnamed: (String, f64),
+    pub called_off: f64,
+    /// words of this sentence already handed over, words at the last pause
+    pub upto: usize,
+    pub mark: usize,
+    pub dropped: bool,
+    pub speech: String,
+    pub guesses: u32,
+    pub early: u32,
+    pub began: f64,
+    pub view: Option<Arc<View>>,
+    pub view_at: f64,
+    pub scout_on: bool,
+    /// sentences are dealt with in the order they were said: the next number to give out, and the one whose turn it is
+    pub(crate) turn: (u64, u64),
+    /// when to let the hands go on, see release()
+    pub(crate) releases: Vec<f64>,
+
+    // --- the keyboard
+    pub(crate) keys: Vec<(u16, bool)>,
+    pub(crate) held: bool,
+    pub(crate) tapped: f64,
+    pub(crate) pressed: Option<(i32, i32)>,
+
+    // --- running
+    pub running: bool,
+    /// words on their way into the command that runs; it is looking for the last time whether there are any
+    pub(crate) handing: usize,
+    pub(crate) ending: bool,
+    pub command: String,
+    pub started: f64,
+    pub was_open: (f64, bool),
+    /// the step Dive proposed last, and those they did not want
+    pub lead: String,
+    pub turned_down: HashSet<String>,
+
+    // --- asking before a risky step
+    pub asking: bool,
+    pub answered: Option<bool>,
+    pub(crate) one_question: bool,
+    pub about: (String, String),
+    pub(crate) about_id: u64,
+    pub ask_until: f64,
+    pub asked_at: f64,
+    pub note: String,
+    pub weighing: usize,
+    pub(crate) weighed: Map<String, Value>,
+    /// the background job that asks, or None when it is the step under way
+    pub job: Option<Job>,
+}
+/// All that somebody waits for.
+#[derive(PartialEq)]
+struct Waited([bool; 11], [u64; 6], [usize; 5], Option<bool>);
+impl State {
+    fn waited(&self) -> Waited {
+        let at = |t: Option<f64>| t.unwrap_or(-1.0).to_bits();
+        Waited(
+            [self.running, self.talking, self.asking, self.scout_on, self.closed, self.ending, self.one_question, self.held, self.kept.is_some() || self.drawn, self.carry.is_some(), self.idle_at.is_some()],
+            [at(self.idle_at), at(self.carry.as_ref().map(|_| self.carry_until)), at(self.teaching.as_ref().map(|t| t.until)), at(self.asking.then_some(self.ask_until)), at(self.releases.first().copied()), self.turn.1],
+            [self.weighing, self.handing, self.keys.len(), self.releases.len(), self.jobs.len()],
+            self.answered,
+        )
+    }
+    pub(crate) fn cfg(&self, name: &str) -> &str {
+        self.cfg.get(name).and_then(Value::as_str).unwrap_or("")
+    }
+    fn on(&self, name: &str) -> bool {
+        self.cfg.get(name).and_then(Value::as_bool).unwrap_or(false)
+    }
+    pub fn listening(&self) -> bool {
+        (self.cfg("mode") != "key" || self.asking) && !self.muted // a question can always be answered out loud
+    }
+    pub(crate) fn talk_key(&self) -> String {
+        dive_title(self.cfg("talk_key"))
+    }
+    pub(crate) fn result(&self) -> Option<&str> {
+        self.history.first().and_then(|h| h["result"].as_str())
+    }
+    fn phase(&self) -> &str {
+        self.state["phase"].as_str().unwrap_or("")
+    }
+    pub(crate) fn phase_is(&self, any: &[&str]) -> bool {
+        any.contains(&self.phase())
+    }
+    pub(crate) fn keep_entry(&mut self, entry: Value) {
+        self.history.insert(0, entry);
+        self.history.truncate(KEEP);
+    }
+}
+
+pub struct Core {
+    me: Weak<Core>,
+    pub clock: Arc<dyn Clock>,
+    send: Send_,
+    on_cue: OnCue,
+    config_path: PathBuf,
+    pub history_path: PathBuf,
+    reports: PathBuf,
+    pub hands: Arc<dyn Hands>,
+    pub eyes: Arc<dyn Eyes>,
+    pub pc: Pc,
+    /// what the core asks. It is `dive` unless a test brought another one
+    pub agent: Arc<dyn Mind>,
+    /// the real agent
+    pub dive: Option<Arc<Agent>>,
+    pub memory: Arc<Memory>,
+    pub account: Arc<Account>,
+    pub(crate) decider: Decides,
+    pub judge: Judge<bool, Asking<String>>,
+    pub(crate) readings: Judge<Reading, Asking<(Value, &'static Value)>>,
+    pub(crate) replies: Judge<(String, String), Asking<String>>,
+    pub quiet: Quiet,
+    ears: Mutex<Option<Arc<dyn Hearing>>>,
+    s: Mutex<State>,
+    pub(crate) level_at: Mutex<f64>,
+    keys: Mutex<Option<Keys>>,
+    threads: AtomicUsize,
+}
+
+/// str.title()
+pub fn dive_title(s: &str) -> String {
+    let mut inside = false;
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if inside { out.extend(c.to_lowercase()) } else { out.extend(c.to_uppercase()) }
+        inside = c.is_lowercase() || c.is_uppercase();
+    }
+    out
+}
+/// round(x, 1)
+pub(crate) fn tenth(x: f64) -> f64 {
+    format!("{x:.1}").parse().unwrap_or(x)
+}
+pub(crate) fn hit(re: &Re, text: &str) -> bool {
+    re.is_match(text).unwrap_or(false)
+}
+/// str() of a list of texts
+pub(crate) fn list<S: AsRef<str>>(all: &[S]) -> String {
+    format!("[{}]", all.iter().map(|s| py::repr(s.as_ref())).collect::<Vec<_>>().join(", "))
+}
+/// What came from the interface, as text.
+fn text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        v => v.to_string(),
+    }
+}
+pub(crate) fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64() != Some(0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
+}
+pub(crate) type More<'a> = &'a [(&'a str, Value)];
+
+impl Core {
+    pub fn new(o: Options) -> Arc<Core> {
+        let clock = o.clock.clone().unwrap_or_else(|| Arc::new(Real::default()));
+        let ours = o.folder == dive_types::home();
+        let saved = match read_json(&o.folder.join("config.json")) {
+            Some(Value::Object(saved)) => saved,
+            _ => Map::new(),
+        };
+        let mut cfg = DEFAULTS.clone();
+        for (k, v) in &mut cfg {
+            if let Some(s) = saved.get(k) {
+                *v = s.clone();
+            }
+        }
+        if !cfg["talk_key"].as_str().is_some_and(|k| KEY_CODES.iter().any(|x| x.0 == k)) {
+            cfg["talk_key"] = DEFAULTS["talk_key"].clone();
+        }
+        // a config file somebody edited by hand
+        if !cfg["wake"].as_array().is_some_and(|w| wake::r#use(w).is_ok()) {
+            cfg["wake"] = DEFAULTS["wake"].clone();
+            let _ = wake::r#use(&wake::DEFAULT);
+        }
+        let (hands, eyes, pc, agent_pc) = match (o.hands, o.eyes) {
+            (None, eyes) => {
+                let real = Arc::new(dive_desk::hands::Hands::new());
+                let agent_pc = o.agent_pc.unwrap_or_else(|| dive_agent::Pc::real(real.clone()));
+                (real.clone() as Arc<dyn Hands>, eyes.unwrap_or_else(|| Arc::new(dive_desk::screen::Eyes::new())), o.pc.unwrap_or_else(|| Pc::real(real)), agent_pc)
+            }
+            (Some(hands), eyes) => (hands, eyes.unwrap_or_else(|| Arc::new(dive_desk::screen::Eyes::new())), o.pc.unwrap_or_default(), o.agent_pc.unwrap_or_default()),
+        };
+        if !saved.contains_key("model") {
+            // the first start: take what is there
+            cfg["model"] = json!(if (pc.has_claude)() { "auto" } else if (pc.has_key)() { CHEAP } else { "chatgpt" });
+        }
+        let history = match read_json(&o.folder.join("data").join("history.json")) {
+            Some(Value::Array(all)) => all,
+            _ => vec![],
+        };
+        let chosen = |k: &str| cfg[k].as_str().unwrap_or("").to_string();
+        let (model, gpt, fast) = (chosen("model"), chatgpt::choose(&[], cfg["chatgpt_model"].as_str()), cfg["fast"] == true);
+        let account = Arc::new(Account::new((!ours).then(|| o.folder.join("data"))));
+        let decides = Decides { now: Mutex::new(Decider::new(decider(&chosen("decider")))), instead: o.decide };
+        let state = State {
+            history, muted: false, mic_problem: None, limits: Value::Null, notes: Map::new(), gpts: vec![], state: json!({"type": "state", "phase": "starting", "text": "Starting", "hint": "", "running": false}), idle_at: None, steps: vec![], closed: false,
+            jobs: vec![], reading: false, kept: None, drawn: false, teaching: None, orders: 0,
+            heard_at: 0.0, talking: false, same_thought: false, window_until: 0.0, question: false, named: false, carry: None, carry_until: 0.0, before: Default::default(), sure: true, everyday: String::new(), vouched: String::new(),
+            aside: false, deciding: 0, pricked: false, told: vec![], ended_at: 0.0, call: false, called_at: 0.0, said: vec![], unnamed: Default::default(), called_off: 0.0, upto: 0, mark: 0, dropped: false, speech: String::new(), guesses: 0, early: 0,
+            began: 0.0, view: None, view_at: 0.0, scout_on: false, turn: (0, 0), releases: vec![], keys: vec![], held: false, tapped: 0.0, pressed: None,
+            running: false, handing: 0, ending: false, command: String::new(), started: 0.0, was_open: (0.0, false), lead: String::new(), turned_down: HashSet::new(),
+            asking: false, answered: None, one_question: false, about: Default::default(), about_id: 0, ask_until: 0.0, asked_at: 0.0, note: String::new(), weighing: 0, weighed: Map::new(), job: None, cfg,
+        };
+        let core = Arc::new_cyclic(|me: &Weak<Core>| {
+            // whoever calls back holds no part of the core alive, and is not answered any more once it is gone
+            macro_rules! back {
+                (|$c:ident $(, $a:ident)*| $do:expr, $or:expr) => {{
+                    let me = me.clone();
+                    move |$($a),*| match me.upgrade() { Some($c) => $do, None => $or }
+                }};
+            }
+            let (agent, dive): (Arc<dyn Mind>, Option<Arc<Agent>>) = match o.mind {
+                Some(mind) => (mind, None),
+                None => {
+                    let agent = Agent::new(dive_agent::Setup {
+                        on_step: Arc::new(back!(|c, text, kind| c.on_step(text, kind), ())),
+                        confirm: Arc::new(back!(|c, reason, code| c.confirm(reason, code), false)),
+                        on_cue: Arc::new(back!(|c, m| c.cue(m), ())),
+                        on_limits: Arc::new(back!(|c, windows| c.on_limits(windows), ())),
+                        folder: o.folder.clone(), model: model.clone(), account: Some(account.clone()), fast, hands: hands.clone(), eyes: eyes.clone(), brains: o.brains, pc: agent_pc,
+                    });
+                    agent.set_harmful(back!(|c, a, view, title| c.harmful(a, view, title), false));
+                    agent.set_on_when(back!(|c, condition, then, hwnd, title| c.quiet.when(condition, then, hwnd, title), Err(Fault::Stopped)));
+                    agent.set_on_research(back!(|c, question, then, instead| c.research(question, then, instead), ()));
+                    agent.set_on_wake(back!(|c, say, add| c.call_me(say, add), None));
+                    agent.commands.on_change(back!(|c| c.send(c.settings_event()), ()));
+                    (agent.clone(), Some(agent))
+                }
+            };
+            agent.set_gpt(&gpt);
+            let (once, time) = (agent.clone(), clock.clone());
+            let memory = Arc::new(Memory::with_clock(&o.folder, Box::new(move |system, text| once.ask_once(system, text)), Box::new(move || time.now())));
+            memory.set_on(state.on("memory"));
+            if let Some(dive) = &dive {
+                let memory = memory.clone();
+                dive.set_memory(move || memory.brief());
+            }
+            // an answer came: whoever waits for it looks again
+            let told = |me: Weak<Core>| move || if let Some(c) = me.upgrade() { c.clock.ring() };
+            let (rang, asked) = (told(me.clone()), agent.clone());
+            let judges = me.clone();
+            let judge = Judge::new(move |q: Asking<String>| asked.who_for(&q.begin(), judge::PROMPT), move |words, verdict: Option<bool>| {
+                if let Some(c) = judges.upgrade() {
+                    c.judged(words, verdict);
+                }
+                rang();
+                GUEST.take();
+            }, |r: &String| judge::verdict(r));
+            let (rang, asked) = (told(me.clone()), agent.clone());
+            let replies = Judge::new(move |q: Asking<String>| asked.answer_to(&q.begin()), move |_, _: Option<(String, String)>| { rang(); GUEST.take(); }, |r: &String| judge::reply(r));
+            let rang = told(me.clone());
+            let reads = me.clone();
+            let read = move |q: (Value, &'static Value)| reads.upgrade().map(|c| c.decider.ask((&q.0, q.1), 1.2)).ok_or(Fault::Stopped);
+            let readings = Judge::new(move |q: Asking<(Value, &'static Value)>| { let q = q.begin(); read(q) }, move |_, _: Option<Reading>| { rang(); GUEST.take(); }, |r: &Option<Answers>| deciding::read(r.as_ref()));
+            let quiet = Quiet::new(me.clone(), (!ours).then(|| o.folder.join("made")), o.work);
+            quiet.work.set_fast(fast);
+            let folder = |name: &str| o.folder.join("data").join(name);
+            Core {
+                me: me.clone(), clock: clock.clone(), send: o.send, on_cue: o.on_cue, config_path: o.folder.join("config.json"), history_path: folder("history.json"), reports: folder("research"), hands, eyes, pc, agent, dive, memory, account,
+                decider: decides, judge, readings, replies, quiet, ears: Mutex::new(o.ears), s: Mutex::new(state), level_at: Mutex::new(0.0), keys: Mutex::new(None), threads: AtomicUsize::new(0),
+            }
+        });
+        let me = core.me.clone();
+        claude::set_on_fast(move || if let Some(c) = me.upgrade() { c.send(c.settings_event()) });
+        core.go("models", |c| c.gpts());
+        core.go("scout", |c| c.scout());
+        if core.pc.keys {
+            let me = core.me.clone();
+            *core.keys.lock() = Keys::listen(Box::new(move |vk, down| if let Some(c) = me.upgrade() { c.key(vk, down) }));
+        }
+        core.go("watch", |c| c.watch());
+        let mut wrong = None;
+        if o.listen {
+            match core.open_ears() {
+                Ok(ears) => {
+                    ears.listen(core.get(State::listening));
+                    *core.ears.lock() = Some(ears);
+                }
+                Err(e) => wrong = Some(e.to_string()),
+            }
+        }
+        core.go("recall", |c| c.recall());
+        match wrong {
+            Some(why) => core.show("error", py::head(&why, 300), "", 0.0, &[]), // typed commands still work
+            None => core.idle(),
+        }
+        core
+    }
+    fn open_ears(&self) -> Result<Arc<dyn Hearing>> {
+        macro_rules! back {
+            (|$c:ident $(, $a:ident)*| $do:expr, $or:expr) => {{
+                let me = self.me.clone();
+                Box::new(move |$($a),*| match me.upgrade() { Some($c) => $do, None => $or })
+            }};
+        }
+        let calls = dive_ears::Calls {
+            on_partial: back!(|c, text, forced| c.on_partial(text, forced), ()),
+            on_heard: back!(|c, text, forced| c.on_heard(text, forced), ()),
+            on_level: back!(|c, level| c.on_level(level), ()),
+            on_mic: back!(|c, problem| c.on_mic(problem), ()),
+            on_pause: back!(|c, text, forced| c.on_pause(text, forced), None),
+            on_early: back!(|c, text, forced| c.on_early(text, forced), ()),
+            hints: back!(|c| c.names(), vec![]),
+            worth: back!(|c, text, forced| c.worth(text, forced), false),
+        };
+        Ok(Arc::new(dive_ears::Ears::new(self.get(|s| s.cfg["microphone"].as_str().map(Into::into)), calls)?))
+    }
+
+    // --- the state, waiting and threads -------------------------------------
+    pub fn get<T>(&self, f: impl FnOnce(&State) -> T) -> T {
+        f(&self.s.lock())
+    }
+    /// Nothing but the state may be touched in f.
+    pub fn set<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+        let (out, changed) = {
+            let mut s = self.s.lock();
+            let was = s.waited();
+            let out = f(&mut s);
+            (out, was != s.waited())
+        };
+        if changed {
+            self.clock.ring();
+        }
+        out
+    }
+    pub fn now(&self) -> f64 {
+        self.clock.now()
+    }
+    pub fn closed(&self) -> bool {
+        self.get(|s| s.closed)
+    }
+    /// Waits until `what` is true, at most until that moment. False when it did not become true, or Dive is closing.
+    pub(crate) fn until(&self, at: f64, mut what: impl FnMut() -> bool) -> bool {
+        loop {
+            let seen = self.clock.rings();
+            if what() {
+                return true;
+            }
+            if self.closed() || self.now() >= at {
+                return false;
+            }
+            self.clock.wait(at, seen);
+        }
+    }
+    pub(crate) fn go(&self, name: &str, f: impl FnOnce(&Arc<Core>) + Send + 'static) {
+        let Some(core) = self.me.upgrade() else { return };
+        let guest = self.clock.guest();
+        self.threads.fetch_add(1, SeqCst);
+        let inside = core.clone();
+        let began = std::thread::Builder::new().name(name.into()).spawn(move || {
+            if let Some(g) = &guest {
+                g.enter();
+            }
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&inside)));
+            inside.threads.fetch_sub(1, SeqCst);
+            inside.clock.ring();
+        });
+        if began.is_err() {
+            core.threads.fetch_sub(1, SeqCst);
+        }
+    }
+    /// Threads of the core that are at work or wait.
+    pub fn threads(&self) -> usize {
+        self.threads.load(SeqCst)
+    }
+    pub(crate) fn asking<Q>(&self, what: Q) -> Asking<Q> {
+        Asking { what, guest: self.clock.guest() }
+    }
+    pub(crate) fn ears(&self) -> Option<Arc<dyn Hearing>> {
+        self.ears.lock().clone()
+    }
+    /// For tests: hears through this from now on.
+    pub fn set_ears(&self, ears: Option<Arc<dyn Hearing>>) {
+        *self.ears.lock() = ears;
+    }
+
+    // --- what the interface shows -------------------------------------------
+    pub(crate) fn send(&self, m: Value) {
+        (self.send)(m);
+    }
+    /// hold: seconds until it goes away, 0 for as long as nothing else comes.
+    pub(crate) fn show(&self, phase: &str, text: &str, hint: &str, hold: f64, more: More) {
+        let now = self.now();
+        let state = self.set(|s| {
+            s.idle_at = (hold > 0.0).then_some(now + hold);
+            s.state = json!({"type": "state", "phase": phase, "text": text, "hint": hint, "running": s.running, "steps": s.steps.len(), "command": s.command});
+            for (k, v) in more {
+                s.state[*k] = v.clone();
+            }
+            s.state.clone()
+        });
+        self.send(state);
+    }
+
+    /// Nothing to do: what is still going on or still open comes back into view.
+    pub(crate) fn idle(&self) {
+        enum Open { Reads(String, String, Value, f64), Answer(String, Value), Nothing(bool) }
+        match self.get(|s| match (s.jobs.first(), &s.kept) {
+            (Some(j), _) => {
+                let last = j.steps.last().map(|l| (l["text"].as_str().unwrap_or("").to_string(), l["kind"].clone()));
+                let (text, kind) = last.unwrap_or_else(|| (j.question.clone(), json!("research")));
+                Open::Reads(text, j.question.clone(), kind, j.at)
+            }
+            (_, Some(k)) => Open::Answer(k.0.clone(), k.1.clone()),
+            _ => Open::Nothing(truthy(&s.cfg["idle_mark"])),
+        }) {
+            Open::Reads(text, question, kind, at) => self.show("research", &text, &question, 0.0, &[("kind", kind), ("began", json!(at))]),
+            Open::Answer(text, card) => self.show("say", &text, "", 0.0, &[("card", card)]),
+            Open::Nothing(mark) => self.show("idle", "", "", 0.0, &[("idleMark", json!(mark))]),
+        }
+    }
+
+    /// Everything the interface needs when it opens.
+    pub fn snapshot(&self) -> Vec<Value> {
+        let mut out = vec![self.settings_event(), self.listening_event(), self.history_event(), self.quiet.event(), self.get(|s| s.state.clone())];
+        let limits = self.get(|s| s.limits.clone());
+        if truthy(&limits) {
+            out.push(json!({"type": "limits", "windows": limits}));
+        }
+        out
+    }
+    pub(crate) fn history_event(&self) -> Value {
+        json!({"type": "history", "tasks": self.get(|s| s.history.clone())})
+    }
+
+    pub fn settings_event(&self) -> Value {
+        let mics = (self.pc.microphones)();
+        let (mut settings, notes, gpts) = self.get(|s| (s.cfg.clone(), s.notes.clone(), s.gpts.clone()));
+        let fast = settings["fast"] == true;
+        settings.insert("behind".into(), json!(self.quiet.on()));
+        let commands: Vec<Value> = self.agent.commands().values().map(|c| json!({"name": c["name"], "about": c["about"], "script": truthy(&c["ps"]), "inputs": c["inputs"]})).collect();
+        json!({
+            "type": "settings", "settings": settings, "fast_problem": if fast { claude::fast_problem() } else { None }, "decider_problem": if self.decider.instead.is_some() { None } else { self.decider.get().problem() },
+            "memory": self.memory.shown(), "keys": KEY_CODES.map(|k| k.0), "mics": mics, "cloud": (self.pc.has_key)(), "claude": (self.pc.has_claude)(), "notes": notes,
+            "chatgpt": {"on": self.account.on(), "busy": self.account.busy(), "email": self.account.email(), "models": gpts, "model": self.agent.gpt()},
+            "commands": commands,
+        })
+    }
+
+    pub(crate) fn listening_event(&self) -> Value {
+        self.get(|s| json!({"type": "listening", "on": s.listening() && s.mic_problem.is_none(), "problem": s.mic_problem}))
+    }
+
+    pub fn on_limits(&self, windows: Value) {
+        if truthy(&windows) && self.set(|s| std::mem::replace(&mut s.limits, windows.clone()) != windows) {
+            self.send(json!({"type": "limits", "windows": windows}));
+        }
+    }
+
+    pub fn on_step(&self, text: &str, kind: &str) {
+        if kind == "wait" {
+            return;
+        }
+        self.add_step(text, kind);
+        if kind != "say" && !self.agent.talking() {
+            // while they talk, their words stay on show and steps collect above
+            self.show("working", text, &self.get(|s| s.command.clone()), 0.0, &[("kind", json!(kind))]);
+        }
+    }
+    pub(crate) fn add_step(&self, text: &str, kind: &str) {
+        let now = self.now();
+        let step = self.set(|s| {
+            let step = json!({"text": text, "kind": kind, "t": tenth(now - s.started)});
+            s.steps.push(step.clone());
+            step
+        });
+        self.send(json!({"type": "step", "step": step}));
+    }
+
+    // --- controls -----------------------------------------------------------
+    /// What the interface may call, by the names it uses. False for what is not for the core, such as "open", "panel", "shape" and "look".
+    pub fn call(&self, name: &str, value: Value) -> bool {
+        match name {
+            "ready" => self.snapshot().into_iter().for_each(|e| self.send(e)),
+            "run" => self.submit(&text(&value)),
+            "stop" => self.stop(),
+            "clear" => self.clear_history(),
+            "wipe" => self.wipe(),
+            "dismiss" => self.dismiss(),
+            "sign_in" => self.sign_in(),
+            "cancel_sign_in" => self.account.cancel(),
+            "sign_out" => self.sign_out(),
+            "remove_key" => self.remove_key(),
+            "stop_research" => self.stop_research(),
+            "end_teaching" => self.end_teaching(),
+            "answer" => self.answer(truthy(&value)),
+            "listen" => self.listen(truthy(&value)),
+            "set" => if let Value::Object(changes) = value { self.change(changes) },
+            "forget" => { let _ = self.agent.forget_command(&text(&value)); }
+            "save_key" => self.save_key(&text(&value)),
+            "browse" => self.browse(&text(&value)),
+            "new_wake" => self.new_wake(&text(&value)),
+            "drop_wake" => self.drop_wake(&text(&value)),
+            "teach" => self.teach(&text(&value)),
+            "open_report" => self.open_report(&text(&value)),
+            "background" => self.background(&text(&value)),
+            "stop_job" => self.quiet.stop(&text(&value)),
+            "open_job" => self.open_job(&text(&value)),
+            "forget_fact" => self.forget_fact(&text(&value)),
+            "forget_all" => self.forget_all(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Python: set(). Settings by name. Something that does not exist changes nothing.
+    pub fn change(&self, changes: Map<String, Value>) {
+        // phrases have their own checks, see add_wake
+        let changes: Map<String, Value> = changes.into_iter().filter(|(k, _)| k != "wake" && DEFAULTS.contains_key(k)).collect();
+        let fits = |k: &str, fine: &dyn Fn(&Value) -> bool| changes.get(k).is_none_or(fine);
+        let one_of = |v: &Value, all: &[&str]| v.as_str().is_some_and(|v| all.contains(&v));
+        let model = |v: &Value| one_of(v, &CLAUDES) || one_of(v, &["chatgpt", "nemotron"]) || v.as_str().is_some_and(|v| cloud::about(v).is_some());
+        let look = |v: &Value| v.is_null() || v.as_object().is_some_and(|o| o.values().all(|v| v.as_str().is_some_and(|v| v.chars().count() < 20)));
+        if !(fits("mode", &|v| one_of(v, &["wake", "open", "key"])) && fits("talk_key", &|v| one_of(v, &KEY_CODES.map(|k| k.0))) && fits("model", &model) && fits("background_model", &|v| one_of(v, &BEHIND))
+            && fits("decider", &|v| one_of(v, &DECIDERS.map(|d| d.0))) && ["fast", "memory", "idle_mark"].iter().all(|k| fits(k, &Value::is_boolean)) && fits("chatgpt_model", &|v| v.is_null() || v.is_string()) && fits("look", &look))
+        {
+            return;
+        }
+        let mode = changes.contains_key("mode");
+        let (cfg, gpts) = self.set(|s| {
+            for (k, v) in changes {
+                s.cfg.insert(k, v);
+            }
+            s.muted &= !mode;
+            (s.cfg.clone(), s.gpts.clone())
+        });
+        let (name, fast) = (|k: &str| cfg[k].as_str().unwrap_or(""), cfg["fast"] == true);
+        self.agent.use_model(name("model"), &chatgpt::choose(&gpts, cfg["chatgpt_model"].as_str()), fast);
+        self.quiet.work.set_fast(fast);
+        self.decider.choose(name("decider"));
+        self.memory.set_on(cfg["memory"] == true);
+        self.write_config();
+        if let Some(ears) = self.ears() {
+            ears.set_mic(cfg["microphone"].as_str().map(Into::into));
+        }
+        self.listen(!self.get(|s| s.muted));
+        self.send(self.settings_event());
+    }
+    fn write_config(&self) {
+        let cfg = self.get(|s| s.cfg.clone());
+        if let Err(e) = write_json(&self.config_path, &Value::Object(cfg)) {
+            eprintln!("the settings could not be saved: {e}");
+        }
+    }
+    pub(crate) fn write_history(&self) {
+        let history = self.get(|s| s.history.clone());
+        if let Err(e) = write_json(&self.history_path, &Value::Array(history)) {
+            eprintln!("the history could not be saved: {e}");
+        }
+    }
+
+    // --- what they call Dive ------------------------------------------------
+    fn phrases(&self) -> Vec<Value> {
+        self.get(|s| s.cfg["wake"].as_array().cloned().unwrap_or_default())
+    }
+    fn wakes(&self, phrases: Vec<Value>) {
+        let _ = wake::r#use(&phrases);
+        self.set(|s| s.cfg["wake"] = Value::Array(phrases));
+        self.write_config();
+        self.agent.renamed();
+        self.send(self.settings_event());
+    }
+
+    /// A new phrase. Returns why it cannot be used, or None. An unusual word is learned by ear right after.
+    pub fn add_wake(&self, say: &str, only: bool) -> Option<String> {
+        let say = say.split_whitespace().collect::<Vec<_>>().join(" ");
+        let say = say.trim_matches(|c| " ,.!?\"“”".contains(c));
+        let mut others = if only { vec![] } else { self.phrases() };
+        let names: Vec<&str> = others.iter().filter_map(|p| p["say"].as_str()).collect();
+        let wrong = wake::problem(say, &names).or_else(|| (others.len() >= wake::MOST).then(|| format!("{} phrases is the most", wake::MOST)));
+        self.add_note("wake", wrong.as_deref());
+        if wrong.is_none() {
+            let mut c = say.chars();
+            let say: String = c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default();
+            others.push(json!({"say": say, "heard": []}));
+            self.wakes(others);
+        }
+        wrong
+    }
+    /// They asked for it by voice.
+    pub fn call_me(&self, say: &str, add: bool) -> Option<String> {
+        self.add_wake(say, !add)
+    }
+    /// Typed in Settings.
+    pub fn new_wake(&self, say: &str) {
+        if self.add_wake(say, false).is_none() && let Some(ears) = self.ears()
+            && wake::phrases().last().is_some_and(|p| p.name.split_whitespace().any(|w| !ears.knows(w)))
+            && let Some(say) = self.phrases().last().and_then(|p| p["say"].as_str())
+        {
+            self.teach(say);
+        }
+    }
+    pub fn drop_wake(&self, say: &str) {
+        let mut left = self.phrases();
+        left.retain(|p| p["say"] != say);
+        if !left.is_empty() {
+            self.add_note("wake", None);
+            self.wakes(left);
+        }
+    }
+
+    /// Listens to the phrase a few times and keeps how the speech model writes it, in this voice.
+    pub fn teach(&self, say: &str) {
+        let Some(ears) = self.ears().filter(|_| self.phrases().iter().any(|p| p["say"] == say)) else { return };
+        let until = self.now() + TEACH_FOR;
+        self.set(|s| s.teaching = Some(Teaching { say: say.into(), heard: vec![], until }));
+        ears.listen(true);
+        self.teach_event();
+    }
+    fn teach_event(&self) {
+        let t = self.get(|s| s.teaching.clone());
+        self.send(json!({"type": "teach", "say": t.as_ref().map(|t| &t.say), "heard": t.as_ref().map_or(&[][..], |t| &t.heard), "of": TEACH}));
+    }
+    pub(crate) fn taught(&self, text: &str) {
+        let (until, other) = (self.now() + TEACH_FOR, self.ears().map(|e| e.other()).unwrap_or_default());
+        let Some((say, times)) = self.set(|s| {
+            let t = s.teaching.as_mut()?;
+            t.heard.push(text.trim_matches([' ', '.', ',', '!', '?']).into());
+            t.until = until;
+            Some((t.say.clone(), t.heard.len()))
+        }) else { return };
+        let name = wake::Phrase::new::<&str>(&say, &[]).name;
+        for form in [text, &other] {
+            let form = if form.is_empty() { String::new() } else { wake::words(&wake::Phrase::new::<&str>(form, &[]).name).join(" ") };
+            let fits = form.chars().filter(|c| *c != ' ').count() > 3 && wake::like(&form, &name) > 0.3 && form.split(' ').count() <= name.split_whitespace().count() + 2 && !form.split(' ').all(|w| wake::TAKEN.contains(w));
+            if fits && form != name {
+                self.set(|s| {
+                    let heard = s.cfg["wake"].as_array_mut().and_then(|w| w.iter_mut().find(|p| p["say"] == say.as_str())).map(|p| &mut p["heard"]);
+                    if let Some(heard) = heard && !heard.as_array().is_some_and(|h| h.iter().any(|h| h == form.as_str())) {
+                        let mut all = heard.as_array().cloned().unwrap_or_default();
+                        all.push(json!(form));
+                        *heard = Value::Array(all.split_off(all.len().saturating_sub(8)));
+                    }
+                });
+            }
+        }
+        self.teach_event();
+        if times >= TEACH {
+            self.end_teaching();
+            self.wakes(self.phrases());
+        }
+    }
+    pub fn end_teaching(&self) {
+        if self.set(|s| s.teaching.take()).is_none() {
+            return;
+        }
+        if let Some(ears) = self.ears() {
+            ears.listen(self.get(State::listening));
+        }
+        self.teach_event();
+    }
+
+    pub fn listen(&self, on: bool) {
+        self.set(|s| (s.muted, s.mic_problem) = (!on, None));
+        if let Some(ears) = self.ears() {
+            ears.listen(self.get(State::listening));
+        }
+        self.send(self.listening_event());
+        if self.get(|s| !s.running && s.phase_is(&["idle", "listening", "error"])) {
+            self.idle();
+        }
+    }
+
+    // --- accounts -----------------------------------------------------------
+    /// Which OpenAI models this ChatGPT account has. Asked at the start and after signing in.
+    fn gpts(&self) {
+        let found = if self.account.on() { self.account.models() } else { vec![] };
+        if !found.is_empty() {
+            let wanted = self.set(|s| {
+                s.gpts = found.clone();
+                s.cfg["chatgpt_model"].as_str().map(str::to_string)
+            });
+            self.agent.set_gpt(&chatgpt::choose(&found, wanted.as_deref()));
+            self.send(self.settings_event());
+        }
+    }
+    fn add_note(&self, about: &str, text: Option<&str>) {
+        self.set(|s| {
+            s.notes.shift_remove(about);
+            if let Some(text) = text.filter(|t| !t.is_empty()) {
+                s.notes.insert(about.into(), json!(text));
+            }
+        });
+        self.send(self.settings_event());
+    }
+    fn tell(&self, phase: &str, text: &str, hint: &str) {
+        if !self.get(|s| s.running) {
+            self.show(phase, text, hint, 8.0, &[]);
+        }
+    }
+    pub fn sign_in(&self) {
+        if !self.account.busy() {
+            self.go("sign in", |c| c.signs_in());
+        }
+    }
+    fn signs_in(&self) {
+        let done = Arc::new(AtomicBool::new(false));
+        let there = done.clone();
+        self.go("sign in shown", move |c| {
+            // shows that it waits for the browser
+            if !c.until(c.now() + 0.3, || there.load(SeqCst)) && !c.closed() {
+                c.add_note("chatgpt", None);
+            }
+        });
+        let got = self.account.sign_in(signin::open_browser);
+        done.store(true, SeqCst);
+        self.clock.ring();
+        let wrong = got.as_ref().err().map(Fault::to_string);
+        self.add_note("chatgpt", wrong.as_deref());
+        if got == Ok(true) {
+            self.gpts();
+            self.change(Map::from_iter([("model".to_string(), json!("chatgpt"))]));
+            self.tell("say", "You're using your ChatGPT plan", "Settings has a link to manage usage");
+        } else if let Some(wrong) = wrong {
+            self.tell("error", &wrong, "");
+        }
+    }
+    pub fn sign_out(&self) {
+        self.go("sign out", |c| {
+            let ended = c.account.sign_out().unwrap_or(false);
+            c.set(|s| s.gpts.clear());
+            c.add_note("chatgpt", (!ended).then_some("Signed out here, but OpenAI did not confirm it. You can disconnect Dive in ChatGPT's settings"));
+        });
+    }
+    pub fn save_key(&self, key: &str) {
+        let key = key.trim().to_string();
+        self.go("key", move |c| {
+            let mut wrong = keystore::check(&key);
+            if wrong.is_none() {
+                wrong = keystore::save(&key).err().map(|e| e.to_string());
+            }
+            if wrong.is_none() {
+                c.agent.forget_small(); // it may remember that there was no key
+                let model = c.get(|s| s.cfg("model").to_string());
+                if CLAUDES.contains(&model.as_str()) && !(c.pc.has_claude)() || model == "chatgpt" && !c.account.on() {
+                    c.change(Map::from_iter([("model".to_string(), json!(CHEAP))]));
+                }
+            }
+            c.add_note("openrouter", wrong.as_deref());
+        });
+    }
+    pub fn remove_key(&self) {
+        keystore::remove();
+        self.agent.forget_small();
+        self.add_note("openrouter", None);
+    }
+    pub fn browse(&self, page: &str) {
+        match page {
+            "usage" => (self.pc.open_page)(signin::USAGE),
+            "key" => (self.pc.open_page)("https://openrouter.ai/settings/keys"),
+            _ => {}
+        }
+    }
+
+    /// Whether there are drawings on the screen, so that Pip can offer to clear them.
+    pub fn ink(&self, on: bool) {
+        if !on {
+            self.agent.set_ink(vec![]);
+        }
+        self.set(|s| s.drawn = on);
+        self.send(json!({"type": "ink", "on": on}));
+    }
+    /// An answer that stays until they close it, click away from it or go on to something else.
+    pub(crate) fn keep(&self, kept: Option<(&str, Value)>) {
+        let line = kept.as_ref().map_or(String::new(), |(text, card)| {
+            let title = card["title"].as_str().filter(|t| !t.is_empty()).unwrap_or(py::head(text, 80));
+            format!("the answer {} with a {}", py::repr(title), card["view"]["kind"].as_str().filter(|k| !k.is_empty()).unwrap_or("text"))
+        });
+        self.set(|s| s.kept = kept.map(|(text, card)| (text.into(), card)));
+        self.agent.set_kept(&line);
+    }
+    pub fn cue(&self, m: Cue) {
+        if m.k == "unmark" && !m.ink {
+            self.keep(None);
+        }
+        let mark = m.k == "mark";
+        (self.on_cue)(m);
+        if mark {
+            self.ink(true);
+        }
+    }
+    pub fn wipe(&self) {
+        (self.on_cue)(Cue { k: "unmark".into(), ..Default::default() });
+    }
+    /// Closes an answer that stayed open.
+    pub fn dismiss(&self) {
+        self.keep(None);
+        if self.get(|s| s.phase_is(&["say"]) && !s.running) {
+            self.idle();
+        }
+    }
+
+    // --- research -----------------------------------------------------------
+    /// Starts reading in the background. Dive stays free for other commands.
+    pub fn research(&self, question: &str, then: &str, instead: bool) {
+        let (at, front) = (self.now(), self.eyes.front());
+        if self.set(|s| {
+            if instead && let Some(first) = s.jobs.first() {
+                first.stop.store(true, SeqCst);
+            }
+            let id = rand::random();
+            s.jobs.push(Research { id, question: question.into(), then: then.into(), at, steps: vec![], stop: Default::default(), orders: s.orders, front });
+            !std::mem::replace(&mut s.reading, true)
+        }) {
+            self.go("research", |c| c.read_up());
+        }
+    }
+    pub fn stop_research(&self) {
+        self.get(|s| s.jobs.iter().for_each(|j| j.stop.store(true, SeqCst)));
+    }
+    fn read_up(&self) {
+        loop {
+            let at = self.now();
+            let Some(job) = self.set(|s| {
+                s.reading = !s.jobs.is_empty();
+                let job = s.jobs.first_mut()?;
+                job.at = at;
+                Some(job.clone())
+            }) else { return };
+            let (me, id) = (self.me.clone(), job.id);
+            let step = move |text: &str, kind: &str| {
+                let Some(c) = me.upgrade() else { return };
+                let now = c.now();
+                if c.set(|s| {
+                    if let Some(j) = s.jobs.iter_mut().find(|j| j.id == id) {
+                        j.steps.push(json!({"text": text, "kind": kind, "t": tenth(now - j.at)}));
+                    }
+                    !s.running && s.phase_is(&["idle", "research"])
+                }) {
+                    c.idle();
+                }
+            };
+            let stopped = || if job.stop.load(SeqCst) || self.closed() { Err(Fault::Stopped) } else { Ok(()) };
+            let done = stopped().and_then(|_| self.agent.research(&job.question, Box::new(step), &stopped)).and_then(|report| Ok((research::save(&report, &job.question, &self.reports)?, report)));
+            let (result, status) = match &done {
+                Ok((_, report)) => (report["answer"].as_str().unwrap_or("").to_string(), "done"),
+                Err(Fault::Stopped) => ("Stopped".into(), "stopped"),
+                Err(e) => (format!("The research did not work: {}", py::head(&e.to_string(), 220)), "error"),
+            };
+            let name = done.as_ref().ok().map(|(path, _)| path.file_name().unwrap_or_default().to_string_lossy().into_owned());
+            let now = self.now();
+            self.set(|s| {
+                let steps = if s.jobs.is_empty() { vec![] } else { s.jobs.remove(0).steps };
+                let mut entry = json!({"at": job.at, "command": job.question, "steps": steps, "result": result, "status": status, "secs": tenth(now - job.at)});
+                if let Some(name) = &name {
+                    entry["report"] = json!(name);
+                }
+                s.keep_entry(entry);
+            });
+            self.write_history();
+            if let Ok((_, report)) = &done {
+                self.agent.learn_about(&job.question, &research::told(report), "research");
+                self.memory.note(&job.question, "Made a report", "done", &[]);
+                let picture = if truthy(&report["diagram"]) { &report["diagram"] } else { &report["chart"] };
+                self.keep(Some((&result, json!({"title": report["title"], "text": result, "view": picture["view"], "report": name}))));
+                let now = self.now();
+                self.set(|s| {
+                    (s.window_until, s.question) = (now + AFTER_QUESTION, false);
+                    s.told.push(job.question.clone());
+                    s.told.drain(..s.told.len().saturating_sub(3));
+                    s.ended_at = now;
+                });
+            }
+            if self.get(|s| !s.running && s.phase_is(&["idle", "research", "say"])) {
+                if status == "error" { self.show("error", &result, "", 10.0, &[]) } else { self.idle() }
+            }
+            if done.is_ok() {
+                if !job.then.is_empty() {
+                    self.afterwards(&job.then, 0);
+                } else if self.get(|s| s.orders == job.orders && !s.running) && self.eyes.front() == job.front {
+                    self.open_report(name.as_deref().unwrap_or("")); // nobody has turned to something else meanwhile, so it cannot get in the way
+                }
+            }
+            self.send(self.history_event());
+        }
+    }
+    /// Does it when nothing else is going on. hwnd: the window that "it" stands for, or 0.
+    pub(crate) fn afterwards(&self, then: &str, hwnd: isize) {
+        // with a question open, "send it" would count as the yes
+        if !self.until(self.now() + 600.0, || self.free()) {
+            return if self.closed() { } else { self.say(&format!("Still to do: {then}"), 20.0) };
+        }
+        if hwnd != 0 && (self.pc.is_window)(hwnd) && hit(dive_types::re!(r"(?i)\b(?:it|this|that|there|the (?:window|tab|app|program|page|game))\b"), then) && self.hands.focus(hwnd).is_err() {
+            return self.say(&format!("Still to do: {then}"), 20.0); // Windows did not let it come to the front
+        }
+        self.submit(then);
+    }
+    /// Nothing runs, nobody talks and no question is open.
+    pub fn free(&self) -> bool {
+        self.get(|s| !(s.running || s.talking || s.asking))
+    }
+    pub fn open_report(&self, name: &str) {
+        let path = self.reports.join(Path::new(name).file_name().unwrap_or_default());
+        if path.extension().is_some_and(|e| e == "html") && path.exists() {
+            let _ = self.hands.show_file(&path.to_string_lossy());
+        }
+    }
+    pub fn clear_history(&self) {
+        self.set(|s| s.history.clear());
+        self.write_history();
+        self.send(json!({"type": "history", "tasks": []}));
+    }
+
+    pub fn answer(&self, yes: bool) {
+        self.set(|s| if s.asking { s.answered = Some(yes) });
+    }
+    pub fn stop(&self) {
+        if self.set(|s| {
+            s.answered = Some(false);
+            s.dropped = if s.running { s.talking } else { s.dropped }; // the rest of this sentence no longer counts
+            s.running
+        }) {
+            self.agent.stop();
+        }
+    }
+    /// Ends everything it started, and waits a moment for its threads. They wake at once, so that only takes longer while one of them waits for Windows or the network.
+    pub fn close(&self) {
+        self.account.cancel();
+        self.stop_research();
+        self.set(|s| s.closed = true);
+        *self.keys.lock() = None;
+        let ears = self.ears.lock().take();
+        if let Some(ears) = ears {
+            ears.listen(false);
+        }
+        self.hands.stop();
+        self.quiet.close();
+        self.decider.get().close();
+        self.agent.close();
+        let end = self.now() + 2.0;
+        loop {
+            let seen = self.clock.rings();
+            if self.threads() == 0 || self.now() >= end {
+                return;
+            }
+            self.clock.wait(end, seen);
+        }
+    }
+
+    // --- the keyboard and the clock -------------------------------------------
+    /// A key went down or up somewhere. Only the talk key and Escape matter.
+    pub fn key(&self, vk: u16, down: bool) {
+        if (vk == ESCAPE && down) || self.get(|s| KEY_CODES.iter().any(|k| k.1 == vk && k.0 == s.cfg("talk_key"))) {
+            self.set(|s| s.keys.push((vk, down)));
+        }
+    }
+    fn talk_key(&self, down: bool) {
+        let now = self.now();
+        let Some(starts) = self.set(|s| {
+            if s.held == down {
+                return None; // a key that is held repeats
+            }
+            s.held = down;
+            if down {
+                s.tapped = now;
+            }
+            if !down && s.asking && now - s.tapped < TAP {
+                s.answered = Some(true); // held longer, they are saying their answer
+            }
+            Some(down && !s.asking)
+        }) else { return };
+        if let Some(ears) = self.ears() {
+            if starts {
+                self.set(|s| s.scout_on = true);
+                self.show("listening", "", &self.get(|s| if s.running { s.command.clone() } else { String::new() }), 0.0, &[]);
+            }
+            ears.hold(down);
+        }
+    }
+    /// Acts on keys, and on what was to happen at some moment. Between them it sleeps.
+    fn watch(&self) {
+        let mut swept = 0.0;
+        loop {
+            let seen = self.clock.rings();
+            if self.closed() {
+                return;
+            }
+            for (vk, down) in self.set(|s| std::mem::take(&mut s.keys)) {
+                if vk != ESCAPE {
+                    self.talk_key(down);
+                } else if self.get(|s| s.running) && self.now() - self.hands.own_escape() > 0.3 {
+                    self.stop();
+                }
+            }
+            let (held, vk) = self.get(|s| (s.held, KEY_CODES.iter().find(|k| k.0 == s.cfg("talk_key")).map_or(0, |k| k.1)));
+            let watched = held && self.keys.lock().is_some();
+            if watched && !(self.pc.down)(vk) {
+                self.talk_key(false);
+            }
+            let clicks = self.clicks();
+            let now = self.now();
+            if self.set(|s| {
+                let due = s.releases.len();
+                s.releases.retain(|at| *at > now);
+                due != s.releases.len()
+            }) {
+                self.release();
+            }
+            if now - swept > SWEEP {
+                swept = now;
+                if self.get(|s| !s.running && !s.talking) && self.memory.due() {
+                    self.go("memory", |c| if c.memory.settle() { c.send(c.settings_event()) });
+                }
+            }
+            if self.get(|s| s.teaching.as_ref().is_some_and(|t| now >= t.until)) {
+                self.end_teaching();
+            }
+            if self.get(|s| s.carry.is_some() && now >= s.carry_until && !s.talking) {
+                self.let_go();
+            }
+            if self.set(|s| {
+                let over = s.idle_at.is_some_and(|at| now >= at) && !s.running;
+                s.named &= !over;
+                over
+            }) {
+                self.idle();
+            }
+            let next = self.get(|s| {
+                [
+                    s.idle_at.filter(|_| !s.running), s.carry.as_ref().filter(|_| !s.talking).map(|_| s.carry_until), s.teaching.as_ref().map(|t| t.until), s.releases.first().copied(), clicks.then_some(now + CLICKS), watched.then_some(now + HELD),
+                ].into_iter().flatten().fold(swept + SWEEP + 0.001, f64::min)
+            });
+            self.clock.wait(next, seen);
+        }
+    }
+    /// The user clicked somewhere, themselves. If something is on show, the interface finds out whether that was beside it.
+    fn clicks(&self) -> bool {
+        if !self.get(|s| s.kept.is_some() || s.drawn) {
+            self.set(|s| s.pressed = None);
+            return false;
+        }
+        let ((down, since), at) = ((self.pc.button)(), self.hands.cursor());
+        let was = self.set(|s| {
+            let was = s.pressed;
+            s.pressed = down.then_some(was.unwrap_or(at));
+            was
+        });
+        if !down && (was.is_some() || since) {
+            let from = was.unwrap_or(at);
+            // not Dive's own clicks, and not a drag, such as selecting text or pulling a scroll bar
+            if self.get(|s| !s.running && self.clock.now() - s.ended_at > 0.4) && (from.0 - at.0).abs() + (from.1 - at.1).abs() <= 8 {
+                (self.on_cue)(Cue { k: "away".into(), x: from.0 as f64, y: from.1 as f64, ..Default::default() });
+            }
+        }
+        true
+    }
+}

@@ -1,5 +1,5 @@
 //! A real window far off the screen, played with made-up messages: how long until the first picture, what it costs at rest and while it works.
-//! It never takes the keyboard, has no tray icon and does not look at the mouse. window [folder for pictures]
+//! It never takes the keyboard, has no tray icon and does not look at the mouse. window [folder for pictures] [dpi of its screen]
 use dive_types::{Value, json};
 use dive_ui::{Options, Ui};
 use std::sync::Arc;
@@ -53,7 +53,7 @@ fn picture(h: HWND) -> image::RgbaImage {
 fn main() {
     let folder = std::env::args().nth(1);
     let began = Instant::now();
-    let ui = Ui::start_with(Arc::new(|_, _| {}), Options { corner: Some((-6000, 80)) });
+    let ui = Ui::start_with(Arc::new(|_, _| {}), Options { corner: Some((-6000, 80)), dpi: std::env::args().nth(2).and_then(|v| v.parse().ok()) });
     let st = |phase: &str, text: &str, more: Value| {
         let mut m = json!({"type": "state", "phase": phase, "text": text, "hint": "", "running": false});
         m.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
@@ -99,6 +99,10 @@ fn main() {
     cost("listening", 4.0);
     st("say", "Dana wants to know if Friday lunch works.", json!({}));
     cost("an answer", 3.0);
+    let flow = json!({"kind": "flow", "w": 330, "h": 292, "items": [{"points": [[165, 52], [165, 96]], "seg": 0, "text": "so"}, {"points": [[165, 196], [165, 240]], "seg": 0, "text": ""}, {"t": "rect", "box": [65, 8, 265, 52], "text": "Mail arrives"}, {"t": "diamond", "box": [55, 96, 275, 196], "text": "From a person?"}, {"t": "ellipse", "box": [65, 240, 265, 284], "text": "Reply today"}]});
+    st("say", "x", json!({"card": {"title": "How a mail is handled", "text": "Only mail from people needs you.", "view": flow}}));
+    cost("a card with a diagram", 3.0);
+    shot("card");
     st("idle", "", json!({}));
     ui.open();
     wait(700);
@@ -116,4 +120,13 @@ fn main() {
         wait(200);
     }
     println!("always moving: {:.2} % of one core, {:.1} pictures a second", (busy() - a) / 4.0 * 100.0, (ui.seen().drawn - n) as f64 / 4.0);
+    // the same with cards that hold a picture
+    let bars = json!({"title": "Hours this week", "text": "Tuesday was the longest day.", "view": {"kind": "bars", "unit": "h", "items": [["Monday", 6], ["Tuesday", 9], ["Wednesday", 7.5], ["Thursday", 4], ["Friday", 2.25]]}});
+    let table = json!({"title": "The two plans", "text": "The yearly plan saves $24.", "view": {"kind": "table", "columns": ["", "Monthly", "Yearly"], "rows": [["Price a year", "$120", "$96"], ["Cancel any time", "Yes", "No"], ["Storage", "50 GB", "200 GB"]]}});
+    let (a, n) = (busy(), ui.seen().drawn);
+    for i in 0..20 {
+        st("say", "x", json!({"card": if i % 2 == 0 { &bars } else { &table }}));
+        wait(200);
+    }
+    println!("cards in turn: {:.2} % of one core, {:.1} pictures a second", (busy() - a) / 4.0 * 100.0, (ui.seen().drawn - n) as f64 / 4.0);
 }

@@ -1,5 +1,6 @@
 //! What a screen reader is told: the same boxes that are drawn, with their names, and what is written in them.
 use crate::app::{App, PIP, View};
+use crate::chart::Part;
 use crate::boxes::{Id, Kind, Node as Box, Use, id};
 use crate::paint::{ONE, Rect};
 use accesskit::{Action, ActionData, ActionRequest, Live, Node, NodeId, Role, TextPosition, TextSelection, Toggled, Tree, TreeId, TreeUpdate};
@@ -80,6 +81,9 @@ fn walk(b: &Box, scale: f32, parent: Id, out: &mut Vec<(NodeId, Node)>) -> Vec<N
         _ if !b.name.is_empty() && b.id == 0 => b.name.clone(),
         _ => String::new(),
     };
+    if let Kind::Picture(s, _) = &b.kind {
+        return vec![part(&s.part, b.r, scale, id(&format!("{parent}.picture")), out)];
+    }
     if !named && words.is_empty() {
         for (n, k) in b.kids.iter().enumerate() {
             mine.extend(walk(k, scale, id(&format!("{parent}.{n}")), out));
@@ -136,6 +140,18 @@ fn walk(b: &Box, scale: f32, parent: Id, out: &mut Vec<(NodeId, Node)>) -> Vec<N
     out.push((me, n));
     mine.push(me);
     mine
+}
+/// A picture, or a row or cell of it.
+fn part(p: &Part, at: Rect, scale: f32, me: Id, out: &mut Vec<(NodeId, Node)>) -> NodeId {
+    let mut n = Node::new(p.role);
+    n.set_bounds(bounds(Rect::new(at.x + p.r.x, at.y + p.r.y, p.r.w, p.r.h), scale));
+    if !p.name.is_empty() {
+        n.set_label(p.name.clone());
+    }
+    let kids: Vec<NodeId> = p.kids.iter().enumerate().map(|(i, k)| part(k, at, scale, id(&format!("{me}.{i}")), out)).collect();
+    n.set_children(kids);
+    out.push((NodeId(me), n));
+    NodeId(me)
 }
 /// Does what a screen reader asks for.
 pub fn act(app: &mut App, a: ActionRequest) {

@@ -1,0 +1,165 @@
+//! What the core asks of the agent, of its ears and of the work in the background. The real ones are used unless a test brings its own.
+use std::sync::Arc;
+
+use dive_agent::Agent;
+use dive_background::{Job, Jobs};
+use dive_ears::Ears;
+use dive_types::{Check, Map, Result, Value, View};
+
+/// The agent, as far as the core uses it. The names are those of `dive_agent::Agent`.
+pub trait Mind: Send + Sync {
+    /// The text to show at the end, or None when the words were not for Dive.
+    fn run(&self, command: &str, view: Option<View>) -> Result<Option<String>>;
+    fn guess(&self, command: &str, view: &View, early: bool);
+    fn steer(&self, text: &str);
+    fn hear(&self, text: &str, last: bool);
+    fn speaking(&self, on: bool);
+    fn talking(&self) -> bool;
+    fn stop(&self);
+    fn take_steers(&self) -> Vec<String>;
+    fn close(&self);
+
+    fn use_model(&self, model: &str, gpt: &str, fast: bool);
+    /// The small model may remember that there was no key.
+    fn forget_small(&self);
+    /// Whether there is a conversation.
+    fn has_brain(&self) -> bool;
+    fn who_for(&self, text: &str, prompt: &str) -> Result<String>;
+    fn answer_to(&self, text: &str) -> Result<String>;
+    fn ready_to_ask(&self);
+    /// One question to a small model, outside of every conversation.
+    fn ask_once(&self, system: &str, text: &str) -> Result<String>;
+    /// Reads the web for one question and gives the report, see research.rs.
+    fn research(&self, question: &str, step: Box<dyn Fn(&str, &str) + Send + Sync>, stop: Check) -> Result<Value>;
+    fn renamed(&self);
+    fn learn_about(&self, question: &str, found: &str, asked: &str);
+    fn say_first(&self, line: &str, why: &str, yes: &str);
+    fn messaging(&self) -> bool;
+    fn fast_actions(&self, command: &str, view: Option<&View>) -> Option<Vec<Value>>;
+
+    fn level(&self) -> String;
+    fn set_level(&self, level: &str);
+    fn gpt(&self) -> String;
+    fn set_gpt(&self, gpt: &str);
+    fn set_named(&self, on: bool);
+    fn set_by_name(&self, on: bool);
+    fn again(&self) -> String;
+    fn set_again(&self, text: &str);
+    fn mended(&self) -> String;
+    fn set_mended(&self, line: &str);
+    fn set_tentative(&self, text: &str);
+    fn push_aside(&self, line: &str);
+    fn push_later(&self, text: &str);
+    fn recent(&self) -> Vec<String>;
+    fn set_ink(&self, lines: Vec<String>);
+    fn set_kept(&self, line: &str);
+    fn card(&self) -> Option<Value>;
+    fn sent(&self) -> bool;
+    fn refused(&self) -> bool;
+    fn log(&self) -> Vec<(f64, Value)>;
+    /// The saved commands by name.
+    fn commands(&self) -> Map<String, Value>;
+    fn forget_command(&self, name: &str) -> Result;
+}
+
+impl Mind for Agent {
+    fn run(&self, command: &str, view: Option<View>) -> Result<Option<String>> { self.run(command, view) }
+    fn guess(&self, command: &str, view: &View, early: bool) { self.guess(command, view, early) }
+    fn steer(&self, text: &str) { self.steer(text) }
+    fn hear(&self, text: &str, last: bool) { self.hear(text, last) }
+    fn speaking(&self, on: bool) { self.speaking(on) }
+    fn talking(&self) -> bool { self.talking() }
+    fn stop(&self) { self.stop() }
+    fn take_steers(&self) -> Vec<String> { self.take_steers() }
+    fn close(&self) { self.close() }
+
+    fn use_model(&self, model: &str, gpt: &str, fast: bool) { self.use_model(model, gpt, fast) }
+    fn forget_small(&self) { self.set_small(None) }
+    fn has_brain(&self) -> bool { self.brain().is_some() }
+    fn who_for(&self, text: &str, prompt: &str) -> Result<String> { self.who_for(text, prompt) }
+    fn answer_to(&self, text: &str) -> Result<String> { self.answer_to(text) }
+    fn ready_to_ask(&self) { self.ready_to_ask() }
+    fn ask_once(&self, system: &str, text: &str) -> Result<String> { self.ask_once(system, text) }
+    fn research(&self, question: &str, step: Box<dyn Fn(&str, &str) + Send + Sync>, stop: Check) -> Result<Value> {
+        let read = self.reader()?;
+        dive_memory::research::run(question, step, stop, |question, saw, stop| read(question, saw, stop), &dive_glass::sketch::card)
+    }
+    fn renamed(&self) { self.renamed() }
+    fn learn_about(&self, question: &str, found: &str, asked: &str) { self.learn_about(question, found, asked) }
+    fn say_first(&self, line: &str, why: &str, yes: &str) { self.say_first(line, why, yes) }
+    fn messaging(&self) -> bool { self.messaging() }
+    fn fast_actions(&self, command: &str, view: Option<&View>) -> Option<Vec<Value>> { dive_agent::fast_actions(command, &*self.hands, view) }
+
+    fn level(&self) -> String { self.level() }
+    fn set_level(&self, level: &str) { self.set_level(level) }
+    fn gpt(&self) -> String { self.gpt() }
+    fn set_gpt(&self, gpt: &str) { self.set_gpt(gpt) }
+    fn set_named(&self, on: bool) { self.set_named(on) }
+    fn set_by_name(&self, on: bool) { self.set_by_name(on) }
+    fn again(&self) -> String { self.again() }
+    fn set_again(&self, text: &str) { self.set_again(text) }
+    fn mended(&self) -> String { self.mended() }
+    fn set_mended(&self, line: &str) { self.set_mended(line) }
+    fn set_tentative(&self, text: &str) { self.set_tentative(text) }
+    fn push_aside(&self, line: &str) { self.push_aside(line) }
+    fn push_later(&self, text: &str) { self.push_later(text) }
+    fn recent(&self) -> Vec<String> { self.recent() }
+    fn set_ink(&self, lines: Vec<String>) { self.set_ink(lines) }
+    fn set_kept(&self, line: &str) { self.set_kept(line) }
+    fn card(&self) -> Option<Value> { self.card() }
+    fn sent(&self) -> bool { self.sent() }
+    fn refused(&self) -> bool { !self.refused().is_empty() }
+    fn log(&self) -> Vec<(f64, Value)> { self.log() }
+    fn commands(&self) -> Map<String, Value> { self.commands.all() }
+    fn forget_command(&self, name: &str) -> Result { self.commands.forget(name) }
+}
+
+/// What listens. The names are those of `dive_ears::Ears`.
+pub trait Hearing: Send + Sync {
+    /// Keep the microphone open.
+    fn listen(&self, on: bool);
+    /// The talk key is down.
+    fn hold(&self, down: bool);
+    fn set_mic(&self, mic: Option<String>);
+    /// A one-word answer may come.
+    fn set_expecting(&self, on: bool);
+    /// How the last words sounded the second time.
+    fn other(&self) -> String;
+    /// How finished the voice sounded at the last pause, 0 to 1.
+    fn done(&self) -> f64;
+    /// Whether the speech model knows this word without a hint.
+    fn knows(&self, word: &str) -> bool;
+}
+impl Hearing for Ears {
+    fn listen(&self, on: bool) { self.listen(on) }
+    fn hold(&self, down: bool) { self.hold(down) }
+    fn set_mic(&self, mic: Option<String>) { self.set_mic(mic) }
+    fn set_expecting(&self, on: bool) { self.set_expecting(on) }
+    fn other(&self) -> String { self.other() }
+    fn done(&self) -> f64 { self.done() }
+    fn knows(&self, word: &str) -> bool { self.known.contains(word) }
+}
+
+/// The jobs in the background. The names are those of `dive_background::Jobs`.
+pub trait Work: Send + Sync {
+    fn all(&self) -> Vec<Job>;
+    fn live(&self) -> Vec<Job>;
+    fn start(&self, task: &str, tier: &str, context: &str) -> Result<Job>;
+    fn add(&self, id: &str, text: &str, theirs: Option<&str>) -> bool;
+    fn stop(&self, id: &str) -> bool;
+    fn set_fast(&self, on: bool);
+    fn closed(&self) -> bool;
+    fn close(&self);
+}
+impl Work for Jobs {
+    fn all(&self) -> Vec<Job> { self.all() }
+    fn live(&self) -> Vec<Job> { self.live() }
+    fn start(&self, task: &str, tier: &str, context: &str) -> Result<Job> { self.start(task, tier, context, "") }
+    fn add(&self, id: &str, text: &str, theirs: Option<&str>) -> bool { self.add(id, text, theirs) }
+    fn stop(&self, id: &str) -> bool { self.stop(id) }
+    fn set_fast(&self, on: bool) { self.set_fast(on) }
+    fn closed(&self) -> bool { self.closed() }
+    fn close(&self) { self.close() }
+}
+/// Makes it from what quiet.rs wants to hear about the jobs.
+pub type Works = Box<dyn FnOnce(dive_background::Setup) -> Arc<dyn Work> + Send>;

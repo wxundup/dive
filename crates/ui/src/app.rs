@@ -167,6 +167,9 @@ pub struct App {
     look: Option<Look>,
     pub words: Vec<(String, f64)>,
     pub think_since: Option<f64>,
+    /// the card that shows, laid out, and the value of its chart that is under the mouse
+    pub kept: Option<crate::card::Kept>,
+    pub picked: Option<usize>,
     pub act: Vec<crate::bar::Doing>,
     pub bars: [f32; 4],
     bars_at: f64,
@@ -184,7 +187,7 @@ impl App {
             focus: 0, focus_seen: false, mark: None, level: 0.0, hover: false, w: Spring::at_rest(REST.0 as f64), h: Spring::at_rest(REST.1 as f64),
             fill: Tween { from: 0.0, to: 0.0, began: now - 1000.0, ms: 1.0, ease: EASE_IN_OUT, seen: 0 }, size: REST, tone: (rgb(0xf7b27f), rgb(0xf7b27f), now - 1000.0), tweens: HashMap::new(), count: 0,
             dirty: true, moving: false, living: false, next: 0.0, hot: vec![], down: None, drag: Drag::None, mouse: None, turned: -1e6, caret_since: now, scrolls: HashMap::new(), old: Rect::default(), pip_next: None,
-            look: None, words: vec![], think_since: None, act: vec![], bars: [0.0; 4], bars_at: now, rests: (0, now), tip: None, caret_at: Rect::default(),
+            look: None, words: vec![], think_since: None, kept: None, picked: None, act: vec![], bars: [0.0; 4], bars_at: now, rests: (0, now), tip: None, caret_at: Rect::default(),
         }
     }
     pub fn epoch(&self) -> f64 {
@@ -195,6 +198,13 @@ impl App {
     }
     pub fn change(&mut self) {
         self.dirty = true;
+    }
+    /// The graphics device went away, and this is the new one.
+    pub fn renew(&mut self, p: Rc<Paint>) {
+        self.p = p;
+        // what is on its way out is not built again, and still has shapes that only the old one can draw
+        self.views.retain(|v| v.gone.is_none());
+        self.change();
     }
     /// Comes back at this time, because something shows then that is not there now.
     pub fn wake(&mut self, at: f64) {
@@ -472,6 +482,8 @@ impl App {
                 let late = match view { View::Panel => 80.0, View::Ask | View::Card => 60.0, _ => 30.0 };
                 self.views.push(Shown { key, node: Node::column(vec![]), born: if calm || first { now - 1000.0 } else { now }, late, gone: None });
                 (self.words, self.think_since, self.act) = (vec![], None, vec![]);
+                (self.kept, self.picked) = (None, None);
+                self.scrolls.remove(&crate::card::scroll());
             }
         }
         self.views.retain(|v| v.gone.is_none_or(|(at, a)| now - at < 80.0 && a > 0.0));
@@ -678,8 +690,13 @@ impl App {
         self.on_head(x, y).then_some(PIP)
     }
     fn refresh_hot(&mut self) {
-        let mut hot = vec![];
+        let (mut hot, mut picked) = (vec![], None);
         if let Some((x, y)) = self.mouse {
+            if let Some((n, clip)) = self.find(crate::card::picture()) {
+                if let (Kind::Picture(s, _), true) = (&n.kind, clip.has(x, y)) {
+                    picked = s.pick(x - n.r.x, y - n.r.y);
+                }
+            }
             if let Some(n) = self.node() {
                 n.walk(self.body(), &mut |n, clip| if n.id != 0 && n.r.has(x, y) && clip.has(x, y) { hot.push(n.id) });
             }
@@ -687,8 +704,8 @@ impl App {
                 hot.push(PIP);
             }
         }
-        if hot != self.hot {
-            self.hot = hot;
+        if hot != self.hot || picked != self.picked {
+            (self.hot, self.picked) = (hot, picked);
             self.dirty = true;
         }
     }
@@ -1023,11 +1040,19 @@ impl App {
         self.scroll_to(id, self.scrolls.get(&id).copied().unwrap_or(0.0) + by);
         true
     }
+    /// The hint of a bar in a chart.
+    fn tip_under(&self) -> Option<(Id, String)> {
+        let (x, y) = self.mouse.filter(|_| self.down.is_none())?;
+        let (n, clip) = self.find(crate::card::picture()).filter(|n| n.1.has(x, y))?;
+        let Kind::Picture(s, _) = &n.kind else { return None };
+        let i = s.tips.iter().position(|t| t.0.has(x - n.r.x, y - n.r.y)).filter(|_| !clip.empty())?;
+        Some((nth("card/tip", i), s.tips[i].1.clone()))
+    }
     /// The hint of what the mouse rests on, once it has rested there.
     fn find_hint(&mut self) {
         let under = self.mouse.filter(|_| self.down.is_none()).and_then(|(x, y)| self.at(x, y));
         let words = under.and_then(|id| self.find(id)).map(|n| n.0.hint.clone()).unwrap_or_default();
-        let id = under.filter(|_| !words.is_empty()).unwrap_or(0);
+        let (id, words) = if words.is_empty() { self.tip_under().unwrap_or_default() } else { (under.unwrap_or(0), words) };
         if id != self.rests.0 {
             (self.rests, self.tip) = ((id, self.now), None);
         }

@@ -234,6 +234,8 @@ pub struct Laid {
     /// first baseline, from the top
     pub base: f32,
     pub clipped: bool,
+    /// how far the letters reach above and below the line they stand on
+    pub tall: (f32, f32),
     source: Vec<u16>,
 }
 /// One line: what part of the text is on it (UTF-16), and where that starts in the layout.
@@ -296,6 +298,16 @@ pub struct Piece {
     pub ends: bool,
     pub space: bool,
     pub newline: bool,
+}
+/// Whether a line may end between two letters of plain English, as a browser has it. Windows would break an address or yes/no after each slash.
+fn ends_between(before: u16, a: u8, b: u8) -> bool {
+    match a {
+        b'-' if b.is_ascii_digit() => u8::try_from(before).is_ok_and(|c| c.is_ascii_alphanumeric()), // not after a minus
+        b'-' => !b"!$),./:;?]}".contains(&b),
+        b'?' => !b"!\"'),./:;?]}".contains(&b),
+        b'$' | b'\'' | b'(' | b'/' | b'<' | b'@' | b'[' | b'^' | b'_' | b'`' | b'{' => false,
+        a => !a.is_ascii_alphanumeric() && b"(<[{".contains(&b),
+    }
 }
 /// Where lines end, as ranges of pieces without the spaces at their ends. Words too long for a line are cut, as with overflow-wrap: anywhere.
 pub fn break_lines(all: &[Piece], room: f32, pretty: bool) -> Vec<(usize, usize)> {
@@ -455,6 +467,8 @@ impl Paint {
         let weight = if face == Face::Strong { DWRITE_FONT_WEIGHT_SEMI_BOLD } else { DWRITE_FONT_WEIGHT_MEDIUM };
         match (face, &self.fonts) {
             (Face::Mono, _) => (w!("Consolas"), None, DWRITE_FONT_WEIGHT_NORMAL),
+            // its 500 is the lightest there is. Asked for as normal, letters it does not have come from a normal font too, and not from a bold one
+            (Face::Text, Some(f)) => (w!("General Sans"), Some(f), DWRITE_FONT_WEIGHT_NORMAL),
             (_, Some(f)) => (w!("General Sans"), Some(f), weight),
             _ => (w!("Segoe UI Variable Text"), None, weight),
         }
@@ -522,13 +536,25 @@ impl Paint {
         all.insert(key, l.clone());
         l
     }
-    fn pieces(&self, text: &[u16], t: Type) -> Result<Vec<Piece>> {
+    /// Its letters, with their widths and where a line may end.
+    pub fn pieces(&self, text: &[u16], t: Type) -> Result<Vec<Piece>> {
         let (layout, mut count) = (self.layout(text, t)?, 0);
         unsafe {
             let _ = layout.GetClusterMetrics(None, &mut count);
             let mut all = vec![DWRITE_CLUSTER_METRICS::default(); count as usize];
             layout.GetClusterMetrics(Some(&mut all), &mut count)?;
-            Ok(all.iter().map(|c| Piece { w: c.width, len: c.length as usize, ends: c._bitfield & 1 != 0, space: c._bitfield & 2 != 0, newline: c._bitfield & 4 != 0 }).collect())
+            let mut out: Vec<Piece> = all.iter().map(|c| Piece { w: c.width, len: c.length as usize, ends: c._bitfield & 1 != 0, space: c._bitfield & 2 != 0, newline: c._bitfield & 4 != 0 }).collect();
+            let (mut at, mut before) = (0, 0);
+            for p in &mut out {
+                if let (Some(a), Some(b)) = (text.get(at), text.get(at + p.len)) {
+                    if p.len == 1 && [a, b].iter().all(|c| (33..127).contains(*c)) {
+                        p.ends = ends_between(before, *a as u8, *b as u8);
+                    }
+                    before = *a;
+                }
+                at += p.len;
+            }
+            Ok(out)
         }
     }
     fn lay(&self, text: &str, t: Type, room: f32, wrap: Wrap) -> Result<Laid> {
@@ -558,13 +584,13 @@ impl Paint {
         if dots {
             shown.push(0x2026);
         }
-        let (layout, (up, down), line) = (self.layout(&shown, t)?, self.reach(t.face, t.size), t.size * t.line);
+        let (layout, (up, down), line) = (self.layout(&shown, t)?, self.reach(t.face, t.size), (t.size * t.line * 64.0).floor() / 64.0); // a browser adds heights up in 64ths
         let base = ((line - up - down) / 2.0).floor() + up; // whole pixels, as a browser sets it
         unsafe {
             layout.cast::<IDWriteTextFormat>()?.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, line, base)?;
             let mut m = DWRITE_TEXT_METRICS::default();
             layout.GetMetrics(&mut m)?;
-            Ok(Laid { layout, w: m.width, h: line * out.len() as f32, lines: out, line, base, clipped: dots, source })
+            Ok(Laid { layout, w: m.width, h: line * out.len() as f32, lines: out, line, base, clipped: dots, tall: (up, down), source })
         }
     }
     pub fn path(&self, winding: bool, draw: impl FnOnce(&Path)) -> Result<ID2D1PathGeometry1> {
@@ -842,8 +868,12 @@ impl<'a> Canvas<'a> {
         }
     }
     pub fn clip(&self, r: Rect, draw: impl FnOnce(&Self)) {
+        self.cut(self.snap(r), draw);
+    }
+    /// The same, exactly there and not on whole pixels.
+    pub fn cut(&self, r: Rect, draw: impl FnOnce(&Self)) {
         unsafe {
-            self.dc.PushAxisAlignedClip(&self.snap(r).d2d(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            self.dc.PushAxisAlignedClip(&r.d2d(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             draw(self);
             self.dc.PopAxisAlignedClip();
         }

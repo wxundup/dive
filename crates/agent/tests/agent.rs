@@ -1,0 +1,157 @@
+//! tests/test_agent.py, and the agent's cases of tests/test_drawing.py.
+mod game;
+
+use dive_agent::patterns::*;
+use dive_agent::{fast_actions, lines_to_actions, only_message};
+use dive_desk::hands::parse_keys;
+use dive_types::{Element, Value, View, json};
+
+fn button(role: &str, name: &str, l: i32, t: i32, r: i32, b: i32) -> Element {
+    Element { role: role.into(), name: name.into(), l, t, r, b, state: String::new() }
+}
+fn fast(t: &str, view: Option<&View>) -> Value {
+    let hands = game::plain_hands(&["spotify", "notepad", "calculator"].map(Into::into), &["Inbox - Mozilla Firefox".into(), "Spotify Free".into()]);
+    json!(fast_actions(t, &*hands, view))
+}
+fn kinds(chunks: &[&str]) -> Vec<String> {
+    lines_to_actions(chunks.iter().map(|c| Ok(c.to_string())), "a").map(|a| a.unwrap()["a"].as_str().unwrap().to_string()).collect()
+}
+/// Plays one situation and returns what happened of this kind.
+fn played(world: Value, replies: Value, say: Value, what: &str) -> Vec<Value> {
+    static TURN: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+    let mut n = TURN.lock().unwrap(); // the name they call it by is shared by the whole program
+    *n += 1;
+    let folder = std::env::temp_dir().join(format!("dive_agent_test_{}_{n}", std::process::id()));
+    game::play(&json!({"world": world, "replies": {"haiku": replies}, "say": say}), &folder).into_iter().filter(|t| t[0] == what).collect()
+}
+
+#[test]
+fn fast_commands() {
+    assert_eq!(fast("Next tab.", None), json!([{"a": "key", "k": "ctrl+tab"}]));
+    assert_eq!(fast("Please open Spotify.", None), json!([{"a": "open", "app": "spotify"}]));
+    assert_eq!(fast("Go to example.com.", None), json!([{"a": "url", "u": "example.com"}]));
+    assert_eq!(fast("Press control shift T.", None), json!([{"a": "key", "k": "ctrl+shift+t"}]));
+    assert_eq!(fast("Scroll down a lot", None), json!([{"a": "scroll", "dy": -20}]));
+}
+#[test]
+fn anything_longer_goes_to_haiku() {
+    for t in ["Open Spotify and play some jazz", "Close all the tabs about cats", "Undo the last change in Blender", "Open the settings page", "Go back to the first email", "Press the blue button"] {
+        assert_eq!(fast(t, None), Value::Null, "{t}");
+    }
+}
+#[test]
+fn a_bare_word_counts_as_the_action() {
+    assert_eq!(kinds(&["{\"a\":\"key\",\"k\":\"tab\"}\ndone"]), ["key", "done"]);
+    assert_eq!(kinds(&["Done."]), ["done"]);
+    assert_eq!(kinds(&["I will open it now\n", "{\"a\":\"done\"}"]), ["prose", "done"]);
+}
+#[test]
+fn telling_what_it_will_do_is_no_answer() {
+    for t in ["Starting a new 2048 game to reach 256.", "Attempting to eat ten apples in the snake game.", "I'll open it now", "Opening Wikipedia", "Okay, let me check"] { assert!(ANNOUNCES.is_match(t), "{t}") }
+    for t in ["Score is 420, past 256.", "Opening it needs a password", "Loading takes about a minute", "Today is Wednesday"] { assert!(!ANNOUNCES.is_match(t), "{t}") }
+    for t in ["Done.", "Opened Mira's chat.", "All done", "Typed it."] { assert!(CLAIMS.is_match(t), "{t}") }
+    for t in ["Opened it, but the second page is missing", "Two reports are in this folder", "Set theory is a branch of mathematics that studies collections of objects and their relations"] { assert!(!CLAIMS.is_match(t), "{t}") }
+    for t in ["play 2048 and try to get 256", "get my score over a thousand", "try to get ten apples eaten", "keep going until you win"] { assert!(GOAL.is_match(t), "{t}") }
+    for t in ["play some jazz", "get to the settings page", "open the game folder", "show me the score"] { assert!(!GOAL.is_match(t), "{t}") }
+}
+#[test]
+fn a_quick_fact_is_no_report() {
+    let report = |t: &str| IN_DEPTH.is_match(t) || !(VISUAL.is_match(t) || ONE_FACT.is_match(t));
+    for t in ["look up how many cups that is", "what's the capital of Peru", "can you visualize how a voice assistant uses tokens", "check when the shop opens"] { assert!(!report(t), "{t}") }
+    for t in ["research why cats purr and draw a diagram", "I want to know if creatine is safe for teenagers, look into it properly", "find studies about screen time and sleep", "what are the best electric cars", "what does the evidence say about fasting"] { assert!(report(t), "{t}") }
+}
+#[test]
+fn actions_come_out_before_the_reply_ends() {
+    let mut left = vec!["{\"a\":\"key\",\"k\":\"ctr", "l+l\"}\n{\"a\":\"ty"].into_iter();
+    let chunks = std::iter::from_fn(move || Some(Ok(left.next().expect("read too far").to_string())));
+    assert_eq!(lines_to_actions(chunks, "a").next().unwrap().unwrap(), json!({"a": "key", "k": "ctrl+l"}));
+}
+#[test]
+fn messy_output() {
+    assert_eq!(kinds(&["```json\n{\"a\":\"wait\"} {\"a\":\"done\"}\n```\nSure!\n{\"a\":\"cli"]), ["wait", "done", "bad"]);
+}
+#[test]
+fn keys() {
+    assert_eq!(parse_keys("ctrl+shift+t").unwrap(), [0x11, 0x10, 0x54]);
+    assert_eq!(parse_keys("ctrl++").unwrap()[0], 0x11);
+    assert!(parse_keys("banana").is_err());
+}
+
+/// One click on a window with these controls. The questions it led to. `live`: what is there by the time it clicks.
+fn asked(elements: Value, live: Option<Value>, click: Value) -> Vec<Value> {
+    let world = json!({"front": 1, "windows": [{"h": 1, "title": "", "elements": elements}], "unreadable": if live.is_none() { json!(["Delete forever", "Sort"]) } else { json!([]) }});
+    let change = live.map_or(json!({"nap": 0}), |l| json!({"elements": l}));
+    played(world, json!([[change, format!("{click}\n{{\"a\":\"done\"}}")]]), json!(["press that one"]), "confirm")
+}
+#[test]
+fn risky_clicks_need_a_yes_even_if_the_model_does_not_say_so() {
+    let two = json!([["button", "Delete forever", 0, 0, 100, 40, ""], ["button", "Sort", 200, 0, 300, 40, ""]]);
+    assert_eq!(asked(two.clone(), None, json!({"a": "click", "id": 0})), [json!(["confirm", "Click “Delete forever”", ""])]);
+    assert_eq!(asked(two.clone(), None, json!({"a": "click", "x": 50, "y": 20})).len(), 1);
+    assert!(asked(two, None, json!({"a": "click", "id": 1})).is_empty());
+}
+#[test]
+fn the_live_name_wins_over_the_last_look() {
+    let (delete, sort) = (json!([["button", "Delete forever", 0, 0, 100, 40, ""]]), json!([["button", "Sort", 0, 0, 100, 40, ""]]));
+    assert!(asked(delete, Some(json!([["button", "Large", 0, 0, 100, 40, ""]])), json!({"a": "click", "id": 0})).is_empty()); // a menu covers the button
+    assert_eq!(asked(sort, Some(json!([["button", "Send now", 0, 0, 100, 40, ""]])), json!({"a": "click", "id": 0})).len(), 1); // the screen changed since the last look
+}
+#[test]
+fn a_control_is_clicked_by_name_only_when_there_is_exactly_one() {
+    let v = View { elements: vec![button("button", "Save draft", 0, 0, 9, 9), button("button", "Edit", 0, 0, 9, 9), button("button", "Edit", 0, 0, 9, 9), button("text", "Total", 0, 0, 9, 9)], ..View::default() };
+    assert_eq!(fast("Click on the Save draft button.", Some(&v)), json!([{"a": "click", "id": 0}]));
+    for t in ["Click edit", "Click total", "Click save", "Press the blue button"] { assert_eq!(fast(t, Some(&v)), Value::Null, "{t}") }
+}
+#[test]
+fn a_head_start_is_used_only_for_the_same_words_and_window() {
+    let world = json!({"front": 7, "windows": [{"h": 7, "title": "One"}, {"h": 8, "title": "Two"}]});
+    for (said, moves, asks) in [("open the file.", false, 1), ("Open the file and print it", false, 2), ("Open the file", true, 2)] {
+        let after = if moves { json!([{"front": 8}]) } else { json!([]) };
+        let got = played(world.clone(), json!(["{\"a\":\"say\",\"text\":\"Here it is.\"}", "{\"a\":\"say\",\"text\":\"Here it is.\"}"]), json!([{"guess": "Open the file", "after": after, "run": said}]), "ask");
+        assert_eq!(got.len(), asks, "{said}");
+    }
+    // another window came to the front while the model answered: nothing is typed into it, but the volume may change
+    for (step, runs) in [(json!({"a": "type", "text": "x"}), false), (json!({"a": "key", "k": "volumeup"}), true)] {
+        let reply = json!([[{"front": 8}, format!("{step}\n{{\"a\":\"done\"}}")], "{\"a\":\"say\",\"text\":\"Not here.\"}"]);
+        let did = |what: &str| !played(world.clone(), reply.clone(), json!(["do it for me"]), what).is_empty();
+        assert_eq!(did("type") || did("keys"), runs, "{step}");
+    }
+}
+#[test]
+fn coordinates_map_to_a_second_monitor() {
+    let v = View { size: (1568, 882), origin: (-1920, 91), scale: 1568.0 / 1920.0, ..View::default() };
+    let (x, y) = v.to_screen(784.0, 441.0);
+    assert_eq!((x.round(), y.round()), (-960.0, 631.0));
+}
+#[test]
+fn what_is_said_to_dive_stays_out() {
+    for (text, want) in [("I'm running late to Mira, but don't send it yet", "I'm running late"), ("See you. Don't post it", "See you"), (" but don't send it yet", ""), ("call me and hold off sending it", "call me"),
+        ("I gave the keys to Sam", "I gave the keys to Sam"), ("the file is wrong so don't send it yet", "the file is wrong so don't send it yet"), ("Don't send it yet", "Don't send it yet"), ("I'm on my way to you", "I'm on my way to you")]
+    {
+        assert_eq!(only_message(text, &["Message Mira".into()]), want);
+    }
+}
+#[test]
+fn clear() {
+    for t in ["clear the drawings", "remove those circles", "get rid of all the arrows", "clear my screen", "erase everything you drew"] { assert!(CLEAR.is_match(t), "{t}") }
+    for t in ["clear the search field", "delete the email", "clear", "remove the circle from my drawing in paint"] { assert!(!CLEAR.is_match(t), "{t}") }
+}
+#[test]
+fn a_correction_replaces_what_dive_wrote() {
+    // it writes the first text, the field then holds `there`, and it writes the second one: in the next command, or in the same
+    let replaced = |there: &str, new: &str, same: bool| {
+        let field = |v: &str| json!([["edit", "Text", 0, 0, 100, 100, format!("value='{v}' focused")]]);
+        let world = json!({"front": 1, "windows": [{"h": 1, "title": "Notes", "elements": field("")}], "on": {"type": {"elements": field(there)}}});
+        let typed = |t: &str| json!({"a": "type", "text": t}).to_string();
+        let (old, done) = (typed("The meeting is on Monday"), "{\"a\":\"done\"}");
+        let replies = if same { json!([format!("{old}\n{{\"a\":\"look\"}}"), format!("{}\n{done}", typed(new))]) } else { json!([format!("{old}\n{done}"), format!("{}\n{done}", typed(new))]) };
+        let say = if same { json!(["write that down"]) } else { json!(["write that down", "no I meant the other"]) };
+        !played(world, replies, say, "keys").is_empty()
+    };
+    let old = "The meeting is on Monday";
+    assert!(replaced(old, "The meeting is on Tuesday", false));
+    assert!(!replaced(old, "Bring the slides", false));
+    assert!(!replaced(old, old, false));
+    assert!(!replaced("My own notes. The meeting is on Monday", "The meeting is on Tuesday", false)); // their text is there too
+    assert!(!replaced(old, "The meeting is on Tuesday", true)); // two lines of one command
+}

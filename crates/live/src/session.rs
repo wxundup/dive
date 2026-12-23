@@ -1,0 +1,276 @@
+//! A real Core over a pretend desktop, with a real model: what every suite of conversations starts from.
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock, Weak};
+
+use dive_agent::Agent;
+use dive_core::{Core, Hearing, Options};
+use dive_core::mind::Works;
+use dive_models::claude::Claude;
+use dive_types::{Brain, Check, Result, Value, failed, now, py};
+use parking_lot::Mutex;
+
+use crate::pretend::{FakeEyes, FakeHands, Pretend, nap};
+use crate::util::temp;
+
+pub type Events = Arc<Mutex<Vec<(f64, Value)>>>;
+/// (when, what) of the questions to the main conversation and its replies, and how many questions there were
+#[derive(Default)]
+pub struct Trace {
+    pub lines: Vec<(f64, String)>,
+    pub turns: usize,
+}
+
+/// What the ears would hand to the core, without any sound.
+#[derive(Default)]
+pub struct FakeEars {
+    pub other: Mutex<String>,
+}
+impl Hearing for FakeEars {
+    fn listen(&self, _: bool) {}
+    fn hold(&self, _: bool) {}
+    fn set_mic(&self, _: Option<String>) {}
+    fn set_expecting(&self, _: bool) {}
+    fn other(&self) -> String { self.other.lock().clone() }
+    fn done(&self) -> f64 { 1.0 }
+    fn knows(&self, _: &str) -> bool { false }
+}
+
+/// Only Haiku is used here, whatever size is asked for. It also notes when the main conversation was asked and answered.
+struct Haiku {
+    inner: Claude,
+    kind: String,
+    agent: Arc<OnceLock<Weak<Agent>>>,
+    trace: Arc<Mutex<Trace>>,
+    reply: Mutex<(bool, bool, String)>,
+}
+impl Haiku {
+    fn main(&self) -> bool {
+        let brain = self.agent.get().and_then(Weak::upgrade).and_then(|a| a.brain());
+        brain.is_some_and(|b| std::ptr::eq(Arc::as_ptr(&b).cast::<u8>(), (self as *const Haiku).cast::<u8>()))
+    }
+}
+impl Brain for Haiku {
+    fn kind(&self) -> &str { &self.kind }
+    fn label(&self) -> String { self.inner.label() }
+    fn model(&self) -> String { self.inner.model() }
+    fn needs_end(&self) -> bool { self.inner.needs_end() }
+    fn alive(&self) -> bool { self.inner.alive() }
+    fn turns(&self) -> usize { self.inner.turns() }
+    fn used(&self) -> f64 { self.inner.used() }
+    fn warm(&self, seconds: f64) -> bool { self.inner.warm(seconds) }
+    fn ask(&self, text: &str, pictures: &[String], think: bool, check: Check) -> Result {
+        let main = self.main();
+        let asked = now();
+        let got = self.inner.ask(text, pictures, think, check);
+        got?;
+        if main {
+            let mut t = self.trace.lock();
+            t.turns += 1;
+            let said = text.split("\nActive window").next().unwrap_or("").replace('\n', " / ");
+            t.lines.push((asked, format!("ASK{} {} chars: {}", if pictures.is_empty() { "" } else { "+picture" }, text.chars().count(), py::tail(&said, 150))));
+        }
+        *self.reply.lock() = (main, false, String::new());
+        Ok(())
+    }
+    fn next(&self, check: Check) -> Result<Option<String>> {
+        let got = self.inner.next(check);
+        let mut r = self.reply.lock();
+        if !r.0 {
+            return got;
+        }
+        match &got {
+            Ok(Some(piece)) => {
+                if !r.1 {
+                    let asked = self.trace.lock().lines.iter().rev().find(|l| l.1.starts_with("ASK")).map_or(0.0, |l| l.0);
+                    self.trace.lock().lines.push((now(), format!("  first words after {:.2}", now() - asked)));
+                    r.1 = true;
+                }
+                r.2.push_str(piece);
+            }
+            Ok(None) => {
+                let whole = r.2.split_whitespace().collect::<Vec<_>>().join(" ");
+                self.trace.lock().lines.push((now(), format!("  whole reply: {}", py::head(&whole, 260))));
+                r.0 = false;
+            }
+            Err(_) => {}
+        }
+        got
+    }
+    fn cancel(&self) -> Result { self.inner.cancel() }
+    fn close(&self) { self.inner.close() }
+}
+
+/// What a scene may change about its Core.
+pub struct Setting {
+    /// What config.json holds before the core reads it
+    pub config: Value,
+    pub ears: Option<Arc<dyn Hearing>>,
+    pub work: Option<Works>,
+    pub browser: Arc<dyn Fn() -> Option<String> + Send + Sync>,
+    pub pc: dive_core::Pc,
+    /// None: Claude Haiku
+    pub brains: Option<dive_agent::Brains>,
+}
+impl Setting {
+    pub fn new(model: &str) -> Self {
+        Self {
+            config: dive_types::json!({"model": model}),
+            ears: None,
+            work: None,
+            browser: Arc::new(dive_desk::hands::browser),
+            pc: dive_core::Pc { has_claude: Arc::new(|| true), ..dive_core::Pc::default() },
+            brains: None,
+        }
+    }
+}
+
+pub struct Scene {
+    pub core: Arc<Core>,
+    pub agent: Arc<Agent>,
+    pub events: Events,
+    pub trace: Arc<Mutex<Trace>>,
+    folder: PathBuf,
+    jobs: PathBuf,
+}
+
+impl Scene {
+    pub fn new(world: Arc<dyn Pretend>, prefix: &str, set: Setting) -> Scene {
+        let folder = temp(prefix);
+        let _ = std::fs::write(folder.join("config.json"), set.config.to_string());
+        let jobs = temp("dive_jobs_");
+        let events: Events = Arc::default();
+        let trace: Arc<Mutex<Trace>> = Arc::default();
+        let agent_slot: Arc<OnceLock<Weak<Agent>>> = Arc::default();
+        let (into, slot, traced) = (events.clone(), agent_slot.clone(), trace.clone());
+        let core = Core::new(Options {
+            send: Arc::new(move |m| into.lock().push((now(), m))),
+            folder: folder.clone(),
+            hands: Some(Arc::new(FakeHands::new(world.clone()))),
+            eyes: Some(Arc::new(FakeEyes(world))),
+            brains: set.brains.or_else(|| Some(Arc::new(move |kind: &str, system: &str, _| {
+                if !["haiku", "sonnet", "opus"].contains(&kind) {
+                    return failed("only Haiku here");
+                }
+                let inner = Claude::new("haiku", |_| {}, system, false)?;
+                Ok(Arc::new(Haiku { inner, kind: kind.into(), agent: slot.clone(), trace: traced.clone(), reply: Mutex::default() }) as Arc<dyn Brain>)
+            }))),
+            pc: Some(set.pc),
+            agent_pc: Some(dive_agent::Pc { browser: set.browser, ..dive_agent::Pc::default() }),
+            ears: set.ears,
+            work: set.work.or_else(|| Some(haiku_jobs(jobs.clone()))),
+            // the decision model never answers, as in the Python suites without a key: it would use their OpenRouter key many times over
+            decide: Some(Arc::new(|_, _, _| None)),
+            ..Options::default()
+        });
+        let agent = core.dive.clone().expect("the core has an agent");
+        let _ = agent_slot.set(Arc::downgrade(&agent));
+        Scene { core, agent, events, trace, folder, jobs }
+    }
+
+    /// Until the conversation that was started ahead has answered its connection check.
+    pub fn warm(&self, seconds: f64) {
+        let end = now() + seconds;
+        loop {
+            if let Some(spare) = self.agent.spare() {
+                spare.warm((end - now()).max(0.0));
+                return;
+            }
+            if now() >= end {
+                return;
+            }
+            nap(0.05);
+        }
+    }
+    /// For scenes in which things are said. The Python suites keep one core for every scene, so the small conversation that judges who words
+    /// were for is warm after the first. Here every scene has its own core, so it is started with a question nobody waits for.
+    pub fn warm_to_listen(&self, seconds: f64) {
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let _ = self.agent.who_for("hello there", dive_words::judge::PROMPT);
+            });
+            self.warm(seconds);
+        });
+    }
+    /// When each step was shown, of those after a moment.
+    pub fn steps_after(&self, at: f64) -> Vec<f64> {
+        self.events.lock().iter().filter(|(t, m)| *t > at && m["type"] == "step").map(|(t, _)| *t).collect()
+    }
+    pub fn history_len(&self) -> usize {
+        self.core.get(|s| s.history.len())
+    }
+    pub fn newest(&self) -> Option<Value> {
+        self.core.get(|s| s.history.first().cloned())
+    }
+    /// Running, being decided, or still waiting for the rest of a sentence.
+    pub fn busy(&self) -> bool {
+        let at = now();
+        self.core.get(|s| s.running || s.deciding > 0 || s.carry.is_some() && at < s.carry_until + 0.1)
+    }
+    /// Until it rests. A question about a risky step is answered no, as the pretend confirm of the Python suites did; the reasons are returned.
+    pub fn rest(&self, limit: f64) -> Vec<String> {
+        let end = now() + limit;
+        let mut asked = vec![];
+        nap(0.02);
+        while self.busy() && now() < end {
+            if let Some(reason) = self.core.get(|s| (s.asking && s.answered.is_none()).then(|| s.about.0.clone())) {
+                asked.push(reason);
+                self.core.answer(false);
+            }
+            nap(0.01);
+        }
+        nap(0.03); // the core says it rests just before it writes the history down
+        asked
+    }
+    /// The words as coherence.py and talking.py give them: streamed all at once, a pause, then the sentence. Returns when the pause was.
+    pub fn say(&self, ears: &FakeEars, text: &str, second: &str) -> f64 {
+        let text = upper_first(text);
+        *ears.other.lock() = if second.is_empty() { text.clone() } else { second.into() };
+        self.look();
+        let words: Vec<&str> = text.split_whitespace().collect();
+        for i in (1..=words.len()).step_by(3) {
+            self.core.on_partial(&words[..i].join(" "), false);
+        }
+        self.core.on_partial(&text, false);
+        self.core.on_pause(&text, false);
+        let at = now();
+        nap(0.35);
+        self.core.on_heard(&text, false);
+        at
+    }
+    /// What the scout would have seen while they talked.
+    pub fn look(&self) {
+        self.core.set(|s| s.scout_on = true);
+        let view = Arc::new(self.agent.eyes.look(0.0, None, &[]));
+        let at = now();
+        self.core.set(|s| (s.view, s.view_at) = (Some(view), at));
+    }
+    pub fn close(self) {
+        self.core.close();
+        let _ = std::fs::remove_dir_all(&self.folder);
+        let _ = std::fs::remove_dir_all(&self.jobs);
+    }
+}
+
+pub fn upper_first(text: &str) -> String {
+    let mut c = text.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
+/// Background jobs stay in the scene's folder, never in their documents, and run on Haiku whatever size is asked for.
+pub fn haiku_jobs(folder: PathBuf) -> Works {
+    Box::new(move |mut set| {
+        set.folder = Some(folder.to_string_lossy().into_owned());
+        Arc::new(Haikus(dive_background::Jobs::new(set)))
+    })
+}
+struct Haikus(dive_background::Jobs);
+impl dive_core::Work for Haikus {
+    fn all(&self) -> Vec<dive_background::Job> { self.0.all() }
+    fn live(&self) -> Vec<dive_background::Job> { self.0.live() }
+    fn start(&self, task: &str, _: &str, context: &str) -> Result<dive_background::Job> { self.0.start(task, "haiku", context, "") }
+    fn add(&self, id: &str, text: &str, theirs: Option<&str>) -> bool { self.0.add(id, text, theirs) }
+    fn stop(&self, id: &str) -> bool { self.0.stop(id) }
+    fn set_fast(&self, on: bool) { self.0.set_fast(on) }
+    fn closed(&self) -> bool { self.0.closed() }
+    fn close(&self) { self.0.close() }
+}

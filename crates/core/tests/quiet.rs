@@ -1,0 +1,497 @@
+//! tests/test_quiet.py and the core case of tests/test_takeover.py: work in the background, conditions, memory, the size of the model, settings and the talk key.
+//! On the made-up clock, so nothing here waits for real. No model, no network, nothing on the screen.
+mod common;
+use std::sync::Arc;
+
+use common::{Stage, stage};
+use dive_core::{Clock, hear, quiet};
+use dive_types::{Value, json};
+use parking_lot::Mutex;
+
+/// The names Dive listens to are shared by the whole program, so one core at a time.
+static ONE: Mutex<()> = Mutex::new(());
+fn with(talk: Value, f: impl FnOnce(&Stage)) {
+    let _one = ONE.lock();
+    let mut all = json!({"plan": [["end", "Done"]]});
+    for (k, v) in talk.as_object().unwrap() {
+        all[k] = v.clone();
+    }
+    let s = stage(&common::DEFAULTS, &all, Arc::new(Value::Null));
+    s.w.clock.sleep(0.5);
+    f(&s);
+    s.close();
+}
+fn free() -> Value {
+    json!({})
+}
+trait Look {
+    fn all(&self, who: &str, what: &str) -> Vec<Value>;
+    fn ran(&self) -> Vec<String>;
+    fn told(&self) -> Vec<String>;
+    fn says(&self) -> Vec<String>;
+    fn submit(&self, text: &str);
+    fn live(&self) -> usize;
+    fn wait(&self, secs: f64);
+}
+impl Look for Stage {
+    fn all(&self, who: &str, what: &str) -> Vec<Value> { self.w.log.lock().iter().filter(|e| e[1] == who && e[2] == what).cloned().collect() }
+    fn ran(&self) -> Vec<String> { self.all("agent", "run").iter().map(|e| e[3].as_str().unwrap().into()).collect() }
+    fn told(&self) -> Vec<String> { self.all("work", "add").iter().map(|e| e[4].as_str().unwrap().into()).collect() }
+    fn says(&self) -> Vec<String> { self.w.log.lock().iter().filter(|e| e[1] == "send" && e[2]["phase"] == "say").map(|e| e[2]["text"].as_str().unwrap().into()).collect() }
+    fn submit(&self, text: &str) {
+        self.core.submit(text);
+        self.wait(0.5);
+    }
+    fn live(&self) -> usize { dive_core::Work::live(&*self.jobs).len() }
+    fn wait(&self, secs: f64) { self.w.clock.sleep(secs) }
+}
+const NOTES: &str = "sort my notes by topic in the background";
+
+// --- Background
+#[test]
+fn goes_there_when_they_say_so() {
+    with(free(), |s| {
+        for text in ["in the background, sort my notes by topic", NOTES, "and in the background find three cheap printers", "use background mode to sort my notes by topic"] {
+            s.submit(text);
+        }
+        assert_eq!((s.live(), s.ran().len()), (4, 0));
+        assert!(s.all("work", "start").iter().all(|e| e[4] == "opus"));
+    });
+}
+#[test]
+fn other_backgrounds_stay_with_dive() {
+    with(free(), |s| {
+        for text in ["play some jazz in the background", "make the background blue", "remove the background of this picture", "close the apps in the background"] {
+            s.submit(text);
+            assert!(!s.core.get(|s| s.running));
+        }
+        assert_eq!((s.live(), s.ran().len()), (0, 4));
+    });
+}
+#[test]
+fn mode() {
+    with(free(), |s| {
+        s.submit("switch to background mode");
+        assert_eq!(s.core.settings_event()["settings"]["behind"], true);
+        s.submit("sort my notes by topic");
+        assert_eq!(s.live(), 1);
+        s.submit("louder"); // done at once, also now
+        assert_eq!(s.ran(), ["louder"]);
+        s.submit("no only the ones from this year");
+        assert_eq!(s.told(), ["no only the ones from this year"]);
+        s.submit("back to normal mode");
+        assert!(!s.core.quiet.on());
+        s.submit("sort my notes by topic");
+        assert_eq!(s.ran().len(), 2);
+    });
+}
+#[test]
+fn about_a_job() {
+    with(free(), |s| {
+        s.submit(NOTES);
+        s.submit("how is the background job going");
+        assert!(s.says().last().unwrap().contains("Sort my notes by topic"));
+        s.submit("tell the background task to skip the old ones");
+        assert_eq!(s.told(), ["skip the old ones"]);
+        s.submit("stop the background job");
+        assert_eq!((s.live(), s.ran().len()), (0, 0));
+    });
+}
+#[test]
+fn a_sentence_in_parts_is_one_job() {
+    with(free(), |s| {
+        s.core.submit_as("in the background find three printers", true, false, true);
+        s.core.submit_as("and compare what they cost", true, true, true);
+        assert_eq!((s.live(), s.told()), (1, vec!["and compare what they cost".to_string()]));
+    });
+}
+/// A job that asks. What it was told is in the log as "answer".
+fn asks(more: Value, f: impl FnOnce(&Stage)) {
+    let mut talk = json!({"jobs": [[["ask", 0.1, "Delete two files", ""]]]});
+    for (k, v) in more.as_object().unwrap() {
+        talk[k] = v.clone();
+    }
+    with(talk, |s| {
+        s.submit(NOTES);
+        assert!(s.core.get(|s| s.asking));
+        f(s);
+    });
+}
+fn answers(s: &Stage) -> Vec<Value> {
+    s.all("work", "answer").iter().map(|e| e[3].clone()).collect()
+}
+#[test]
+fn question_yes_and_no() {
+    for yes in [true, false] {
+        asks(free(), |s| {
+            s.core.answer(yes);
+            s.wait(0.1);
+            assert_eq!(answers(s), [yes]);
+        });
+    }
+}
+#[test]
+fn question_steps_aside_and_waits() {
+    // something else they want done comes first. No answer never becomes a no
+    asks(json!({"plan": [["do", 1.0, "Open it", "open"], ["end", "Done"]]}), |s| {
+        s.core.instead("open the calculator");
+        s.wait(0.2);
+        assert!(!s.core.get(|s| s.asking) && answers(s).is_empty());
+        s.wait(1.5);
+        assert!(s.core.get(|s| s.asking), "it comes back by itself, once");
+        s.wait(31.0);
+        assert!(!s.core.get(|s| s.asking) && answers(s).is_empty());
+        s.wait(60.0);
+        assert!(!s.core.get(|s| s.asking), "after that it waits in the panel");
+        s.core.open_job("job1");
+        s.wait(0.1);
+        assert!(s.core.get(|s| s.asking));
+        s.core.answer(true);
+        s.wait(0.1);
+        assert_eq!(answers(s), [true]);
+    });
+}
+#[test]
+fn question_with_a_change() {
+    asks(free(), |s| {
+        s.core.instead("put them in the archive instead");
+        s.wait(0.1);
+        assert_eq!(answers(s), [false]);
+        assert!(s.told().last().unwrap().contains("put them in the archive instead"));
+    });
+}
+#[test]
+fn question_goes_when_the_job_is_stopped() {
+    asks(free(), |s| {
+        s.core.call("stop_job", json!("job1"));
+        s.wait(0.1);
+        assert!(!s.core.get(|s| s.asking));
+        assert_eq!(answers(s), [false]);
+    });
+}
+#[test]
+fn result() {
+    with(free(), |s| {
+        s.submit(NOTES);
+        s.jobs.end("job1", "done", "Sorted into four topics.", vec!["C:/x/notes.md".into()]);
+        assert_eq!(s.core.get(|s| (s.state["card"]["job"].clone(), s.history[0]["result"].clone())), (json!("job1"), json!("Sorted into four topics.")));
+        assert!(s.all("agent", "learn_about")[0][4].as_str().unwrap().contains("Sorted into four topics"));
+    });
+}
+#[test]
+fn stopped_job_is_no_news() {
+    with(free(), |s| {
+        s.submit(NOTES);
+        s.core.quiet.stop("job1");
+        assert!(s.core.get(|s| s.kept.is_none()));
+        assert_eq!(s.core.get(|s| s.history[0]["status"].clone()), "stopped");
+    });
+}
+#[test]
+fn silent_while_they_work() {
+    with(free(), |s| {
+        s.submit(NOTES);
+        s.core.set(|s| s.running = true);
+        let states = || s.w.log.lock().iter().filter(|e| e[1] == "send" && e[2]["type"] == "state").count();
+        let before = states();
+        s.jobs.end("job1", "done", "Ready.", vec![]);
+        assert_eq!(states(), before);
+        s.core.set(|s| s.running = false);
+    });
+}
+
+// --- Conditions
+const EXPORT: &str = "the export is finished";
+#[test]
+fn waits_then_does_it() {
+    with(json!({"screen": "Exporting 40%", "true": "finished"}), |s| {
+        let asked = || s.all("agent", "who_for").len();
+        s.core.quiet.when(EXPORT, "close the window", 1, "Editor").unwrap();
+        s.wait(14.0);
+        assert_eq!((s.ran().len(), asked()), (0, 1));
+        s.wait(7.0); // nothing changed, but a wrong no must not stay for good
+        assert_eq!((s.ran().len(), asked()), (0, 2));
+        s.wait(41.0);
+        assert_eq!(asked(), 2, "ever less often");
+        s.w.now.lock()["screen"] = json!("Export finished");
+        s.wait(21.0);
+        assert_eq!(s.ran(), ["close the window"]);
+        assert!(s.core.quiet.watches().is_empty());
+    });
+}
+#[test]
+fn only_tells() {
+    with(json!({"screen": "Export finished", "true": "finished"}), |s| {
+        s.core.quiet.when(EXPORT, "tell me", 1, "Editor").unwrap();
+        s.wait(2.0);
+        assert!(s.says().iter().any(|t| t == "It’s time: the export is finished"));
+        assert!(s.ran().is_empty());
+    });
+}
+#[test]
+fn can_be_stopped() {
+    with(json!({"screen": "Export finished", "true": "finished"}), |s| {
+        s.core.quiet.when(EXPORT, "close the window", 1, "Editor").unwrap();
+        s.core.call("stop_job", json!(s.core.quiet.watches()[0].id));
+        s.wait(30.0);
+        assert!(s.ran().is_empty());
+    });
+}
+#[test]
+fn no_answer_is_no_yes() {
+    with(json!({"screen": "Export finished"}), |s| {
+        s.core.quiet.when(EXPORT, "close the window", 1, "Editor").unwrap();
+        s.wait(100.0);
+        assert_eq!((s.ran().len(), s.core.quiet.watches().len()), (0, 1));
+    });
+}
+
+// --- Sizes
+const OFFERS: &str = "compare these two offers and tell me which one is better";
+#[test]
+fn level() {
+    with(free(), |s| {
+        assert_eq!(s.core.level("open the calculator"), "quick");
+        assert_eq!(s.core.level(OFFERS), "careful"); // without the decision model
+        s.core.set(|s| s.cfg["model"] = json!("haiku"));
+        assert_eq!(s.core.level(OFFERS), "quick");
+    });
+    with(json!({"reads": [["compare", {"dive": 1, "level": ["deep", 1]}]]}), |s| assert_eq!(s.core.level(OFFERS), "deep"));
+}
+#[test]
+fn decision_model_alone_never_makes_a_yes_while_the_judge_says_no() {
+    let words = "turn your music down";
+    let reads = json!([["music", {"dive": 0.97, "level": ["quick", 1]}]]);
+    for (judge, yes) in [(json!([["music", "other"]]), Some(false)), (json!([]), Some(true))] {
+        with(json!({"reads": reads, "judge": judge}), |s| {
+            let now = s.core.now();
+            s.core.set(|s| s.window_until = now + 60.0); // a sentence right after an answer: it is asked who it was for
+            s.core.on_partial(words, false);
+            s.core.on_early(words, false);
+            assert_eq!(s.core.meant(words), yes);
+        });
+    }
+}
+
+// --- Remembering and Forgetting
+#[test]
+fn by_voice() {
+    with(free(), |s| {
+        s.submit("remember that I like short emails");
+        assert!(s.core.memory.brief().contains("short emails"));
+        s.submit("what do you know about me");
+        assert!(s.says().last().unwrap().contains("short emails"));
+        s.submit("forget everything you know about me");
+        assert_eq!((s.core.memory.brief(), s.ran().len()), (String::new(), 0));
+    });
+}
+#[test]
+fn a_reminder_and_calling_off_are_not_memory() {
+    with(free(), |s| {
+        for text in ["remember when we did the budget", "forget it", "forget the last one"] {
+            s.submit(text);
+        }
+        let shown = s.core.memory.shown();
+        assert_eq!((&shown["about"], &shown["habits"], s.ran().len()), (&json!([]), &json!([]), 3));
+    });
+}
+#[test]
+fn off() {
+    with(free(), |s| {
+        s.core.call("set", json!({"memory": false}));
+        s.submit("remember that I like short emails");
+        assert_eq!(s.core.memory.shown()["habits"], json!([]));
+    });
+}
+#[test]
+fn brings_up_what_is_open_once() {
+    let open = json!({"about": [], "habits": [], "maybe": [], "recent": [{"text": "Editing the spring newsletter", "at": common::START - 90000.0, "open": true}], "forgotten": [], "pending": [], "until": common::START - 80000.0, "seeded": true});
+    with(json!({"memory": open}), |s| {
+        s.core.heard("wake", "", false, false);
+        assert!(s.says().last().unwrap().contains("spring newsletter"));
+        assert!(s.core.get(|s| s.question));
+        s.core.set(|s| s.ended_at = 0.0);
+        s.core.heard("wake", "", false, false);
+        assert_eq!(s.core.get(|s| s.state["phase"].clone()), "listening");
+    });
+}
+#[test]
+fn forgetting_by_voice() {
+    with(free(), |s| {
+        let m = &s.core.memory;
+        assert!(!m.remember("Ysolde is my editor").is_empty() && !m.remember("I write in Scrivener").is_empty());
+        s.submit("forget about Ysolde");
+        assert!(!m.shown().to_string().contains("Ysolde"));
+        s.submit("forget about Marten");
+        assert!(s.says().iter().any(|t| t == "I had nothing about that"));
+        m.note("write a page about whales", "Done", "done", &[]);
+        s.submit("don't remember that");
+        let kept: Value = serde_json::from_slice(&std::fs::read(s.folder.join("data/memory.json")).unwrap()).unwrap();
+        assert!(!kept.to_string().contains("whales"));
+        s.submit("forget everything you know about me");
+        assert_eq!((&m.shown()["about"], &m.shown()["habits"], s.ran().len()), (&json!([]), &json!([]), 0));
+    });
+}
+#[test]
+fn private_things_are_not_kept() {
+    with(free(), |s| {
+        for fact in ["my locker combination is 12 30 8", "the code for the shed is 4411", "my salary is 3000 a month", "I take antibiotics until Friday", "the wifi key is heron", "my pass is heron99"] {
+            assert_eq!(s.core.memory.remember(fact), "", "{fact}");
+        }
+        assert!(!s.core.memory.remember("my favourite color combination is teal and grey").is_empty());
+    });
+}
+
+// --- Settings
+#[test]
+fn only_what_exists() {
+    with(free(), |s| {
+        s.core.call("set", json!({"model": "opus", "fast": true, "background_model": "sonnet", "decider": "jev", "memory": false}));
+        let cfg = || s.core.get(|s| Value::Object(s.cfg.clone()));
+        assert_eq!(["model", "fast", "background_model", "decider", "memory"].map(|k| cfg()[k].clone()), [json!("opus"), json!(true), json!("sonnet"), json!("jev"), json!(false)]);
+        for bad in [json!({"model": "gpt-2"}), json!({"fast": "yes"}), json!({"background_model": "haiku"}), json!({"decider": "x"}), json!({"memory": 1})] {
+            let before = cfg();
+            s.core.call("set", bad.clone());
+            assert_eq!(cfg(), before, "{bad}");
+        }
+    });
+}
+
+// --- Waiting
+#[test]
+fn called_off_in_words() {
+    with(json!({"screen": "Exporting"}), |s| {
+        for text in ["stop waiting for that", "cancel the timer", "don't close it anymore", "never mind", "actually forget it", "no need to watch it"] {
+            s.core.quiet.when("the export is done", "close the window", 0, "Exporter").unwrap();
+            s.submit(text);
+            assert!(s.core.quiet.watches().is_empty(), "{text}");
+        }
+        assert!(s.ran().is_empty());
+    });
+}
+#[test]
+fn other_words_leave_it() {
+    with(json!({"screen": "Exporting"}), |s| {
+        s.core.quiet.when("the export is done", "close the window", 0, "Exporter").unwrap();
+        for text in ["don't send it", "close the other window", "open the calculator"] {
+            s.submit(text);
+            assert_eq!(s.core.quiet.watches().len(), 1, "{text}");
+        }
+        s.wait(quiet::RECENT);
+        assert!(!s.core.quiet.unwait("never mind"));
+    });
+}
+#[test]
+fn does_not_answer_an_open_question() {
+    // "send it", which came true, while they are asked something else
+    with(json!({"screen": "Export finished", "true": "finished", "plans": [["tell", [["ask", "send “hello” to Mira", ""], ["end", "Done"]]]]}), |s| {
+        s.core.quiet.when(EXPORT, "send it", 0, "Exporter").unwrap();
+        s.submit("tell mira hello");
+        assert!(s.core.get(|s| s.asking));
+        s.wait(5.0);
+        assert_eq!((s.ran().len(), s.core.get(|s| s.answered)), (1, None));
+        s.core.answer(false);
+        s.wait(1.0);
+        assert_eq!(s.ran(), ["tell mira hello", "send it"]);
+    });
+}
+#[test]
+fn an_old_message_is_no_answer() {
+    let old = "You: coming?\nSam: hello, 3 days ago";
+    with(json!({"screen": old, "true": "Sam"}), |s| {
+        s.core.quiet.when("Sam answers", "close it", 1, "Chat").unwrap();
+        s.wait(60.0);
+        assert_eq!((s.ran().len(), s.all("agent", "who_for").len()), (0, 0));
+        s.w.now.lock()["screen"] = json!(format!("{old}\nSam: on my way"));
+        s.wait(21.0);
+        assert_eq!(s.ran(), ["close it"]);
+        assert!(!s.all("agent", "who_for")[0].to_string().contains("3 days ago"));
+    });
+}
+#[test]
+fn a_closed_window() {
+    with(json!({"gone": true}), |s| {
+        s.core.quiet.when("the game is closed", "open the calculator", 1, "Game").unwrap();
+        s.wait(2.0);
+        assert_eq!(s.ran(), ["open the calculator"]);
+        s.core.quiet.when("the export is done", "close it", 1, "Exporter").unwrap();
+        s.wait(2.0);
+        assert_eq!(s.ran().len(), 1);
+        assert_eq!(s.says().last().unwrap(), "I stopped waiting for this: the export is done. Its window was closed");
+    });
+}
+#[test]
+fn a_time_is_kept_to_the_moment() {
+    with(free(), |s| {
+        let at = s.w.clock.now();
+        s.core.quiet.when("ten minutes have passed", "open the calculator", 1, "Desk").unwrap();
+        s.wait(601.0);
+        let ran = &s.all("agent", "run")[0];
+        assert!((ran[0].as_f64().unwrap() - (at - s.w.start) - 600.0).abs() < 0.01, "{ran}");
+    });
+}
+#[test]
+fn five_at_most_and_none_for_ever() {
+    with(json!({"screen": "Exporting"}), |s| {
+        for _ in 0..quiet::WATCHES {
+            s.core.quiet.when("the export is done", "close it", 1, "Exporter").unwrap();
+        }
+        assert_eq!(s.core.quiet.when("the export is done", "close it", 1, "Exporter").unwrap_err().to_string(), "already waiting for 5 things, which is the most");
+        s.wait(quiet::LONGEST + 60.0);
+        assert!(s.core.quiet.watches().is_empty() && s.ran().is_empty());
+    });
+}
+
+// --- SmallOrNot
+#[test]
+fn small_is_what_needs_no_thought() {
+    for text in ["open my email", "open the code editor", "scroll down a bit", "type hello there", "can you pause the music"] {
+        assert!(hear::plainly_small(text), "{text}");
+    }
+    for text in ["make me a budget for next month", "refactor this function and add tests", "open my notes and rewrite them", "write a reply to Mira", "why is this red"] {
+        assert!(!hear::plainly_small(text), "{text}");
+    }
+    with(free(), |s| {
+        for text in ["make me a budget for next month", "I have to plan the team lunch and my head is empty", "Friday I guess", "I'm not sure about that"] {
+            assert_eq!(s.core.level(text), "careful", "{text}");
+        }
+        for text in ["open the calculator", "click the second one", "make it louder", "louder"] {
+            assert_eq!(s.core.level(text), "quick", "{text}");
+        }
+    });
+}
+
+// --- the talk key, from test_takeover.py
+#[test]
+fn a_tap_allows_and_holding_it_is_for_talking() {
+    with(json!({"cfg": {"model": "haiku", "mode": "key"}, "plan": [["ask", "send it", ""], ["end", "It is sent."]]}), |s| {
+        let (core, key) = (&s.core, 0xA3);
+        let result = || s.core.get(|s| s.history.first().map(|h| h["status"].clone()));
+        s.submit("tell mira");
+        core.key(key, true);
+        s.wait(0.1);
+        core.key(key, false);
+        s.wait(0.1);
+        assert_eq!(result(), Some(json!("done")));
+        s.submit("tell mira");
+        core.key(key, true);
+        s.wait(0.6);
+        assert!(core.get(|s| s.asking));
+        core.on_partial("no", true);
+        assert_eq!(core.get(|s| s.state["heard"].clone()), "no");
+        core.key(key, false);
+        s.wait(0.05);
+        assert!(core.get(|s| s.asking), "held longer, they are saying their answer");
+        core.on_heard("No", true);
+        s.wait(0.1);
+        assert_eq!(result(), Some(json!("stopped")));
+        let mic: Vec<Value> = s.all("ears", "listen").iter().map(|e| e[3].clone()).collect();
+        assert_eq!(mic, [true, false, true, false]);
+        core.set(|s| s.muted = true);
+        s.submit("tell mira");
+        assert!(core.get(|s| s.state["hint"].as_str().unwrap().contains("Hold")));
+        core.submit("yeah go ahead");
+        s.wait(0.1);
+        assert_eq!(result(), Some(json!("done")));
+    });
+}

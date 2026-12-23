@@ -4,6 +4,7 @@ pub mod app;
 pub mod bar;
 pub mod boxes;
 pub mod card;
+pub mod chart;
 pub mod field;
 pub mod icons;
 pub mod paint;

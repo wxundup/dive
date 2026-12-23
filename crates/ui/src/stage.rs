@@ -2,6 +2,7 @@
 //! For the tests, and for looking at it (examples/shots.rs).
 use crate::app::{App, Frame, Held, Key};
 use crate::boxes::{Kind, Node};
+use crate::chart::Mark;
 use crate::paint::{Paint, Rect, Shot};
 use dive_types::{Value, json};
 use std::rc::Rc;
@@ -64,6 +65,11 @@ impl Stage {
         }
         id.is_some()
     }
+    /// The mouse goes there.
+    pub fn mouse(&mut self, x: f32, y: f32) {
+        self.next = self.now;
+        self.app.mouse_moved(x, y);
+    }
     pub fn click(&mut self, x: f32, y: f32) {
         self.app.mouse_down(x, y, 1, Held::default());
         self.next = self.now;
@@ -96,6 +102,14 @@ impl Stage {
                 let l = &all[i].t;
                 let (up, down) = p.reach(crate::paint::Face::Strong, 15.0);
                 json!({"t": l.part(0, usize::MAX), "r": [[r(n.r.x + x), r(n.r.y + y + l.base - up), r(l.w), up + down]], "f": "Strong 15px"})
+            }).collect(),
+            Kind::Picture(s, play) => s.shown(play).filter_map(|m| {
+                let Mark::Words { text, rows, k, .. } = m else { return None };
+                let all: Vec<Value> = rows.iter().flat_map(|(l, x, y)| {
+                    let up = l.base - l.tall.0;
+                    l.lines.iter().enumerate().map(move |(i, line)| json!([r(n.r.x + x), r(n.r.y + y + (up + i as f32 * l.line) * k), r(line.w * k), r((l.tall.0 + l.tall.1) * k)]))
+                }).collect();
+                Some(json!({"t": text, "r": all, "f": "picture", "dots": rows.iter().any(|l| l.0.clipped)}))
             }).collect(),
             _ => vec![],
         })) {

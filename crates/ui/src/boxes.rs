@@ -1,6 +1,7 @@
 //! Boxes that lay themselves out, in the few ways Dive needs: under each other, beside each other, folded, scrolled.
 //! A view is built from them anew whenever something changed, then measured, placed, drawn, and asked what is under the mouse.
 use crate::app::App;
+use crate::chart::{Mark, Play, Scene};
 use crate::paint::{Canvas, Color, Laid, Matrix3x2, Paint, Rect, Type, Wrap};
 use accesskit::Role;
 use std::rc::Rc;
@@ -33,6 +34,8 @@ pub enum Kind {
     Words { all: Vec<Word>, color: Color, lines: usize, space: f32, dots: Rc<Laid>, at: Vec<(usize, f32, f32)>, more: Option<(f32, f32)> },
     Icon { name: &'static str, size: f32, color: Color, turn: f32 },
     Draw(Rc<dyn Fn(&Canvas, Rect)>),
+    /// A chart, a table, steps or a diagram.
+    Picture(Rc<Scene>, Play),
 }
 /// What a box is for the mouse, the keyboard and a screen reader.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -370,6 +373,7 @@ impl Node {
             }
             Kind::Icon { size, .. } => (*size, *size),
             Kind::Draw(_) => (0.0, 0.0),
+            Kind::Picture(s, play) => (s.w, s.high(play)),
         }
     }
     fn place(&mut self, x: f32, y: f32) {
@@ -468,6 +472,7 @@ impl Node {
             }
             Kind::Icon { name, size, color, turn } => c.icon(name, x, y, *size, *turn, *color),
             Kind::Draw(f) => f(c, self.r),
+            Kind::Picture(s, play) => s.draw(c, x, y, play),
         }
         for k in &self.kids {
             k.draw_on(c);
@@ -490,6 +495,7 @@ impl Node {
         self.walk(Rect::new(-1e6, -1e6, 2e6, 2e6), &mut |n, _| match &n.kind {
             Kind::Text { text, .. } if !text.is_empty() => out.push(text.clone()),
             Kind::Words { all, .. } => out.push(all.iter().map(|w| w.t.part(0, usize::MAX)).collect::<Vec<_>>().join(" ")),
+            Kind::Picture(s, play) => out.extend(s.shown(play).filter_map(|m| if let Mark::Words { text, .. } = m { Some(text.clone()) } else { None })),
             _ => {}
         });
         out.join(" ")

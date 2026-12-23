@@ -31,7 +31,7 @@ fn a_real_window() {
     common::fonts();
     let calls = Arc::new(Mutex::new(vec![]));
     let heard = calls.clone();
-    let ui = Ui::start_with(Arc::new(move |name: &str, v: Value| heard.lock().unwrap().push((name.to_string(), v))), Options { corner: Some((-6000, 80)) });
+    let ui = Ui::start_with(Arc::new(move |name: &str, v: Value| heard.lock().unwrap().push((name.to_string(), v))), Options { corner: Some((-6000, 80)), dpi: None });
     let has = |name: &str, v: Value| calls.lock().unwrap().iter().any(|c| c.0 == name && c.1 == v);
     ui.send(settings(json!({})));
     ui.send(json!({"type": "listening", "on": true}));
@@ -90,6 +90,42 @@ fn a_real_window() {
     drop(ui);
     assert!(t.elapsed() < Duration::from_secs(3));
     assert!(!unsafe { IsWindow(Some(shown)) }.as_bool());
+}
+#[test]
+fn on_a_screen_with_larger_pixels() {
+    common::fonts();
+    let calls = Arc::new(Mutex::new(vec![]));
+    let (mut small, mut size) = ([0; 4], (0, 0));
+    for dpi in [96, 144, 240] {
+        let heard = calls.clone();
+        let ui = Ui::start_with(Arc::new(move |name: &str, v: Value| heard.lock().unwrap().push((name.to_string(), v))), Options { corner: Some((-9000, 80)), dpi: Some(dpi) });
+        ui.send(settings(json!({})));
+        ui.send(json!({"type": "state", "phase": "say", "text": "x", "card": {"title": "Two steps", "text": "", "view": {"kind": "steps", "items": ["One", "Two"]}, "report": "a.html"}}));
+        until("the first picture", || ui.seen().first.is_some() && ui.visible());
+        std::thread::sleep(Duration::from_millis(900));
+        let hand = HWND(ui.seen().windows[1] as _);
+        let (mut r, k, f) = (RECT::default(), dpi as f32 / 96.0, ui.frame().unwrap());
+        unsafe { GetWindowRect(hand, &mut r) }.unwrap();
+        let (c, px) = (cut(hand), |v: f32| (v * k).round() as i32);
+        // on a small screen with large pixels there is less room, and all of it gets smaller
+        let whole = (r.right - r.left, r.bottom - r.top) == (px(size.0 as f32), px(size.1 as f32));
+        if dpi == 96 {
+            size = (r.right - r.left, r.bottom - r.top);
+            small = [c.left, c.right, c.bottom, f[2] - f[0]];
+        } else if whole {
+            for (a, b) in small.iter().zip([c.left, c.right, c.bottom, f[2] - f[0]]) {
+                assert!((px(*a as f32) - b).abs() <= 4, "{dpi}: {small:?} and {c:?} {f:?}");
+            }
+        }
+        // the report button is the lowest thing on the card, in the middle of it
+        calls.lock().unwrap().clear();
+        let zoom = (c.right - c.left) as f32 / (small[1] - small[0]) as f32;
+        let (x, y) = ((c.left + c.right) / 2, c.bottom - (34.0 * zoom) as i32);
+        for m in [WM_LBUTTONDOWN, WM_LBUTTONUP] {
+            unsafe { PostMessageW(Some(hand), m, WPARAM(0), LPARAM(((y << 16) | (x & 0xffff)) as isize)) }.unwrap();
+        }
+        until("the report", || calls.lock().unwrap().iter().any(|c| c.0 == "open_report"));
+    }
 }
 #[test]
 fn tray_icons() {

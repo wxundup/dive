@@ -1,1 +1,348 @@
+//! Turns a spoken command into actions. Simple commands run at once; the rest go to a model.
+//!
+//! The models in cloud.rs are paid per use through OpenRouter, with Claude Haiku or a ChatGPT plan as backup. Those two can also do everything alone.
+//!
+//! Claude (Haiku, Sonnet or Opus, see claude.rs) runs through the installed, unmodified Claude Code program with the user's own sign-in. It gets no tools:
+//! it writes one JSON action per line, and each line runs as soon as it arrives. With "auto", each command goes to the size that fits it, in one conversation.
+mod act;
+mod draw;
+pub mod lines;
+pub mod patterns;
+mod pc;
+pub mod pure;
+pub mod py;
+mod run;
+mod talks;
+mod watch;
 
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+
+use dive_desk::commands::Commands;
+use dive_glass::cues::Cue;
+use dive_models::signin::Account;
+use dive_types::{Area, Brain, Eyes, Hands, Result, Value, View};
+use parking_lot::{Condvar, Mutex};
+
+pub use lines::lines_to_actions;
+pub use pc::{Brains, Clock, Confirm, OnCue, OnLimits, OnStep, Pc, Reader, Setup, Watch, has_claude};
+pub use pure::{SYSTEM, describe, fast_actions, only_message, persona, same, wants_picture};
+use talks::Talk;
+
+type Board = dive_desk::canvas::Board<draw::Lent, draw::Ours>;
+type Brief = Arc<dyn Fn() -> String + Send + Sync>;
+type Harmful = Arc<dyn Fn(&Value, &View, &str) -> bool + Send + Sync>;
+type OnWhen = Arc<dyn Fn(&str, &str, isize, &str) -> Result + Send + Sync>;
+type OnResearch = Arc<dyn Fn(&str, &str, bool) + Send + Sync>;
+type OnWake = Arc<dyn Fn(&str, bool) -> Option<String> + Send + Sync>;
+
+/// Everything that changes. Behind one lock, which nobody keeps while a model, a window or the user is waited for.
+#[derive(Default)]
+struct State {
+    // --- what they said that nobody has taken up yet ---
+    steers: Vec<String>,
+    parts: Vec<String>,
+    /// steps for a model that thinks more, after the ones under way. An empty first entry opens it
+    later: Vec<String>,
+    tentative: String,
+    spoke_at: f64,
+
+    // --- who answers ---
+    model: String,
+    gpt: String,
+    fast: bool,
+    account: Option<Arc<Account>>,
+    /// how much thought the command needs, a key of LEVELS. Core sets it before guess() and run()
+    level: String,
+    brain: Option<Arc<Talk>>,
+    /// the conversation with a model from OpenRouter
+    small: Option<Arc<Talk>>,
+    active: Option<Arc<Talk>>,
+    /// the Claude that answers the task under way. It keeps the task to its end, whatever the level becomes
+    on: Option<Arc<Talk>>,
+    /// by size: conversations that wait while another one answers
+    parked: Vec<(String, Arc<Talk>)>,
+    /// by size: new ones for later
+    spares: Vec<(String, Arc<Talk>)>,
+    /// until when a size is left out because it failed
+    out: HashMap<String, f64>,
+    /// idle conversations for who_for()
+    judges: Vec<Arc<Talk>>,
+    closed: bool,
+    latest: String,
+
+    // --- what was said and done ---
+    recent: Vec<String>,
+    aside: Vec<String>,
+    /// what was said and done without the small model
+    missed: Vec<String>,
+    /// how many things went into recent so far
+    heard: usize,
+    /// the steps of the last command, and of the last one that did something
+    trail: Vec<String>,
+    last: Vec<String>,
+    halted: Option<String>,
+    who: Vec<String>,
+    /// what research found since the last message
+    news: Vec<String>,
+    /// they said "Dive", or held the talk key. Otherwise it was judged to be for Dive, see judge.rs
+    by_name: bool,
+    /// whether these words were certainly for Dive, and a second hearing of them
+    named: bool,
+    again: String,
+    /// a line about words they took back in this sentence, see repair.rs
+    mended: String,
+
+    // --- what is on show ---
+    ink: Vec<String>,
+    /// whether this command drew
+    drew: bool,
+    /// the answer that is still open in Dive's bar, and the words that made what is on show
+    kept: String,
+    kept_for: String,
+    /// the picture to answer with
+    card: Option<Value>,
+    /// the whiteboard last read, and its window
+    board: Option<(isize, Board)>,
+    /// the model points on a grid of 1000 by 1000
+    grid: bool,
+
+    // --- the command under way ---
+    view: Option<Arc<View>>,
+    /// the last picture of each screen
+    seen: HashMap<usize, Arc<View>>,
+    extra: Option<Arc<View>>,
+    /// the last moments of a reflex that did not finish, for the next question
+    film: Option<String>,
+    asked: String,
+    did: Vec<String>,
+    told: String,
+    hint: String,
+    said: String,
+    log: Vec<(f64, Value)>,
+    t0: f64,
+    fixing: bool,
+    /// a risk the model gave with a step that does nothing risky yet
+    warned: String,
+    /// the risky step they did not allow
+    refused: String,
+    sent: bool,
+    reused: bool,
+    /// the last window switch has not been matched to a picture yet
+    went: bool,
+    /// a page was opened, but this other window is still in front
+    adrift: Option<isize>,
+    /// an app that has just come up and may not take keys yet
+    opening: Option<isize>,
+    /// a page that was asked for: the window titles from before, and when
+    loading: Option<(HashSet<String>, f64)>,
+    /// a window that was already open when they asked for that app: what is in it is theirs
+    careful: Option<isize>,
+    /// what a script printed, and what the last reflex or board tells the model
+    output: Option<String>,
+    report: Option<String>,
+    reflexed: Option<draw::Reflexed>,
+    /// where the step before this one clicked
+    clicked: Option<(f64, f64)>,
+    last_box: Option<Area>,
+    /// what Dive typed last, and in which command
+    typed: (String, f64),
+    budget: i64,
+
+    // --- set by Core ---
+    memory: Option<Brief>,
+    harmful: Option<Harmful>,
+    on_when: Option<OnWhen>,
+    on_research: Option<OnResearch>,
+    on_wake: Option<OnWake>,
+}
+
+/// Rings when something was said, so that whoever waits for more words hears them at once.
+#[derive(Default)]
+struct Bell {
+    rung: Mutex<u64>,
+    heard: Condvar,
+}
+
+/// One conversation runs across commands, so a correction or follow-up is understood in context.
+pub struct Agent {
+    pub hands: Arc<dyn Hands>,
+    pub eyes: Arc<dyn Eyes>,
+    pub commands: Commands,
+    me: Weak<Agent>,
+    st: Mutex<State>,
+    /// for everything that starts, parks or ends a conversation
+    refilling: Mutex<()>,
+    guessing: Mutex<Option<talks::Guess>>,
+    bell: Bell,
+    on_step: OnStep,
+    confirm: Confirm,
+    on_cue: OnCue,
+    on_limits: OnLimits,
+    brains: Option<Brains>,
+    pc: Pc,
+}
+
+impl Agent {
+    pub fn new(setup: Setup) -> Arc<Agent> {
+        let Setup { on_step, confirm, on_cue, on_limits, folder, model, account, fast, hands, eyes, brains, pc } = setup;
+        let st = State { model, account, fast, gpt: "gpt-6-luna".into(), level: "quick".into(), by_name: true, named: true, ..Default::default() };
+        let agent = Arc::new_cyclic(|me| Agent {
+            commands: Commands::new(&folder), hands, eyes, me: me.clone(), st: Mutex::new(st), refilling: Mutex::default(), guessing: Mutex::default(), bell: Bell::default(),
+            on_step, confirm, on_cue, on_limits, brains, pc,
+        });
+        agent.refill(false);
+        agent
+    }
+
+    /// The state for one moment. Nothing that waits belongs inside.
+    fn st<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+        f(&mut self.st.lock())
+    }
+    fn now(&self) -> f64 {
+        self.pc.clock.as_ref().map_or_else(dive_types::now, |c| (c.now)())
+    }
+    /// Runs beside everything else.
+    fn beside(&self, work: impl FnOnce(&Agent) + Send + 'static) {
+        if self.pc.clock.is_some() { return work(self) }
+        if let Some(me) = self.me.upgrade() { std::thread::spawn(move || work(&me)); }
+    }
+    fn cue(&self, k: &str) {
+        (self.on_cue)(Cue { k: k.into(), ..Default::default() });
+    }
+
+    // --- the bell ---
+    fn ring(&self) {
+        *self.bell.rung.lock() += 1;
+        self.bell.heard.notify_all();
+    }
+    fn rung(&self) -> u64 {
+        *self.bell.rung.lock()
+    }
+    /// Until something is said after `rung`, or this many seconds.
+    fn rest(&self, rung: u64, seconds: f64) {
+        if let Some(c) = &self.pc.clock { return (c.nap)(seconds) }
+        let mut now = self.bell.rung.lock();
+        if *now == rung { self.bell.heard.wait_for(&mut now, Duration::from_secs_f64(seconds)); }
+    }
+
+    // --- talking to it while it works --------------------------------------
+    /// Something new in the middle of a task. The task changes course instead of ending.
+    pub fn steer(&self, text: &str) {
+        self.st(|s| {
+            let parts = std::mem::take(&mut s.parts); // in the order it was said: a correction comes after what it corrects
+            s.steers.extend(parts);
+            s.steers.push(text.into());
+        });
+        self.hands.stop();
+        self.ring();
+    }
+    pub fn speaking(&self, on: bool) {
+        let now = self.now();
+        self.st(|s| {
+            s.spoke_at = if on { now } else { 0.0 };
+            if !on { s.tentative.clear() }
+        });
+        self.ring();
+    }
+    /// A dead microphone must not leave a task waiting forever.
+    pub fn talking(&self) -> bool {
+        self.now() - self.st(|s| s.spoke_at) < 5.0
+    }
+    /// The next step of what the user is asking for. It waits until the current one is done.
+    pub fn hear(&self, text: &str, last: bool) {
+        self.st(|s| {
+            if s.later.is_empty() { &mut s.parts } else { &mut s.later }.push(text.into());
+            s.tentative.clear();
+            if last { s.spoke_at = 0.0 }
+        });
+        self.ring();
+    }
+    pub fn stop(&self) {
+        self.st(|s| {
+            s.steers.clear();
+            s.parts.clear();
+            s.later.clear();
+        });
+        self.hands.stop();
+        self.ring();
+    }
+    pub fn take_steers(&self) -> Vec<String> {
+        self.st(|s| {
+            let mut out = std::mem::take(&mut s.steers);
+            out.append(&mut s.parts);
+            out.extend(s.later.drain(..).filter(|x| !x.is_empty()));
+            out
+        })
+    }
+
+    // --- set by Core ---
+    /// What Dive knows about them: Memory::brief.
+    pub fn set_memory(&self, brief: impl Fn() -> String + Send + Sync + 'static) {
+        self.st(|s| s.memory = Some(Arc::new(brief)));
+    }
+    /// A second look at a step (action, view, title of the window). It can only add a question.
+    pub fn set_harmful(&self, f: impl Fn(&Value, &View, &str) -> bool + Send + Sync + 'static) {
+        self.st(|s| s.harmful = Some(Arc::new(f)));
+    }
+    /// (condition, then, window, its title)
+    pub fn set_on_when(&self, f: impl Fn(&str, &str, isize, &str) -> Result + Send + Sync + 'static) {
+        self.st(|s| s.on_when = Some(Arc::new(f)));
+    }
+    /// (question, then, instead)
+    pub fn set_on_research(&self, f: impl Fn(&str, &str, bool) + Send + Sync + 'static) {
+        self.st(|s| s.on_research = Some(Arc::new(f)));
+    }
+    /// (phrase, add) -> what is wrong with it
+    pub fn set_on_wake(&self, f: impl Fn(&str, bool) -> Option<String> + Send + Sync + 'static) {
+        self.st(|s| s.on_wake = Some(Arc::new(f)));
+    }
+
+    // --- what Core and quiet read and set ---
+    pub fn level(&self) -> String { self.st(|s| s.level.clone()) }
+    pub fn set_level(&self, level: &str) { self.st(|s| s.level = level.into()) }
+    pub fn model(&self) -> String { self.st(|s| s.model.clone()) }
+    pub fn gpt(&self) -> String { self.st(|s| s.gpt.clone()) }
+    pub fn set_gpt(&self, gpt: &str) { self.st(|s| s.gpt = gpt.into()) }
+    pub fn account(&self) -> Option<Arc<Account>> { self.st(|s| s.account.clone()) }
+    pub fn set_account(&self, account: Option<Arc<Account>>) { self.st(|s| s.account = account) }
+    pub fn named(&self) -> bool { self.st(|s| s.named) }
+    pub fn set_named(&self, on: bool) { self.st(|s| s.named = on) }
+    pub fn by_name(&self) -> bool { self.st(|s| s.by_name) }
+    pub fn set_by_name(&self, on: bool) { self.st(|s| s.by_name = on) }
+    pub fn again(&self) -> String { self.st(|s| s.again.clone()) }
+    pub fn set_again(&self, text: &str) { self.st(|s| s.again = text.into()) }
+    pub fn mended(&self) -> String { self.st(|s| s.mended.clone()) }
+    pub fn set_mended(&self, line: &str) { self.st(|s| s.mended = line.into()) }
+    pub fn tentative(&self) -> String { self.st(|s| s.tentative.clone()) }
+    pub fn set_tentative(&self, text: &str) {
+        self.st(|s| s.tentative = text.into());
+        self.ring();
+    }
+    pub fn aside(&self) -> Vec<String> { self.st(|s| s.aside.clone()) }
+    pub fn push_aside(&self, line: &str) { self.st(|s| s.aside.push(line.into())) }
+    pub fn later(&self) -> Vec<String> { self.st(|s| s.later.clone()) }
+    /// "" opens it: from here on a model that thinks more does it.
+    pub fn push_later(&self, text: &str) { self.st(|s| s.later.push(text.into())) }
+    pub fn news(&self) -> Vec<String> { self.st(|s| s.news.clone()) }
+    pub fn push_news(&self, text: &str) { self.st(|s| s.news.push(text.into())) }
+    pub fn recent(&self) -> Vec<String> { self.st(|s| s.recent.clone()) }
+    pub fn set_recent(&self, lines: Vec<String>) { self.st(|s| s.recent = lines) }
+    pub fn ink(&self) -> Vec<String> { self.st(|s| s.ink.clone()) }
+    pub fn set_ink(&self, lines: Vec<String>) { self.st(|s| s.ink = lines) }
+    pub fn kept(&self) -> String { self.st(|s| s.kept.clone()) }
+    pub fn set_kept(&self, line: &str) { self.st(|s| s.kept = line.into()) }
+    pub fn card(&self) -> Option<Value> { self.st(|s| s.card.clone()) }
+    /// Whether this command started research, which goes on after it.
+    pub fn sent(&self) -> bool { self.st(|s| s.sent) }
+    /// The risky step they did not allow, or "".
+    pub fn refused(&self) -> String { self.st(|s| s.refused.clone()) }
+    /// Who answered the last command: "haiku", "nemotron" and so on.
+    pub fn who(&self) -> Vec<String> { self.st(|s| s.who.clone()) }
+    /// (seconds since the command, action) of the last run
+    pub fn log(&self) -> Vec<(f64, Value)> { self.st(|s| s.log.clone()) }
+    pub fn brain(&self) -> Option<Arc<dyn Brain>> { self.st(|s| s.brain.clone()).map(|t| t.brain.clone()) }
+    pub fn small(&self) -> Option<Arc<dyn Brain>> { self.st(|s| s.small.clone()).map(|t| t.brain.clone()) }
+    pub fn set_small(&self, b: Option<Arc<dyn Brain>>) { self.st(|s| s.small = b.map(|b| Talk::new(b, ""))) }
+}

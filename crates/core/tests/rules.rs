@@ -1,0 +1,185 @@
+//! Rules that breaking the core on purpose showed to be untested by the talks and by quiet.rs. On the made-up clock.
+mod common;
+use std::sync::Arc;
+
+use common::{DEFAULTS, START, Stage, stage};
+use dive_core::{Clock, quiet};
+use dive_types::{Value, json};
+use parking_lot::Mutex;
+
+/// The names Dive listens to are shared by the whole program, so one core at a time.
+static ONE: Mutex<()> = Mutex::new(());
+fn with(talk: Value, f: impl FnOnce(&Stage)) {
+    let _one = ONE.lock();
+    let s = stage(&DEFAULTS, &talk, Arc::new(Value::Null));
+    s.w.clock.sleep(0.5);
+    f(&s);
+    s.close();
+}
+fn wait(s: &Stage, secs: f64) {
+    s.w.clock.sleep(secs)
+}
+/// Every state sent so far, as (seconds since the start, the state).
+fn states(s: &Stage, phase: &str) -> Vec<(f64, Value)> {
+    s.w.log.lock().iter().filter(|e| e[1] == "send" && e[2]["type"] == "state" && e[2]["phase"] == phase).map(|e| (e[0].as_f64().unwrap(), e[2].clone())).collect()
+}
+fn near(a: f64, b: f64) -> bool {
+    (a - b).abs() < 0.02
+}
+
+#[test]
+fn one_question_at_a_time() {
+    let ask = |what: &str| json!([["ask", 0.1, what, ""]]);
+    with(json!({"jobs": [ask("Delete two files"), ask("Buy a stamp")], "plan": [["ask", "send the letter", ""], ["end", "Sent"]]}), |s| {
+        s.core.submit("sort my notes by topic in the background");
+        s.core.submit("find three cheap printers in the background");
+        wait(s, 1.0);
+        let about = || s.core.get(|s| s.about.0.clone());
+        assert!(about().starts_with("Delete two files"), "{}", about());
+        s.core.answer(true);
+        wait(s, 0.2);
+        assert!(about().starts_with("Buy a stamp") && s.core.get(|s| s.asking), "the second one waited: {}", about());
+        s.core.answer(false);
+        wait(s, 0.2);
+        let answers: Vec<Value> = s.w.log.lock().iter().filter(|e| e[1] == "work" && e[2] == "answer").map(|e| e[3].clone()).collect();
+        assert_eq!(answers, [true, false]);
+    });
+}
+#[test]
+fn a_task_holds_still_for_a_moment_when_a_correction_may_be_coming() {
+    with(json!({"plan": [["do", 9.0, "Write", "type"], ["end", "Done"]]}), |s| {
+        s.core.submit("write a letter");
+        wait(s, 0.3);
+        s.core.on_partial("no I meant the other one", false);
+        let left = s.core.hands.held_until() - s.w.clock.now();
+        assert!((2.4..=2.5).contains(&left), "{left}");
+    });
+}
+#[test]
+fn a_talk_key_that_does_not_exist_becomes_the_usual_one() {
+    for (saved, want) in [("a potato", DEFAULTS_KEY), ("f8", "f8")] {
+        with(json!({"cfg": {"talk_key": saved}}), |s| assert_eq!(s.core.get(|s| s.cfg["talk_key"].clone()), want));
+    }
+}
+const DEFAULTS_KEY: &str = "right ctrl";
+#[test]
+fn a_long_answer_stays_as_long_as_it_takes_to_read() {
+    for (letters, secs) in [(10, 4.0), (100, 7.0), (900, 15.0)] {
+        with(json!({"plan": [["end", "a".repeat(letters)]]}), |s| {
+            s.core.submit("what is this");
+            wait(s, 30.0);
+            let (said, idle) = (states(s, "say")[0].0, states(s, "idle").last().unwrap().0);
+            assert!(near(idle - said, secs), "{letters}: {}", idle - said);
+        });
+    }
+}
+#[test]
+fn a_look_older_than_a_second_is_not_used() {
+    for (age, seen) in [(0.8, json!("Editor")), (1.3, Value::Null)] {
+        with(json!({"front": ["Editor", []]}), |s| {
+            let now = s.w.clock.now();
+            let view = Arc::new(s.w.view());
+            s.core.set(|s| (s.view, s.view_at) = (Some(view), now - age));
+            s.core.submit("make it blue");
+            wait(s, 0.1);
+            let ran = s.w.log.lock().iter().find(|e| e[1] == "agent" && e[2] == "run").cloned().unwrap();
+            assert_eq!(ran[4], seen, "{age}");
+        });
+    }
+}
+#[test]
+fn a_voice_that_goes_on_is_not_cut_short() {
+    for (done, need) in [(0.4, None), (0.6, Some(0.2))] {
+        with(json!({"ears": true, "done": done}), |s| {
+            s.core.on_partial("Hey Dive scroll down", false);
+            assert_eq!(s.core.on_pause("Hey Dive scroll down", false), need, "{done}");
+        });
+    }
+}
+#[test]
+fn how_loud_it_is_and_not_too_often() {
+    with(json!({}), |s| {
+        for level in [0.256, 0.9, 0.0] {
+            s.core.on_level(level);
+        }
+        wait(s, 0.06);
+        s.core.on_level(1.0);
+        let levels: Vec<Value> = s.w.log.lock().iter().filter(|e| e[2]["type"] == "level").map(|e| e[2]["value"].clone()).collect();
+        assert_eq!(levels, [0.26, 0.0, 1.0]); // the end always arrives
+    });
+}
+#[test]
+fn what_the_panel_says_about_a_job() {
+    with(json!({"jobs": [[["do", 2.0, "Read a page", "read"]]]}), |s| {
+        s.core.submit("sort my notes by topic in the background");
+        wait(s, 3.0);
+        let row = s.core.quiet.event()["jobs"][0].clone();
+        assert_eq!((&row["id"], &row["status"], &row["step"], &row["steps"], &row["secs"]), (&json!("job1"), &json!("working"), &json!("Read a page"), &json!(1), &json!(3.0)));
+        assert!((0.5..0.55).contains(&(row["began"].as_f64().unwrap() - START)), "{row}"); // a look at the screen came before it
+    });
+}
+#[test]
+fn opening_what_a_job_made() {
+    let folder = std::env::temp_dir().join(format!("dive_made_{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = |name: &str| {
+        std::fs::write(folder.join(name), "x").unwrap();
+        folder.join(name).to_string_lossy().into_owned()
+    };
+    let (page, notes, script, gone, all) = (file("a.html"), file("b.md"), file("c.bat"), folder.join("gone.md").to_string_lossy().into_owned(), folder.to_string_lossy().into_owned());
+    let opened = |files: &[&String], folder: &str| {
+        let did = Mutex::new(vec![]);
+        let files: Vec<String> = files.iter().map(|f| f.to_string()).collect();
+        let ok = quiet::open_made(&files, folder, &|f| did.lock().push(format!("show {f}")), &|f| did.lock().push(format!("open {f}")));
+        (ok, did.into_inner())
+    };
+    assert_eq!(opened(&[&page], &all), (true, vec![format!("show {page}")]));
+    assert_eq!(opened(&[&notes, &gone], &all), (true, vec![format!("open {notes}")]));
+    assert_eq!(opened(&[&script], &all), (true, vec![format!("open {all}")]), "a program is shown in its folder, never started");
+    assert_eq!(opened(&[&page, &notes], &all), (true, vec![format!("open {all}")]));
+    assert_eq!(opened(&[&script], ""), (true, vec![format!("open {all}")]));
+    assert_eq!(opened(&[&gone], ""), (false, vec![]));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+#[test]
+fn calling_it_off_also_ends_what_nobody_has_judged_yet() {
+    for (then, runs) in [("", 1), ("Hey Dive forget it", 0)] {
+        with(json!({"judge_takes": 1.0, "judge_else": "me"}), |s| {
+            let now = s.core.now();
+            s.core.set(|s| s.window_until = now + 60.0);
+            s.core.on_heard("make the title bigger", false);
+            wait(s, 0.2);
+            assert_eq!(s.core.get(|s| s.deciding), 1);
+            if !then.is_empty() {
+                s.core.on_heard(then, false);
+            }
+            wait(s, 5.0);
+            assert_eq!(s.w.log.lock().iter().filter(|e| e[1] == "agent" && e[2] == "run").count(), runs, "{then}");
+        });
+    }
+}
+#[test]
+fn a_job_in_the_history_opens_its_own_files() {
+    let file = std::env::temp_dir().join(format!("dive_rules_{}.md", std::process::id()));
+    std::fs::write(&file, "x").unwrap();
+    with(json!({"history": [{"at": -5, "command": "a", "job": "one", "files": [], "folder": ""}, {"at": -9, "command": "b", "job": "two", "files": [file.to_string_lossy()], "folder": ""}]}), |s| {
+        s.core.call("open_job", json!("one"));
+        s.core.call("open_job", json!("none"));
+        s.core.call("open_job", json!("two"));
+        let opened: Vec<Value> = s.w.log.lock().iter().filter(|e| e[1] == "pc").map(|e| e[3].clone()).collect();
+        assert_eq!(opened, [json!(file.file_name().unwrap().to_string_lossy())]);
+    });
+    std::fs::remove_file(file).unwrap();
+}
+#[test]
+fn the_name_said_a_moment_after_a_request_still_belongs_to_it() {
+    for (later, runs) in [(2.0, 1), (3.0, 0)] {
+        with(json!({}), |s| {
+            s.core.on_heard("can you make the title bigger", false);
+            wait(s, later);
+            s.core.on_heard("Hey Dive", false);
+            wait(s, 3.0);
+            assert_eq!(s.w.log.lock().iter().filter(|e| e[1] == "agent" && e[2] == "run").count(), runs, "{later}");
+        });
+    }
+}

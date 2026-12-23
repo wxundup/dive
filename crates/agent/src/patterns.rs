@@ -1,0 +1,80 @@
+//! What Dive listens for in commands, in answers and on the screen, and a few fixed sentences to the model.
+use std::sync::LazyLock;
+
+use dive_words::pat::Pat;
+
+macro_rules! pats {
+    ($($(#[$m:meta])* pub $name:ident = $p:expr;)*) => {$($(#[$m])* pub static $name: LazyLock<Pat> = LazyLock::new(|| Pat::new($p));)*};
+}
+pats! {
+    pub RISKY = r#"(?i)\b(send|delete|remove|erase|discard|pay|buy|purchase|checkout|place order|order now|submit|post|publish|tweet|transfer|withdraw|uninstall|install|format|empty recycle bin|unsubscribe|deactivate|confirm|authorize|sign out|log out)\b"#;
+    /// Harmless most of the time. A decision model looks at these again, see set_harmful. It can only add a question, never take one away
+    pub MAY_COST = r#"(?i)\b(?:continue|proceed|next|accept|agree|yes|upgrade|subscribe|join|book|reserve|order|start (?:free )?trial|share|invite|archive|reset|clear|replace|overwrite|grant|allow|apply|update|merge|transfer|donate|activate|disable|turn off|finish|complete|end|leave|move to|restore|revoke|connect|link|empty|reply all|don.?t save|disarm|save changes|play for|turn on|switch off|allow all)\b"#;
+    pub COSTLY_PLACE = r#"(?i)\b(?:permanently|erase|delete|cannot be undone|can.?t be undone|checkout|payment|billing|basket|cart|your order|subscription|account settings|security settings|bank\w*|paypal)\b"#;
+    pub SAVES = r#"(?i)^(?:save|apply|ok|okay|finish|done|submit)\b"#;
+    pub NOT_YET = r#"(?i)(?:^\W*(?:but|and)|(?<=\w)(?:[,.;!]+\s*(?:(?:but|and)\s+)?|\s+(?:but|and)\s+)|(?<=\w)[,.;!]+)\s*(?:please\s+)?(?:don't|do not|don’t|dont)\s+(?:send|post|submit)\s+(?:it|this|that)(?:\s+(?:yet|now|for now|just yet|off))?\W*$|(?<=\w)(?:[,.;]+\s*|\s+)(?:but|and)\s+hold off(?:\s+(?:on\s+)?sending(?:\s+it)?)?\W*$"#;
+    pub REFUSES = r#"(?i)\b(?:can't|cannot|can’t|couldn't|couldn’t|unable|only control|only this pc|not able|don't have|not sure what|what do you mean|didn't catch)\b"#;
+    pub GLOBAL_KEY = r#"(?i)win|play|track|volume|mute"#;
+    pub MESSAGING = r#"(?i)discord|legcord|slack|whatsapp|telegram|signal|messenger|teams|outlook|gmail|inbox|messages|thunderbird|instagram|chatgpt|claude|t3code"#;
+    pub TERMINALS = r#"(?i)^(windowsterminal|cmd|powershell|pwsh|conhost|openconsole|wezterm-gui|alacritty|mintty|wsl|ubuntu)$"#;
+    pub PRESS = r#"^(?:click|press|hit|tap|select|choose)(?: on)?(?: the)? (.+?)(?: (?:button|link|tab|checkbox|box|option|menu))?$"#;
+    pub LOOKS = r#"(?i)\b(?:this|that|these|those|here|looking|screen|monitor|what|what's|which|who|why|how|where|read|see|look|watch|picture|image|photo|video|icon|colou?r|summari[sz]e|explain|describe|draw|drag|chart|map|game|left|right|top|bottom|corner|says?|(?:first|second|third|last) (?:one|result|video|image|picture))\b"#;
+    pub CANNOT_SEE = r#"(?i)\b(?:can't|cannot|can not|couldn't|don't|do not|unable to|not able to)\b.{0,30}\b(?:see|read|view|find|tell what)\b|\bnot visible\b|\bshould I look\b"#;
+    pub ELSEWHERE = r#"(?i)\b(?:stream\w*|cent(?:er|re)|middle|monitors?|screens?|popp\w*|other window)\b"#;
+    pub CLEAR = r#"^(?:(?:clear|close|remove|erase|hide|delete|wipe|dismiss|get rid of|take away|take off|move away|put away)(?: all| everything)?(?: of)?(?: the| those| these| your| my| that| this)* (?:drawings?|sketch|diagrams?|charts?|graphs?|cards?|answer|picture|visuals?|circles?|marks?|markings?|annotations?|arrows?|highlights?|ink|labels?|lines?|screen|everything you drew)(?: (?:on|from|off) (?:the|my) screen)?|(?:move|take|put|get|clear|wipe) (?:(?:it|that|this|them|those|these|everything|it all|that thing)|(?:the|that|this|those|your) (?:drawings?|sketch|diagrams?|charts?|graphs?|cards?|answer|picture|visuals?|circles?|marks?|markings?|annotations?|arrows?|highlights?|ink|labels?|lines?|screen|everything you drew)) (?:away|off|down|out of (?:the|my) way)(?: (?:of )?(?:the|my) screen)?|(?:close|hide|clear|dismiss|wipe|get rid of) (?:it|that|this|them|those|these|everything|it all|that thing)|(?:i'm|i am|we're) (?:done|finished)(?: (?:with|looking at) (?:(?:it|that|this|them|those|these|everything|it all|that thing)|(?:the|that|this|those|your) (?:drawings?|sketch|diagrams?|charts?|graphs?|cards?|answer|picture|visuals?|circles?|marks?|markings?|annotations?|arrows?|highlights?|ink|labels?|lines?|screen|everything you drew)))?|i (?:don't|do not) need (?:(?:it|that|this|them|those|these|everything|it all|that thing)|(?:the|that|this|those) (?:drawings?|sketch|diagrams?|charts?|graphs?|cards?|answer|picture|visuals?|circles?|marks?|markings?|annotations?|arrows?|highlights?|ink|labels?|lines?|screen|everything you drew)) any ?more)$"#;
+    /// Said plainly enough to start at once. "Research this" needs the model, which knows what "this" is.
+    pub RESEARCH = r#"(?is)^(?:(?:okay|ok|so|now|please|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|go|and)[, ]+)*(?:do (?:some |a bit of |more |deep |proper )*research (?:on|about|into)|research)\s+(?P<q>(?!(?:this|that|it|these|those|them|him|her|more|again|the (?:same|first|second|third|last|other|next)|folder|file|paper|tab|doc\w*)\b).+)$"#;
+    pub ALSO_RESEARCH = r#"(?i)\b(?:compile|findings?|diagram|charts?|visual\w*|report|sources?|summar\w+|compare|include|focus|cover|explain|studies|everything (?:in|into) one)\b"#;
+    pub DRAW_THERE = r#"(?i)\b(?:excali ?\w*|excalidraw|tl ?draw|whiteboard)\b|\b(?:draw|put|show)\b[^.?!]{0,40}\bon (?:my|the) screen\b"#;
+    /// an action that points into the latest picture or list
+    pub PLACED = r#""(?:id|x|y|id2|x2|y2|path|points|at|items)":"#;
+    /// "Starting a new game to reach 256": what it is about to do, which is no answer and does not end a task
+    pub ANNOUNCES = r#"(?i)^(?:(?:ok(?:ay)?|sure|alright|all right|got it|on it|now)[,.! ]+)*(?:(?:i(?:'|’)ll|i will)(?! (?:leave|keep|wait|not|stay|skip|drop))|let me|i(?:'|’)m (?:going|about|now|starting|trying|working|playing)|(?:starting|attempting|trying|working on|playing|opening|searching|looking|loading|creating|checking|finding|getting|moving|writing|setting|switching|closing|going|clicking|continuing|beginning|launching)\b(?!(?: \w+){0,3} (?:is|was|works?|takes?|needs?|costs?)\b))"#;
+    /// "Done.", "Opened Mira's chat.": they saw that, or it is not true because nothing ran
+    pub CLAIMS = r#"(?i)^(?:(?:ok(?:ay)?|sure|all)[,.! ]+)*(?:done|finished|got it|(?:i(?:'|’)?(?:ve)? )?(?:opened|clicked|typed|closed|sent|saved|switched|moved|deleted|set|turned|pressed|wrote|added|selected|cleared|scrolled|played|started)\b)(?!.*\b(?:but|not|except|however|couldn|didn|can)\b)(?:\W+[\w'’-]+){0,9}\W*$"#;
+    pub GOAL = r#"(?i)\b(?:try (?:to|and) (?:get|reach|win|beat|score|make|finish|eat|clear)|(?:get|reach|score|make|beat|collect|eat)\b[^.?!]{0,40}\b(?:\d+|ten|twelve|twenty|thirty|forty|fifty|hundred|thousand|points?|score|level|round|high ?score|wins?)|until|keep (?:going|playing|trying)|win\b|play (?:the |this |a |one |it|against )?(?:game|round|level|match|snake|chess|\d+))\b"#;
+    /// said in the middle of a request
+    pub TURNS = r#"(?i)\w+(?:\W+\w+){3,}?\W+(?:and |and then |then )?((?:yeah|yeah no|no yeah|hi|hello|hey|sorry|babe|mom|dad|dude|bro|guys|oh|anyway)\b(?:\W+\w+){2,})"#;
+    pub VISUAL = r#"(?i)\b(?:visuali[sz]\w*|draw|diagram|chart|graph|sketch|picture|illustrat\w*|show me how|map out)\b"#;
+    pub ONE_FACT = r#"(?i)\b(?:how (?:many|much|long|far|old|tall|big|high|hot|cold|fast)|what(?:'|’)?s|what (?:is|are|was|were|does)|who|when|where)\b"#;
+    pub IN_DEPTH = r#"(?i)\b(?:research\w*|look(?:ing)? into|reports?|compil\w+|compar\w+|sources?|stud(?:y|ies)|evidence|thorough\w*|properly|in[- ]depth|deep\w*|everything|find out|investigat\w+|pros and cons|best|reviews?|articles?|papers?|effects?|risks?|safe)\b"#;
+    pub POINTS = r#"(?i)\b(?:this|that|these|those|here|it|one|selected|highlighted)\b"#;
+    pub AGAIN = r#"(?i)\b(?:again|once more|same)\b"#;
+    /// "ugh, this form again" asks for nothing to be done once more
+    pub COMPLAINS = r#"(?i)^(?:(?:oh|ugh|argh|urgh|god|man|damn|great|wow|okay|so|and|well|not|no)[, ]+)*(?:(?:not )?(?:this|that|these|those)\b(?: \w+){0,3} again\W*$|(?:it|he|she|they|i|we|this|that|there)(?:'s|'re|'m| is| are| was| did| has| keeps?| crashed| broke| forgot| went)\b.* again\W*$|(?:ugh|argh|urgh|damn|oh no)\b)"#;
+    /// titles from before a page has its own
+    pub LOADING = r#"(?i)^(?:loading|new tab|untitled|about:blank|connecting|https?:|[\w-]+(?:\.[\w-]+)+(?:/\S*)?(?: [-—]|$))"#;
+    pub ADDING = r#"(?i)\b(?:add|append|also|too|more|after|before|end|behind|next to|continue|insert|and then)\b"#;
+}
+/// What is said, and the keys for it.
+pub(crate) static FAST: LazyLock<Vec<(Pat, &'static [&'static str])>> = LazyLock::new(|| vec![
+    (Pat::new(r#"^(?:(?:open |go to |make )?(?:a )?new tab)$"#), &["ctrl+t"]),
+    (Pat::new(r#"^(?:close (?:this |the )?tab)$"#), &["ctrl+w"]),
+    (Pat::new(r#"^(?:(?:reopen|restore) (?:the )?(?:last |closed )*tab)$"#), &["ctrl+shift+t"]),
+    (Pat::new(r#"^(?:next tab)$"#), &["ctrl+tab"]),
+    (Pat::new(r#"^(?:(?:previous|last) tab)$"#), &["ctrl+shift+tab"]),
+    (Pat::new(r#"^(?:go back|back)$"#), &["alt+left"]),
+    (Pat::new(r#"^(?:go forward)$"#), &["alt+right"]),
+    (Pat::new(r#"^(?:refresh|reload(?: the page)?)$"#), &["f5"]),
+    (Pat::new(r#"^(?:undo(?: that)?)$"#), &["ctrl+z"]),
+    (Pat::new(r#"^(?:redo(?: that)?)$"#), &["ctrl+y"]),
+    (Pat::new(r#"^(?:copy(?: that| this)?)$"#), &["ctrl+c"]),
+    (Pat::new(r#"^(?:paste(?: that| this| it)?)$"#), &["ctrl+v"]),
+    (Pat::new(r#"^(?:select (?:all|everything))$"#), &["ctrl+a"]),
+    (Pat::new(r#"^(?:save(?: this| it| that)?)$"#), &["ctrl+s"]),
+    (Pat::new(r#"^(?:(?:play|pause|resume)(?: the)?(?: music| song| video)?)$"#), &["playpause"]),
+    (Pat::new(r#"^(?:(?:next|skip)(?: this| the)? (?:song|track)|skip)$"#), &["nexttrack"]),
+    (Pat::new(r#"^(?:(?:previous|last) (?:song|track))$"#), &["prevtrack"]),
+    (Pat::new(r#"^(?:(?:turn (?:the )?)?volume up|turn it up|louder)$"#), &["volumeup", "volumeup", "volumeup", "volumeup", "volumeup"]),
+    (Pat::new(r#"^(?:(?:turn (?:the )?)?volume down|turn it down|quieter)$"#), &["volumedown", "volumedown", "volumedown", "volumedown", "volumedown"]),
+    (Pat::new(r#"^(?:(?:un)?mute(?: it)?)$"#), &["mute"]),
+    (Pat::new(r#"^(?:minimi[sz]e(?: this| the)?(?: window)?)$"#), &["win+down"]),
+    (Pat::new(r#"^(?:maximi[sz]e(?: this| the)?(?: window)?)$"#), &["win+up"]),
+    (Pat::new(r#"^(?:(?:show (?:me )?the )?desktop)$"#), &["win+d"]),
+]);
+
+pub const STILL: &str = "\nStill talking.";
+pub const NOT_NAMED: &str = "They did not say your name.";
+pub const SAID_NOTHING: &str = "You did nothing and said nothing. If they turned something down or are closing the talk, reply ignore. If they are talking with you, answer with one say and no other action. Carry something out only if these very words tell you to.";
+pub const NOTHING_RAN: &str = "Nothing ran for this command, and it was very likely meant for you. If they are only talking with you, answer with one say. Otherwise carry it out now. \"Again\" and \"that\" mean what was done last, so do those steps again. If it is already the way they want it, or cannot be done, tell them so in one short say. Only if they were clearly talking to someone else, reply ignore.";
+pub const OPEN_ALREADY: &str = "That app was already open, so you switched to its window. Look at what is in it, then continue. Never type into existing work: new writing goes in a new tab or document, usually ctrl+n or ctrl+t.";

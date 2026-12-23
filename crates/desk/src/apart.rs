@@ -1,0 +1,385 @@
+//! A desktop of its own that nobody sees: Windows keeps it beside the one on the screen, with windows, a mouse and a keyboard that have nothing to do with theirs.
+//!
+//! A program that is started on it stays on it, and so does all it starts. Windows hands real input only to the desktop on the screen, so here the mouse and the
+//! keyboard are messages to the windows, and a picture is put together from what each window paints of itself.
+use crate::hands::Device;
+use crate::screen::Canvas;
+use crate::win::{self, h};
+use dive_types::{Area, Picture};
+use parking_lot::Mutex;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Dwm::*;
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
+use windows::Win32::System::StationsAndDesktops::*;
+use windows::Win32::System::Threading::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{BOOL, HSTRING, PWSTR};
+
+/// What the desktop is called.
+pub const NAME: &str = "DiveDesk";
+
+/// Keeps the desktop open. It goes away with the last program on it.
+pub struct Desk(HDESK, String);
+unsafe impl Send for Desk {}
+unsafe impl Sync for Desk {}
+impl Desk {
+    /// Opens it, or makes it.
+    pub fn open(name: &str) -> windows::core::Result<Self> {
+        let desk = unsafe { CreateDesktopW(&HSTRING::from(name), None, None, DESKTOP_CONTROL_FLAGS(0), GENERIC_ALL.0, None)? };
+        Ok(Self(desk, name.into()))
+    }
+    /// Starts a program there. inherit: it gets the handles that were made for it. Returns its handle and its number.
+    pub fn start(&self, line: &str, folder: Option<&str>, set: impl FnOnce(&mut STARTUPINFOW), inherit: bool) -> windows::core::Result<(win::Held, u32)> {
+        let mut desk: Vec<u16> = self.1.encode_utf16().chain([0]).collect();
+        let mut line: Vec<u16> = line.encode_utf16().chain([0]).collect();
+        let folder = folder.map(HSTRING::from);
+        let mut start = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, lpDesktop: PWSTR(desk.as_mut_ptr()), ..Default::default() };
+        set(&mut start);
+        let mut child = PROCESS_INFORMATION::default();
+        unsafe {
+            CreateProcessW(None, Some(PWSTR(line.as_mut_ptr())), None, None, inherit, CREATE_NO_WINDOW, None, folder.as_ref().map_or(windows::core::PCWSTR::null(), |f| windows::core::PCWSTR(f.as_ptr())), &start, &mut child)?;
+            let _ = CloseHandle(child.hThread);
+        }
+        Ok((win::Held(child.hProcess), child.dwProcessId))
+    }
+}
+impl Drop for Desk {
+    fn drop(&mut self) {
+        unsafe { let _ = CloseDesktop(self.0); }
+    }
+}
+
+/// The desktop this program was started on.
+fn desktop() -> String {
+    let (mut name, mut n) = ([0u16; 128], 0);
+    unsafe {
+        let Ok(d) = GetThreadDesktop(GetCurrentThreadId()) else { return String::new() };
+        let _ = GetUserObjectInformationW(HANDLE(d.0), UOI_NAME, Some(name.as_mut_ptr() as _), 256, Some(&mut n));
+    }
+    String::from_utf16_lossy(&name[..(n as usize / 2).saturating_sub(1)])
+}
+/// Whether this program runs on such a desktop.
+pub fn here() -> bool {
+    static HERE: OnceLock<bool> = OnceLock::new();
+    *HERE.get_or_init(|| desktop().starts_with(NAME))
+}
+
+/// The windows on their desktop, whichever this program is on. For making sure that nothing got there.
+pub fn theirs() -> Vec<(isize, String)> {
+    unsafe extern "system" fn each(h: HWND, to: LPARAM) -> BOOL {
+        unsafe { (*(to.0 as *mut Vec<isize>)).push(h.0 as isize) };
+        true.into()
+    }
+    let mut out: Vec<isize> = vec![];
+    unsafe {
+        let Ok(d) = OpenDesktopW(windows::core::w!("Default"), DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_ENUMERATE.0 | DESKTOP_READOBJECTS.0) else { return vec![] };
+        let _ = EnumDesktopWindows(Some(d), Some(each), LPARAM(&mut out as *mut _ as isize));
+        let _ = CloseDesktop(d);
+        out.into_iter().filter(|w| IsWindowVisible(h(*w)).as_bool()).map(|w| (w, win::title(w))).filter(|w| !w.1.is_empty()).collect()
+    }
+}
+
+// --- pictures ---------------------------------------------------------------------
+
+/// A window as it is seen, without the invisible edge Windows gives it.
+pub fn edge(hwnd: isize) -> Option<Area> {
+    let mut r = RECT::default();
+    unsafe {
+        if DwmGetWindowAttribute(h(hwnd), DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as _, size_of::<RECT>() as u32).is_err() || r.right <= r.left {
+            GetWindowRect(h(hwnd), &mut r).ok()?;
+        }
+    }
+    Some(win::area(r))
+}
+/// What a window shows, also when others lie over it.
+pub fn picture(hwnd: isize) -> Option<(Area, Picture)> {
+    let mut r = RECT::default();
+    unsafe { GetWindowRect(h(hwnd), &mut r).ok()? };
+    let full = win::area(r);
+    let (w, t) = (full.2 - full.0, full.3 - full.1);
+    if w <= 0 || t <= 0 || w > 16000 || t > 16000 { return None }
+    let c = Canvas::new(w, t)?;
+    unsafe { PrintWindow(h(hwnd), c.dc(), PRINT_WINDOW_FLAGS(2)) }.ok().ok()?; // PW_RENDERFULLCONTENT: also what the graphics card draws
+    let seen = edge(hwnd).unwrap_or(full);
+    let at = (seen.0.max(full.0), seen.1.max(full.1), seen.2.min(full.2), seen.3.min(full.3));
+    let mut out = Picture::new((at.2 - at.0).max(1) as usize, (at.3 - at.1).max(1) as usize);
+    let px = c.pixels();
+    for y in 0..out.h {
+        let from = ((y as i32 + at.1 - full.1) * w + at.0 - full.0) as usize * 4;
+        for x in 0..out.w {
+            let (i, o) = (from + x * 4, (y * out.w + x) * 3);
+            if let Some(p) = px.get(i..i + 3) { out.rgb[o..o + 3].copy_from_slice(&[p[2], p[1], p[0]]) }
+        }
+    }
+    Some((at, out))
+}
+/// The windows that are there to see, front first.
+pub fn shown() -> Vec<isize> {
+    win::all().into_iter().filter(|w| unsafe {
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(h(*w), DWMWA_CLOAKED, &mut cloaked as *mut u32 as _, 4);
+        IsWindowVisible(h(*w)).as_bool() && !IsIconic(h(*w)).as_bool() && cloaked == 0
+    }).collect()
+}
+/// A part of this desktop, put together from its windows.
+pub fn grab(mon: Area) -> Picture {
+    let (w, t) = ((mon.2 - mon.0).max(1) as usize, (mon.3 - mon.1).max(1) as usize);
+    let mut out = Picture { w, h: t, rgb: vec![32; w * t * 3] };
+    let mut layers = vec![];
+    for hwnd in shown() {
+        let Some(at) = edge(hwnd) else { continue };
+        if at.0 >= mon.2 || at.2 <= mon.0 || at.1 >= mon.3 || at.3 <= mon.1 { continue }
+        if let Some(p) = picture(hwnd) { layers.push(p) }
+        if at.0 <= mon.0 && at.1 <= mon.1 && at.2 >= mon.2 && at.3 >= mon.3 { break } // nothing shows from behind it
+    }
+    for (at, p) in layers.iter().rev() {
+        for y in 0..p.h as i32 {
+            let ty = at.1 + y - mon.1;
+            if ty < 0 || ty >= t as i32 { continue }
+            let (l, r) = ((at.0 - mon.0).max(0), (at.0 - mon.0 + p.w as i32).min(w as i32));
+            if l >= r { continue }
+            let from = (y as usize * p.w + (l - (at.0 - mon.0)) as usize) * 3;
+            let to = (ty as usize * w + l as usize) * 3;
+            let n = (r - l) as usize * 3;
+            out.rgb[to..to + n].copy_from_slice(&p.rgb[from..from + n]);
+        }
+    }
+    out
+}
+
+/// A tiny gray copy, for telling whether anything changed.
+pub fn small(mon: Area, w: usize, t: usize) -> Vec<u8> {
+    let p = grab(mon);
+    (0..w * t).map(|i| {
+        let [r, g, b] = p.at((i % w) * p.w / w, (i / w) * p.h / t);
+        crate::screen::gray(&[b, g, r, 0])
+    }).collect()
+}
+
+// --- the mouse and the keyboard ---------------------------------------------------------
+
+#[derive(Default)]
+struct Pointer {
+    at: (i32, i32),
+    /// the window a button went down in, which gets all until it comes up
+    held: Option<isize>,
+    /// which buttons are down, as WM_MOUSEMOVE wants them
+    buttons: u32,
+    /// for telling a double click: when, where, which button, how many
+    last: Option<(Instant, (i32, i32), u32, u32)>,
+    /// keys that are down now
+    down: Vec<u16>,
+    /// messages sent since the program was last waited for
+    sent: usize,
+}
+/// A mouse and a keyboard for this desktop.
+#[derive(Default)]
+pub struct Posted(Mutex<Pointer>);
+
+fn place(x: i32, y: i32) -> LPARAM {
+    LPARAM((((y as u16 as u32) << 16) | x as u16 as u32) as i32 as isize)
+}
+fn post(hwnd: isize, message: u32, w: usize, l: LPARAM) -> bool {
+    unsafe { PostMessageW(Some(h(hwnd)), message, WPARAM(w), l) }.is_ok()
+}
+/// Waits until a window has dealt with that many messages. A program answers this question each time it goes for its next message, so the answers count them.
+/// Without it a letter that follows Tab or Enter would overtake it: Windows makes those letters only when the program reads the key.
+fn drained(hwnd: isize, messages: usize) {
+    for _ in 0..messages.min(400) + 2 {
+        let mut answer = 0;
+        if unsafe { SendMessageTimeoutW(h(hwnd), WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 250, Some(&mut answer)) }.0 == 0 { return }
+    }
+}
+/// The window that has the keyboard here.
+pub fn focused() -> isize {
+    let front = front();
+    if front == 0 { return 0 }
+    unsafe {
+        let mut gui = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        let thread = GetWindowThreadProcessId(h(front), None);
+        if GetGUIThreadInfo(thread, &mut gui).is_ok() {
+            if gui.flags.contains(GUI_INMENUMODE) && !gui.hwndMenuOwner.is_invalid() { return gui.hwndMenuOwner.0 as isize }
+            if !gui.hwndFocus.is_invalid() { return gui.hwndFocus.0 as isize }
+        }
+    }
+    front
+}
+/// The window in front here. Windows only names one while its thread has been made active, so otherwise it is the first that can be seen.
+pub fn front() -> isize {
+    let f = unsafe { GetForegroundWindow() }.0 as isize;
+    if f != 0 && unsafe { IsWindowVisible(h(f)) }.as_bool() { return f }
+    shown().into_iter().find(|w| {
+        let style = unsafe { GetWindowLongW(h(*w), GWL_EXSTYLE) } as u32;
+        style & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) == 0 && edge(*w).is_some_and(|e| e.2 - e.0 > 20 && e.3 - e.1 > 20) && !win::title(*w).is_empty()
+    }).unwrap_or(0)
+}
+/// Brings a window here to the front and gives it the keyboard.
+pub fn activate(hwnd: isize) {
+    unsafe {
+        let root = GetAncestor(h(hwnd), GA_ROOT);
+        let root = if root.is_invalid() { h(hwnd) } else { root };
+        if IsIconic(root).as_bool() { let _ = ShowWindow(root, SW_RESTORE); }
+        if GetForegroundWindow() == root { return }
+        let (mine, other) = (GetCurrentThreadId(), GetWindowThreadProcessId(root, None));
+        let joined = AttachThreadInput(mine, other, true).as_bool();
+        let _ = BringWindowToTop(root);
+        let _ = SetForegroundWindow(root);
+        let _ = SetActiveWindow(root);
+        if joined { let _ = AttachThreadInput(mine, other, false); }
+    }
+}
+
+impl Posted {
+    fn button(&self, message: (u32, u32, u32), hit_message: u32, bit: u32, up: bool) {
+        let (down_m, up_m, double_m) = message;
+        let mut p = self.0.lock();
+        let (x, y) = p.at;
+        if up {
+            p.buttons &= !bit;
+            let Some(w) = p.held.take().or_else(|| under(x, y).map(|u| u.0)) else { return };
+            let keys = p.buttons | mods(&p.down);
+            drop(p);
+            let mut c = POINT { x, y };
+            unsafe { let _ = ScreenToClient(h(w), &mut c); }
+            post(w, up_m, keys as usize, place(c.x, c.y));
+            return;
+        }
+        let Some((w, hit)) = under(x, y) else { return };
+        let count = match p.last { Some((t, at, b, n)) if b == bit && n < 2 && t.elapsed() < Duration::from_millis(450) && (at.0 - x).abs() < 5 && (at.1 - y).abs() < 5 => n + 1, _ => 1 };
+        p.last = Some((Instant::now(), (x, y), bit, count));
+        let keys = p.buttons | bit | mods(&p.down);
+        activate(w);
+        if hit != HTCLIENT as i32 {
+            drop(p);
+            match hit as u32 {
+                HTCLOSE if bit == 1 => { post(w, WM_SYSCOMMAND, SC_CLOSE as usize, place(x, y)); }
+                HTMAXBUTTON if bit == 1 => { let zoomed = unsafe { IsZoomed(h(w)) }.as_bool(); post(w, WM_SYSCOMMAND, if zoomed { SC_RESTORE } else { SC_MAXIMIZE } as usize, place(x, y)); }
+                HTCAPTION | HTMINBUTTON => {} // moving a window asks for the real mouse, and there is nothing to get out of the way of
+                _ => { post(w, hit_message, hit as usize, place(x, y)); }
+            }
+            return;
+        }
+        p.buttons |= bit;
+        p.held = Some(w);
+        drop(p);
+        let mut c = POINT { x, y };
+        let twice = unsafe {
+            let _ = ScreenToClient(h(w), &mut c);
+            count == 2 && GetClassLongPtrW(h(w), GCL_STYLE) as u32 & CS_DBLCLKS.0 != 0
+        };
+        post(w, if twice { double_m } else { down_m }, keys as usize, place(c.x, c.y));
+    }
+    fn moved(&self, x: i32, y: i32) {
+        let mut p = self.0.lock();
+        p.at = (x, y);
+        let (held, keys) = (p.held, p.buttons | mods(&p.down));
+        drop(p);
+        let Some(w) = held.or_else(|| under(x, y).filter(|u| u.1 == HTCLIENT as i32).map(|u| u.0)) else { return };
+        let mut c = POINT { x, y };
+        unsafe { let _ = ScreenToClient(h(w), &mut c); }
+        post(w, WM_MOUSEMOVE, keys as usize, place(c.x, c.y));
+    }
+    fn wheel(&self, amount: i32, across: bool) {
+        let p = self.0.lock();
+        let ((x, y), keys) = (p.at, p.buttons | mods(&p.down));
+        drop(p);
+        if let Some((w, _)) = under(x, y) {
+            post(w, if across { WM_MOUSEHWHEEL } else { WM_MOUSEWHEEL }, ((amount as u32) << 16 | keys) as usize, place(x, y));
+        }
+    }
+    fn key(&self, vk: u16, up: bool, extended: bool) {
+        let mut p = self.0.lock();
+        p.down.retain(|k| *k != vk);
+        if !up { p.down.push(vk) }
+        let down = p.down.clone();
+        let sent = std::mem::take(&mut p.sent);
+        drop(p);
+        let w = focused();
+        if w == 0 { return }
+        let alt = down.contains(&0x12) && !down.contains(&0x11) || vk == 0x12;
+        let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) };
+        let l = 1 | scan << 16 | if extended { 1 << 24 } else { 0 } | if alt { 1 << 29 } else { 0 } | if up { 3 << 30 } else { 0 };
+        let message = match (alt, up) { (true, false) => WM_SYSKEYDOWN, (true, true) => WM_SYSKEYUP, (_, false) => WM_KEYDOWN, _ => WM_KEYUP };
+        with_state(w, &down, || {
+            post(w, message, vk as usize, LPARAM(l as i32 as isize));
+            if !up && !matches!(vk, 0x10..=0x12) || !down.is_empty() { drained(w, sent + 1) }
+        });
+    }
+}
+/// The app asks Windows which keys are down while it reads the message, so that has to be true for its thread meanwhile.
+fn with_state(w: isize, down: &[u16], send: impl FnOnce()) {
+    if down.iter().all(|k| !matches!(k, 0x10..=0x12)) { return send() }
+    unsafe {
+        let mut m = MSG::default();
+        let _ = PeekMessageW(&mut m, None, 0, 0, PM_NOREMOVE); // gives this thread a queue
+        let (mine, other) = (GetCurrentThreadId(), GetWindowThreadProcessId(h(w), None));
+        let joined = AttachThreadInput(mine, other, true).as_bool();
+        let mut keys = [0u8; 256];
+        let _ = GetKeyboardState(&mut keys);
+        let before = keys;
+        for k in down {
+            keys[*k as usize] = 0x80;
+            if let Some(l) = match k { 0x10 => Some(0xA0), 0x11 => Some(0xA2), 0x12 => Some(0xA4), _ => None } { keys[l] = 0x80 }
+        }
+        let _ = SetKeyboardState(&keys);
+        send();
+        let _ = SetKeyboardState(&before);
+        if joined { let _ = AttachThreadInput(mine, other, false); }
+    }
+}
+fn mods(down: &[u16]) -> u32 {
+    (if down.contains(&0x10) { 4 } else { 0 }) | if down.contains(&0x11) { 8 } else { 0 }
+}
+/// The window at a point, and which part of it: HTCLIENT is the inside.
+fn under(x: i32, y: i32) -> Option<(isize, i32)> {
+    unsafe {
+        let w = WindowFromPoint(POINT { x, y });
+        if w.is_invalid() { return None }
+        let mut hit = 0;
+        SendMessageTimeoutW(w, WM_NCHITTEST, WPARAM(0), place(x, y), SMTO_ABORTIFHUNG, 200, Some(&mut hit));
+        Some((w.0 as isize, if hit == 0 { HTCLIENT as i32 } else { hit as i32 }))
+    }
+}
+
+impl Device for Posted {
+    fn cursor(&self) -> (i32, i32) { self.0.lock().at }
+    fn set_cursor(&self, x: i32, y: i32) { self.moved(x, y) }
+    fn down(&self, _: i32) -> bool { false } // nobody else is here
+    fn send(&self, items: &[INPUT]) -> bool {
+        for i in items {
+            unsafe {
+                if i.r#type == INPUT_KEYBOARD {
+                    let k = i.Anonymous.ki;
+                    if k.dwFlags.0 & 4 != 0 {
+                        // a letter, whatever the keyboard has
+                        if k.dwFlags.0 & 2 == 0 {
+                            post(focused(), WM_CHAR, k.wScan as usize, LPARAM(1));
+                            self.0.lock().sent += 1;
+                        }
+                    } else {
+                        self.key(k.wVk.0, k.dwFlags.0 & 2 != 0, k.dwFlags.0 & 1 != 0);
+                    }
+                } else if i.r#type == INPUT_MOUSE {
+                    let m = i.Anonymous.mi;
+                    let f = m.dwFlags.0;
+                    if f & 1 != 0 && f & 0x8000 != 0 {
+                        let (l, t, w, h) = self.desktop();
+                        self.moved(((m.dx as f64 - 1.0) * w as f64 / 65536.0).round() as i32 + l, ((m.dy as f64 - 1.0) * h as f64 / 65536.0).round() as i32 + t);
+                    }
+                    for (bit, messages, nc, on, off) in [(1, (WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK), WM_NCLBUTTONDOWN, 2, 4), (2, (WM_RBUTTONDOWN, WM_RBUTTONUP, WM_RBUTTONDBLCLK), WM_NCRBUTTONDOWN, 8, 16), (16, (WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MBUTTONDBLCLK), WM_NCMBUTTONDOWN, 32, 64)] {
+                        if f & on != 0 { self.button(messages, nc, bit, false) }
+                        if f & off != 0 { self.button(messages, nc, bit, true) }
+                    }
+                    if f & 0x0800 != 0 { self.wheel(m.mouseData as i32, false) }
+                    if f & 0x1000 != 0 { self.wheel(m.mouseData as i32, true) }
+                }
+            }
+        }
+        true
+    }
+    fn desktop(&self) -> (i32, i32, i32, i32) { crate::hands::Real.desktop() }
+}

@@ -1,4 +1,5 @@
 //! What the model sees: a screenshot of one screen plus the controls in the window in front there.
+use crate::apart;
 use crate::text::{self, one_line, quoted};
 use crate::win::{self, h};
 use dive_types::{Area, Check, Element, Fault, Picture, Result, WIDTH, failed, now, py};
@@ -136,6 +137,7 @@ pub fn describe(all: &[Area]) -> String {
 // --- windows -------------------------------------------------------------------------
 
 pub fn front() -> isize {
+    if apart::here() { return apart::front() }
     unsafe { GetForegroundWindow() }.0 as isize
 }
 /// The outside of a window, or None when it is gone.
@@ -535,6 +537,7 @@ impl Small {
         Self { screen: ScreenDc::new(), into: Canvas::new(160, 90) }
     }
     fn take(&mut self, mon: Area) -> Vec<u8> {
+        if apart::here() { return apart::small(mon, 160, 90) }
         let Some(c) = &self.into else { return vec![] };
         let mut px = small_from(self.screen.0, c, mon);
         without_us(&mut px, (160, 90), 1, mon, "");
@@ -557,6 +560,7 @@ pub fn gray(p: &[u8; 4]) -> u8 {
 
 /// A part of the screen, without Dive's own shape in it.
 pub fn grab(mon: Area) -> Picture {
+    if apart::here() { return apart::grab(mon) }
     let mut p = grab_from(ScreenDc::new().0, mon);
     let size = (p.w, p.h);
     without_us(&mut p.rgb, size, 3, mon, "shape");

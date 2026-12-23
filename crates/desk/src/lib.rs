@@ -1,5 +1,6 @@
 //! What Dive sees of this PC and does on it: the screen and the controls in it, the mouse, the keyboard, windows and apps, words found by sight,
 //! whiteboards, and the commands Dive makes for itself.
+pub mod apart;
 pub mod canvas;
 pub mod commands;
 pub mod controls;

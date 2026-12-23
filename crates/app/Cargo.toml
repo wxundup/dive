@@ -1,0 +1,24 @@
+[package]
+name = "dive"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dive-types = { workspace = true }
+dive-words = { workspace = true }
+dive-models = { workspace = true }
+dive-desk = { workspace = true }
+dive-ears = { workspace = true }
+dive-ui = { workspace = true }
+dive-glass = { workspace = true }
+dive-memory = { workspace = true }
+dive-reflex = { workspace = true }
+dive-background = { workspace = true }
+serde_json = { workspace = true }
+fancy-regex = { workspace = true }
+parking_lot = { workspace = true }
+
+[[bin]]
+name = "dive"
+path = "src/main.rs"

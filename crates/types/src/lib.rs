@@ -1,0 +1,260 @@
+//! What the parts of Dive share: what is on the screen, who acts on it, who answers, and small pieces of Python's behavior the port relies on.
+pub mod difflib;
+pub mod py;
+
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub use serde_json::{Map, Value, json};
+
+/// A pattern compiled once. The patterns are the ones of the Python version, lookarounds included: `re!(r"...")`.
+#[macro_export]
+macro_rules! re {
+    ($p:expr) => {{
+        static R: std::sync::LazyLock<$crate::Re> = std::sync::LazyLock::new(|| $crate::Re::new($p).expect("pattern"));
+        &*R
+    }};
+}
+pub use fancy_regex::Regex as Re;
+
+/// Seconds since 1970, as Python's time.time().
+pub fn now() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+/// Why something did not go on.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Fault {
+    /// They stopped it. Python: hands.Stopped
+    Stopped,
+    /// This model cannot answer now, so another one takes over. Python: nemotron.Down
+    Down(String),
+    /// Everything else, in words that can be shown. Python: RuntimeError and its like
+    Failed(String),
+}
+impl std::fmt::Display for Fault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Fault::Stopped => f.write_str("Stopped"),
+            Fault::Down(s) | Fault::Failed(s) => f.write_str(s),
+        }
+    }
+}
+impl std::error::Error for Fault {}
+pub fn failed<T>(why: impl Into<String>) -> Result<T> {
+    Err(Fault::Failed(why.into()))
+}
+pub type Result<T = ()> = std::result::Result<T, Fault>;
+/// Called often while something waits. An error ends the wait.
+pub type Check<'a> = &'a dyn Fn() -> Result;
+
+/// left, top, right, bottom in screen pixels.
+pub type Area = (i32, i32, i32, i32);
+
+/// A picture, three bytes a pixel: red, green, blue.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Picture {
+    pub w: usize,
+    pub h: usize,
+    pub rgb: Vec<u8>,
+}
+impl Picture {
+    pub fn new(w: usize, h: usize) -> Self {
+        Self { w, h, rgb: vec![0; w * h * 3] }
+    }
+    pub fn at(&self, x: usize, y: usize) -> [u8; 3] {
+        let i = (y * self.w + x) * 3;
+        [self.rgb[i], self.rgb[i + 1], self.rgb[i + 2]]
+    }
+    pub fn crop(&self, l: usize, t: usize, r: usize, b: usize) -> Picture {
+        let (r, b) = (r.min(self.w), b.min(self.h));
+        let (l, t) = (l.min(r), t.min(b));
+        let mut rgb = Vec::with_capacity((r - l) * (b - t) * 3);
+        for y in t..b {
+            rgb.extend_from_slice(&self.rgb[(y * self.w + l) * 3..(y * self.w + r) * 3]);
+        }
+        Picture { w: r - l, h: b - t, rgb }
+    }
+}
+
+/// One control or text on the screen, in screen pixels.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Element {
+    pub role: String,
+    pub name: String,
+    pub l: i32,
+    pub t: i32,
+    pub r: i32,
+    pub b: i32,
+    pub state: String,
+}
+impl Element {
+    pub fn new(role: &str, name: &str, at: Area, state: &str) -> Self {
+        Self { role: role.into(), name: name.into(), l: at.0, t: at.1, r: at.2, b: at.3, state: state.into() }
+    }
+    pub fn area(&self) -> Area {
+        (self.l, self.t, self.r, self.b)
+    }
+    pub fn center(&self) -> (f64, f64) {
+        ((self.l + self.r) as f64 / 2.0, (self.t + self.b) as f64 / 2.0)
+    }
+}
+
+pub const WIDTH: usize = 1568;
+
+/// What the screen showed at one moment.
+#[derive(Clone, Debug)]
+pub struct View {
+    pub jpeg: String,
+    pub size: (usize, usize),
+    pub origin: (i32, i32),
+    pub scale: f64,
+    pub title: String,
+    pub hwnd: isize,
+    pub elements: Vec<Element>,
+    /// the full picture, only shrunk and encoded when a model needs it
+    pub shot: Option<Arc<Picture>>,
+    pub at: f64,
+    pub screen: usize,
+    /// where their mouse is, in screen pixels
+    pub mouse: Option<(i32, i32)>,
+    /// the words they selected in the window in front
+    pub selected: String,
+}
+impl Default for View {
+    fn default() -> Self {
+        Self { jpeg: String::new(), size: (1, 1), origin: (0, 0), scale: 1.0, title: String::new(), hwnd: 0, elements: vec![], shot: None, at: now(), screen: 1, mouse: None, selected: String::new() }
+    }
+}
+impl View {
+    /// The screenshot as base64. Coordinates follow the size that was sent.
+    pub fn picture(&mut self, width: usize) -> &str {
+        if let Some(shot) = &self.shot {
+            self.scale = (width as f64 / shot.w as f64).min(width as f64 / shot.h as f64).min(1.0);
+            let full = image::RgbImage::from_raw(shot.w as u32, shot.h as u32, shot.rgb.clone()).expect("a whole picture");
+            let small = if self.scale < 1.0 {
+                let (w, h) = (py::round(shot.w as f64 * self.scale) as u32, py::round(shot.h as f64 * self.scale) as u32);
+                image::imageops::resize(&full, w, h, image::imageops::FilterType::Triangle)
+            } else {
+                full
+            };
+            let mut out = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 72).encode_image(&small).expect("a picture in memory");
+            self.jpeg = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &out);
+            self.size = (small.width() as usize, small.height() as usize);
+        }
+        &self.jpeg
+    }
+    /// How many named things there are to act on. Few means the app does not describe itself.
+    pub fn controls(&self) -> usize {
+        self.elements.iter().filter(|e| !e.name.is_empty() && e.role != "text" && e.role != "document").count()
+    }
+    pub fn to_screen(&self, x: f64, y: f64) -> (f64, f64) {
+        let (x, y) = (x.max(0.0).min(self.size.0 as f64 - 1.0), y.max(0.0).min(self.size.1 as f64 - 1.0));
+        (self.origin.0 as f64 + x / self.scale, self.origin.1 as f64 + y / self.scale)
+    }
+    /// Name of the smallest control under a screen point.
+    pub fn label_at(&self, x: f64, y: f64) -> &str {
+        self.elements.iter().filter(|e| e.l as f64 <= x && x <= e.r as f64 && e.t as f64 <= y && y <= e.b as f64)
+            .min_by_key(|e| (e.r - e.l) as i64 * (e.b - e.t) as i64).map_or("", |e| &e.name)
+    }
+    pub fn listing(&self) -> String {
+        let row = |(i, e): (usize, &Element)| {
+            let (x, y) = e.center();
+            let (x, y) = ((x - self.origin.0 as f64) * self.scale, (y - self.origin.1 as f64) * self.scale);
+            format!("{i} {} {} {},{}{}", e.role, py::repr(&e.name), py::fixed0(x), py::fixed0(y), if e.state.is_empty() { String::new() } else { format!(" {}", e.state) })
+        };
+        self.elements.iter().enumerate().map(row).collect::<Vec<_>>().join("\n")
+    }
+}
+
+/// The mouse, the keyboard, apps and windows. The real one is dive_desk::hands, tests bring their own.
+pub trait Hands: Send + Sync {
+    fn begin(&self);
+    /// An error once they stopped it. Waits while they talk or move the mouse.
+    fn check(&self) -> Result;
+    /// Ends what runs.
+    fn stop(&self);
+    fn stopped(&self) -> bool;
+    /// Nothing is pressed or clicked until then (seconds since 1970). 0: go on.
+    fn hold_until(&self, at: f64);
+    fn held_until(&self) -> f64;
+    fn pause(&self, seconds: f64) -> Result;
+    fn keys(&self, combo: &str) -> Result;
+    fn press(&self, combo: &str, times: u32, ms: u32) -> Result;
+    fn type_text(&self, text: &str) -> Result;
+    fn click(&self, x: f64, y: f64, button: &str, count: u32, hold: Option<&str>) -> Result;
+    fn glide(&self, x: f64, y: f64) -> Result;
+    fn drag(&self, points: &[(f64, f64)], button: &str, hold: Option<&str>) -> Result;
+    fn scroll(&self, x: f64, y: f64, amount: i32) -> Result;
+    fn find_app(&self, name: &str, strict: bool) -> Option<String>;
+    /// Names of installed apps that sound like this one.
+    fn near(&self, name: &str) -> Vec<String>;
+    /// Whether it was open already and was only brought to the front.
+    fn open_app(&self, name: &str) -> Result<bool>;
+    fn open_url(&self, url: &str) -> Result;
+    fn show_file(&self, path: &str) -> Result;
+    fn windows(&self) -> Vec<(isize, String)>;
+    fn find_window(&self, title: &str) -> Option<(isize, String)>;
+    fn focus(&self, hwnd: isize) -> Result;
+    fn to_screen(&self, hwnd: isize, area: Area) -> Result;
+    /// Raw key and mouse for reflexes: at once, without the checks above.
+    fn raw_key(&self, name: &str, down: bool);
+    fn raw_click(&self, x: i32, y: i32);
+    fn raw_move(&self, x: i32, y: i32);
+    fn cursor(&self) -> (i32, i32);
+}
+
+/// Reads the screen. The real one is dive_desk::screen.
+pub trait Eyes: Send + Sync {
+    fn look(&self, wait: f64, screen: Option<usize>, windows: &[(isize, String)]) -> View;
+    /// Until the screen has changed and gone still.
+    fn settle(&self, check: Check, longest: f64) -> Result;
+    fn wait_ready(&self, check: Check, longest: f64) -> Result;
+    fn name_at(&self, x: i32, y: i32) -> String;
+    fn set_value(&self, x: i32, y: i32, value: &str) -> Result<String>;
+    fn grab(&self, area: Area) -> Picture;
+    fn screens(&self) -> Vec<Area>;
+    /// Counted from 1.
+    fn screen_of(&self, hwnd: isize) -> usize;
+    fn front(&self) -> isize;
+    fn title(&self, hwnd: isize) -> String;
+    fn frame(&self, hwnd: isize) -> Option<Area>;
+    fn process(&self, hwnd: isize) -> String;
+    fn is_elevated(&self, hwnd: isize) -> bool;
+    /// 1.0 at 96 dots per inch.
+    fn dpi(&self, hwnd: isize) -> f64;
+}
+
+/// One conversation with a model. ask() begins a reply and next() hands over its words until None.
+pub trait Brain: Send + Sync {
+    /// "haiku", "sonnet", "opus", "chatgpt" or "small"
+    fn kind(&self) -> &str;
+    fn label(&self) -> String;
+    /// The exact model, for those that have more than one.
+    fn model(&self) -> String;
+    fn fast(&self) -> bool { false }
+    /// Speaks in a few broad steps and gets no pictures: Nemotron.
+    fn broad(&self) -> bool { false }
+    /// Ends its replies with an explicit "done".
+    fn needs_end(&self) -> bool { false }
+    fn alive(&self) -> bool;
+    fn turns(&self) -> usize;
+    /// When it was last asked, in seconds since 1970.
+    fn used(&self) -> f64;
+    /// Waits up to this long until the first question can be asked.
+    fn warm(&self, seconds: f64) -> bool;
+    fn ask(&self, text: &str, pictures: &[String], think: bool, check: Check) -> Result;
+    fn next(&self, check: Check) -> Result<Option<String>>;
+    /// Drops the rest of a reply nobody needs.
+    fn cancel(&self) -> Result;
+    fn close(&self);
+}
+
+/// What the interface shows, as the messages the Python version sent to its page: {"type": "state", ...}, "step", "history", "settings" and so on.
+pub type Send_ = Arc<dyn Fn(Value) + Send + Sync>;
+
+/// The folder Dive lives in, with ui, models, config.json and data. DIVE_HOME names another one, for tests and development.
+pub fn home() -> std::path::PathBuf {
+    std::env::var_os("DIVE_HOME").map(Into::into).unwrap_or_else(|| std::env::current_exe().ok().and_then(|p| p.parent().map(Into::into)).unwrap_or_default())
+}

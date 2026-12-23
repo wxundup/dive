@@ -1,0 +1,14 @@
+[package]
+name = "dive-ears"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dive-types = { workspace = true }
+dive-words = { workspace = true }
+parking_lot = { workspace = true }
+sherpa-onnx = { workspace = true }
+ort = { workspace = true }
+realfft = { workspace = true }
+cpal = { workspace = true }

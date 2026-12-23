@@ -25,3 +25,5 @@ bench/*
 !bench/shots/
 bench/shots/*
 !bench/shots/.gitkeep
+target/
+target-*/

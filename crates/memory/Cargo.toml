@@ -1,0 +1,12 @@
+[package]
+name = "dive-memory"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dive-types = { workspace = true }
+dive-words = { workspace = true }
+serde_json = { workspace = true }
+fancy-regex = { workspace = true }
+parking_lot = { workspace = true }

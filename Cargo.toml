@@ -1,0 +1,44 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+dive-types = { path = "crates/types" }
+dive-words = { path = "crates/words" }
+dive-models = { path = "crates/models" }
+dive-desk = { path = "crates/desk" }
+dive-ears = { path = "crates/ears" }
+dive-ui = { path = "crates/ui" }
+dive-glass = { path = "crates/glass" }
+dive-memory = { path = "crates/memory" }
+dive-reflex = { path = "crates/reflex" }
+dive-background = { path = "crates/background" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+fancy-regex = "0.22"
+parking_lot = "0.13"
+base64 = "0.22"
+sha2 = "0.10"
+rand = "0.9"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+windows = "0.101"
+ureq = "3"
+sherpa-onnx = "2.0.4"
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "alternative-backend", "api-24"] }
+realfft = "3.5"
+cpal = "0.18"
+
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 2
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "unwind"

@@ -1,0 +1,135 @@
+//! tests/test_intent.py
+use dive_words::intent::{self, FIX, State, decide, instructs, interrupts, silence_needed, step_end, unfinished};
+
+fn check(cases: &[(&str, &str)], state: State) {
+    for (text, want) in cases {
+        assert_eq!(decide(text, state).0, *want, "{text:?} {state:?}");
+    }
+}
+fn all<'a>(texts: &[&'a str], want: &'a str) -> Vec<(&'a str, &'a str)> {
+    texts.iter().map(|t| (*t, want)).collect()
+}
+
+#[test]
+fn the_name_is_needed_when_idle() {
+    for (text, kind, rest) in [("Hey Dive, open Notepad.", "command", "open Notepad"), ("Dive, scroll down", "command", "scroll down"), ("Hey Dave, open Notepad", "command", "open Notepad"), ("Sorry about that. Hey Dive, next tab", "command", "next tab")] {
+        assert_eq!(decide(text, State::default()), (kind, rest.to_string()), "{text:?}");
+    }
+    check(&[("Hey Dive.", "wake"), ("Open Notepad", "ignore"), ("I was talking to Dave about the drive yesterday", "ignore"), ("Dave open the door", "ignore"), ("We should dive into it", "ignore"), ("", "ignore")], State::default());
+}
+
+#[test]
+fn a_running_task_can_be_corrected_without_the_name() {
+    check(&[("No, use the other browser", "command"), ("Actually, make it Lisbon", "command"), ("And then save it", "command"), ("I meant the second one", "command"), ("Stop", "stop"), ("Never mind.", "stop"), ("Stop, wait", "stop"), ("Stop the timer app", "command"), ("the weather in Paris was lovely", "ignore")], State { running: true, ..State::default() });
+    assert_eq!(decide("No, use the other browser", State { running: true, ..State::default() }).1, "No, use the other browser");
+}
+
+#[test]
+fn the_window_after_a_task() {
+    let window = State { window: true, ..State::default() };
+    check(&[("No, the other one", "command"), ("Close it", "command"), ("blue looks nice", "ignore")], window);
+    check(&[("The blue one", "command")], State { question: true, ..window });
+}
+
+#[test]
+fn talk_after_a_task_is_not_a_command() {
+    let window = State { window: true, ..State::default() };
+    check(&all(&["And", "Oh, nice", "I have", "It just did that", "Okay, it's a shame", "is really doing it"], "ignore"), window);
+    check(&all(&["now do that on the other site", "again", "a bit lower", "same for the next one", "and then save it", "do it once more"], "command"), window);
+}
+
+#[test]
+fn a_loose_end_is_not_a_command_yet() {
+    for t in ["And", "And then", "I have", "Open the", "go to", "So I", "okay", "type in", "Hey Dive, put"] {
+        assert!(unfinished(t), "{t}");
+    }
+    for t in ["turn it on", "zoom in", "scroll down", "undo", "open Notepad", "turn that on", "the blue one", "close it"] {
+        assert!(!unfinished(t), "{t}");
+    }
+}
+
+#[test]
+fn allowing_and_refusing_in_their_own_words() {
+    let asking = State { asking: true, running: true, ..State::default() };
+    check(&all(&["Allow it", "Yes, go ahead", "Yeah, go for it.", "Yep, that's fine, send it", "sure, why not", "approve", "I accept", "okay do it", "looks good to me", "you can delete them", "Run the script.", "that works", "please do", "hey Dive, go ahead"], "yes"), asking);
+    check(&all(&["No", "Nah.", "Nah, don't send that", "Cancel", "deny it", "reject that", "Don't you dare", "absolutely not", "not now", "no, no, no", "please don't", "never mind", "leave it", "stop"], "no"), asking);
+    check(&[("Yes", "weak"), ("yeah", "weak"), ("mhm", "weak"), ("Hold on, let me read it", "later")], asking);
+}
+
+#[test]
+fn anything_with_more_in_it_is_no_plain_answer() {
+    check(&all(&["No, make it Saturday", "yes but change the title first", "No, send it to Maya instead", "yeah no", "no go ahead", "who is that for", "don't send it to Mira, send it to Dana", "yeah I told him yesterday", "I said yes to her last week", "okay so what's for dinner"], "reply"),
+        State { asking: true, running: true, ..State::default() });
+}
+
+#[test]
+fn no_to_a_closing_question() {
+    check(&[("No", "no"), ("nah", "no"), ("no thanks", "no"), ("no, the other one", "command")], State { window: true, question: true, ..State::default() });
+}
+
+#[test]
+fn someone_else_by_name() {
+    check(&[("Hey Josh, open your Discord real quick", "ignore"), ("yo Dana send me that file", "ignore")], State { window: true, ..State::default() });
+}
+
+#[test]
+fn modes() {
+    check(&[("Open Notepad", "command"), ("Play some jazz", "command"), ("I love this song", "ignore")], State { mode: "open", ..State::default() });
+    check(&[("Open Notepad", "ignore")], State { mode: "key", ..State::default() });
+    check(&[("Open Notepad", "command"), ("what time is it", "command")], State { mode: "key", forced: true, ..State::default() });
+}
+
+#[test]
+fn unfinished_sentences_get_longer() {
+    assert!(silence_needed("Open Notepad and", None) > silence_needed("Open Notepad", None));
+    for t in ["Hey Dive", "No", "Hey Dive, actually", "I mean"] {
+        assert!(silence_needed(t, None) > 1.0, "{t}");
+    }
+    assert!(silence_needed("No, the other one", None) < 1.0);
+}
+
+fn end(text: &str, pause: usize) -> String {
+    let w: Vec<&str> = text.split_whitespace().collect();
+    w[..step_end(&w, 0, pause)].join(" ")
+}
+
+#[test]
+fn a_step_is_finished_when_the_next_one_begins() {
+    assert_eq!(end("put Anna Smith in the name field, then turn on", 0), "put Anna Smith in the name field,");
+    assert_eq!(end("open notepad and then write a list", 0), "open notepad");
+    assert_eq!(end("set the size to large put Lisbon in", 5), "set the size to large");
+}
+
+#[test]
+fn what_is_not_ready_waits() {
+    for t in ["put Anna Smith in the name field", "open notepad and", "open notepad and then write", "if it is raining, open the weather", "don't save it, open notepad now", "I have three things for you, open notepad", "write Lisbon in the city field, no wait, make it Oslo"] {
+        assert_eq!(end(t, 0), "", "{t}");
+    }
+}
+
+#[test]
+fn a_ban_interrupts_only_if_it_touches_the_task() {
+    assert!(!interrupts("but don't save it", "put Anna in the name field"));
+    assert!(interrupts("but don't save it", "write a list and save it"));
+    assert!(interrupts("no, the other one", "open the file"));
+    assert!(instructs("and then turn on the lights"));
+    assert!(!instructs("I'm filling in this form"));
+}
+
+#[test]
+fn only_corrections_interrupt() {
+    for t in ["no, the other one", "but don't save it", "actually make it blue", "wait"] {
+        assert!(FIX.is_match(t), "{t}");
+    }
+    for t in ["and then save it", "open notepad", "turn it off"] {
+        assert!(!FIX.is_match(t), "{t}");
+    }
+}
+
+#[test]
+fn also_called_skydive() {
+    assert_eq!(decide("Skydive Open File Explorer", State::default()), ("command", "Open File Explorer".to_string()));
+    assert_eq!(decide("Hey sky dive, open Notepad", State::default()), ("command", "open Notepad".to_string()));
+    check(&[("Hey Skydive, what's on my screen", "command"), ("Skydive is really good at that", "ignore"), ("we should go and skydive this summer", "ignore"), ("skydiving looks fun", "ignore")], State::default());
+    assert!(!intent::fits("skydiving looks fun"));
+}

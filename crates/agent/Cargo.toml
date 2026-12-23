@@ -1,0 +1,17 @@
+[package]
+name = "dive-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dive-types = { workspace = true }
+dive-words = { workspace = true }
+dive-models = { workspace = true }
+dive-desk = { workspace = true }
+serde_json = { workspace = true }
+fancy-regex = { workspace = true }
+parking_lot = { workspace = true }
+dive-glass = { workspace = true }
+dive-memory = { workspace = true }
+dive-reflex = { workspace = true }

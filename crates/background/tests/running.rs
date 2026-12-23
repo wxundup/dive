@@ -1,0 +1,404 @@
+//! The life of a job, as in tests/test_background.py, and what the Python tests did not look at.
+mod common;
+use common::*;
+use dive_background::{AT_ONCE, judge_address};
+use dive_types::{Re, Value, json, now};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+fn value<'a>(argv: &'a [Value], name: &str) -> &'a str {
+    argv.iter().position(|a| a == name).and_then(|i| argv.get(i + 1)?.as_str()).unwrap_or("(missing)")
+}
+
+#[test]
+fn one_job_runs_to_done() {
+    let c = Case::new();
+    let t = (Instant::now(), now());
+    let job = c.start_as("ok", "a", "sonnet", "");
+    assert!(t.0.elapsed().as_secs_f64() < 2.0, "start() must not wait for the job");
+    let id = job.id.clone();
+    let job = c.ended(&job, 15.0);
+    assert_eq!(job.status, "done");
+    assert!(job.result.contains("Finished a") && !job.title.trim().is_empty());
+    assert!(c.jobs.all().iter().any(|j| j.id == id));
+    assert!(job.ended >= job.began && job.began >= t.1 - 1.0);
+    assert!(!job.steps.is_empty(), "a tool was used, so there is a step");
+    assert!(job.steps.iter().all(|s| !s.text.is_empty() && !s.kind.is_empty() && s.t > 0.0));
+    wait(5.0, "on_change and on_done", || (!c.done.lock().unwrap().is_empty() && !c.changes.lock().unwrap().is_empty()).then_some(()));
+    nap(0.3);
+    assert_eq!(c.done.lock().unwrap().len(), 1);
+    let last = c.done.lock().unwrap()[0].clone();
+    assert_eq!((last.status, last.files.len()), ("done", 1), "on_done knows how it ended and what was made");
+    let made = &job.files[0];
+    assert!(made.starts_with(&job.folder) && made.ends_with("made.txt"), "a result left in the scratch folder is rescued: {:?}", job.files);
+    assert_eq!(std::fs::read_to_string(made).unwrap(), "made");
+    let scratch = c.proc("a").unwrap()[0]["cwd"].as_str().unwrap().to_string();
+    wait(5.0, "the scratch folder going", || (!std::path::Path::new(&scratch).exists()).then_some(()));
+    assert!(!c.jobs.add(&id, "more", None) && !c.jobs.stop(&id), "it is over");
+}
+
+#[test]
+fn launched_so_that_every_action_is_asked_about() {
+    let c = Case::new();
+    let job = c.start_as("ok", "a", "sonnet", "The person likes short answers. MARK-CONTEXT");
+    c.ended(&job, 15.0);
+    let p = c.proc("a").unwrap();
+    let start = &p[0];
+    let argv = start["argv"].as_array().unwrap();
+    let line = argv.iter().map(|a| a.as_str().unwrap()).collect::<Vec<_>>().join(" ");
+    for (name, want) in [("--input-format", "stream-json"), ("--output-format", "stream-json"), ("--permission-prompt-tool", "stdio"), ("--effort", "high"), ("--model", &*job.model)] {
+        assert_eq!(value(argv, name), want, "{name}");
+    }
+    assert!(job.model.contains("sonnet"));
+    assert!(!line.contains("dangerously") && !argv.iter().any(|a| a == "--permission-mode"));
+    assert_eq!(value(argv, "--setting-sources"), "", "the user's own allow rules would answer before Dive is asked");
+    assert!(argv.iter().any(|a| a == "--strict-mcp-config"), "the user's own MCP servers must not come along");
+    assert!(!Re::new("(?i)--allowed-?tools").unwrap().is_match(&line).unwrap(), "nothing is allowed ahead of time");
+    assert!(value(argv, "--system-prompt").contains(&job.folder) && value(argv, "--system-prompt").starts_with(dive_words::persona::WORKER));
+    assert!(!value(argv, "--system-prompt").contains("{today}") && !value(argv, "--system-prompt").contains("{folder}"));
+    assert_eq!(start["mcp"]["mcpServers"]["windows"]["command"], "C:\\made up\\dive.exe");
+    assert_eq!(start["mcp"]["mcpServers"]["windows"]["args"], json!(["--controls"]));
+    assert_eq!(start["mcp"]["mcpServers"]["windows"]["env"]["DIVE_PIDS"], std::process::id().to_string());
+    assert!(c.events("user").iter().any(|e| e["text"].as_str().unwrap().contains("MARK-CONTEXT")), "context never reached the program");
+    assert_ne!(start["cwd"], json!(std::env::current_dir().unwrap()), "the job works in the app folder itself");
+    assert_eq!(start["window"], false, "the program is started without CREATE_NO_WINDOW");
+    let hooks = &c.events("control")[0]["request"]["hooks"]["PreToolUse"][0];
+    assert_eq!((&hooks["matcher"], &hooks["onFailure"]), (&Value::Null, &json!("block")), "every step goes through the hook");
+}
+
+/// The options are the same, one by one, as those of the Python version.
+#[test]
+fn same_arguments_as_python() {
+    let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../background.py")).unwrap();
+    let start = source.find("\"--model\"").unwrap();
+    let part = &source[start..start + source[start..].find("--system-prompt").unwrap() + 20];
+    let theirs: Vec<String> = Re::new("\"(--[a-z-]+)\"").unwrap().captures_iter(part).map(|m| m.unwrap()[1].to_string()).collect();
+    let c = Case::new();
+    c.jobs.set_fast(true);
+    let job = c.start("ok", "a");
+    c.ended(&job, 15.0);
+    let haiku = c.start_as("ok", "b", "haiku", "");
+    c.ended(&haiku, 15.0);
+    let argv = |n: &str| c.proc(n).unwrap()[0]["argv"].as_array().unwrap().clone();
+    let ours: Vec<String> = argv("a").iter().filter_map(Value::as_str).filter(|a| a.starts_with("--") && *a != "--settings").map(Into::into).collect();
+    assert_eq!(ours, theirs);
+    assert_eq!(value(&argv("a"), "--settings"), r#"{"fastMode": true}"#);
+    assert_eq!(value(&argv("b"), "--settings"), "(missing)", "Haiku has no fast mode");
+}
+
+#[test]
+fn tiers() {
+    let c = Case::new();
+    let mut folders = vec![];
+    for tier in ["opus", "sonnet", "haiku"] {
+        let job = c.start_as("ok", tier, tier, "");
+        c.ended(&job, 15.0);
+        let p = c.proc(tier).unwrap();
+        assert!(value(p[0]["argv"].as_array().unwrap(), "--model").contains(tier));
+        folders.push((p[0]["cwd"].clone(), job.folder));
+    }
+    assert!(folders[0].0 != folders[1].0 && folders[0].1 != folders[1].1, "two jobs share one folder");
+}
+
+#[test]
+fn three_at_once_and_the_rest_in_order() {
+    let c = Case::new();
+    let jobs: Vec<_> = ["a", "b", "c", "d", "e"].iter().map(|n| c.start("hold", n)).collect();
+    let ids: Vec<_> = jobs.iter().map(|j| j.id.clone()).collect();
+    assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), 5);
+    assert_eq!(c.jobs.all().into_iter().map(|j| j.id).collect::<Vec<_>>(), ids);
+    wait(15.0, "three jobs running", || (c.running().len() >= AT_ONCE).then_some(()));
+    nap(1.0);
+    let mut first = c.running();
+    first.sort();
+    assert_eq!(first, ["a", "b", "c"]);
+    assert!(jobs[3..].iter().all(|j| !c.now(j).over() && c.now(j).steps[0].text.starts_with("Waits")));
+    assert_eq!(c.jobs.live().len(), 5);
+    c.release("b");
+    c.ended(&jobs[1], 15.0);
+    wait(15.0, "the fourth starting", || (c.running().len() == 4).then_some(()));
+    nap(0.5);
+    assert_eq!((c.running().len(), &*c.running()[3]), (4, "d"));
+    ["a", "c", "d", "e"].iter().for_each(|n| c.release(n));
+    for (j, n) in jobs.iter().zip("abcde".chars()) {
+        let j = c.ended(j, 15.0);
+        assert_eq!((j.status, &*j.result), ("done", &*format!("Finished {n}")));
+    }
+}
+
+#[test]
+fn added_words_reach_the_running_program() {
+    let c = Case::new();
+    let job = c.start("hold", "a");
+    c.pids("a", false);
+    assert!(c.jobs.add(&job.id, "also include the MARK-ADDED figures", None));
+    wait(5.0, "the added words arriving", || c.proc("a")?.iter().any(|e| e["ev"] == "user" && e["text"].as_str().unwrap().contains("MARK-ADDED")).then_some(()));
+    assert_eq!(c.procs().len(), 1, "it went to a new program");
+    c.release("a");
+    let job = c.ended(&job, 15.0);
+    assert_eq!(job.status, "done");
+    assert!(job.result.contains("with the addition"), "the job ended on the answer from before the addition");
+}
+
+#[test]
+fn added_words_for_a_waiting_job_are_not_lost() {
+    let c = Case::new();
+    let jobs: Vec<_> = ["a", "b", "c", "d"].iter().map(|n| c.start("hold", n)).collect();
+    c.pids("c", false);
+    assert!(c.jobs.add(&jobs[3].id, "MARK-LATE", None));
+    c.release("a");
+    wait(15.0, "d starting", || c.proc("d"));
+    c.release("d");
+    wait(5.0, "the added words arriving", || c.proc("d")?.iter().any(|e| e["ev"] == "user" && e["text"].as_str().unwrap().contains("They added: MARK-LATE")).then_some(()));
+}
+
+#[test]
+fn stop_ends_the_program_and_its_children() {
+    let c = Case::new();
+    let job = c.start("child", "a");
+    let pids = c.pids("a", true);
+    assert!(pids.iter().all(|p| alive(*p)));
+    assert!(c.jobs.stop(&job.id));
+    dead(&pids);
+    nap(0.5);
+    let job = c.now(&job);
+    assert!(job.status == "stopped" && job.ended > 0.0);
+}
+
+#[test]
+fn stopping_a_waiting_job_means_it_never_starts() {
+    let c = Case::new();
+    let jobs: Vec<_> = ["a", "b", "c", "d", "e"].iter().map(|n| c.start("hold", n)).collect();
+    c.pids("c", false);
+    c.jobs.stop(&jobs[3].id);
+    assert_eq!(c.now(&jobs[3]).status, "stopped");
+    c.release("a");
+    wait(15.0, "the one after it starting", || c.proc("e"));
+    nap(0.3);
+    assert!(c.proc("d").is_none());
+    assert_eq!(c.now(&jobs[3]).status, "stopped");
+}
+
+#[test]
+fn close_leaves_nothing_running() {
+    let c = Case::new();
+    let jobs: Vec<_> = [("child", "a"), ("child", "b"), ("child", "c"), ("hold", "d")].iter().map(|(m, n)| c.start(m, n)).collect();
+    let pids: Vec<u32> = ["a", "b", "c"].iter().flat_map(|n| c.pids(n, true)).collect();
+    let folders: Vec<_> = c.events("start").iter().map(|e| e["cwd"].as_str().unwrap().to_string()).collect();
+    let t = Instant::now();
+    c.jobs.close();
+    assert!(t.elapsed().as_secs() < 10);
+    dead(&pids);
+    assert!(!folders.iter().any(|f| std::path::Path::new(f).exists()), "scratch folders stay behind");
+    nap(1.0);
+    assert!(c.proc("d").is_none(), "a waiting job started during or after close");
+    assert!(jobs.iter().all(|j| c.now(j).status == "stopped"));
+    assert!(c.jobs.closed() && c.jobs.start("another", "opus", "", "").is_err());
+}
+
+/// Windows ends the programs when Dive itself is ended the hard way.
+#[test]
+fn nothing_outlives_dive() {
+    let tmp = Tmp::new("host");
+    let (dir, out) = (tmp.dir("log"), tmp.dir("outside"));
+    let mut host = std::os::windows::process::CommandExt::creation_flags(&mut std::process::Command::new(FAKE), 0x08000000).args(["--host", &dir, &out]).env("CLAUDE_MADE_UP", "1").env("MAX_THINKING_TOKENS", "0").spawn().unwrap();
+    let pids = wait(15.0, "the job in the other program", || {
+        let p = procs(&dir).into_iter().next()?;
+        Some([p[0]["pid"].as_u64()? as u32, p.iter().find(|e| e["ev"] == "child")?["pid"].as_u64()? as u32])
+    });
+    assert!(pids.iter().all(|p| alive(*p)));
+    host.kill().unwrap();
+    host.wait().unwrap();
+    dead(&pids);
+    assert_eq!(procs(&dir)[0][0]["env"], json!([]), "nothing from a parent session comes along");
+    for d in procs(&dir).iter().filter_map(|p| p[0]["cwd"].as_str()).filter(|d| d.contains("dive_job_")) {
+        wait(5.0, "its folder going", || std::fs::remove_dir_all(d).ok()); // nobody was left to clear it away
+    }
+}
+
+/// A door the test opens when it wants the answer to come.
+type Door = Arc<(Mutex<bool>, Condvar)>;
+fn behind(door: &Door, yes: bool) -> Yes {
+    let door = door.clone();
+    Box::new(move |_, _| {
+        drop(door.1.wait_timeout_while(door.0.lock().unwrap(), Duration::from_secs(10), |open| !*open).unwrap());
+        yes
+    })
+}
+fn open(door: &Door) {
+    *door.0.lock().unwrap() = true;
+    door.1.notify_all();
+}
+fn question(yes: bool, silent: f64) {
+    let door = Door::default();
+    let c = Case::with(behind(&door, yes), silent);
+    let job = c.start("confirm", "a");
+    let (_, reason, code) = wait(15.0, "the question", || c.asked.lock().unwrap().first().cloned());
+    wait(3.0, "status asking", || (c.now(&job).status == "asking").then_some(()));
+    assert!(code.contains("old.txt"), "the user must see what would run");
+    assert!((8..=200).contains(&reason.chars().count()), "{reason}");
+    assert!(!Re::new("[{}\u{2014}\n]|tool_use|can_use_tool|control_request").unwrap().is_match(&reason).unwrap());
+    assert!(Re::new("(?i)delet|remov|bin").unwrap().is_match(&reason).unwrap());
+    if silent < 10.0 {
+        nap(silent + 0.7); // nothing counts as silence while the user is asked
+    }
+    open(&door);
+    let job = c.ended(&job, 15.0);
+    assert_eq!(job.status, "done", "{}", job.result);
+    assert!(job.result.contains(if yes { "said allow" } else { "said deny" }), "{}", job.result);
+    assert_eq!(c.asked.lock().unwrap().len(), 1);
+}
+#[test]
+fn no_does_not_end_the_job() {
+    question(false, 240.0);
+}
+#[test]
+fn yes_lets_it_through() {
+    question(true, 240.0);
+}
+#[test]
+fn waiting_for_the_user_is_not_silence() {
+    question(true, 1.5);
+}
+
+#[test]
+fn stop_while_asking() {
+    let door = Door::default();
+    let c = Case::with(behind(&door, true), 240.0);
+    let job = c.start("confirm", "a");
+    wait(15.0, "the question", || c.asked.lock().unwrap().first().cloned());
+    let pids = c.pids("a", false);
+    c.jobs.stop(&job.id);
+    assert_eq!(c.now(&job).status, "stopped");
+    dead(&pids);
+    open(&door);
+    nap(0.5);
+    assert_eq!(c.now(&job).status, "stopped", "a late yes brought it back");
+}
+
+#[test]
+fn a_program_that_dies() {
+    let c = Case::new();
+    let job = c.start("die", "a");
+    let job = c.ended(&job, 15.0);
+    assert_eq!(job.status, "error");
+    assert!(!job.result.trim().is_empty() && job.ended > 0.0, "say something about why");
+    wait(5.0, "on_done", || (!c.done.lock().unwrap().is_empty()).then_some(()));
+}
+
+#[test]
+fn dead_programs_free_their_places() {
+    let c = Case::new();
+    let jobs: Vec<_> = [("die", "a"), ("die", "b"), ("die", "c"), ("ok", "d")].iter().map(|(m, n)| c.start(m, n)).collect();
+    assert_eq!(jobs.iter().map(|j| c.ended(j, 15.0).status).collect::<Vec<_>>(), ["error", "error", "error", "done"]);
+}
+
+#[test]
+fn rubbish_between_the_lines() {
+    let c = Case::new();
+    let job = c.start("rubbish", "a");
+    let job = c.ended(&job, 15.0);
+    assert_eq!((job.status, &*job.result), ("done", "Finished a"));
+}
+
+#[test]
+fn rubbish_and_then_nothing() {
+    let c = Case::new();
+    let job = c.start("rubbishdie", "a");
+    c.pids("a", false);
+    nap(1.0); // it stays open like the real program, so only closing tells us it is over: stop must still work
+    assert!(!c.now(&job).over());
+    c.jobs.stop(&job.id);
+    assert_eq!(c.ended(&job, 5.0).status, "stopped");
+}
+
+#[test]
+fn an_error_result() {
+    let c = Case::new();
+    let job = c.start("error", "a");
+    let job = c.ended(&job, 15.0);
+    assert_eq!(job.status, "error");
+    assert!(job.result.contains("overloaded"));
+}
+
+#[test]
+fn a_quiet_program_can_be_stopped_and_holds_nobody_up() {
+    let c = Case::new();
+    let quiet = c.start("quiet", "q");
+    let t = Instant::now();
+    let other = c.start("ok", "a");
+    assert!(t.elapsed().as_secs() < 2);
+    c.ended(&other, 15.0);
+    let pids = c.pids("q", false);
+    assert_eq!(c.now(&quiet).status, "working");
+    c.jobs.stop(&quiet.id);
+    dead(&pids);
+    assert_eq!(c.now(&quiet).status, "stopped");
+}
+
+#[test]
+fn silence_ends_a_job() {
+    let c = Case::with(Box::new(|_, _| false), 1.5);
+    let (quiet, offline) = (c.start("quiet", "q"), c.start("offline", "o"));
+    let (quiet, offline) = (c.ended(&quiet, 10.0), c.ended(&offline, 10.0));
+    assert_eq!((quiet.status, &*quiet.result), ("error", "It got stuck: no sign of life for 4 minutes"));
+    assert_eq!((offline.status, &*offline.result), ("error", "There was no connection to Claude for 4 minutes"));
+    assert!(offline.steps.iter().any(|s| s.text.starts_with("No connection")));
+}
+
+#[test]
+fn no_program_and_no_task() {
+    let jobs = dive_background::Jobs::new(dive_background::Setup { folder: Some(std::env::temp_dir().to_string_lossy().into_owned()), claude: Box::new(|| Ok(vec!["C:\\not there\\claude.exe".into()])), ..Default::default() });
+    assert!(jobs.start("  ", "opus", "", "").is_err());
+    let job = jobs.start("an invented thing", "nothing", "", "").unwrap();
+    assert_eq!(job.tier, "opus", "an unknown tier is the strong one");
+    let job = wait(10.0, "the end", || jobs.get(&job.id).filter(|j| j.over()));
+    assert!(job.status == "error" && job.result.starts_with("Claude Code could not be started"), "{}", job.result);
+}
+
+/// A line with half a character pair, and a kind of question nobody knows: both get an answer, so the program does not hang.
+#[test]
+fn odd_questions_get_an_answer() {
+    let c = Case::new();
+    let (half, odd) = (c.start("half", "a"), c.start("odd", "b"));
+    assert_eq!((c.ended(&half, 15.0).status, c.ended(&odd, 15.0).status), ("done", "done"));
+    let answer = |n: &str| c.proc(n).unwrap().into_iter().find(|e| e["ev"] == "answer").unwrap();
+    let a = answer("a");
+    assert_eq!(a["behavior"], "allow");
+    assert_eq!(a["new"], json!({"file_path": "a\u{fffd}.md", "content": "\\ud800 \u{1f600}"}), "what was judged is what is written");
+    assert_eq!(answer("b")["answer"]["error"], "not supported");
+}
+
+/// The hook answers every step. Only what it wants asked reaches the user, once.
+#[test]
+fn the_hook_and_the_question_after_it() {
+    let c = Case::with(Box::new(|_, code| !code.contains("no.md")), 240.0);
+    let write = |p: &str| json!(["Write", {"file_path": p, "content": "x"}]);
+    let rows = json!([write("<job>\\a.md"), write("<out>\\yes.md"), write("<out>\\no.md"), write("<out>\\no.md"), ["Read", {"file_path": "<out>\\auth.json"}], ["PowerShell", {"command": "Get-Date"}], ["PowerShell", {"command": "Get-Date", "timeout": "soon"}],
+        ["PowerShell", {"command": "winget list"}], ["PowerShell", {"command": "winget list"}], ["PowerShell", {"command": "Remove-Item a"}], ["PowerShell", {"command": "Remove-Item a"}]]);
+    let job = c.table("hooks", &rows);
+    assert_eq!(job.status, "done", "{}", job.result);
+    let hooks = c.events("hook");
+    let said: Vec<_> = hooks.iter().map(|h| h["answer"]["response"]["hookSpecificOutput"]["permissionDecision"].as_str().unwrap_or("error")).collect();
+    assert_eq!(said, ["allow", "ask", "ask", "ask", "deny", "allow", "error", "ask", "ask", "ask", "ask"]);
+    assert_eq!(hooks[5]["answer"]["response"]["hookSpecificOutput"]["updatedInput"], json!({"command": "Get-Date", "timeout": 120000, "run_in_background": false}));
+    assert_eq!(hooks[6]["answer"]["subtype"], "error", "what nobody can judge does not happen");
+    let answers: Vec<_> = c.events("answer").iter().map(|a| (a["i"].as_u64().unwrap(), a["behavior"].as_str().unwrap().to_string())).collect();
+    assert_eq!(answers, [(1, "allow"), (2, "deny"), (3, "deny"), (7, "allow"), (8, "allow"), (9, "allow"), (10, "allow")].map(|(i, b)| (i, b.to_string())));
+    let asked: Vec<_> = c.asked.lock().unwrap().iter().map(|a| a.0.unwrap()).collect();
+    assert_eq!(asked, [1, 2, 7, 9, 10], "a no stays, a yes to the same plain script too, deleting twice is two questions");
+    assert!(job.files.iter().any(|f| f.ends_with("yes.md")), "{:?}", job.files);
+}
+
+#[test]
+fn what_was_read_here_does_not_leave_by_address() {
+    let ask = |url: &str, saw: bool, shown: &[&str], own: &[&str]| judge_address(url, "find a cheaper insurance on https://example.com/start?a=1", saw, shown, own);
+    assert_eq!(ask("https://example.com/?q=insurance", false, &[], &[]), "allow");
+    assert_eq!(ask("https://example.com/?d=IBAN123", true, &[], &[]), "ask");
+    assert_eq!(ask("https://example.com/insurance", true, &[], &[]), "allow");
+    assert_eq!(ask("https://example.com/start?a=1", true, &[], &[]), "allow", "the user said it");
+    let page = "https://example.com/list?page=2";
+    assert_eq!(ask(page, true, &[page], &[]), "allow", "a search showed it");
+    assert_eq!(ask(page, true, &[], &[page]), "ask", "a script of its own printed it");
+    assert_eq!(ask(page, true, &[page], &[page]), "ask", "it had it searched for after writing it itself");
+}

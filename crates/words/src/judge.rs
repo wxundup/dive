@@ -1,0 +1,264 @@
+//! Who was that for? People turn to someone else in the middle of using Dive, without telling it. This asks a model that one small question.
+//!
+//! It only runs for words that could be for Dive but do not carry its name: during a task and for a few seconds after one. Everything else
+//! is decided on this PC, see intent.rs. Nothing that depends on the answer runs before it is there. The asking itself is handed in as a closure.
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use dive_types::{Result, py};
+use parking_lot::{Condvar, Mutex};
+
+use crate::pat::{repr, strip};
+
+pub const PROMPT: &str = r#"You overhear one person at their Windows PC. They have a voice assistant called Dive, and they also talk to people: in the room, on a call, on a stream, on the phone. They do not say when they switch. Decide who their newest words are for.
+
+Dive can only do things on this PC: open apps, sites and files, click, type, fill fields, scroll, play media, move windows, change settings, search, and answer questions about what is on the screen.
+
+Reply "dive" if the words tell Dive to do something it can do on this PC, change, repeat, correct or add to what it was just asked, answer its question, give a day, number, name or choice that fits what the two were just working out, argue with what it just said, tell it how to behave, or ask it something about the screen or the PC.
+Reply "other" if they are for a person, or only a remark, a reaction, a laugh, thanks, or thinking out loud. In particular:
+- requests only a person can carry out: doors, food, driving, calling back, coming over, bringing or passing things, "send me that later"
+- talk about people, plans, feelings, games, or what somebody said, and questions about those
+- names, "bro", "dude", "babe", "mom", "guys", "you" as a person with a life
+- praise, and comments about Dive or about what just happened on the screen, such as "it just opened by itself" or "this thing is fast"
+- answers to somebody else's question, such as "maybe around seven"
+Being phrased as an instruction proves nothing. Look at the whole sentence and picture the scene: if the rest of it is about a body, a room, the weather, an object or a person's life, a verb like open, close, play, turn, move or save means the real thing, as in "open the door", "shut the window I'm cold", "play nice", "check this out", "tell me about it" or "go on then". But passing on a message with a chat open, as in "tell him I'm running late", is for Dive.
+Short words that only make sense as a change to Dive's last task are for Dive: "the other one", "a bit lower", "no, Friday", "again", "now the second one".
+The words come from a speech recogniser and may be slightly wrong.
+Reply with exactly one word: dive or other."#;
+
+/// Their answer to "may I do this?", when it is not a plain yes or no. Those are understood on this PC, see approval() in intent.rs
+pub const ALLOWED: &str = r#"A voice assistant on a PC has stopped before a risky step and asks its user to allow it. You get the question and what a microphone heard next. Decide what they meant. Reply with one line:
+yes   they clearly allow exactly this step, in whatever words
+no   they do not want it, or not now
+change   they want something else or something different first: another text, person, item or time, or an extra step. Also "yes, but ..." when the step has to be different
+answer: ...   they ask something about the step. Answer in at most 14 words, only from what you are given. If you cannot know it, say so
+other   it is not about the question: talk with somebody else, a remark, a video playing nearby
+Nothing may happen that they did not clearly allow: when you are between yes and anything else, do not reply yes. The words come from a speech recogniser and may be slightly wrong."#;
+
+/// seconds; after that the local rules decide
+pub const LONGEST: f64 = 1.6;
+
+/// Everything question() may say besides the words. told: the last things they said to Dive, oldest first.
+#[derive(Debug, Clone, Default)]
+pub struct Context<'a> {
+    pub told: &'a [String],
+    pub running: bool,
+    pub asked: &'a str,
+    pub window: &'a str,
+    pub names: &'a [String],
+    pub aside: bool,
+    pub call: bool,
+    pub since: Option<f64>,
+    pub called: Option<&'a str>,
+    pub everyday: bool,
+}
+
+/// str() of a list of strings
+fn list(items: &[String]) -> String {
+    format!("[{}]", items.iter().map(|s| repr(s)).collect::<Vec<_>>().join(", "))
+}
+
+/// Everything that helps to tell, as text.
+pub fn question(words: &str, c: Context) -> String {
+    let mut out = vec![if c.told.is_empty() { "Nothing was told to Dive yet.".to_string() } else { format!("Last told to Dive: {}", list(&c.told[c.told.len().saturating_sub(3)..])) }];
+    if c.running {
+        out.push("Dive is still working on the last of those.".into());
+    } else if let Some(since) = c.since {
+        out.push(format!("Dive finished it {} s ago.", py::fixed0(if since > 0.0 { since } else { 0.0 })));
+    }
+    if !c.asked.is_empty() {
+        out.push(format!("Dive then asked them: {}", repr(c.asked)));
+    }
+    if !c.window.is_empty() {
+        out.push(format!("Window in front: {}", repr(py::head(c.window, 80))));
+    }
+    if !c.names.is_empty() {
+        out.push(format!("Some things in it: {}", list(&c.names[..c.names.len().min(24)])));
+    }
+    if c.call {
+        out.push("Another app is using the microphone now, so they are probably on a call with someone.".into());
+    }
+    if c.aside {
+        out.push("Since then they were talking to somebody else.".into());
+    }
+    if let Some(name) = c.called.filter(|n| !n.is_empty()) {
+        let also = if c.everyday { " The newest words begin with that, but it is an ordinary word too: they may just be talking about one." } else { "" };
+        out.push(format!("They call Dive {}.{also}", repr(name)));
+    }
+    out.push(format!("Newest words: {}", repr(words)));
+    out.join("\n")
+}
+
+/// The question for ALLOWED.
+pub fn asked(reason: &str, code: &str, command: &str, words: &str, call: bool) -> String {
+    let mut out = vec![format!("They had told the assistant: {}", repr(command)), format!("The assistant asks to allow: {}", repr(reason))];
+    if !code.is_empty() {
+        out.push(format!("It is this script:\n{}", py::head(code, 2500)));
+    }
+    if call {
+        out.push("They are on a call with someone, so words may be for that person.".into());
+    }
+    out.push(format!("Heard next: {}", repr(words)));
+    out.join("\n")
+}
+
+/// ("yes" | "no" | "change" | "answer" | "other", what to tell them), or None when it makes no sense.
+pub fn reply(text: &str) -> Option<(String, String)> {
+    let line = strip(strip(text).split('\n').next().unwrap_or(""));
+    let m = p!(r"(?i)\A\W*(yes|no|change|answer|other)\b\W*(.*)$").captures(line)?;
+    Some((m[1].to_lowercase(), py::head(strip(&m[2]), 160).to_string()))
+}
+
+pub fn plain(words: &str) -> String {
+    strip(&p!(r"\W+").replace(&words.to_lowercase(), " ")).to_string()
+}
+
+pub fn verdict(reply: &str) -> Option<bool> {
+    p!(r"\b(dive|other)\b").captures(&reply.to_lowercase()).map(|m| &m[1] == "dive")
+}
+
+/// (answered, the answer)
+struct Asked<T> {
+    got: Mutex<(bool, Option<T>)>,
+    came: Condvar,
+    at: Instant,
+}
+
+type Ask<T, Q> = Box<dyn Fn(Q) -> Option<T> + Send + Sync>;
+type Told<T> = Box<dyn Fn(&str, Option<T>) + Send + Sync>;
+
+struct Inner<T, Q> {
+    make: Ask<T, Q>,
+    told: Told<T>,
+    asked: Mutex<HashMap<String, Arc<Asked<T>>>>,
+}
+
+/// ask(words, question) starts one; answer(words) waits for it. make gets the model's reply, see Agent.who_for. read makes the answer of it.
+/// told(words, answer) hears every answer. Q is what make takes: the text, or whatever the decision model needs.
+pub struct Judge<T = bool, Q = String>(Arc<Inner<T, Q>>);
+impl<T, Q> Clone for Judge<T, Q> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<T: Clone + Send + 'static, Q: Send + 'static> Judge<T, Q> {
+    /// read is verdict, reply or the like. Python's default for told is to do nothing.
+    pub fn new<R>(make: impl Fn(Q) -> Result<R> + Send + Sync + 'static, told: impl Fn(&str, Option<T>) + Send + Sync + 'static, read: impl Fn(&R) -> Option<T> + Send + Sync + 'static) -> Self {
+        // no key, no network, too slow: the local rules decide
+        let make: Ask<T, Q> = Box::new(move |q| make(q).ok().and_then(|r| read(&r)));
+        Self(Arc::new(Inner { make, told: Box::new(told), asked: Mutex::new(HashMap::new()) }))
+    }
+
+    pub fn ask(&self, words: &str, question: Q) {
+        let entry = {
+            let mut asked = self.0.asked.lock();
+            let key = plain(words);
+            if asked.contains_key(&key) {
+                return;
+            }
+            asked.retain(|_, v| v.at.elapsed() <= Duration::from_secs(30));
+            let entry = Arc::new(Asked { got: Mutex::new((false, None)), came: Condvar::new(), at: Instant::now() });
+            asked.insert(key, entry.clone());
+            entry
+        };
+        let (inner, words) = (self.0.clone(), words.to_string());
+        std::thread::spawn(move || {
+            let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (inner.make)(question))).unwrap_or(None);
+            *entry.got.lock() = (true, answer.clone());
+            entry.came.notify_all();
+            (inner.told)(&words, answer);
+        });
+    }
+
+    fn entry(&self, words: &str) -> Option<Arc<Asked<T>>> {
+        self.0.asked.lock().get(&plain(words)).cloned()
+    }
+
+    /// The answer (for verdict: true for Dive, false for someone else), None when there is none in time.
+    pub fn answer(&self, words: &str, wait: f64) -> Option<T> {
+        let entry = self.entry(words)?;
+        let end = entry.at + Duration::from_secs_f64(wait.clamp(0.0, 1e9));
+        let mut got = entry.got.lock();
+        while !got.0 {
+            if entry.came.wait_until(&mut got, end).timed_out() {
+                break;
+            }
+        }
+        got.1.clone()
+    }
+
+    /// Asked, and not answered yet.
+    pub fn busy(&self, words: &str) -> bool {
+        self.entry(words).is_some_and(|e| !e.got.lock().0)
+    }
+
+    /// Puts an answer there as if it had come. For tests.
+    pub fn set(&self, words: &str, answer: Option<T>) {
+        let entry = Asked { got: Mutex::new((true, answer)), came: Condvar::new(), at: Instant::now() };
+        self.0.asked.lock().insert(plain(words), Arc::new(entry));
+    }
+
+    pub fn forget(&self) {
+        self.0.asked.lock().clear();
+    }
+}
+
+const MICROPHONE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
+
+/// Whether another app is recording right now, as Windows itself keeps track of it for the microphone sign in the taskbar.
+pub fn on_a_call() -> bool {
+    let apps = |path: String| consent::keys(&path).into_iter().map(move |name| (path.clone(), name));
+    apps(MICROPHONE.to_string()).chain(apps(format!(r"{MICROPHONE}\NonPackaged"))).any(|(path, name)| {
+        if name == "NonPackaged" || p!(r"(?i)python(w)?\.exe$|dive").is_match(&name) {
+            return false;
+        }
+        let key = format!(r"{path}\{name}");
+        consent::number(&key, "LastUsedTimeStart").is_some_and(|t| t != 0) && consent::number(&key, "LastUsedTimeStop") == Some(0)
+    })
+}
+
+#[cfg(windows)]
+mod consent {
+    use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_READ, RRF_RT_REG_DWORD, RRF_RT_REG_QWORD, RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW};
+    use windows::core::{HSTRING, PWSTR};
+
+    /// The names of the keys below this one. Nothing when it cannot be read.
+    pub fn keys(path: &str) -> Vec<String> {
+        let mut out = vec![];
+        let mut key = HKEY::default();
+        // SAFETY: the handle is used only while it is open, and the buffer is as long as said.
+        unsafe {
+            if RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(path), None, KEY_READ, &mut key).is_err() {
+                return out;
+            }
+            for i in 0.. {
+                let mut name = [0u16; 512];
+                let mut len = name.len() as u32;
+                if RegEnumKeyExW(key, i, Some(PWSTR(name.as_mut_ptr())), &mut len, None, None, None, None).is_err() {
+                    break;
+                }
+                out.push(String::from_utf16_lossy(&name[..len as usize]));
+            }
+            let _ = RegCloseKey(key);
+        }
+        out
+    }
+
+    pub fn number(path: &str, value: &str) -> Option<u64> {
+        let (mut data, mut len) = (0u64, 8u32);
+        // SAFETY: eight bytes are there to write into, and len says so.
+        let got = unsafe { RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(path), &HSTRING::from(value), RRF_RT_REG_QWORD | RRF_RT_REG_DWORD, None, Some((&raw mut data).cast()), Some(&mut len)) };
+        got.is_ok().then_some(data)
+    }
+}
+#[cfg(not(windows))]
+mod consent {
+    pub fn keys(_: &str) -> Vec<String> {
+        vec![]
+    }
+    pub fn number(_: &str, _: &str) -> Option<u64> {
+        None
+    }
+}

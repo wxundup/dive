@@ -1,0 +1,73 @@
+//! tests/test_plain.py
+use dive_types::{Element, Hands, Value, View, json};
+use dive_words::plain;
+
+struct Desk;
+impl Hands for Desk {
+    fn find_app(&self, name: &str, _: bool) -> Option<String> {
+        ["spotify", "notepad", "calculator"].contains(&name).then(|| name.to_string())
+    }
+    fn windows(&self) -> Vec<(isize, String)> {
+        vec![(1, "Inbox - Mozilla Firefox".into()), (2, "Spotify Free".into()), (3, "Reports - File Explorer".into())]
+    }
+    fn begin(&self) {}
+    fn check(&self) -> dive_types::Result { Ok(()) }
+    fn stop(&self) {}
+    fn stopped(&self) -> bool { false }
+    fn hold_until(&self, _: f64) {}
+    fn held_until(&self) -> f64 { 0.0 }
+    fn pause(&self, _: f64) -> dive_types::Result { Ok(()) }
+    fn keys(&self, _: &str) -> dive_types::Result { Ok(()) }
+    fn press(&self, _: &str, _: u32, _: u32) -> dive_types::Result { Ok(()) }
+    fn type_text(&self, _: &str) -> dive_types::Result { Ok(()) }
+    fn click(&self, _: f64, _: f64, _: &str, _: u32, _: Option<&str>) -> dive_types::Result { Ok(()) }
+    fn glide(&self, _: f64, _: f64) -> dive_types::Result { Ok(()) }
+    fn drag(&self, _: &[(f64, f64)], _: &str, _: Option<&str>) -> dive_types::Result { Ok(()) }
+    fn scroll(&self, _: f64, _: f64, _: i32) -> dive_types::Result { Ok(()) }
+    fn near(&self, _: &str) -> Vec<String> { vec![] }
+    fn open_app(&self, _: &str) -> dive_types::Result<bool> { Ok(false) }
+    fn open_url(&self, _: &str) -> dive_types::Result { Ok(()) }
+    fn show_file(&self, _: &str) -> dive_types::Result { Ok(()) }
+    fn find_window(&self, _: &str) -> Option<(isize, String)> { None }
+    fn focus(&self, _: isize) -> dive_types::Result { Ok(()) }
+    fn to_screen(&self, _: isize, _: dive_types::Area) -> dive_types::Result { Ok(()) }
+    fn raw_key(&self, _: &str, _: bool) {}
+    fn raw_click(&self, _: i32, _: i32) {}
+    fn raw_move(&self, _: i32, _: i32) {}
+    fn cursor(&self) -> (i32, i32) { (0, 0) }
+}
+
+fn run(text: &str) -> Option<Vec<Value>> {
+    let elements = [("edit", "Name", "value=''"), ("edit", "Home city", ""), ("checkbox", "Newsletter", "off"), ("button", "Save", ""), ("edit", "Note", ""), ("edit", "Note", "")];
+    let view = View { elements: elements.iter().map(|(r, n, s)| Element::new(r, n, (0, 0, 9, 9), s)).collect(), ..View::default() };
+    plain::steps(text, &Desk, Some(&view))
+}
+
+#[test]
+fn numbers() {
+    for (said, want) in [("thirty seven times forty three point four", "37 times 43.4"), ("play twenty forty eight", "play 2048"), ("two hundred fifty six", "256"), ("one thousand two hundred and thirty four", "1234"), ("nineteen eighty four", "1984"),
+        ("twenty oh five", "2005"), ("seven point five", "7.5"), ("one of the files", "one of the files"), ("two or three", "two or three"), ("nine one one", "nine one one"), ("three four", "three four")] {
+        assert_eq!(plain::digits(said), want);
+    }
+}
+
+#[test]
+fn all_of_it_or_nothing() {
+    assert_eq!(run("open calculator and calculate thirty seven times forty three point four"), Some(vec![json!({"a": "open", "app": "calculator"}), json!({"a": "type", "text": "37*43.4\n"})]));
+    assert_eq!(run("open notepad and then open spotify").unwrap().iter().map(|a| a["a"].as_str().unwrap().to_string()).collect::<Vec<_>>(), ["open", "open"]);
+    assert_eq!(run("what's twelve times twelve"), Some(vec![json!({"a": "say", "text": "12 × 12 = 144"})]));
+    assert_eq!(run("search google for red pandas"), Some(vec![json!({"a": "url", "u": "https://www.google.com/search?q=red+pandas"})]));
+    assert_eq!(run("look up red pandas on Wikipedia").unwrap()[0]["u"], "https://en.wikipedia.org/w/index.php?search=red+pandas");
+    assert_eq!(run("go to wikipedia please"), Some(vec![json!({"a": "url", "u": "https://en.wikipedia.org"})]));
+    assert_eq!(run("go to spotify free"), Some(vec![json!({"a": "focus", "title": "Spotify Free"})]));
+    assert_eq!(run("put Anna Smith in the name field"), Some(vec![json!({"a": "type", "id": 0, "text": "Anna Smith", "clear": true})]));
+    assert_eq!(run("turn on the newsletter"), Some(vec![json!({"a": "click", "id": 2})]));
+}
+
+#[test]
+fn a_doubt_goes_to_the_model() {
+    for t in ["open it", "open the other one", "open notepad and write a list", "search google for that", "google the same thing again", "turn off the newsletter", "put this in the name field", "put milk in the note", "open the budget", "open notepad if it is not open",
+        "open the calculator yeah no I'm on my computer", "go to the settings page", "what's this times four", "open spotify and play the focus mix", "put Oslo in the home city and Bergen in the name", "divide five by zero", "what's five over zero"] {
+        assert_eq!(run(t), None, "{t}");
+    }
+}

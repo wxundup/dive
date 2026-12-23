@@ -14,12 +14,14 @@ dive-models = { path = "crates/models" }
 dive-desk = { path = "crates/desk" }
 dive-ears = { path = "crates/ears" }
 dive-ui = { path = "crates/ui" }
+dive-agent = { path = "crates/agent" }
+dive-core = { path = "crates/core" }
 dive-glass = { path = "crates/glass" }
 dive-memory = { path = "crates/memory" }
 dive-reflex = { path = "crates/reflex" }
 dive-background = { path = "crates/background" }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 fancy-regex = "0.22"
 parking_lot = "0.13"
 base64 = "0.22"

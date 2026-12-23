@@ -131,17 +131,17 @@ impl View {
     pub fn picture(&mut self, width: usize) -> &str {
         if let Some(shot) = &self.shot {
             self.scale = (width as f64 / shot.w as f64).min(width as f64 / shot.h as f64).min(1.0);
-            let full = image::RgbImage::from_raw(shot.w as u32, shot.h as u32, shot.rgb.clone()).expect("a whole picture");
-            let small = if self.scale < 1.0 {
-                let (w, h) = (py::round(shot.w as f64 * self.scale) as u32, py::round(shot.h as f64 * self.scale) as u32);
-                image::imageops::resize(&full, w, h, image::imageops::FilterType::Triangle)
-            } else {
-                full
-            };
+            use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, images::{Image, ImageRef}};
+            let (w, h) = if self.scale < 1.0 { (py::round(shot.w as f64 * self.scale).max(1) as u32, py::round(shot.h as f64 * self.scale).max(1) as u32) } else { (shot.w as u32, shot.h as u32) };
+            let mut small = Image::new(w, h, PixelType::U8x3);
+            let resized = self.scale < 1.0 && ImageRef::new(shot.w as u32, shot.h as u32, &shot.rgb, PixelType::U8x3)
+                .is_ok_and(|full| Resizer::new().resize(&full, &mut small, &ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))).is_ok());
             let mut out = Vec::new();
-            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 72).encode_image(&small).expect("a picture in memory");
+            let mut encoder = jpeg_encoder::Encoder::new(&mut out, 72);
+            encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
+            let _ = encoder.encode(if resized { small.buffer() } else { &shot.rgb }, w as u16, h as u16, jpeg_encoder::ColorType::Rgb);
             self.jpeg = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &out);
-            self.size = (small.width() as usize, small.height() as usize);
+            self.size = (w as usize, h as usize);
         }
         &self.jpeg
     }
@@ -185,6 +185,12 @@ pub trait Hands: Send + Sync {
     fn type_text(&self, text: &str) -> Result;
     fn click(&self, x: f64, y: f64, button: &str, count: u32, hold: Option<&str>) -> Result;
     fn glide(&self, x: f64, y: f64) -> Result;
+    /// Puts the mouse there at once.
+    fn move_to(&self, x: f64, y: f64) -> Result { self.glide(x, y) }
+    /// How far they pushed the mouse since it was asked last, in pixels.
+    fn shoved(&self) -> i32 { 0 }
+    /// When Dive itself last pressed Escape, in seconds since 1970.
+    fn own_escape(&self) -> f64 { 0.0 }
     fn drag(&self, points: &[(f64, f64)], button: &str, hold: Option<&str>) -> Result;
     fn scroll(&self, x: f64, y: f64, amount: i32) -> Result;
     fn find_app(&self, name: &str, strict: bool) -> Option<String>;
@@ -211,7 +217,8 @@ pub trait Eyes: Send + Sync {
     /// Until the screen has changed and gone still.
     fn settle(&self, check: Check, longest: f64) -> Result;
     fn wait_ready(&self, check: Check, longest: f64) -> Result;
-    fn name_at(&self, x: i32, y: i32) -> String;
+    /// None when the app does not say.
+    fn name_at(&self, x: i32, y: i32) -> Option<String>;
     fn set_value(&self, x: i32, y: i32, value: &str) -> Result<String>;
     fn grab(&self, area: Area) -> Picture;
     fn screens(&self) -> Vec<Area>;

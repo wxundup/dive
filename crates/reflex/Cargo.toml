@@ -6,7 +6,13 @@ license.workspace = true
 
 [dependencies]
 dive-types = { workspace = true }
-dive-words = { workspace = true }
+# the parser of ruff, MIT. Only its syntax tree is used, the code runs in interp.rs
+ruff_python_parser = "=0.0.25"
+ruff_python_ast = "=0.0.25"
+ruff_text_size = "=0.0.25"
+indexmap = "2"
+num-bigint = "0.5"
+
+[dev-dependencies]
 serde_json = { workspace = true }
-fancy-regex = { workspace = true }
-parking_lot = { workspace = true }
+bzip2 = "0.6"

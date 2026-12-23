@@ -10,7 +10,13 @@ pub fn fixed0(x: f64) -> String {
 }
 /// str(x) of a float: 3.0, 0.5, 1e+16
 pub fn float(x: f64) -> String {
-    if x == x.trunc() && x.abs() < 1e16 { format!("{x:.1}") } else { format!("{x}") }
+    if x != 0.0 && x.is_finite() && !(1e-4..1e16).contains(&x.abs()) {
+        let e = format!("{x:e}");
+        let (digits, power) = e.split_once('e').unwrap_or((&e, "0"));
+        let (sign, power) = power.strip_prefix('-').map_or(('+', power), |p| ('-', p));
+        return format!("{digits}e{sign}{power:0>2}");
+    }
+    if x.is_nan() { "nan".into() } else if x == x.trunc() && x.is_finite() { format!("{x:.1}") } else { format!("{x}") }
 }
 /// repr(s) of a string.
 pub fn repr(s: &str) -> String {
@@ -18,15 +24,15 @@ pub fn repr(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push(q);
     for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c == q => { out.push('\\'); out.push(c) }
-            c if (c as u32) < 0x20 || (0x7f..0xa1).contains(&(c as u32)) || c as u32 == 0xad => out.push_str(&format!("\\x{:02x}", c as u32)),
-            '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e000}'..='\u{f8ff}' => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
+        match (c, c as u32) {
+            ('\\', _) => out.push_str("\\\\"),
+            ('\n', _) => out.push_str("\\n"),
+            ('\r', _) => out.push_str("\\r"),
+            ('\t', _) => out.push_str("\\t"),
+            _ if c == q => { out.push('\\'); out.push(c) }
+            (' '..='~', _) => out.push(c),
+            (_, n) if n < 0x20 || crate::re!(r"[\p{C}\p{Z}]").is_match(c.encode_utf8(&mut [0; 4])).unwrap_or(false) => out += &if n < 0x100 { format!("\\x{n:02x}") } else if n < 0x10000 { format!("\\u{n:04x}") } else { format!("\\U{n:08x}") },
+            _ => out.push(c),
         }
     }
     out.push(q);
@@ -52,6 +58,8 @@ mod tests {
         assert_eq!(repr("a'b\"c\n"), "'a\\'b\"c\\n'");
         assert_eq!((head("äbc", 2), tail("äbc", 2)), ("äb", "bc"));
         assert_eq!((float(3.0), float(0.25)), ("3.0".into(), "0.25".into()));
+        assert_eq!((float(1e-5), float(1e16), float(1.5e-7), float(f64::INFINITY)), ("1e-05".into(), "1e+16".into(), "1.5e-07".into(), "inf".into()));
+        assert_eq!(repr("a\u{3000}b\u{2009}é"), "'a\\u3000b\\u2009é'");
         assert_eq!((fixed0(0.5), fixed0(1.5)), ("0".into(), "2".into()));
     }
 }

@@ -1,0 +1,991 @@
+//! The jobs. Each is one real Claude Code program that stays open, so more can be said while it works.
+use std::collections::{HashMap, HashSet};
+use std::io::{BufRead, BufReader, Write};
+use std::os::windows::io::AsRawHandle;
+use std::os::windows::process::CommandExt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, LazyLock};
+use std::time::Duration;
+
+use dive_types::{Fault, Value, failed, json, now, py};
+use parking_lot::{Condvar, Mutex};
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::System::JobObjects::*;
+
+use crate::gate::{ALWAYS_ASK, Stop, control, gate, home_documents, target};
+use crate::place::{Places, basename, inside, join, realpath};
+use crate::script::NO_WINDOW;
+use crate::text::{pyint, pystr, squeeze, strip, told, told_or, truthy};
+use crate::web::urlsplit;
+
+pub const TIERS: [(&str, &str); 3] = [("opus", "claude-opus-5-6"), ("sonnet", "claude-sonnet-5-6"), ("haiku", "claude-haiku-5-5")];
+pub const AT_ONCE: usize = 3;
+pub const SILENT: f64 = 240.0; // seconds without any sign of life, or without a connection, until a job counts as stuck
+pub const OFTEN: f64 = 0.3; // seconds between two calls of on_change for one job
+const SYSTEM: &str = include_str!("system.txt");
+
+/// Windows ends all that is in it together, also if Dive itself dies.
+pub(crate) struct Cage(HANDLE);
+unsafe impl Send for Cage {} // a handle belongs to the process, not to a thread
+unsafe impl Sync for Cage {}
+impl Cage {
+    pub fn new() -> windows::core::Result<Self> {
+        unsafe {
+            let me = Self(CreateJobObjectW(None, windows::core::PCWSTR::null())?);
+            let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            SetInformationJobObject(me.0, JobObjectExtendedLimitInformation, (&raw const info).cast(), size_of_val(&info) as u32)?;
+            Ok(me)
+        }
+    }
+    pub fn take(&self, child: &Child) -> windows::core::Result<()> {
+        unsafe { AssignProcessToJobObject(self.0, HANDLE(child.as_raw_handle())) }
+    }
+    fn end(&self) {
+        let _ = unsafe { TerminateJobObject(self.0, 1) };
+    }
+}
+impl Drop for Cage {
+    fn drop(&mut self) {
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+/// Lets a program go that was started asleep, so that it is in its cage before it does anything.
+fn wake(child: &Child) {
+    windows::core::link!("ntdll.dll" "system" fn NtResumeProcess(process: HANDLE) -> i32);
+    unsafe { NtResumeProcess(HANDLE(child.as_raw_handle())) };
+}
+
+fn hex(n: usize) -> String {
+    (0..n).map(|_| format!("{:02x}", rand::random::<u8>())).collect()
+}
+fn uuid() -> String {
+    let h = hex(16);
+    format!("{}-{}-4{}-a{}-{}", &h[..8], &h[8..12], &h[13..16], &h[17..20], &h[20..])
+}
+
+/// A few words that say what a job is, also fit for a folder.
+pub fn name_of(task: &str) -> String {
+    let mut t = rule!(r#"(?:[A-Za-z]:|\\\\|~|%\w+%)[\\/](?:[^\\/:*?"<>|\n]*[\\/])*"#).sub(&squeeze(task), ""); // of a path only the last part says anything
+    for _ in 0..4 {
+        t = rule!(r"(?i)\A(?:please|hey|ok(?:ay)?|dive|so|can you|could you|would you|will you|i (?:want|need|would like|'d like) you to|i (?:want|need) to|go(?: ahead)? and|in the background|silently|just)\b[ ,]*").sub(&t, "");
+    }
+    let first = rule!(r"(?<=\w)[.!?;:](?:\s|$)|\n").split(&t)[0].to_string();
+    t = dive_types::re!(r#"[<>:"/\\|?*\x00-\x1f]+"#).replace_all(&first, " ").into_owned();
+    let long = |s: &str| s.chars().count();
+    if let Some((a, _)) = t.split_once(" and ").filter(|(a, _)| long(&t) > 46 && squeeze(a).split(' ').filter(|w| !w.is_empty()).count() > 2) {
+        t = a.into(); // the first thing they want is name enough
+    }
+    let mut out = String::new();
+    for w in squeeze(&t).split(' ').filter(|w| !w.is_empty()).take(8) {
+        if long(&out) + long(w) > 46 {
+            break;
+        }
+        out = format!("{out} {w}");
+    }
+    let out = rule!(r"(?i)(?: (?:and|or|the|a|an|of|to|for|in|on|with|from|my|that|which|then|into|about))+$").sub(strip(&out), "");
+    let out = py::head(out.trim_end_matches([' ', ',', '.']), 48).to_string();
+    if !out.chars().any(crate::text::letter) || rule!(r"(?i)\A(?:con|prn|aux|nul|com\d|lpt\d)\z").hit(&out) {
+        return "Task".into();
+    }
+    let mut c = out.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
+/// One line of what a job did. kind: read, search, write, run, window, ask, no or note.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Step {
+    pub text: String,
+    pub kind: &'static str,
+    pub t: f64,
+}
+#[derive(Clone, Debug)]
+pub struct Job {
+    pub task: String,
+    pub tier: String,
+    pub context: String,
+    pub effort: String,
+    pub id: String,
+    pub title: String,
+    /// working, asking, done, stopped or error
+    pub status: &'static str,
+    pub steps: Vec<Step>,
+    pub result: String,
+    pub files: Vec<String>,
+    pub began: f64,
+    /// 0 as long as it runs
+    pub ended: f64,
+    pub model: String,
+    pub folder: String,
+}
+impl Job {
+    pub fn over(&self) -> bool {
+        matches!(self.status, "done" | "stopped" | "error")
+    }
+}
+
+type Tell = Box<dyn Fn(&Job) + Send + Sync>;
+/// What the jobs need from outside.
+pub struct Setup {
+    /// after every step, at most a few times a second
+    pub on_change: Tell,
+    /// once, when a job has ended in whatever way
+    pub on_done: Tell,
+    /// (reason, code) -> may it? It may take as long as it wants
+    pub confirm: Box<dyn Fn(&str, &str) -> bool + Send + Sync>,
+    /// where the folders of the jobs go. None: Dive in their documents
+    pub folder: Option<String>,
+    /// the Claude Code program, with arguments of its own if it has any
+    pub claude: Box<dyn Fn() -> dive_types::Result<Vec<String>> + Send + Sync>,
+    /// the command line that starts the tools for windows: this program with --controls
+    pub controls: Vec<String>,
+    /// who the worker is: persona::WORKER
+    pub worker: String,
+    /// seconds without a sign of life until a job counts as stuck
+    pub silent: f64,
+}
+impl Default for Setup {
+    fn default() -> Self {
+        let me = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        Self {
+            on_change: Box::new(|_| ()), on_done: Box::new(|_| ()), confirm: Box::new(|_, _| false), folder: None, claude: Box::new(|| Ok(vec![dive_models::claude::claude_exe()?.to_string_lossy().into_owned()])),
+            controls: vec![me, "--controls".into()], worker: dive_words::persona::WORKER.into(), silent: SILENT,
+        }
+    }
+}
+#[derive(Default)]
+struct Told {
+    at: f64,
+    later: bool,
+}
+struct Office {
+    set: Setup,
+    folder: String,
+    fast: AtomicBool,
+    closed: AtomicBool,
+    all: Mutex<Vec<Arc<Work>>>,
+    asking: Mutex<()>,
+    told: Mutex<HashMap<String, Told>>,
+}
+/// All jobs of this run of Dive. Dropping it ends them.
+pub struct Jobs(Arc<Office>);
+
+impl Jobs {
+    pub fn new(set: Setup) -> Self {
+        let folder = set.folder.clone().unwrap_or_else(|| join(&documents(), "Dive"));
+        Self(Arc::new(Office { set, folder, fast: false.into(), closed: false.into(), all: Mutex::default(), asking: Mutex::default(), told: Mutex::default() }))
+    }
+    /// Ask for fast mode. Without usage credits Claude goes on at its normal speed.
+    pub fn set_fast(&self, on: bool) {
+        self.0.fast.store(on, SeqCst);
+    }
+    pub fn closed(&self) -> bool {
+        self.0.closed.load(SeqCst)
+    }
+    /// Every job since Dive started, as it is now, in the order they were given.
+    pub fn all(&self) -> Vec<Job> {
+        self.0.all.lock().iter().map(|w| w.job.lock().clone()).collect()
+    }
+    /// The ones that still run or wait.
+    pub fn live(&self) -> Vec<Job> {
+        self.0.all.lock().iter().map(|w| w.job.lock()).filter(|j| !j.over()).map(|j| j.clone()).collect()
+    }
+    pub fn get(&self, id: &str) -> Option<Job> {
+        self.0.find(id).map(|w| w.job.lock().clone())
+    }
+    /// Takes on a task and returns at once. tier: opus, sonnet or haiku. context: what was going on when they asked. effort: "high" unless something else is wanted.
+    pub fn start(&self, task: &str, tier: &str, context: &str, effort: &str) -> dive_types::Result<Job> {
+        let task = strip(task);
+        if task.is_empty() {
+            return failed("There is no task");
+        }
+        let (tier, model) = TIERS.iter().find(|t| t.0 == tier).unwrap_or(&TIERS[0]);
+        let title = name_of(task);
+        let work = {
+            let mut all = self.0.all.lock();
+            if self.closed() {
+                return failed("Dive is closing");
+            }
+            // what lies in an older folder of that name is theirs, so this job gets its own
+            let taken = |path: &str| Path::new(path).exists() || all.iter().any(|w| crate::place::normcase(&w.job.lock().folder) == crate::place::normcase(path));
+            let folder = (1..).map(|n| join(&self.0.folder, &if n == 1 { title.clone() } else { format!("{title} {n}") })).find(|p| !taken(p)).unwrap_or_default();
+            let job = Job {
+                task: task.into(), tier: tier.to_string(), context: context.into(), effort: if effort.is_empty() { "high" } else { effort }.into(), id: hex(4), title, status: "working", steps: vec![], result: String::new(), files: vec![],
+                began: now(), ended: 0.0, model: model.to_string(), folder,
+            };
+            let work = Arc::new(Work::new(self.0.clone(), job));
+            all.push(work.clone());
+            work
+        };
+        self.0.next();
+        let job = work.job.lock().clone();
+        Ok(job)
+    }
+    /// Says more to a running job. False when it has ended already, so the words would be lost. theirs: the part of it the user said. Only their own words may open a place to write.
+    pub fn add(&self, id: &str, text: &str, theirs: Option<&str>) -> bool {
+        !strip(text).is_empty() && self.0.find(id).is_some_and(|w| w.add(strip(text), theirs))
+    }
+    pub fn stop(&self, id: &str) -> bool {
+        match self.0.find(id).filter(|w| !w.gone.load(SeqCst)) {
+            Some(w) => {
+                w.end("stopped", "Stopped");
+                true
+            }
+            None => false,
+        }
+    }
+    /// Ends everything this started, and nothing else.
+    pub fn close(&self) {
+        let works: Vec<_> = {
+            let all = self.0.all.lock();
+            self.0.closed.store(true, SeqCst);
+            all.iter().filter(|w| !w.gone.load(SeqCst)).cloned().collect()
+        };
+        works.iter().for_each(|w| w.end("stopped", "Dive was closed"));
+        for w in works.iter().filter(|w| w.running.load(SeqCst)) {
+            let mut cleared = w.cleared.0.lock();
+            if !*cleared {
+                w.cleared.1.wait_for(&mut cleared, Duration::from_secs(2)); // they clear away their scratch folders
+            }
+        }
+        if self.0.all.lock().iter().any(|w| w.running.load(SeqCst)) {
+            crate::script::end_reader();
+        }
+    }
+}
+impl Drop for Jobs {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+impl Office {
+    fn find(&self, id: &str) -> Option<Arc<Work>> {
+        self.all.lock().iter().find(|w| w.id == id).cloned()
+    }
+    /// Starts what waits, as long as fewer than three are running.
+    fn next(self: &Arc<Self>) {
+        let mut waits = vec![];
+        {
+            let all = self.all.lock();
+            let live: Vec<_> = all.iter().filter(|w| !w.gone.load(SeqCst)).collect();
+            let mut free = AT_ONCE.saturating_sub(live.iter().filter(|w| w.running.load(SeqCst)).count());
+            for w in live.into_iter().filter(|w| !w.running.load(SeqCst)) {
+                if free > 0 && !self.closed.load(SeqCst) {
+                    free -= 1;
+                    w.running.store(true, SeqCst);
+                    let w = w.clone();
+                    std::thread::spawn(move || w.run());
+                } else if w.job.lock().steps.is_empty() {
+                    waits.push(w.clone());
+                }
+            }
+        }
+        waits.iter().for_each(|w| w.step("Waits until another job is done", "note"));
+    }
+
+    // --- telling the outside, without ever letting it break a job
+    fn call(&self, back: &Tell, w: &Work) {
+        let job = w.job.lock().clone();
+        let _ = catch_unwind(AssertUnwindSafe(|| back(&job)));
+    }
+    fn changed(self: &Arc<Self>, w: &Arc<Work>) {
+        {
+            let mut told = self.told.lock();
+            let t = told.entry(w.id.clone()).or_default();
+            if self.closed.load(SeqCst) || t.later {
+                return;
+            }
+            let wait = t.at + OFTEN - now();
+            if wait > 0.0 {
+                t.later = true;
+                let (me, w) = (self.clone(), w.clone());
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs_f64(wait.min(OFTEN)));
+                    me.tell(&w);
+                });
+                return;
+            }
+        }
+        self.tell(w);
+    }
+    fn tell(&self, w: &Work) {
+        self.told.lock().insert(w.id.clone(), Told { at: now(), later: false });
+        if !self.closed.load(SeqCst) {
+            self.call(&self.set.on_change, w);
+        }
+    }
+    fn ended(self: &Arc<Self>, w: &Work) {
+        w.gone.store(true, SeqCst);
+        if !self.closed.load(SeqCst) {
+            self.tell(w);
+            self.call(&self.set.on_done, w);
+            self.next();
+        }
+    }
+}
+
+enum News {
+    Line(Vec<u8>),
+    End,
+    Look,
+}
+/// A step the user has to allow.
+#[derive(Clone)]
+struct Ask {
+    reason: String,
+    code: String,
+    key: String,
+}
+#[derive(Default)]
+struct Talk {
+    over: bool,
+    /// the final answer is there, nothing can be added any more
+    last: bool,
+    /// what was added before the program was there. None once it is
+    more: Option<Vec<String>>,
+    /// messages the model has not taken up yet
+    unread: Vec<String>,
+    acked: bool,
+    waiting: usize,
+    heard: f64,
+    busy: f64,
+}
+/// What it was allowed, asked and shown.
+#[derive(Default)]
+struct Known {
+    /// whether it has read things on this PC
+    saw: bool,
+    /// the addresses it was shown
+    links: HashSet<String>,
+    /// the addresses it wrote itself before it was shown them
+    own: HashSet<String>,
+    /// by the id of a step: whether its result comes from somewhere else, and not from what the job itself wrote
+    outside: HashMap<String, bool>,
+    asks: HashMap<String, Ask>,
+    answers: HashMap<String, bool>,
+}
+/// The program behind one job.
+struct Work {
+    office: Arc<Office>,
+    id: String,
+    job: Mutex<Job>,
+    running: AtomicBool,
+    gone: AtomicBool,
+    scratch: Mutex<String>,
+    places: Mutex<Places>,
+    program: Mutex<(Option<Cage>, Option<Child>)>,
+    pen: Mutex<Option<ChildStdin>>,
+    talk: Mutex<Talk>,
+    known: Mutex<Known>,
+    news: (Sender<News>, Mutex<Option<Receiver<News>>>),
+    cleared: (Mutex<bool>, Condvar),
+}
+rules! {
+    LINK = r#"https?://[^\s"'<>\\)\]]+"#;
+}
+fn links(text: &str) -> impl Iterator<Item = String> {
+    LINK.all(text).into_iter().filter_map(|m| m[0].map(Into::into))
+}
+
+impl Work {
+    fn new(office: Arc<Office>, job: Job) -> Self {
+        let (tell, news) = channel();
+        Self {
+            office, id: job.id.clone(), running: false.into(), gone: false.into(), scratch: Mutex::default(), places: Mutex::new(Places { all: vec![], words: job.task.clone() }), program: Mutex::default(), pen: Mutex::default(),
+            talk: Mutex::new(Talk { more: Some(vec![]), heard: now(), ..Default::default() }), known: Mutex::default(), news: (tell, Mutex::new(Some(news))), cleared: Default::default(), job: Mutex::new(job),
+        }
+    }
+    fn over(&self) -> bool {
+        self.talk.lock().over
+    }
+
+    // --- its life
+    fn run(self: Arc<Self>) {
+        let work = || -> dive_types::Result {
+            let scratch = join(&realpath(&std::env::temp_dir().to_string_lossy()).unwrap_or_default(), &format!("dive_job_{}", hex(6)));
+            std::fs::create_dir(&scratch).map_err(|e| Fault::Failed(format!("OSError: {e}")))?;
+            *self.scratch.lock() = scratch.clone();
+            self.places.lock().all.extend([self.job.lock().folder.clone(), scratch]);
+            self.open()?;
+            if let Some(said) = self.listen()? {
+                self.end("done", if said.is_empty() { "Done" } else { &said });
+            }
+            Ok(())
+        };
+        match catch_unwind(AssertUnwindSafe(work)) {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => self.end("error", py::head(&e.to_string(), 300)),
+            Err(_) => self.end("error", "Something went wrong inside Dive"),
+        }
+        self.kill();
+        let scratch = self.scratch.lock().clone();
+        for _ in 0..20 {
+            // what was killed lets go of its folder a moment later
+            if scratch.is_empty() || std::fs::remove_dir_all(&scratch).is_ok() || !Path::new(&scratch).exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        *self.cleared.0.lock() = true;
+        self.cleared.1.notify_all();
+    }
+
+    fn open(self: &Arc<Self>) -> dive_types::Result {
+        let set = &self.office.set;
+        let mut exe = (set.claude)()?.into_iter();
+        let mut controls = set.controls.iter();
+        let server = json!({"mcpServers": {"windows": {"command": controls.next(), "args": controls.collect::<Vec<_>>(), "env": {"DIVE_PIDS": std::process::id().to_string()}}}});
+        let job = self.job.lock().clone();
+        let system = SYSTEM.trim_end().replace("{today}", &today()).replace("{folder}", &job.folder);
+        let system = [&set.worker, &system].into_iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
+        let mut c = Command::new(exe.next().unwrap_or_default());
+        c.args(exe).args(["-p", "--model", &job.model, "--effort", &job.effort, "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--replay-user-messages", "--verbose"])
+            .args(["--tools", "Read,Glob,Grep,Write,Edit,PowerShell,WebSearch,WebFetch", "--permission-prompt-tool", "stdio", "--mcp-config", &server.to_string(), "--strict-mcp-config"])
+            .args(["--setting-sources", "", "--no-session-persistence", "--system-prompt", &system]);
+        if self.office.fast.load(SeqCst) && job.tier != "haiku" {
+            c.args(["--settings", r#"{"fastMode": true}"#]);
+        }
+        // nothing from a parent session, and thinking stays on
+        for (k, _) in std::env::vars_os().filter(|(k, _)| k.to_string_lossy().to_uppercase().starts_with("CLAUDE")) {
+            c.env_remove(k);
+        }
+        const ASLEEP: u32 = 4;
+        c.env_remove("MAX_THINKING_TOKENS").current_dir(&*self.scratch.lock()).stdin(Stdio::piped()).creation_flags(NO_WINDOW | ASLEEP);
+        let out = {
+            let mut program = self.program.lock(); // so that a stop cannot fall between the start and the cage around it
+            if self.over() {
+                return Ok(());
+            }
+            let start = |e: &dyn std::fmt::Display| Fault::Failed(format!("Claude Code could not be started: {e}"));
+            let (out, into) = std::io::pipe().map_err(|e| start(&e))?;
+            c.stdout(into.try_clone().map_err(|e| start(&e))?).stderr(into);
+            let cage = Cage::new().map_err(|e| start(&e.message()))?;
+            let mut child = c.spawn().map_err(|e| start(&e))?;
+            drop(c); // it holds the other end of the pipe
+            *self.pen.lock() = child.stdin.take();
+            if let Err(e) = cage.take(&child) {
+                let _ = child.kill();
+                return Err(start(&e.message()));
+            }
+            wake(&child);
+            *program = (Some(cage), Some(child));
+            out
+        };
+        let tell = self.news.0.clone();
+        std::thread::spawn(move || {
+            let mut out = BufReader::with_capacity(64 * 1024, out);
+            loop {
+                let mut line = vec![];
+                if !matches!(out.read_until(b'\n', &mut line), Ok(n) if n > 0) || tell.send(News::Line(line)).is_err() {
+                    break;
+                }
+            }
+            let _ = tell.send(News::End);
+        });
+        // The hook sees every step before it happens. Without it Claude Code lets some through on its own judgment. If the hook fails, the step does not happen
+        self.send(&json!({"type": "control_request", "request_id": "start", "request": {"subtype": "initialize", "hooks": {"PreToolUse": [{"matcher": null, "hookCallbackIds": ["gate"], "timeout": 120, "onFailure": "block"}]}}}));
+        let context = strip(&job.context);
+        let first = if context.is_empty() { job.task.clone() } else { format!("What was going on when they asked, for you to understand the task:\n{context}\n\nThe task, in their words:\n{}", job.task) };
+        self.say(|talk| Some(std::iter::once(first).chain(talk.more.take().into_iter().flatten().map(|m| format!("They added: {m}"))).collect::<Vec<_>>().join("\n\n")));
+        Ok(())
+    }
+
+    fn kill(&self) {
+        let mut program = self.program.lock();
+        if let Some(cage) = program.0.take() {
+            cage.end();
+        }
+        if let Some(child) = &mut program.1 {
+            let _ = child.kill();
+        }
+    }
+
+    /// Only the first end counts.
+    fn end(&self, status: &'static str, result: &str) {
+        {
+            let mut talk = self.talk.lock();
+            if std::mem::replace(&mut talk.over, true) {
+                return;
+            }
+            let mut job = self.job.lock();
+            (job.status, job.result, job.ended) = (status, result.into(), now());
+        }
+        let _ = self.news.0.send(News::Look);
+        self.kill();
+        let files = self.files();
+        self.job.lock().files = files;
+        self.office.ended(self);
+    }
+
+    /// What it made. Results that were left in the scratch folder are rescued into the real one.
+    fn files(&self) -> Vec<String> {
+        fn found(top: &Path) -> Vec<PathBuf> {
+            let (mut out, mut todo) = (vec![], vec![top.to_path_buf()]);
+            while let Some(d) = todo.pop() {
+                let mut deeper = vec![];
+                for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+                    match e.file_type() {
+                        Ok(t) if t.is_dir() => deeper.push(e.path()),
+                        Ok(t) if t.is_file() || t.is_symlink() && e.path().is_file() => out.push(e.path()),
+                        _ => {}
+                    }
+                    if out.len() >= 200 {
+                        return out;
+                    }
+                }
+                todo.extend(deeper.into_iter().rev());
+            }
+            out
+        }
+        let job = self.job.lock().clone();
+        let folder = Path::new(&job.folder);
+        let mut made = found(folder);
+        if made.is_empty() && job.files.is_empty() && job.status == "done" && self.program.lock().1.is_some() {
+            let scratch = PathBuf::from(&*self.scratch.lock());
+            for f in found(&scratch).iter().filter(|f| ![".ps1", ".py", ".tmp"].iter().any(|e| f.to_string_lossy().to_lowercase().ends_with(e))) {
+                let Ok(to) = f.strip_prefix(&scratch).map(|p| folder.join(p)) else { continue };
+                let _ = to.parent().map(std::fs::create_dir_all);
+                let _ = std::fs::copy(f, to);
+            }
+            made = found(folder);
+        }
+        let mut seen = HashSet::new();
+        made.iter().map(|p| p.to_string_lossy().into_owned()).chain(job.files).filter(|p| seen.insert(p.clone())).collect()
+    }
+
+    // --- talking to it
+    fn send(&self, message: &Value) -> bool {
+        write(&mut self.pen.lock(), message)
+    }
+    /// Hands over a message. The pen is held while it is put together, so that messages arrive in the order they were said.
+    fn say(&self, text: impl FnOnce(&mut Talk) -> Option<String>) -> bool {
+        let mut pen = self.pen.lock();
+        let (text, id) = {
+            let mut talk = self.talk.lock();
+            let Some(text) = text(&mut talk) else { return true };
+            let id = uuid();
+            talk.unread.push(id.clone());
+            (text, id)
+        };
+        write(&mut pen, &json!({"type": "user", "uuid": id, "message": {"role": "user", "content": text}}))
+    }
+    fn add(self: &Arc<Self>, text: &str, theirs: Option<&str>) -> bool {
+        if matches!(&*self.talk.lock(), t if t.over || t.last) {
+            return false;
+        }
+        self.step(&format!("You added: {}", py::head(text, 80)), "note");
+        let mut lost = false;
+        let went = self.say(|talk| {
+            lost = talk.over || talk.last;
+            if lost {
+                return None;
+            }
+            let mut places = self.places.lock();
+            places.words.push('\n');
+            places.words += theirs.unwrap_or(text);
+            match &mut talk.more {
+                Some(more) => {
+                    more.push(text.into()); // not started yet
+                    None
+                }
+                None => Some(format!("The user adds, while you are working: {text}\nWork it into what you are doing. It is part of the task now.")),
+            }
+        });
+        went && !lost
+    }
+    fn step(self: &Arc<Self>, text: &str, kind: &'static str) {
+        {
+            let steps = &mut self.job.lock().steps;
+            if steps.len() > 199 {
+                steps.drain(..steps.len() - 199);
+            }
+            steps.push(Step { text: py::head(&squeeze(text), 140).into(), kind, t: now() });
+        }
+        self.office.changed(self);
+    }
+
+    /// Follows it until the last answer. Returns that, or None when the job was ended from outside.
+    fn listen(self: &Arc<Self>) -> dive_types::Result<Option<String>> {
+        let Some(news) = self.news.1.lock().take() else { return Ok(None) };
+        let (mut last, mut offline) = (String::new(), false);
+        self.talk.lock().heard = now();
+        loop {
+            let left = {
+                let talk = self.talk.lock();
+                if talk.over {
+                    return Ok(None);
+                }
+                // nothing counts as silence while the user is asked
+                if talk.waiting > 0 { f64::INFINITY } else { talk.heard.max(talk.busy) + self.office.set.silent - now() }
+            };
+            if left < 0.0 {
+                return failed(if offline { "There was no connection to Claude for 4 minutes" } else { "It got stuck: no sign of life for 4 minutes" });
+            }
+            let line = match news.recv_timeout(Duration::from_secs_f64(left.min(3600.0) + 0.01)) {
+                Ok(News::Line(line)) => line,
+                Ok(News::Look) | Err(RecvTimeoutError::Timeout) => continue,
+                Ok(News::End) | Err(RecvTimeoutError::Disconnected) => {
+                    return if self.over() { Ok(None) } else { failed(format!("Claude Code stopped in the middle of it. {}", py::head(&last, 200))) };
+                }
+            };
+            let line = String::from_utf8_lossy(&line);
+            let Some(d) = read(&line).filter(Value::is_object) else {
+                last = Some(strip(&line)).filter(|l| !l.is_empty()).map_or(last, Into::into);
+                continue;
+            };
+            let kind = d["type"].as_str().unwrap_or("");
+            if d["subtype"] == "api_retry" {
+                if !offline {
+                    offline = true;
+                    self.step("No connection to Claude, trying again", "note");
+                }
+                continue;
+            }
+            self.talk.lock().heard = now();
+            offline = offline && !matches!(kind, "stream_event" | "assistant");
+            match kind {
+                "control_request" => {
+                    let (me, id, request) = (self.clone(), d["request_id"].clone(), d["request"].clone());
+                    std::thread::spawn(move || me.answer(id, &request));
+                }
+                "command_lifecycle" => {
+                    let mut talk = self.talk.lock();
+                    talk.acked = true;
+                    if matches!(d["state"].as_str(), Some("started" | "completed")) {
+                        talk.unread.retain(|u| d["command_uuid"] != **u);
+                    }
+                }
+                "user" if truthy(d.get("isReplay")) => {
+                    let mut talk = self.talk.lock();
+                    talk.acked = true;
+                    talk.unread.retain(|u| d["uuid"] != **u);
+                }
+                "user" => self.shown(&d["message"]["content"]),
+                "assistant" => {
+                    for b in d["message"]["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "tool_use") {
+                        let (tool, given) = (told(b, "name"), &b["input"]);
+                        self.writes_itself(&tool, given, b["id"].as_str());
+                        let (text, kind) = said(&tool, given);
+                        self.step(&text, kind);
+                    }
+                }
+                "result" => {
+                    if truthy(d.get("is_error")) {
+                        let errors = || d["errors"].as_array().map(|e| e.iter().map(pystr).collect::<Vec<_>>().join("; ")).unwrap_or_default();
+                        let why = [told_or(&d, "result"), errors(), told(&d, "subtype")].into_iter().find(|w| !w.is_empty()).unwrap_or_default();
+                        return failed(plain(&why));
+                    }
+                    let mut talk = self.talk.lock(); // nothing can be added between the last look and the end
+                    if !talk.acked && !talk.unread.is_empty() {
+                        talk.unread.remove(0);
+                    }
+                    if talk.unread.is_empty() {
+                        talk.last = true;
+                        return Ok(Some(tidy(&told_or(&d, "result"))));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // --- addresses. What was read here must not leave by one the model put together itself
+    /// Remembers the addresses in what it wants to do, and whether the result of it will come from somewhere else.
+    fn writes_itself(&self, tool: &str, given: &Value, id: Option<&str>) {
+        let outside = match tool {
+            "WebSearch" | "WebFetch" | "mcp__windows__read_window" | "mcp__windows__list_windows" => true,
+            "Read" | "Grep" => {
+                let scratch = self.scratch.lock().clone();
+                let path = realpath(&join(&scratch, &told(given, if tool == "Read" { "file_path" } else { "path" }))).unwrap_or_default();
+                let job = self.job.lock();
+                !path.is_empty() && ![&job.folder, &scratch].iter().any(|d| inside(&path, d) || tool == "Grep" && inside(d, &path)) && !job.files.iter().any(|f| inside(f, &path))
+            }
+            _ => false,
+        };
+        let mut known = self.known.lock();
+        for link in links(&given.to_string()) {
+            if !known.links.contains(&link) {
+                known.own.insert(link);
+            }
+        }
+        if let Some(id) = id {
+            known.outside.insert(id.into(), outside);
+        }
+    }
+    /// What a step gave back.
+    fn shown(&self, content: &Value) {
+        let mut known = self.known.lock();
+        for b in content.as_array().into_iter().flatten() {
+            if b["tool_use_id"].as_str().is_some_and(|id| known.outside.get(id) == Some(&true)) {
+                for link in links(&b.to_string()) {
+                    if !known.own.contains(&link) {
+                        known.links.insert(link);
+                    }
+                }
+            }
+        }
+    }
+
+    // --- what it wants to do
+    fn answer(self: &Arc<Self>, id: Value, request: &Value) {
+        const NO: &str = "The user said no. It has not happened. Do not try another way to the same end. Go on with the rest";
+        let failed = |why: &str| json!({"type": "control_response", "response": {"subtype": "error", "request_id": id, "error": why}});
+        let decide = || -> Result<Value, String> {
+            match request["subtype"].as_str() {
+                Some("hook_callback") => {
+                    let i = &request["input"];
+                    let given = Some(&i["tool_input"]).filter(|g| truthy(Some(g))).cloned().unwrap_or_else(|| json!({}));
+                    let (verdict, text, new) = self.judge(&told(i, "tool_name"), &given, i["cwd"].as_str())?;
+                    let mut out = json!({"hookEventName": "PreToolUse", "permissionDecision": verdict, "permissionDecisionReason": text});
+                    if verdict == "allow" {
+                        out["updatedInput"] = new;
+                    }
+                    Ok(json!({"hookSpecificOutput": out}))
+                }
+                Some("can_use_tool") => {
+                    let tool = told(request, "tool_name");
+                    let given = Some(&request["input"]).filter(|g| truthy(Some(g))).cloned().unwrap_or_else(|| json!({}));
+                    let (verdict, text, new) = self.judge(&tool, &given, None)?;
+                    Ok(match verdict {
+                        "ask" if self.ask(&tool, &given) => json!({"behavior": "allow", "updatedInput": given}),
+                        "ask" => json!({"behavior": "deny", "message": NO}),
+                        "allow" => json!({"behavior": "allow", "updatedInput": new}),
+                        _ => json!({"behavior": "deny", "message": text}),
+                    })
+                }
+                _ => Err("not supported".into()),
+            }
+        };
+        // a step nobody could judge does not happen
+        let out = catch_unwind(AssertUnwindSafe(decide)).unwrap_or_else(|_| Err("RuntimeError".into()));
+        self.send(&out.map_or_else(|e| failed(&e), |r| json!({"type": "control_response", "response": {"subtype": "success", "request_id": id, "response": r}})));
+    }
+
+    /// (allow, deny or ask, why, input). An "ask" from the hook makes Claude Code send can_use_tool, which has no time limit.
+    fn judge(self: &Arc<Self>, tool: &str, given: &Value, cwd: Option<&str>) -> Result<(&'static str, String, Value), String> {
+        let key = key(tool, given);
+        if cwd.is_none() && let Some(e) = self.known.lock().asks.get(&key) {
+            return Ok(("ask", e.reason.clone(), Value::Null)); // the hook has settled that already
+        }
+        let scratch = self.scratch.lock().clone();
+        let cwd = cwd.filter(|c| !c.is_empty()).unwrap_or(&scratch);
+        // judged with a copy, because PowerShell may take a moment and more can be said meanwhile
+        let mut places = self.places.lock().clone();
+        let kept = places.all.len();
+        let mut got = gate(tool, given, cwd, &mut places);
+        if let Ok(new) = &got {
+            let mut mine = self.places.lock();
+            for p in places.all.drain(kept..) {
+                if !mine.all.contains(&p) {
+                    mine.all.push(p);
+                }
+            }
+            let url = told(new, "url");
+            let known = self.known.lock();
+            if tool == "WebFetch" && known.saw && !known.links.contains(&url) && !mine.words.contains(&url) && (urlsplit(&url).map_or(true, |u| !u.query.is_empty()) || url.chars().count() > 160) {
+                got = Err(Stop::ask("It has read things on this PC and wants to open an address it put together itself", &url)); // which could carry them away
+            }
+        }
+        let new = match got {
+            Ok(new) => new,
+            Err(Stop::No(why)) => {
+                self.step(&format!("Not allowed: {}", said(tool, given).0), "no");
+                return Ok(("deny", why, Value::Null));
+            }
+            Err(Stop::Ask { reason, code, key: own }) => {
+                self.known.lock().asks.insert(key, Ask { reason: reason.clone(), code, key: own });
+                return Ok(("ask", reason, Value::Null));
+            }
+            Err(Stop::Broke(e)) => return Err(e),
+        };
+        if tool == "PowerShell" {
+            self.busy_for(new["timeout"].as_i64().unwrap_or(0));
+        }
+        if matches!(tool, "Read" | "Grep" | "Glob" | "PowerShell" | "mcp__windows__read_window" | "mcp__windows__list_windows") {
+            self.known.lock().saw = true;
+        }
+        if matches!(tool, "Write" | "Edit")
+            && let Some(p) = target(&new, cwd)
+        {
+            let mut job = self.job.lock();
+            if ![&job.folder, &scratch].iter().any(|d| inside(&p.full, d)) && !job.files.contains(&p.full) {
+                job.files.push(p.full); // so that they can open what it put where they asked
+            }
+        }
+        Ok(("allow", String::new(), new))
+    }
+    fn busy_for(&self, ms: i64) {
+        let mut talk = self.talk.lock();
+        talk.busy = talk.busy.max(now() + ms as f64 / 1000.0);
+    }
+
+    fn ask(self: &Arc<Self>, tool: &str, given: &Value) -> bool {
+        let Some(e) = self.known.lock().asks.get(&key(tool, given)).cloned() else { return false };
+        let before = self.known.lock().answers.get(&e.key).copied();
+        if let Some(yes) = before {
+            return yes && self.yes(tool, given); // settled before
+        }
+        {
+            let mut talk = self.talk.lock();
+            talk.waiting += 1;
+            if !talk.over {
+                self.job.lock().status = "asking";
+            }
+        }
+        self.step(&e.reason, "ask");
+        let ok = {
+            let _one = self.office.asking.lock(); // one question at a time, over all jobs
+            let title = self.job.lock().title.clone();
+            !self.over() && catch_unwind(AssertUnwindSafe(|| (self.office.set.confirm)(&format!("{} (for “{title}”)", e.reason), &e.code))).unwrap_or(false)
+        };
+        {
+            let mut talk = self.talk.lock();
+            talk.waiting -= 1;
+            talk.heard = now();
+            if talk.over {
+                return false;
+            }
+            if talk.waiting == 0 {
+                self.job.lock().status = "working";
+            }
+        }
+        let _ = self.news.0.send(News::Look);
+        // A no stays. A yes counts again only for the same plain script and for the choices in one window: sending or deleting twice is two questions
+        if !ok || e.key.starts_with("switch ") || tool == "PowerShell" && !ALWAYS_ASK.hit(&e.code) && !e.reason.starts_with("It wants to send") {
+            self.known.lock().answers.insert(e.key, ok);
+        }
+        self.step(if ok { "You allowed it" } else { "You said no" }, "note");
+        ok && self.yes(tool, given)
+    }
+    fn yes(&self, tool: &str, given: &Value) -> bool {
+        match tool {
+            "PowerShell" => {
+                self.known.lock().saw = true; // what it runs now may read things too
+                self.busy_for(given.get("timeout").filter(|t| truthy(Some(t))).and_then(pyint).unwrap_or(120_000).min(600_000));
+            }
+            "Write" | "Edit" => {
+                let scratch = self.scratch.lock().clone();
+                if let Ok(p) = realpath(&join(&scratch, &told(given, "file_path"))) {
+                    self.job.lock().files.push(p);
+                }
+            }
+            _ => {}
+        }
+        true
+    }
+}
+
+fn write(pen: &mut Option<ChildStdin>, message: &Value) -> bool {
+    // when it is gone, listen() notices
+    pen.as_mut().is_some_and(|p| p.write_all(format!("{message}\n").as_bytes()).and_then(|_| p.flush()).is_ok())
+}
+/// One line of it. Half a character pair, which Python lets through, becomes a question mark in a box: what is judged then is also what runs.
+fn read(line: &str) -> Option<Value> {
+    serde_json::from_str(line).ok().or_else(|| {
+        let half = dive_types::re!(r"(?i)(?<!\\)((?:\\\\)*)(?:(\\ud[89ab][0-9a-f]{2}\\ud[c-f][0-9a-f]{2})|\\ud[89a-f][0-9a-f]{2})");
+        let whole = half.replace_all(line, |c: &fancy_regex::Captures<'_, str>| format!("{}{}", &c[1], c.get(2).map_or(r"\ufffd", |m| m.as_str())));
+        serde_json::from_str(&whole).ok()
+    })
+}
+/// The same step has the same key, in whatever order its input comes.
+fn key(tool: &str, given: &Value) -> String {
+    fn sorted(v: &Value) -> Value {
+        match v {
+            Value::Object(o) => {
+                let mut all: Vec<_> = o.iter().collect();
+                all.sort_by(|a, b| a.0.cmp(b.0));
+                all.into_iter().map(|(k, v)| (k.clone(), sorted(v))).collect::<dive_types::Map<_, _>>().into()
+            }
+            Value::Array(a) => a.iter().map(sorted).collect(),
+            v => v.clone(),
+        }
+    }
+    json!([tool, sorted(given)]).to_string()
+}
+
+fn documents() -> String {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{FOLDERID_Documents, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+    static DOCUMENTS: LazyLock<Option<String>> = LazyLock::new(|| unsafe {
+        let p = SHGetKnownFolderPath(&FOLDERID_Documents, KF_FLAG_DEFAULT, None).ok()?;
+        let s = p.to_string().ok();
+        CoTaskMemFree(Some(p.0.cast()));
+        s
+    });
+    DOCUMENTS.clone().unwrap_or_else(home_documents)
+}
+/// Wednesday, 23 December 2026
+fn today() -> String {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    let days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    let months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    format!("{}, {:02} {} {}", days[t.wDayOfWeek as usize % 7], t.wDay, months[(t.wMonth as usize + 11) % 12], t.wYear)
+}
+
+/// One step as (short line, kind).
+pub fn said(tool: &str, given: &Value) -> (String, &'static str) {
+    let base = |p: &str| Some(basename(p.trim_end_matches(['\\', '/']))).filter(|b| !b.is_empty()).unwrap_or(p).to_string();
+    let within = || if truthy(given.get("path")) { format!(" in {}", base(&told(given, "path"))) } else { String::new() };
+    let title = if truthy(given.get("window")) { told(given, "window") } else { told_or(given, "title") };
+    match tool {
+        "Read" => return (format!("Read {}", base(&told(given, "file_path"))), "read"),
+        "WebSearch" => return (format!("Search: {}", told(given, "query")), "search"),
+        "WebFetch" => {
+            let host = urlsplit(&told(given, "url")).map(|u| u.netloc).unwrap_or_default();
+            return (format!("Read {}", host.strip_prefix("www.").unwrap_or(&host)), "read");
+        }
+        "Grep" => return (format!("Look for “{}”{}", told(given, "pattern"), within()), "search"),
+        "Glob" => return (format!("List {}{}", told(given, "pattern"), within()), "search"),
+        "Write" | "Edit" => return (format!("{} {}", if tool == "Write" { "Write" } else { "Change" }, base(&told(given, "file_path"))), "write"),
+        "PowerShell" => return (Some(told_or(given, "description")).filter(|d| !d.is_empty()).unwrap_or_else(|| told(given, "command")), "run"),
+        _ => {}
+    }
+    let control = control(given).map_or("something".into(), |c| c.1);
+    let text = match tool {
+        "mcp__windows__list_windows" => "See which windows are open".into(),
+        "mcp__windows__read_window" => format!("Read the window {title}"),
+        "mcp__windows__press" => format!("Press {control} in {title}"),
+        "mcp__windows__fill" => format!("Fill in {control} in {title}"),
+        "mcp__windows__choose" => format!("Choose {} in {title}", given.get("option").map_or("None".into(), pystr)),
+        t => t.into(),
+    };
+    (text, "window")
+}
+/// What went wrong, for a person.
+pub fn plain(error: &str) -> String {
+    if rule!(r"(?i)unable to connect|econn|enotfound|etimedout|fetch failed|network|socket|connection error").hit(error) {
+        return "There is no connection to Claude".into();
+    }
+    if rule!(r"(?i)invalid api key|/login|authenticat|oauth").hit(error) {
+        return "Claude Code is not signed in".into();
+    }
+    py::head(&squeeze(error), 240).into()
+}
+/// The final answer as something to say: without the marks of markdown.
+pub fn tidy(text: &str) -> String {
+    let text = rule!(r"(?m)^\s*(?:#+|[-*•])\s+").sub(strip(text), "");
+    let text = dive_types::re!(r"\[([^\]]+)\]\((?:[^)]+)\)").replace_all(&text, "$1").into_owned();
+    strip(&dive_types::re!(r"\*\*|__|`").replace_all(&text, "")).into()
+}
+
+/// For tests: how one address is judged by a job that has read something here, was shown these addresses and wrote those itself.
+#[doc(hidden)]
+pub fn judge_address(url: &str, task: &str, saw: bool, shown: &[&str], own: &[&str]) -> &'static str {
+    let jobs = Jobs::new(Setup { folder: Some(std::env::temp_dir().to_string_lossy().into_owned()), ..Default::default() });
+    let job = Job { task: task.into(), tier: "opus".into(), context: String::new(), effort: "high".into(), id: hex(4), title: name_of(task), status: "working", steps: vec![], result: String::new(), files: vec![], began: now(), ended: 0.0, model: String::new(), folder: std::env::temp_dir().to_string_lossy().into_owned() };
+    let work = Arc::new(Work::new(jobs.0.clone(), job));
+    *work.scratch.lock() = std::env::temp_dir().to_string_lossy().into_owned();
+    work.known.lock().saw = saw;
+    let step = |tool: &str, id: &str, text: &str| {
+        work.writes_itself(tool, &if tool == "WebSearch" { json!({"query": "x"}) } else { json!({"command": text}) }, Some(id));
+        work.shown(&json!([{"type": "tool_result", "tool_use_id": id, "content": text}]));
+    };
+    own.iter().for_each(|u| step("PowerShell", "a", u));
+    shown.iter().for_each(|u| step("WebSearch", "b", u));
+    work.judge("WebFetch", &json!({"url": url, "prompt": "x"}), Some(&std::env::temp_dir().to_string_lossy())).map_or("error", |v| v.0)
+}

@@ -7,6 +7,11 @@ license.workspace = true
 [dependencies]
 dive-types = { workspace = true }
 dive-words = { workspace = true }
-serde_json = { workspace = true }
+# float_roundtrip: times in memory.json are written back as they were read, as Python does
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 fancy-regex = { workspace = true }
 parking_lot = { workspace = true }
+base64 = { workspace = true }
+# local time and English day and month names, as Python's time.localtime and strftime (MIT or Apache)
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+serde = { workspace = true }

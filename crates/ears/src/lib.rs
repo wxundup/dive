@@ -1,1 +1,8 @@
+//! Dive's ears: the microphone, speech to text, and when a sentence is over. Everything runs on this PC.
+pub mod ears;
+pub mod get_models;
+pub mod mic;
+pub mod speech;
+pub mod turn;
 
+pub use ears::{Calls, Ears};

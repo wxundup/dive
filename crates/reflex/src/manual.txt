@@ -1,0 +1,57 @@
+Write the reflex now. It is one Python function that Dive runs on this PC for every new picture of the screen, about 40 times a second, without asking you. Reply with one line:
+{"a":"reflex","goal":"reach 5 points","box":[x0,y0,x1,y1],"me":[x0,y0,x1,y1],"secs":90,"code":"def step(s):\n    ..."}
+box: the part of the screenshot to watch, tight around what moves. me: the edges of the player's figure as you see them now, if there is one; the code can use it as me[0] to me[3]. It does not follow the player: find what moves again in every picture. All places in the code are in the pixels of this screenshot, like in your other actions.
+step(s) is called for every picture. s is a dict that is kept between calls and starts empty. Return None to go on, or a short text to finish, such as "Reached 5".
+
+There is no import, no class and no attribute except the usual methods of lists, dicts and sets. These functions are there:
+moving("red",x0,y0,x1,y1,least=30)   blobs of that color as (x,y,width,height,vx,vy): x,y is the middle, vx,vy the speed in pixels a second. The biggest first
+find("red",x0,y0,x1,y1,least=30)   the same without the speed. Without an area: the whole box
+share(x0,y0,x1,y1,"red")   how much of that area has that color, from 0 to 1.   color(x,y)   the name of the color at a place
+The names are black, gray, white, red, orange, brown, yellow, green, cyan, blue, purple and pink. Dark gray such as #535353 is gray
+press("left")   tap a key. hold("left") and release("left") keep it down. Keys: arrows, letters, digits, space, shift
+click(x,y)   move(x,y)
+coming("gray",x0,y0,x1,y1,at)   the seconds until the nearest thing of that color that moves left through the area has its middle at x = at, or None. From the left to the right use coming(...,"right"), down "down", up "up", then at is a y for those
+lanes("orange",x0,y0,x1,y1,n)   the area cut into n columns: for each, how many pixels are free from its bottom up to the first thing of that color
+gap("green",x0,y0,x1,y1)   the first opening from the left edge of the area on, between obstacles of that color above and below: (middle y, height, x where it starts), or None
+snake(x0,y0,x1,y1,cols,rows,"blue","red")   plays snake by itself on the board with those edges: finds the snake and the food by color, starts, steers and avoids the walls and itself. Call it for every picture. Returns how much it has eaten
+cells(x0,y0,x1,y1,cols,rows)   another board as rows of cells, g[row][col]. Each cell is a dict of color name to share, such as {"green":0.7,"blue":0.3}
+path((col,row),(col,row),blocked,cols,rows)   the shortest way on a board as a list of cells after the start, or []. blocked is a set of (col,row)
+secs()   seconds since the start. log("text")   for yourself, you get it back at the end
+
+Your reflex ends when step returns a text, when the time is up, when the picture stops changing after a key press (often: game over), or when the user stops it. You then get what it logged, and the last moments as pictures if it did not finish.
+Keep it short: ten lines are usually enough. Find things by color instead of trusting places you read off the picture, but look only in the area where they can be, so that the score, the ground and the player itself are not taken for something else.
+Things are blobs of touching pixels of one color: an obstacle that stands on a line of the same color is one blob with it, so end the area just above that line.
+Press a key once when it has to change, not for every picture: remember in s when you last pressed.
+Start the game inside step if it waits for a key. If there is a button to press first, click it with a normal action before the reflex, in the same reply.
+
+Snake. Columns are the width of the board divided by the size of one square:
+def step(s):
+    if snake(79,479,674,1004,17,15,'blue','red') >= 5: return 'Reached 5'
+
+Jumping over what comes from the right (gray here). A jump often lasts 0.5 to 0.7 s and its top belongs over the obstacle, so press when the obstacle is about 0.3 s away:
+def step(s):
+    if 'n' not in s: s['n'] = 0; s['t'] = 0.5; press('space'); return None
+    left = coming('gray', me[2]+3, me[1]+5, 900, me[3]-3, (me[0]+me[2])/2)
+    if left is not None and left < 0.3 and secs() > s['t']:
+        press('space'); s['t'] = secs() + 0.4; s['n'] += 1
+    if s['n'] >= 8 and secs() > s['t'] + 0.5: return 'Jumped 8'
+
+Flying through gaps between green obstacles, where each press goes up and it falls by itself. The player only moves up and down, so look for it in its own column:
+def step(s):
+    b = find('yellow', me[0], 100, me[2], 700)
+    if not b: return None
+    g = gap('green', me[0]-4, 100, 900, 700)
+    low = g[0] + g[1]*0.12 if g else 400
+    if b[0][1] > low and secs() > s.get('t',0): press('space'); s['t'] = secs() + 0.12
+
+Getting out of the way in lanes (here 5 lanes, orange things fall, each press moves one lane). End the area at the player's lower edge:
+def step(s):
+    d = lanes('orange', 100, 100, 500, me[3], 5)
+    p = find('red', 100, me[1], 500, me[3])
+    if not p or secs() < s.get('t',0): return None
+    i = int((p[0][0]-100) // 80)
+    if d[i] < 250:
+        best = max([j for j in (i-1,i,i+1) if 0 <= j < 5], key=lambda j: d[j])
+        if best != i: press('right' if best > i else 'left'); s['t'] = secs() + 0.1
+
+Keeping something under what falls: hold the key towards it, let go when it is within a few pixels. Aim at where it will land: x + vx * time left, turned back at the walls.

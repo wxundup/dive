@@ -11,6 +11,8 @@ dive-models = { workspace = true }
 dive-desk = { workspace = true }
 dive-ears = { workspace = true }
 dive-ui = { workspace = true }
+dive-agent = { workspace = true }
+dive-core = { workspace = true }
 dive-glass = { workspace = true }
 dive-memory = { workspace = true }
 dive-reflex = { workspace = true }

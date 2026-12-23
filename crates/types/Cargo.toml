@@ -7,6 +7,6 @@ license.workspace = true
 [dependencies]
 serde_json = { workspace = true }
 fancy-regex = { workspace = true }
-parking_lot = { workspace = true }
 base64 = { workspace = true }
-image = { workspace = true }
+fast_image_resize = "6"
+jpeg-encoder = { version = "0.7", features = ["simd"] }

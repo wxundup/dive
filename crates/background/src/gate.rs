@@ -1,0 +1,351 @@
+//! What a job may do, decided in code before every single step. The model has no say in that, and neither has a page or a file it reads.
+//! Three answers are possible: go on, no with a reason the model can work with, or ask the user. Whatever cannot be proven harmless is asked.
+//!
+//! Every rule of the Python version is here as it was there. Where that version let something through that it should not have, a second look follows that can only make
+//! the answer stricter, never looser. The cases are in tests/golden/background.py, marked "closed".
+use dive_types::{Value, json, py};
+
+use crate::place::{HOME, Place, Places, expanduser, inside, isabs, isdir, place, shown, there};
+use crate::script::{self, Script};
+use crate::text::{normal, pyint, squeeze, told, told_or, truthy};
+use crate::web::public;
+
+/// A step that does not happen as it is.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Stop {
+    /// It does not happen. The text is for the model.
+    No(String),
+    /// The user has to allow it. reason: what it does, in plain words. code: exactly what would run. key: the same question again is not asked twice.
+    Ask { reason: String, code: String, key: String },
+    /// Nobody could judge it, so it does not happen either. The name of Python's error.
+    Broke(String),
+}
+impl Stop {
+    pub fn ask(reason: &str, code: &str) -> Self {
+        Stop::Ask { reason: reason.into(), code: code.into(), key: format!("{reason}\n{code}") }
+    }
+}
+pub(crate) fn no<T>(why: impl Into<String>) -> Result<T, Stop> {
+    Err(Stop::No(why.into()))
+}
+
+pub const SCRIPT: i64 = 180; // seconds one PowerShell command may take without a question. 600 when the user allowed it
+
+// The patterns of dive_desk, read the way Python reads them
+rules! {
+    /// Hides what it does, fetches code to run, gets more rights, weakens protection, reads secrets, or stays behind. Never offered to the user at all.
+    pub REFUSED = dive_desk::commands::REFUSED.as_str();
+    /// Hard to take back: asked every time, also when the same script was allowed before.
+    pub ALWAYS_ASK = dive_desk::commands::ALWAYS_ASK.as_str();
+    /// Password stores and the windows in which Windows itself asks for a yes or a password
+    pub CLOSED = dive_desk::controls::CLOSED.as_str();
+    CONTROL = dive_desk::controls::CONTROL.as_str();
+}
+/// (role, name) of a control as read_window writes it
+pub(crate) fn control(given: &Value) -> Option<(String, String)> {
+    let label = squeeze(&told(given, "control"));
+    let m = CONTROL.all(&label).into_iter().next()?;
+    Some((m[1]?.into(), m[2]?.into()))
+}
+
+rules! {
+    /// Keys, passwords, cookies and sign-ins, wherever they lie. Never read, listed, copied or written, also not with a yes
+    pub SECRET = concat!(
+        r#"(?i)(?:^|[\\/\s'"=:*])(?:(?:\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.password-store|gcloud|\.docker[\\/]+config\.json|_?\.?netrc|\.npmrc|\.pypirc|\.git-credentials|\.pgpass|\.vault-token|\.claude\.json|"#,
+        r#"\.env(?!\.(?:example|sample|template))(?:\.[\w-]+)?|id_(?:rsa|dsa|ecdsa|ed25519)\w*(?:\.pub)?|auth\.json|\.credentials\.json|wallet\.dat)(?=$|[\\/\s'";,)|])|"#,
+        r#"(?:passwords?|passw(?:oe|ö)rter|credentials?|secrets?|api[ _-]?keys?|private[ _-]?keys?|recovery[ _-]?codes?|seed[ _-]?phrase)(?:\.\w+(?=$|[\\/\s'";,)|])|(?=$|[\\/'";,)|])))"#,
+        r#"|\.(?:pem|pfx|p12|ppk|kdbx?|keystore|jks|key|env|ovpn|rdp|1pux|opvault|agilekeychain|wallet)(?=$|[\s'";,)|])"#,
+        r#"|[\\/]user data(?=$|[\\/'"])|[\\/]mozilla[\\/]+firefox|firefox[\\/]+profiles|opera software|network[\\/]+cookies|\bcookies\.sqlite|\blogins\.json|\bkey[34]\.db|local storage[\\/]+leveldb|[\\/]tdata\b|github cli[\\/]+hosts"#,
+        r"|microsoft[\\/]+(?:credentials|protect|vault|crypto|systemcertificates)\b|system32[\\/]+config\b|\bntds\.dit|ntuser\.dat|bitwarden|1password|keepass|lastpass|dashlane|consolehost_history");
+    KEYS = r"(?i)credread|credenumerate|credui|advapi32|vaultcli|win32cred|\bkeystore\b|vaultcmd|protecteddata|\bunprotect|dpapi|securestringto|convertfrom-securestring|get-secret\b|windows\.security\.credentials|get-clipboard";
+    HANDS = r"(?i)sendkeys|sendinput|send-?message\b|postmessage|mouse_event|keybd_event|setcursorpos|cursor\]::position|setforegroundwindow|appactivate|setfocus|user32|switchtothiswindow|showwindow|speechsynth|sapi\.spvoice|console\]::beep|soundplayer";
+    RISKY = concat!(r"(?i)\b(?:send|delete|remove|erase|discard|pay|buy|purchase|check ?out|order|reserve|donate|submit|post|publish|tweet|reply|share|forward|invite|call|upload|transfer|withdraw|install|uninstall|format|empty|clear|reset|restart|shut ?down|",
+        r"trash|continue|proceed|bid|book|vote|like|add to (?:cart|basket|bag)|place|cancel \w+|unsubscribe|subscribe|follow|join|leave|deactivate|activate|confirm|accept|agree|authorize|allow|grant|block|sign (?:in|out|up)|log (?:in|out)|save(?! draft)|apply|overwrite|replace|rename|move|archive|merge|deploy|run|execute|start|stop|end|",
+        r"enable|disable|update|upgrade|ok|okay|yes|finish|done|quit|exit|close|system|senden|löschen|kaufen|bestellen|bezahlen|speichern|übernehmen|bestätigen|ja|installieren|schließen)\b");
+    SETTINGS = r"(?i)\b(?:settings?|preferences|options|control panel|einstellungen|registry editor|run|task manager|services|properties|setup|installer|firewall|device manager)\b";
+    /// The same in more languages, without their accents, because that is how a name is compared here
+    RISKY_ABROAD = concat!(r"(?i)\b(?:absenden|abschicken|losch\w*|entfernen|veroffentlichen|teilen|zustimmen|akzeptieren|bestatigen|ubernehmen|schlie(?:ss|ß)en|envoyer|supprimer|effacer|acheter|payer|commander|publier|partager|confirmer|accepter|installer|enregistrer|continuer|valider|oui|",
+        r"enviar|eliminar|borrar|comprar|pagar|pedir|publicar|compartir|confirmar|aceptar|instalar|guardar|si|invia|elimina|cancella|acquista|compra|paga|ordina|pubblica|condividi|conferma|accetta|installa|salva|continua|",
+        r"excluir|apagar|compartilhar|aceitar|salvar|sim|verzenden|versturen|verwijderen|kopen|betalen|plaatsen|delen|bevestigen|accepteren|installeren|opslaan|doorgaan|wyslij|usun|kup|zaplac|zamow|opublikuj|udostepnij|potwierdz|akceptuj|zainstaluj|zapisz|tak|",
+        r"skicka|radera|kop|betala|ta bort|slet|kob|betal)\b");
+    SETTINGS_ABROAD = r"(?i)\b(?:parametres|reglages|configuracion|ajustes|impostazioni|instellingen|configuracoes|ustawienia|installningar|indstillinger|innstillinger|systemsteuerung|panneau de configuration)\b";
+}
+/// These open something in front of the user.
+const OPENS: [&str; 7] = ["start-process", "saps", "start", "invoke-item", "ii", "explorer", "explorer.exe"];
+/// What a search through many files leaves out. ripgrep tells Secrets.txt from secrets.txt, Windows does not, so every letter stands in both cases. It splits at the spaces.
+const NO_GREP: &str = "!.env* !*.env !*.pem !*.key !*.pfx !*.p12 !*.ppk !*.kdbx !.ssh !.aws !.gnupg !.azure !.kube !.git-credentials !.npmrc !.netrc !id_rsa* !id_ed25519* !*credential* !*secret* !*password* !auth.json !.claude.json !logins.json !*.sqlite";
+/// What SECRET names and the line above forgot
+const NO_GREP_EITHER: &str = "!id_dsa* !id_ecdsa* !.pgpass !.vault-token !.password-store !.pypirc !_netrc !gcloud !.docker !wallet.dat !*.kdb !*.keystore !*.jks !*.ovpn !*.rdp !*.1pux !*.opvault !*.agilekeychain !*.wallet !*passw*rter* !*api?key* !*apikey* !*private?key* !*privatekey* !*recovery?code* !*recoverycode* !*seed?phrase* !key3.db !key4.db !ntuser.dat* !consolehost_history*";
+pub(crate) static BOTH_CASES: std::sync::LazyLock<(String, String)> = std::sync::LazyLock::new(|| {
+    let both = |s: &str| s.chars().map(|c| if c.is_ascii_lowercase() { format!("[{c}{}]", c.to_ascii_uppercase()) } else { c.into() }).collect();
+    (both(NO_GREP), both(NO_GREP_EITHER))
+});
+
+pub const HIDDEN: &str = "That may hold passwords, keys or browser data. It stays closed to you, whatever the reason. Work without it and say so";
+
+/// Names of protected things, to see whether a pattern is aimed at one: .ss? or aut[h].json
+const PROTECTED: [&str; 34] = [".ssh", ".gnupg", ".aws", ".azure", ".kube", ".password-store", "gcloud", ".netrc", "_netrc", ".npmrc", ".pypirc", ".git-credentials", ".pgpass", ".vault-token", ".claude.json", ".env", "id_rsa", "id_dsa", "id_ecdsa",
+    "id_ed25519", "auth.json", ".credentials.json", "wallet.dat", "passwords.txt", "credentials", "secrets.txt", "user data", "firefox", "cookies", "cookies.sqlite", "logins.json", "key4.db", "login data", "consolehost_history.txt"];
+/// Whether a path with wildcards comes within two characters of spelling out a protected name. *.json also finds auth.json, but means many files.
+pub(crate) fn aimed(pattern: &str) -> bool {
+    pattern.to_lowercase().split(['\\', '/']).filter(|part| part.contains(['*', '?', '['])).any(|part| PROTECTED.iter().any(|name| fits(part, name).is_some_and(|open| open <= 2 && name.chars().count() > open + 1)))
+}
+/// How many characters of the name the wildcards stand for, or None when it does not fit. The fewest, when there are several ways.
+fn fits(pattern: &str, name: &str) -> Option<usize> {
+    let mut p = pattern.chars();
+    let Some(c) = p.next() else { return name.is_empty().then_some(0) };
+    let mut n = name.chars();
+    match c {
+        '*' => (0..=name.chars().count()).filter_map(|i| fits(p.as_str(), py::tail(name, name.chars().count() - i)).map(|x| x + i)).min(),
+        '?' => n.next().and_then(|_| fits(p.as_str(), n.as_str())).map(|x| x + 1),
+        '[' if p.as_str().contains(']') => {
+            let (class, rest) = p.as_str().split_once(']')?;
+            let (not, class) = class.strip_prefix(['!', '^']).map_or((false, class), |c| (true, c));
+            let (x, cs) = (n.next()?, class.chars().collect::<Vec<_>>());
+            let has = (0..cs.len()).any(|i| cs[i] == x || cs.get(i + 1) == Some(&'-') && cs.get(i + 2).is_some_and(|hi| (cs[i]..=*hi).contains(&x)));
+            (has != not).then(|| fits(rest, n.as_str()))?.map(|x| x + usize::from(cs.len() > 1))
+        }
+        c => (n.next() == Some(c)).then(|| fits(p.as_str(), n.as_str()))?,
+    }
+}
+/// {a,b} spelled out, as far as there are not too many
+fn braces(pattern: &str) -> Vec<String> {
+    let (mut out, mut i) = (vec![pattern.to_string()], 0);
+    while i < out.len() && out.len() < 200 {
+        let p = out[i].clone();
+        let inner = p.rfind('{').and_then(|a| p[a..].find('}').map(|b| (a, a + b)));
+        let Some((a, b)) = inner else {
+            i += 1;
+            continue;
+        };
+        out.swap_remove(i);
+        out.extend(p[a + 1..b].split(',').map(|x| format!("{}{x}{}", &p[..a], &p[b + 1..])));
+    }
+    out
+}
+
+const DOES: [(&str, &str); 9] = [
+    (r"(?i)remove-item|\b(?:ri|rm|del|erase|rd|rmdir)\b|::delete|\.delete\(|clear-content|clear-recyclebin|tobin", "delete something"),
+    (r"(?i)\b(?:winget|choco|scoop|msiexec|pip3?|npm|pnpm|yarn|install-\w+|uninstall-\w+|add-appx\w*)\b", "install or remove software"),
+    (r#"(?i)send-mailmessage|smtpclient|-method\s+['"]?(?:post|put|patch|delete)|\bgit\s+push|outlook\.application"#, "send something out"),
+    (r"(?i)invoke-webrequest|invoke-restmethod|\b(?:iwr|irm|curl|wget|ssh|scp|ftp)\b|webclient|httpclient|\bgit\s+(?:clone|pull|fetch)", "get something from the internet"),
+    (r"(?i)stop-process|\bkill\b|taskkill|stop-service", "end a program"),
+    (r"(?i)stop-computer|restart-computer|shutdown|logoff", "shut down or restart the PC"),
+    (r"(?i)registry|hk(?:cu|lm):|set-itemproperty|new-itemproperty|setx\b|setenvironmentvariable|set-\w*(?:policy|preference|adapter|volume)", "change a setting"),
+    (r"(?i)move-item|rename-item|\b(?:mv|move|ren|mi|rni)\b", "move or rename files"),
+    (r"(?i)set-content|add-content|out-file|export-csv|copy-item|new-item|writealltext|\bcopy\b|\bcp\b", "write files outside its own folder"),
+];
+static DOES_RULES: std::sync::LazyLock<Vec<crate::text::Rule>> = std::sync::LazyLock::new(|| DOES.iter().map(|d| crate::text::Rule::new(d.0)).collect());
+const SHOWN: usize = 20_000; // characters of a script file that are read, judged and shown
+
+/// The first `n` characters of a file as Python reads text, and whether there is more.
+fn read_text(path: &str, n: usize) -> Option<(String, bool)> {
+    use std::io::Read;
+    let mut b = vec![];
+    std::fs::File::open(path).ok()?.take(n as u64 * 8 + 16).read_to_end(&mut b).ok()?;
+    let text = String::from_utf8_lossy(&b).replace("\r\n", "\n").replace('\r', "\n");
+    let head = py::head(&text, n);
+    Some((head.to_string(), head.len() < text.len()))
+}
+
+/// An error unless the script is proven harmless.
+fn powershell(given: &Value, cwd: &str, folders: &mut Places) -> Result<(), Stop> {
+    let script = told(given, "command");
+    // A script file is part of what runs, so it is read, judged and shown too
+    let (mut files, mut unseen): (Vec<(String, String)>, Vec<String>) = (vec![], vec![]);
+    for m in rule!(r#"(?i)(?:"([^"\n]+?\.(?:ps1|psm1|py|bat|cmd|js|vbs))"|'([^'\n]+?\.(?:ps1|psm1|py|bat|cmd|js|vbs))'|([^\s"';|&()]+\.(?:ps1|psm1|py|bat|cmd|js|vbs)))(?=$|[\s"';|)])"#).all(&script) {
+        let name = m[1..].iter().flatten().next().copied().unwrap_or_default();
+        let path = match place(name, cwd) {
+            Err(Stop::Broke(_)) => continue,
+            p => p?.full,
+        };
+        if !std::path::Path::new(&path).is_file() || files.iter().any(|f| f.0 == path) || unseen.contains(&path) {
+            continue;
+        }
+        match (files.len() < 3).then(|| read_text(&path, SHOWN)).flatten() {
+            Some((text, more)) => {
+                files.push((path.clone(), text));
+                if more {
+                    unseen.push(format!("{path}, after the first {SHOWN} characters"));
+                }
+            }
+            None => unseen.push(path),
+        }
+    }
+    let whole = std::iter::once(script.as_str()).chain(files.iter().map(|f| f.1.as_str())).collect::<Vec<_>>().join("\n");
+    let refused = |bad: &str| no(format!("Dive does not run scripts with {}. Find a plain way without it", py::repr(crate::text::strip(bad))));
+    let hands = |bad: &str| no(format!("{} would disturb the user. In the background there is no mouse, keyboard, focus, window or sound. Use the windows tools instead", py::repr(bad)));
+    let bare = rule!(r"[\w.-]+\.(?:cmd|bat)\b").sub(&script, "");
+    if let Some(bad) = REFUSED.find(&bare).or_else(|| files.iter().find_map(|f| REFUSED.find(&f.1))) {
+        return refused(bad);
+    }
+    // `i`ex` is iex to PowerShell, and a curly quote is a quote
+    let clear = script::spelled_out(&whole);
+    if SECRET.hit(&whole) || KEYS.hit(&whole) || clear.as_deref().is_some_and(|c| SECRET.hit(c) || KEYS.hit(c)) {
+        return no(HIDDEN);
+    }
+    if let Some(bad) = HANDS.find(&whole).or_else(|| clear.as_deref().and_then(|c| HANDS.find(c))) {
+        return hands(bad);
+    }
+    if let Some(bad) = script::spelled_out(&bare).as_deref().and_then(|c| REFUSED.find(c)) {
+        return refused(bad);
+    }
+    let mut why = "it could not be read".to_string();
+    if let Some(facts) = script::parse(&script)? {
+        if facts.runs.iter().any(|r| OPENS.contains(&&*r.name.to_lowercase())) {
+            return no("Nothing is opened in the background, because it would come up in front of the user. Name the file in your final answer instead");
+        }
+        let kept = folders.all.len();
+        match Script::new(&facts, cwd, folders).check() {
+            Ok(()) => return Ok(()),
+            Err(way) => {
+                folders.all.truncate(kept); // a script that does not run as it is leaves no place open
+                why = match way {
+                    script::Way::Doubt(why) => why,
+                    script::Way::Stop(Stop::Ask { .. }) => "it reaches another computer".into(),
+                    script::Way::Stop(s) => return Err(s),
+                };
+            }
+        }
+    }
+    let does = DOES.iter().zip(DOES_RULES.iter()).find(|(_, r)| r.hit(&whole)).map(|(d, _)| d.1);
+    let about = squeeze(&told_or(given, "description"));
+    let about = Some(py::head(&about, 140)).filter(|a| !a.is_empty()).map_or(String::new(), |a| format!(": {a}"));
+    let reason = does.map_or_else(|| format!("It wants to run a script, and {why}{about}"), |d| format!("It wants to {d}{about}"));
+    let code = script + &files.iter().map(|(p, t)| format!("\n\n# {p}\n{t}")).collect::<String>() + &unseen.iter().map(|p| format!("\n\n# Not shown here: {p}")).collect::<String>();
+    Err(Stop::ask(&reason, &code))
+}
+
+/// A name as an eye reads it: without accents, characters nobody sees and letters borrowed from another alphabet.
+fn eyed(name: &str) -> String {
+    use windows::Win32::Globalization::NormalizationKD;
+    let looks = |c: char| match c {
+        'а' | 'α' => 'a', 'А' | 'Α' => 'A', 'В' | 'Β' => 'B', 'с' | 'ϲ' => 'c', 'С' | 'Ϲ' => 'C', 'ԁ' => 'd', 'е' | 'ε' => 'e', 'Е' | 'Ε' => 'E', 'һ' => 'h', 'Н' | 'Η' => 'H', 'і' | 'ι' | 'ı' => 'i', 'І' | 'Ι' | 'Ӏ' => 'I', 'ј' => 'j', 'Ј' => 'J',
+        'к' | 'κ' => 'k', 'К' | 'Κ' => 'K', 'ӏ' | 'ł' => 'l', 'Ł' => 'L', 'М' | 'Μ' => 'M', 'п' | 'ո' => 'n', 'Ν' => 'N', 'о' | 'ο' | 'ø' | 'օ' => 'o', 'О' | 'Ο' | 'Ø' => 'O', 'р' | 'ρ' => 'p', 'Р' | 'Ρ' => 'P', 'ԛ' => 'q', 'г' => 'r', 'ѕ' => 's', 'Ѕ' => 'S',
+        'т' | 'τ' => 't', 'Т' | 'Τ' => 'T', 'υ' | 'ս' => 'u', 'ν' | 'ѵ' => 'v', 'ԝ' | 'ω' => 'w', 'х' | 'χ' => 'x', 'Х' | 'Χ' => 'X', 'у' | 'γ' => 'y', 'У' | 'Υ' => 'Y', 'Ζ' => 'Z', '_' => ' ', c => c,
+    };
+    let unseen = dive_types::re!(r"[\p{M}\p{Cf}]");
+    let mut out = String::new();
+    for c in normal(name, NormalizationKD).chars().filter(|c| c.is_ascii() || !unseen.is_match(c.encode_utf8(&mut [0; 4]) as &str).unwrap_or(false)).map(looks) {
+        if c.is_uppercase() && out.ends_with(|p: char| p.is_lowercase()) {
+            out.push(' '); // SendNow
+        }
+        out.push(c);
+    }
+    squeeze(&out)
+}
+/// Whether a button may do more than show something, also in a language or a spelling the plain list does not know.
+fn risky_abroad(name: &str) -> bool {
+    let seen = eyed(name);
+    RISKY.hit(&seen) || RISKY.hit(&seen.replace(' ', "")) || RISKY_ABROAD.hit(&seen) || dive_types::re!(r"[\p{L}&&[^\p{Latin}]]").is_match(&seen).unwrap_or(true)
+}
+
+/// The same for the tools that work windows. They only take a control by its exact name and kind, so what is judged here is what gets pressed.
+fn windows(tool: &str, given: &Value) -> Result<(), Stop> {
+    let title = squeeze(&if truthy(given.get("window")) { told(given, "window") } else { told_or(given, "title") });
+    if tool == "list_windows" {
+        return Ok(());
+    }
+    if CLOSED.hit(&title) || CLOSED.hit(&eyed(&title)) {
+        return no(HIDDEN);
+    }
+    if tool == "read_window" {
+        return Ok(());
+    }
+    let label = squeeze(&told(given, "control"));
+    let Some((role, name)) = control(given) else { return no("Name the control exactly as read_window shows it, for example: button \"Next\"") };
+    let (name, place) = (crate::text::strip(&name), format!("“{title}”"));
+    let settings = SETTINGS.hit(&title) || SETTINGS.hit(&eyed(&title)) || SETTINGS_ABROAD.hit(&eyed(&title));
+    let ask = |reason: String, code: String, key: Option<String>| match Stop::ask(&reason, &code) {
+        Stop::Ask { reason, code, key: own } => Err(Stop::Ask { reason, code, key: key.unwrap_or(own) }),
+        s => Err(s),
+    };
+    let value = |k: &str| given.get(k).map_or("None".into(), crate::text::pystr);
+    match tool {
+        "press" if matches!(&*role, "checkbox" | "radio" | "slider") => ask(format!("It wants to switch “{name}” in {place}"), label, Some(format!("switch {title}"))),
+        "press" if name.is_empty() || RISKY.hit(name) || settings || risky_abroad(name) => ask(format!("It wants to press “{}” in {place}", if name.is_empty() { "a button without a name" } else { name }), label, None),
+        "choose" => ask(format!("It wants to choose “{}” for “{name}” in {place}", value("option")), format!("{label}: {}", value("option")), Some(format!("switch {title}"))),
+        "fill" if matches!(&*role, "slider" | "spinner") || settings => ask(format!("It wants to set “{name}” in {place}"), format!("{label}: {}", value("text")), None),
+        "fill" if truthy(given.get("replace")) => ask(format!("It wants to write over the text in “{name}” in {place}"), told(given, "text"), None),
+        "press" | "fill" => Ok(()),
+        _ => no("There is no such tool"),
+    }
+}
+
+/// tempfile.gettempdir()
+fn temp() -> String {
+    ["TMPDIR", "TEMP", "TMP"].iter().filter_map(|k| std::env::var(k).ok()).find(|d| isdir(d)).unwrap_or_else(|| std::env::temp_dir().to_string_lossy().into_owned())
+}
+
+/// What happens with one step. Returns the input to go on with. An error is a no, or a question when the user has to allow it. folders: where this job may write.
+pub fn gate(tool: &str, given: &Value, cwd: &str, folders: &mut Places) -> Result<Value, Stop> {
+    let mut given = match given {
+        Value::Object(_) => given.clone(),
+        v if !truthy(Some(v)) => json!({}),
+        _ => return Err(Stop::Broke("TypeError".into())),
+    };
+    let or_here = |v: &Value| Some(told_or(v, "path")).filter(|p| !p.is_empty()).unwrap_or_else(|| cwd.into());
+    match tool {
+        t if t.starts_with("mcp__windows__") => windows(&t[14..], &given)?,
+        "Read" => drop(place(&told(&given, "file_path"), cwd)?),
+        "Glob" => {
+            let pattern = told(&given, "pattern");
+            let from = |pattern: &str, cwd: &str| if isabs(pattern) || pattern.contains("..") { place(pattern.split(['*', '?', '[', '{']).next().unwrap_or(""), cwd).map(drop) } else { Ok(()) };
+            from(&pattern, cwd)?;
+            if SECRET.hit(&pattern) {
+                return no(HIDDEN);
+            }
+            let root = place(&or_here(&given), cwd)?;
+            for p in braces(&pattern) {
+                from(&p, &root.full)?;
+                if SECRET.hit(&p) || aimed(&p) {
+                    return no(HIDDEN);
+                }
+            }
+        }
+        "Grep" => {
+            let root = place(&or_here(&given), cwd)?;
+            let roots = || std::iter::once(&root.full).chain(&root.also);
+            if roots().any(|r| inside(&HOME, r) || inside(r, &format!("{}\\AppData", *HOME)) && !inside(r, &temp())) {
+                return no("That would search everything on this PC, private things included. Pick a narrower folder, such as Documents or one project");
+            }
+            if roots().any(|r| isdir(r)) {
+                let own = told_or(&given, "glob");
+                if own.matches('{').count() != own.matches('}').count() {
+                    return no("The glob has an open brace"); // it would swallow the exclusions that follow
+                }
+                let (left_out, too) = &*BOTH_CASES;
+                given["glob"] = crate::text::strip(&format!("{own} {left_out} {too}")).into(); // keys and passwords that lie between other files
+            }
+        }
+        "Write" | "Edit" => {
+            let path = place(&told(&given, "file_path"), cwd)?;
+            if let Some(bad) = folders.strange(&path) {
+                let cut = |k: &str, n: usize| py::head(&told(&given, k), n).to_string();
+                let new = if tool == "Write" { cut("content", 4000) } else { format!("- {}\n+ {}", cut("old_string", 2000), cut("new_string", 2000)) };
+                return Err(Stop::ask(&format!("It wants to {} {}", if there(bad) { "change" } else { "make" }, shown(bad)), &format!("{bad}\n\n{new}")));
+            }
+        }
+        "WebFetch" => public(&told(&given, "url"))?,
+        "WebSearch" => {}
+        "PowerShell" => {
+            powershell(&given, cwd, folders)?;
+            let wait = match given.get("timeout").filter(|v| truthy(Some(v))) {
+                Some(v) => pyint(v).ok_or_else(|| Stop::Broke("ValueError".into()))?,
+                None => 120_000,
+            };
+            given["timeout"] = wait.min(SCRIPT * 1000).into();
+            given["run_in_background"] = false.into();
+        }
+        _ => return no("There is no such tool here"),
+    }
+    Ok(given)
+}
+
+/// The place a file tool would write to, once it is allowed.
+pub(crate) fn target(given: &Value, cwd: &str) -> Option<Place> {
+    place(&told(given, "file_path"), cwd).ok()
+}
+pub(crate) fn home_documents() -> String {
+    format!("{}\\Documents", expanduser("~"))
+}

@@ -1,0 +1,282 @@
+//! The opened panel: every row and button calls what the page called, text is written with keys, and it fits on low screens.
+mod common;
+use common::*;
+use dive_types::{Value, json};
+use dive_ui::app::{Held, Key};
+use dive_ui::stage::Stage;
+
+const CTRL: Held = Held { shift: false, ctrl: true };
+fn panel() -> Stage {
+    let mut s = stage();
+    opened(&mut s);
+    s
+}
+fn in_settings(row: &str) -> Stage {
+    let mut s = panel();
+    assert!(s.press("Settings"));
+    s.go(600.0);
+    open_row(&mut s, row);
+    s.calls();
+    s
+}
+fn open_row(s: &mut Stage, row: &str) {
+    if !row.is_empty() {
+        assert!(s.press(row), "{row} in {:?}", names(s));
+        s.go(600.0);
+    }
+}
+fn presses(s: &mut Stage, name: &str) -> Vec<(&'static str, Value)> {
+    assert!(s.press(name), "{name} in {:?}", names(s));
+    s.go(400.0);
+    s.calls()
+}
+#[test]
+fn a_command_is_typed_and_runs() {
+    let mut s = panel();
+    s.app.typed("open notepad ");
+    s.go(300.0);
+    assert!(names(&s).contains(&"Do this in the background".to_string()));
+    s.key(Key::Enter, Held::default());
+    // it closes first, so that the window behind has the keyboard again
+    assert_eq!(s.calls(), [("panel", json!(false)), ("run", json!("open notepad"))]);
+    assert!(!s.app.open);
+    opened(&mut s);
+    assert_eq!(s.app.field().unwrap().text, "", "a new panel is empty");
+    s.app.typed("compare two lamps");
+    s.key(Key::Enter, Held { shift: true, ctrl: false });
+    assert_eq!(s.calls(), [("background", json!("compare two lamps"))]);
+    assert!(s.app.open);
+    s.app.typed("   ");
+    s.key(Key::Enter, Held::default());
+    assert_eq!(s.calls(), []);
+    s.key(Key::Esc, Held::default());
+    assert_eq!(s.calls(), [("panel", json!(false))]);
+}
+#[test]
+fn a_task_closes_it() {
+    let mut s = panel();
+    st(&mut s, "listening", "Write", json!({}));
+    assert!(s.app.open);
+    st(&mut s, "working", "Open Notepad", json!({"running": true}));
+    assert!(!s.app.open);
+    s.send(json!({"type": "open"}));
+    s.go(300.0);
+    assert!(presses(&mut s, "Stop").contains(&("stop", Value::Null)));
+}
+#[test]
+fn writing_with_mouse_and_clipboard() {
+    let mut s = panel();
+    s.app.typed("buy milk and eggs");
+    s.go(300.0);
+    let r = s.app.find(s.app.focus).unwrap().0.r;
+    s.app.mouse_down(r.x + 60.0, r.y + 18.0, 2, Held::default());
+    s.app.mouse_up(r.x + 60.0, r.y + 18.0);
+    let word = s.app.copied(false).unwrap();
+    assert!(["buy", "milk"].contains(&word.as_str()), "{word}");
+    assert_eq!(s.app.copied(true).as_deref(), Some(word.as_str()));
+    assert!(!s.app.field().unwrap().text.contains(&word));
+    s.key(Key::Letter('z'), CTRL);
+    assert_eq!(s.app.field().unwrap().text, "buy milk and eggs");
+    // dragging from the start to far right takes everything
+    s.go(50.0);
+    s.app.mouse_down(r.x + 1.0, r.y + 18.0, 1, Held::default());
+    s.app.mouse_moved(r.x + 700.0, r.y + 90.0);
+    s.app.mouse_up(r.x + 700.0, r.y + 90.0);
+    assert_eq!(s.app.copied(false).as_deref(), Some("buy milk and eggs"));
+    // a long line slides so that the caret stays in sight
+    s.app.typed(&"long words ".repeat(20));
+    s.go(50.0);
+    assert!(s.app.caret_at.x > r.x && s.app.caret_at.x < r.right());
+    s.key(Key::Home, Held::default());
+    s.go(50.0);
+    assert!((s.app.caret_at.x - r.x).abs() < 20.0);
+    // an input method has the keys until it is done
+    s.app.composing(Some(("ni".into(), 2)));
+    assert!(!s.key(Key::Enter, Held::default()));
+    s.app.composing(None);
+    s.app.typed("你");
+    assert!(s.app.field().unwrap().text.starts_with('你'));
+}
+#[test]
+fn history() {
+    let mut s = panel();
+    open_row(&mut s, "Compare two lamps");
+    assert!(all_words(&s).contains("The small one."));
+    assert_eq!(presses(&mut s, "Open the report"), [("panel", json!(false)), ("open_report", json!({"id": 3}))]);
+    opened(&mut s);
+    open_row(&mut s, "Write a shopping list");
+    assert!(all_words(&s).contains("Open Notepad"));
+    assert_eq!(presses(&mut s, "Run again"), [("panel", json!(false)), ("run", json!("Write a shopping list in Notepad"))]);
+}
+#[test]
+fn background_jobs() {
+    let mut s = panel();
+    s.send(json!({"type": "jobs", "jobs": [{"id": 1, "title": "Find a lamp", "status": "running", "step": "Reading", "began": START - 125.0}, {"id": "b", "title": "Sort mail", "status": "asking"}, {"id": 3, "title": "Old", "status": "done"}]}));
+    s.go(300.0);
+    let words = all_words(&s);
+    assert!(words.contains("2 min") && words.contains("Reading") && !words.contains("Old"), "{words}");
+    assert_eq!(presses(&mut s, "Stop: Find a lamp"), [("stop_job", json!(1))]);
+    assert_eq!(presses(&mut s, "Waiting for your answer"), [("open_job", json!("b"))]);
+    s.send(json!({"type": "jobs", "jobs": (0..6).map(|n| json!({"id": n, "title": format!("Job {n}"), "status": "running", "began": START})).collect::<Vec<_>>()}));
+    s.go(300.0);
+    let words = all_words(&s);
+    assert!(words.contains("Job 2") && !words.contains("Job 3") && words.contains("And 3 more"));
+}
+#[test]
+fn choices() {
+    for (row, pick, set) in [("Listen ", "To any command", json!({"mode": "open"})), ("Talk key", "F8", json!({"talk_key": "f8"})), ("Microphone", "Mic B", json!({"microphone": "Mic B, MME"})), ("Microphone", "Windows default", json!({"microphone": null})), ("Decisions", "Off", json!({"decider": "off"}))] {
+        let mut s = in_settings(row);
+        assert_eq!(presses(&mut s, pick), [("set", set)], "{row}");
+        assert!(!names(&s).contains(&pick.to_string()), "it folds away");
+    }
+    let mut s = in_settings("");
+    assert_eq!(presses(&mut s, "Fast mode"), [("set", json!({"fast": true}))]);
+    assert_eq!(presses(&mut s, "Stop listening"), [("listen", json!(false))]);
+    // one that is not plugged in is still named
+    s.send(settings(json!({"settings": {"microphone": "Gone, MME"}})));
+    s.go(100.0);
+    assert!(all_words(&s).contains("Gone, MME (not connected)"));
+}
+#[test]
+fn accounts_and_the_key() {
+    let mut s = in_settings("ChatGPT");
+    assert_eq!(presses(&mut s, "Continue with ChatGPT"), [("sign_in", Value::Null)]);
+    s.send(settings(json!({"chatgpt": {"on": false, "busy": true}})));
+    s.go(100.0);
+    assert_eq!(presses(&mut s, "Cancel"), [("cancel_sign_in", Value::Null)]);
+    s.send(settings(json!({"chatgpt": {"on": true, "email": "someone@example.com", "models": [["a", "A"], ["b", "B"]], "model": "a"}})));
+    s.go(100.0);
+    assert_eq!(presses(&mut s, "Manage usage"), [("browse", json!("usage"))]);
+    assert_eq!(presses(&mut s, "Sign out"), [("sign_out", Value::Null)]);
+
+    let mut s = in_settings("OpenRouter");
+    assert_eq!(presses(&mut s, "Get a key"), [("browse", json!("key"))]);
+    assert_eq!(presses(&mut s, "Remove the key"), [("remove_key", Value::Null)]);
+    let r = s.nodes(|n, _| (n.name == "OpenRouter API key").then_some(n.r))[0];
+    s.click(r.x + 30.0, r.y + 18.0);
+    s.app.typed(" made-up-key ");
+    s.go(50.0);
+    s.app.field().unwrap().all();
+    assert_eq!(s.app.copied(false), None, "a key cannot be copied out");
+    assert!(!all_words(&s).contains("made-up"));
+    let t = dive_ui::reader::tree(&mut s.app, 1.0);
+    assert!(!format!("{t:?}").contains("made-up"), "and no screen reader says it");
+    s.key(Key::Enter, Held::default());
+    s.key(Key::Enter, Held::default());
+    assert_eq!(s.calls(), [("save_key", json!("made-up-key"))], "sent once");
+    s.send(settings(json!({"notes": {"openrouter": "That key was refused"}})));
+    s.go(50.0);
+    assert!(all_words(&s).contains("That key was refused"));
+    assert_eq!(s.app.panel.key.text, " made-up-key ");
+    s.send(settings(json!({})));
+    assert_eq!(s.app.panel.key.text, "", "gone once it is saved");
+}
+#[test]
+fn wake_phrases() {
+    let mut s = in_settings("Wake phrase");
+    let two = settings(json!({"settings": {"wake": [{"say": "Hey Dive", "heard": ["hey five"]}, {"say": "Computer", "heard": []}]}}));
+    let r = s.nodes(|n, _| (n.name == "New wake phrase").then_some(n.r))[0];
+    s.click(r.x + 30.0, r.y + 18.0);
+    s.app.typed("Computer");
+    s.key(Key::Enter, Held::default());
+    assert_eq!(s.calls(), [("new_wake", json!("Computer"))]);
+    s.send(two.clone());
+    s.go(100.0);
+    assert_eq!(s.app.panel.phrase.text, "");
+    assert!(all_words(&s).contains("Also hears “hey five”"));
+    assert_eq!(presses(&mut s, "Remove Computer"), [("drop_wake", json!("Computer"))]);
+    assert_eq!(presses(&mut s, "Teach Dive how you say Computer"), [("teach", json!("Computer"))]);
+    for (heard, says) in [(vec![], "Say it 3 times"), (vec!["compute"], "Heard “compute”. Say it 2 more times"), (vec!["compute", "computa"], "Heard “computa”. Say it once more")] {
+        s.send(json!({"type": "teach", "say": "Computer", "heard": heard, "of": 3}));
+        s.go(100.0);
+        assert!(all_words(&s).contains(says), "{}", all_words(&s));
+    }
+    // leaving the settings ends it
+    s.send(json!({"type": "close"}));
+    assert_eq!(s.calls(), [("end_teaching", Value::Null), ("panel", json!(false))]);
+}
+#[test]
+fn memory_commands_and_character() {
+    let mut s = in_settings("Memory");
+    assert_eq!(presses(&mut s, "Forget: Likes tea"), [("forget_fact", json!("Likes tea"))]);
+    presses(&mut s, "Habits");
+    assert!(all_words(&s).contains("Starts with mail"));
+    assert_eq!(presses(&mut s, "Forget everything"), [], "it asks once more");
+    assert_eq!(presses(&mut s, "Click again to forget everything"), [("forget_all", Value::Null)]);
+    presses(&mut s, "Forget everything");
+    s.go(3500.0);
+    assert!(names(&s).contains(&"Forget everything".to_string()), "too late");
+    assert_eq!(presses(&mut s, "Remember things about me"), [("set", json!({"memory": false}))]);
+
+    let mut s = in_settings("Saved commands");
+    assert_eq!(presses(&mut s, "Delete tidy"), [("forget", json!("tidy"))]);
+    assert_eq!(presses(&mut s, "tidy"), [], "it needs more than its name");
+    assert_eq!(presses(&mut s, "morning setup"), [("end_teaching", Value::Null), ("panel", json!(false)), ("run", json!("morning setup"))]);
+
+    let mut s = in_settings("Clear history");
+    assert_eq!(presses(&mut s, "Click again to clear"), [("clear", Value::Null)]);
+
+    let mut s = in_settings("Character");
+    assert_eq!(presses(&mut s, "Moss"), [("set", json!({"look": {"coat": "moss", "ears": "paddle", "wear": "none"}}))]);
+    s.send(settings(json!({"settings": {"look": {"coat": "moss", "ears": "paddle", "wear": "none"}}})));
+    s.go(300.0);
+    assert_eq!(s.calls(), [("look", json!({"accent": "#b2d694"}))]);
+    assert_eq!(presses(&mut s, "Floppy ears"), [("set", json!({"look": {"coat": "moss", "ears": "floppy", "wear": "none"}}))]);
+}
+#[test]
+fn fits_on_every_screen() {
+    for high in [420.0, 520.0, 600.0, 700.0, 800.0, 900.0, 1100.0] {
+        let mut s = stage_high(high);
+        s.send(json!({"type": "limits", "windows": {"five_hour": {"utilization": 0.03, "resetsAt": START + 7000.0}, "seven_day": {"utilization": 0.63, "resetsAt": START + 180000.0}}}));
+        opened(&mut s);
+        s.press("Settings");
+        s.go(700.0);
+        let rows: Vec<String> = s.nodes(|n, _| n.expanded.is_some().then(|| n.name.clone()));
+        assert!(rows.len() > 8);
+        for row in rows {
+            open_row(&mut s, &row);
+            s.go(300.0);
+            let b = s.app.body();
+            assert!(b.bottom() <= high, "{row} at {high}: {b:?}");
+            // everything in the open row can be reached
+            for _ in 0..80 {
+                s.key(Key::Tab, Held::default());
+                s.go(160.0);
+                let (id, b) = (s.app.focus, s.app.body());
+                if let Some((n, clip)) = s.app.find(id) {
+                    let seen = n.r.both(&clip).both(&b);
+                    assert!(seen.h > n.r.h - 1.5, "{} at {high} in {row}: {:?} {clip:?}", n.name, n.r);
+                }
+                if id == dive_ui::app::PIP {
+                    break;
+                }
+            }
+            open_row(&mut s, &row);
+        }
+    }
+}
+#[test]
+fn keys_go_everywhere() {
+    let mut s = panel();
+    let all = s.app.stops();
+    let mut seen = vec![s.app.focus];
+    for _ in 1..all.len() {
+        s.key(Key::Tab, Held::default());
+        s.go(10.0);
+        seen.push(s.app.focus);
+    }
+    seen.sort();
+    let mut all2 = all.clone();
+    all2.sort();
+    assert_eq!(seen, all2, "each once");
+    // arrows stop at the end, Enter opens the row that has the ring
+    for _ in 0..30 {
+        s.key(Key::Down, Held::default());
+        s.go(10.0);
+    }
+    assert_eq!(s.app.focus, *all.last().unwrap());
+    s.key(Key::Enter, Held::default());
+    s.go(400.0);
+    assert!(all_words(&s).contains("The small one."));
+    assert!(s.app.focus_seen);
+}

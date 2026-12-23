@@ -1,0 +1,2090 @@
+[
+[
+"def step(s)\n    return 1",
+"the reflex is not valid Python: expected ':', line 1"
+],
+[
+"def step(s):\nreturn 1",
+"the reflex is not valid Python: expected an indented block after function definition on line 1, line 2"
+],
+[
+"def step(s):\n    if s\n        return 1",
+"the reflex is not valid Python: expected ':', line 2"
+],
+[
+"def step(s):\n    if s:\n    return 1",
+"the reflex is not valid Python: expected an indented block after 'if' statement on line 2, line 3"
+],
+[
+"def step(s):\n    for i in range(3)\n        log(i)",
+"the reflex is not valid Python: expected ':', line 2"
+],
+[
+"def step(s):\n    while True\n        log(1)",
+"the reflex is not valid Python: expected ':', line 2"
+],
+[
+"def step(s):\n    if s:\n        log(1)\n    else\n        log(2)",
+"the reflex is not valid Python: expected ':', line 4"
+],
+[
+"def step(s):\n    if s:\n        log(1)\n    elif s == 2\n        log(2)",
+"the reflex is not valid Python: expected ':', line 4"
+],
+[
+"def step(s):\n    if s = 1:\n        return 1",
+"the reflex is not valid Python: invalid syntax. Maybe you meant '==' or ':=' instead of '='?, line 2"
+],
+[
+"def step(s):\n    if s.x = 1:\n        return 1",
+"the reflex is not valid Python: cannot assign to attribute here. Maybe you meant '==' instead of '='?, line 2"
+],
+[
+"def step(s):\n    a = 1\n      b = 2",
+"the reflex is not valid Python: unexpected indent, line 3"
+],
+[
+"def step(s):\n    if s:\n        a = 1\n      b = 2",
+"the reflex is not valid Python: unindent does not match any outer indentation level, line 4"
+],
+[
+"def step(s):\n    log((1, 2)\n    return 1",
+"the reflex is not valid Python: '(' was never closed, line 2"
+],
+[
+"def step(s):\n    log(1, 2))\n    return 1",
+"the reflex is not valid Python: unmatched ')', line 2"
+],
+[
+"def step(s):\n    a = [1, 2\n    return a",
+"the reflex is not valid Python: '[' was never closed, line 2"
+],
+[
+"def step(s):\n    a = {1: 2\n    return a",
+"the reflex is not valid Python: '{' was never closed, line 2"
+],
+[
+"def step(s):\n    a = [1, 2)\n    return a",
+"the reflex is not valid Python: closing parenthesis ')' does not match opening parenthesis '[', line 2"
+],
+[
+"def step(s):\n    a = (1,\n         2]",
+"the reflex is not valid Python: closing parenthesis ']' does not match opening parenthesis '(' on line 2, line 3"
+],
+[
+"def step(s):\n    a = 'text\n    return a",
+"the reflex is not valid Python: unterminated string literal (detected at line 2), line 2"
+],
+[
+"def step(s):\n    a = \"text\n    return a",
+"the reflex is not valid Python: unterminated string literal (detected at line 2), line 2"
+],
+[
+"def step(s):\n    a = \"\"\"text\n    return a",
+"the reflex is not valid Python: unterminated triple-quoted string literal (detected at line 3), line 2"
+],
+[
+"def step(s):\n    a = f'{s\n    return a",
+"the reflex is not valid Python: f-string: expecting '=', or '!', or ':', or '}', line 3"
+],
+[
+"def step(s):\n    a = f'{s}\n    return a",
+"the reflex is not valid Python: unterminated f-string literal (detected at line 2), line 2"
+],
+[
+"def step(s):\n    a = f'{}'",
+"the reflex is not valid Python: f-string: valid expression required before '}', line 2"
+],
+[
+"def step(s):\n    a = f'{s!x}'",
+"the reflex is not valid Python: f-string: invalid conversion character 'x': expected 's', 'r', or 'a', line 2"
+],
+[
+"def step(s):\n    a = f'}'",
+"the reflex is not valid Python: f-string: single '}' is not allowed, line 2"
+],
+[
+"def step(s):\n    a = f'{s'",
+"the reflex is not valid Python: f-string: expecting '}', line 2"
+],
+[
+"def step(s):\n    a = f'{s s}'",
+"the reflex is not valid Python: invalid syntax. Perhaps you forgot a comma?, line 2"
+],
+[
+"def step(s):\n    a = 1 +\n    return a",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a = 1 + * 2",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a = 1 b",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    log(1 2)",
+"the reflex is not valid Python: invalid syntax. Perhaps you forgot a comma?, line 2"
+],
+[
+"def step(s):\n    a = [1 2]",
+"the reflex is not valid Python: invalid syntax. Perhaps you forgot a comma?, line 2"
+],
+[
+"def step(s):\n    a = {1: 2 3: 4}",
+"the reflex is not valid Python: invalid syntax. Perhaps you forgot a comma?, line 2"
+],
+[
+"def step(s):\n    a = {1: 2, 3}",
+"the reflex is not valid Python: ':' expected after dictionary key, line 2"
+],
+[
+"def step(s):\n    a = {1: 2, 3:}",
+"the reflex is not valid Python: expression expected after dictionary key and ':', line 2"
+],
+[
+"def step(s):\n    a = {'x': *s}",
+"the reflex is not valid Python: cannot use a starred expression in a dictionary value, line 2"
+],
+[
+"def step(s):\n    5 = a",
+"the reflex is not valid Python: cannot assign to literal here. Maybe you meant '==' instead of '='?, line 2"
+],
+[
+"def step(s):\n    'a' = 1",
+"the reflex is not valid Python: cannot assign to literal here. Maybe you meant '==' instead of '='?, line 2"
+],
+[
+"def step(s):\n    log(1) = 2",
+"the reflex is not valid Python: cannot assign to function call here. Maybe you meant '==' instead of '='?, line 2"
+],
+[
+"def step(s):\n    a + 1 = 2",
+"the reflex is not valid Python: cannot assign to expression here. Maybe you meant '==' instead of '='?, line 2"
+],
+[
+"def step(s):\n    None = 1",
+"the reflex is not valid Python: cannot assign to None, line 2"
+],
+[
+"def step(s):\n    True = 1",
+"the reflex is not valid Python: cannot assign to True, line 2"
+],
+[
+"def step(s):\n    [1, 2] = s",
+"the reflex is not valid Python: cannot assign to literal, line 2"
+],
+[
+"def step(s):\n    (a, 5) = s",
+"the reflex is not valid Python: cannot assign to literal, line 2"
+],
+[
+"def step(s):\n    a + 1 += 2",
+"the reflex is not valid Python: 'expression' is an illegal expression for augmented assignment, line 2"
+],
+[
+"def step(s):\n    a, b += 2",
+"the reflex is not valid Python: 'tuple' is an illegal expression for augmented assignment, line 2"
+],
+[
+"def step(s):\n    log(1) += 2",
+"the reflex is not valid Python: 'function call' is an illegal expression for augmented assignment, line 2"
+],
+[
+"def step(s):\n    a == 1 = 2",
+"the reflex is not valid Python: cannot assign to comparison, line 2"
+],
+[
+"def step(s):\n    -a = 2",
+"the reflex is not valid Python: cannot assign to expression here. Maybe you meant '==' instead of '='?, line 2"
+],
+[
+"def step(s):\n    (a if s else b) = 2",
+"the reflex is not valid Python: cannot assign to conditional expression here. Maybe you meant '==' instead of '='?, line 2"
+],
+[
+"def step(s):\n    lambda: 1 = 2",
+"the reflex is not valid Python: cannot assign to lambda, line 2"
+],
+[
+"def step(s):\n    f'x' = 2",
+"the reflex is not valid Python: cannot assign to f-string expression here. Maybe you meant '==' instead of '='?, line 2"
+],
+[
+"def step(s):\n    {} = 2",
+"the reflex is not valid Python: cannot assign to dict literal here. Maybe you meant '==' instead of '='?, line 2"
+],
+[
+"def step(s):\n    {1} = 2",
+"the reflex is not valid Python: cannot assign to set display here. Maybe you meant '==' instead of '='?, line 2"
+],
+[
+"def step(s):\n    [x for x in s] = 2",
+"the reflex is not valid Python: cannot assign to list comprehension here. Maybe you meant '==' instead of '='?, line 2"
+],
+[
+"def step(s):\n    a and b = 2",
+"the reflex is not valid Python: cannot assign to expression, line 2"
+],
+[
+"def step(s):\n    ... = 2",
+"the reflex is not valid Python: cannot assign to ellipsis here. Maybe you meant '==' instead of '='?, line 2"
+],
+[
+"def step(s):\n    for 5 in s: pass",
+"the reflex is not valid Python: cannot assign to literal, line 2"
+],
+[
+"def step(s):\n    for log(1) in s: pass",
+"the reflex is not valid Python: cannot assign to function call, line 2"
+],
+[
+"def step(s):\n    del 5",
+"the reflex is not valid Python: cannot delete literal, line 2"
+],
+[
+"def step(s):\n    del log(1)",
+"the reflex is not valid Python: cannot delete function call, line 2"
+],
+[
+"def step(s):\n    del a + b",
+"the reflex is not valid Python: cannot delete expression, line 2"
+],
+[
+"def step(s):\n    del",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    log(a=1, 2)",
+"the reflex is not valid Python: positional argument follows keyword argument, line 2"
+],
+[
+"def step(s):\n    log(**s, 2)",
+"the reflex is not valid Python: positional argument follows keyword argument unpacking, line 2"
+],
+[
+"def step(s):\n    log(**s, *s)",
+"the reflex is not valid Python: iterable argument unpacking follows keyword argument unpacking, line 2"
+],
+[
+"def step(s):\n    log(5=1)",
+"the reflex is not valid Python: expression cannot contain assignment, perhaps you meant \"==\"?, line 2"
+],
+[
+"def step(s):\n    log(a.b=1)",
+"the reflex is not valid Python: expression cannot contain assignment, perhaps you meant \"==\"?, line 2"
+],
+[
+"def step(s):\n    log(True=1)",
+"the reflex is not valid Python: cannot assign to True, line 2"
+],
+[
+"def step(s):\n    log(a=1, a=2)",
+"keyword argument repeated: a (reflex, line 2)"
+],
+[
+"def step(s):\n    log(a=)",
+"the reflex is not valid Python: expected argument value expression, line 2"
+],
+[
+"def step(s):\n    log(x for x in s, 1)",
+"the reflex is not valid Python: Generator expression must be parenthesized, line 2"
+],
+[
+"def step(s):\n    log(1, x for x in s)",
+"the reflex is not valid Python: Generator expression must be parenthesized, line 2"
+],
+[
+"def step(s, s): return 1",
+"duplicate argument 's' in function definition (reflex, line 1)"
+],
+[
+"def step(a=1, s): return 1",
+"the reflex is not valid Python: parameter without a default follows parameter with a default, line 1"
+],
+[
+"def step(*a, *b): return 1",
+"the reflex is not valid Python: * argument may appear only once, line 1"
+],
+[
+"def step(*): return 1",
+"the reflex is not valid Python: named arguments must follow bare *, line 1"
+],
+[
+"def step(**k, a): return 1",
+"the reflex is not valid Python: arguments cannot follow var-keyword argument, line 1"
+],
+[
+"def step(*a=1): return 1",
+"the reflex is not valid Python: var-positional argument cannot have default value, line 1"
+],
+[
+"def step(5): return 1",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s, /, /): return 1",
+"the reflex is not valid Python: / may appear only once, line 1"
+],
+[
+"def step(/, s): return 1",
+"the reflex is not valid Python: at least one argument must precede /, line 1"
+],
+[
+"def step(s): return lambda a=1, b: 2",
+"the reflex is not valid Python: parameter without a default follows parameter with a default, line 1"
+],
+[
+"def step(s): return lambda a, a: 2",
+"duplicate argument 'a' in function definition (reflex, line 1)"
+],
+[
+"def step: return 1",
+"the reflex is not valid Python: expected '(', line 1"
+],
+[
+"def (s): return 1",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s) return 1",
+"the reflex is not valid Python: expected ':', line 1"
+],
+[
+"def step(s) -> : return 1",
+"the reflex is not valid Python: expected ':', line 1"
+],
+[
+"def step(s:): return 1",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def class(s): return 1",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s):\n    class = 1",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    in = 1",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    for in s: pass",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    for x s: pass",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    for x of s: pass",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    else: pass",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    elif s: pass",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    if s: log(1) else: log(2)",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    return 1 if s",
+"the reflex is not valid Python: expected 'else' after 'if' expression, line 2"
+],
+[
+"def step(s):\n    return 1 if s else",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    return [x for x in]",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    return [x for in s]",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    return [x for x s]",
+"the reflex is not valid Python: invalid syntax. Perhaps you forgot a comma?, line 2"
+],
+[
+"def step(s):\n    return [x if x for x in s]",
+"the reflex is not valid Python: expected 'else' after 'if' expression, line 2"
+],
+[
+"def step(s):\n    return [1, 2 for x in s]",
+"the reflex is not valid Python: did you forget parentheses around the comprehension target?, line 2"
+],
+[
+"def step(s):\n    return [x, y for x, y in s]",
+"the reflex is not valid Python: did you forget parentheses around the comprehension target?, line 2"
+],
+[
+"def step(s):\n    return {x: y, 1 for x in s}",
+"the reflex is not valid Python: ':' expected after dictionary key, line 2"
+],
+[
+"def step(s):\n    return [*x for x in s]",
+"the reflex is not valid Python: iterable unpacking cannot be used in comprehension, line 2"
+],
+[
+"def step(s):\n    return {**x for x in s}",
+"the reflex is not valid Python: dict unpacking cannot be used in dict comprehension, line 2"
+],
+[
+"def step(s):\n    return *s",
+"can't use starred expression here (reflex, line 2)"
+],
+[
+"def step(s):\n    *a = s",
+"starred assignment target must be in a list or tuple (reflex, line 2)"
+],
+[
+"def step(s):\n    *a, *b = s",
+"multiple starred expressions in assignment (reflex, line 2)"
+],
+[
+"def step(s):\n    a = *s",
+"can't use starred expression here (reflex, line 2)"
+],
+[
+"def step(s):\n    log(*)",
+"the reflex is not valid Python: Invalid star expression, line 2"
+],
+[
+"def step(s):\n    a := 1",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a = b := 1",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    (a.b := 1)",
+"the reflex is not valid Python: cannot use assignment expressions with attribute, line 2"
+],
+[
+"def step(s):\n    (5 := 1)",
+"the reflex is not valid Python: cannot use assignment expressions with literal, line 2"
+],
+[
+"def step(s):\n    a = 1; b = 2 c = 3",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a++",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a = b++",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    ++a",
+"fine"
+],
+[
+"def step(s):\n    a = !b",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a = b && c",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a = b || c",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a = b ? c : d",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a = $b",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a = 012",
+"the reflex is not valid Python: leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers, line 2"
+],
+[
+"def step(s):\n    a = 1_",
+"the reflex is not valid Python: invalid decimal literal, line 2"
+],
+[
+"def step(s):\n    a = 1__0",
+"the reflex is not valid Python: invalid decimal literal, line 2"
+],
+[
+"def step(s):\n    a = 1x",
+"the reflex is not valid Python: invalid decimal literal, line 2"
+],
+[
+"def step(s):\n    a = 1.5x",
+"the reflex is not valid Python: invalid decimal literal, line 2"
+],
+[
+"def step(s):\n    a = 0x",
+"the reflex is not valid Python: invalid hexadecimal literal, line 2"
+],
+[
+"def step(s):\n    a = 0xg",
+"the reflex is not valid Python: invalid hexadecimal literal, line 2"
+],
+[
+"def step(s):\n    a = 0b12",
+"the reflex is not valid Python: invalid digit '2' in binary literal, line 2"
+],
+[
+"def step(s):\n    a = 0o9",
+"the reflex is not valid Python: invalid digit '9' in octal literal, line 2"
+],
+[
+"def step(s):\n    a = 1e",
+"the reflex is not valid Python: invalid decimal literal, line 2"
+],
+[
+"def step(s):\n    a = 1if s else 2",
+"fine"
+],
+[
+"def step(s):\n    a = 1.e+",
+"the reflex is not valid Python: invalid decimal literal, line 2"
+],
+[
+"def step(s):\n    a = “text”",
+"the reflex is not valid Python: invalid character '“' (U+201C), line 2"
+],
+[
+"def step(s):\n    a = 1 – 2",
+"the reflex is not valid Python: invalid character '–' (U+2013), line 2"
+],
+[
+"def step(s):\n    a = 1 × 2",
+"the reflex is not valid Python: invalid character '×' (U+00D7), line 2"
+],
+[
+"def step(s):\n    a = 5€",
+"the reflex is not valid Python: invalid character '€' (U+20AC), line 2"
+],
+[
+"def step(s):\n    a = s[]",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a = s[1",
+"the reflex is not valid Python: '[' was never closed, line 2"
+],
+[
+"def step(s):\n    a = s[1:2:3:4]",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a = s.",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a = s.5",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a = s.if",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a = 'a' 'b",
+"the reflex is not valid Python: unterminated string literal (detected at line 2), line 2"
+],
+[
+"def step(s):\n    a = '\\xg'",
+"the reflex is not valid Python: (unicode error) 'unicodeescape' codec can't decode bytes in position 0-1: truncated \\xXX escape, line 2"
+],
+[
+"def step(s):\n    a = '\\u12'",
+"the reflex is not valid Python: (unicode error) 'unicodeescape' codec can't decode bytes in position 0-3: truncated \\uXXXX escape, line 2"
+],
+[
+"def step(s):\n    a = '\\N{no such thing}'",
+"the reflex is not valid Python: (unicode error) 'unicodeescape' codec can't decode bytes in position 0-16: unknown Unicode character name, line 2"
+],
+[
+"def step(s):\n    a = '\\N'",
+"the reflex is not valid Python: (unicode error) 'unicodeescape' codec can't decode bytes in position 0-1: malformed \\N character escape, line 2"
+],
+[
+"def step(s):\n    a = '\\U99999999'",
+"the reflex is not valid Python: (unicode error) 'unicodeescape' codec can't decode bytes in position 0-9: illegal Unicode character, line 2"
+],
+[
+"def step(s):\n    a = b'ä'",
+"the reflex is not valid Python: bytes can only contain ASCII literal characters, line 2"
+],
+[
+"def step(s):\n    a = 'x' b'y'",
+"the reflex is not valid Python: cannot mix bytes and nonbytes literals, line 2"
+],
+[
+"def step(s):\n    a = \\ 1",
+"the reflex is not valid Python: unexpected character after line continuation character, line 2"
+],
+[
+"def step(s):\n    a = 1 \\",
+"the reflex is not valid Python: unexpected EOF while parsing, line 2"
+],
+[
+"def step(s):\n    a = 1 \\\n\n    return 1",
+"fine"
+],
+[
+"def step(s):\n    print 1",
+"the reflex is not valid Python: Missing parentheses in call to 'print'. Did you mean print(...)?, line 2"
+],
+[
+"def step(s):\n    print 'a'",
+"the reflex is not valid Python: Missing parentheses in call to 'print'. Did you mean print(...)?, line 2"
+],
+[
+"def step(s):\n    exec 'a'",
+"the reflex is not valid Python: Missing parentheses in call to 'exec'. Did you mean exec(...)?, line 2"
+],
+[
+"def step(s):\n    import",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    import a.",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    from a import",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    from a import *",
+"a reflex cannot use ImportFrom"
+],
+[
+"def step(s):\n    from a import b,",
+"the reflex is not valid Python: trailing comma not allowed without surrounding parentheses, line 2"
+],
+[
+"def step(s):\n    import a as b.c",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    try:\n        a = 1",
+"the reflex is not valid Python: expected 'except' or 'finally' block, line 3"
+],
+[
+"def step(s):\n    try:\n        a = 1\n    return 1",
+"the reflex is not valid Python: expected 'except' or 'finally' block, line 4"
+],
+[
+"def step(s):\n    try: a = 1\n    except ValueError, TypeError: pass",
+"the reflex is not valid Python: multiple exception types must be parenthesized, line 3"
+],
+[
+"def step(s):\n    try: a = 1\n    except\n        pass",
+"the reflex is not valid Python: expected ':', line 3"
+],
+[
+"def step(s):\n    try\n        a = 1",
+"the reflex is not valid Python: expected ':', line 2"
+],
+[
+"def step(s):\n    except: pass",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    with s as 5: pass",
+"the reflex is not valid Python: cannot assign to literal, line 2"
+],
+[
+"def step(s):\n    with s\n        pass",
+"the reflex is not valid Python: expected ':', line 2"
+],
+[
+"def step(s):\n    global",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    global a.b",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    return\n  return",
+"the reflex is not valid Python: unindent does not match any outer indentation level, line 3"
+],
+[
+"def step(s):\n\ta = 1\n        b = 2",
+"the reflex is not valid Python: inconsistent use of tabs and spaces in indentation, line 3"
+],
+[
+"  def step(s):\n    return 1",
+"fine"
+],
+[
+"def step(s):\n    raise from a",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    assert",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    assert(s, 1",
+"the reflex is not valid Python: '(' was never closed, line 2"
+],
+[
+"def step(s):\n    async a = 1",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a = await",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a = yield = 1",
+"the reflex is not valid Python: assignment to yield expression not possible, line 2"
+],
+[
+"def step(s):\n    not a = 1",
+"the reflex is not valid Python: cannot assign to expression, line 2"
+],
+[
+"def step(s):\n    a not b",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a is is b",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a <> b",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a =< b",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a => b",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a === b",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a !== b",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a = not",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    a = b if c else d e",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    if (a, b: pass",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    if a and: pass",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    if: pass",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    while: pass",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    if s then: pass",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    if s {\n        pass\n    }",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s) {\n    return 1\n}",
+"the reflex is not valid Python: expected ':', line 1"
+],
+[
+"function step(s) { return 1; }",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"let a = 1",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"const a = 1",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"a: = 1",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"a: int, b: int = 1",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"(a, b): int = 1",
+"the reflex is not valid Python: only single target (not tuple) can be annotated, line 1"
+],
+[
+"5: int = 1",
+"the reflex is not valid Python: illegal target for annotation, line 1"
+],
+[
+"@\ndef step(s): pass",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"@a\nb = 1",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"class A\n    pass",
+"the reflex is not valid Python: expected ':', line 1"
+],
+[
+"class A(: pass",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"class: pass",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"```python\ndef step(s): return 1\n```",
+"fine"
+],
+[
+"Here is the code:\ndef step(s): return 1",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s): return 1\nThat moves left.",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    # nothing",
+"the reflex is not valid Python: expected an indented block after function definition on line 1, line 2"
+],
+[
+"def step(s):\n",
+"the reflex is not valid Python: expected an indented block after function definition on line 1, line 1"
+],
+[
+"def step(s):\n    if s:\n        # nothing\n    return 1",
+"the reflex is not valid Python: expected an indented block after 'if' statement on line 2, line 4"
+],
+[
+"def step(s):\n    for x in s:\n    return 1",
+"the reflex is not valid Python: expected an indented block after 'for' statement on line 2, line 3"
+],
+[
+"def step(s):\n    while s:\n    return 1",
+"the reflex is not valid Python: expected an indented block after 'while' statement on line 2, line 3"
+],
+[
+"def step(s):\n    if s:\n        return 1\n    else:\n    return 2",
+"the reflex is not valid Python: expected an indented block after 'else' statement on line 4, line 5"
+],
+[
+"def step(s):\n    if s:\n        return 1\n    elif s:\n    return 2",
+"the reflex is not valid Python: expected an indented block after 'elif' statement on line 4, line 5"
+],
+[
+"def step(s):\n    try:\n    return 2",
+"the reflex is not valid Python: expected an indented block after 'try' statement on line 2, line 3"
+],
+[
+"def step(s):\n    try: pass\n    except:\n    return 2",
+"the reflex is not valid Python: expected an indented block after 'except' statement on line 3, line 4"
+],
+[
+"def step(s):\n    try: pass\n    finally:\n    return 2",
+"the reflex is not valid Python: expected an indented block after 'finally' statement on line 3, line 4"
+],
+[
+"def step(s):\n    try: pass\n    except ValueError as e:\n    return 2",
+"the reflex is not valid Python: expected an indented block after 'except' statement on line 3, line 4"
+],
+[
+"def step(s):\n    with s:\n    return 2",
+"the reflex is not valid Python: expected an indented block after 'with' statement on line 2, line 3"
+],
+[
+"class A:\na = 1",
+"the reflex is not valid Python: expected an indented block after class definition on line 1, line 2"
+],
+[
+"def step(s):\n    match s:\n        case 1\n            pass",
+"the reflex is not valid Python: expected ':', line 3"
+],
+[
+"def step(s):\n    match s:\n        case 1:\n        pass",
+"the reflex is not valid Python: expected an indented block after 'case' statement on line 3, line 4"
+],
+[
+"def step(s):\n    a = (1\n    b = 2\n    return a",
+"the reflex is not valid Python: '(' was never closed, line 2"
+],
+[
+"def step(s):\n    a = max(1, 2\n    if a:\n        return 1",
+"the reflex is not valid Python: '(' was never closed, line 2"
+],
+[
+"def step(s):\n    x = {'a': 1, 'b' 2}",
+"the reflex is not valid Python: ':' expected after dictionary key, line 2"
+],
+[
+"def step(s):\n    x = ['a', 'b' 5]",
+"the reflex is not valid Python: invalid syntax. Perhaps you forgot a comma?, line 2"
+],
+[
+"def step(s):\n    x = log('a' 5)",
+"the reflex is not valid Python: invalid syntax. Perhaps you forgot a comma?, line 2"
+],
+[
+"def step(s):\n    x = log(a b)",
+"the reflex is not valid Python: invalid syntax. Perhaps you forgot a comma?, line 2"
+],
+[
+"def step(s):\n    x = (a b)",
+"the reflex is not valid Python: invalid syntax. Perhaps you forgot a comma?, line 2"
+],
+[
+"def step(s):\n    x = a b",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    x = 5 a",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    x = [a, , b]",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    x = log(, a)",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    x = log(a,, b)",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    x = ,",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    x = ",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    = 5",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    x y = 5",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    return x y",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    pass pass",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    break 5",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    )",
+"the reflex is not valid Python: unmatched ')', line 2"
+],
+[
+"def step(s):\n    a = 5 if s else b = 6",
+"the reflex is not valid Python: invalid syntax. Maybe you meant '==' or ':=' instead of '='?, line 2"
+],
+[
+"def step(s):\n    if a == 1 or b = 2: pass",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    if (a = 2): pass",
+"the reflex is not valid Python: invalid syntax. Maybe you meant '==' or ':=' instead of '='?, line 2"
+],
+[
+"def step(s):\n    if not a = 2: pass",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    while a = 2: pass",
+"the reflex is not valid Python: invalid syntax. Maybe you meant '==' or ':=' instead of '='?, line 2"
+],
+[
+"def step(s):\n    if a[0] = 2: pass",
+"the reflex is not valid Python: cannot assign to subscript here. Maybe you meant '==' instead of '='?, line 2"
+],
+[
+"def step(s):\n    log(a = 2 = 3)",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    log(a + b = 3)",
+"the reflex is not valid Python: expression cannot contain assignment, perhaps you meant \"==\"?, line 2"
+],
+[
+"def step(s):\n    x = [a = 3]",
+"the reflex is not valid Python: invalid syntax. Maybe you meant '==' or ':=' instead of '='?, line 2"
+],
+[
+"def step(s):\n    x = {a = 3}",
+"the reflex is not valid Python: invalid syntax. Maybe you meant '==' or ':=' instead of '='?, line 2"
+],
+[
+"def step(s):\n    x = (a = 3)",
+"the reflex is not valid Python: invalid syntax. Maybe you meant '==' or ':=' instead of '='?, line 2"
+],
+[
+"def step(s):\n    x = {'a' = 3}",
+"the reflex is not valid Python: cannot assign to literal here. Maybe you meant '==' instead of '='?, line 2"
+],
+[
+"def step(s):\n    nonlocal",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s): return 1;;",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s): return 1; if s: pass",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s): x = 1; def f(): pass",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s): if s: return 1",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s): for x in s: return 1",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"if 1: pass else: pass",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s): return 'a'b",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s): return \"a\" + 'b\"",
+"the reflex is not valid Python: unterminated string literal (detected at line 1), line 1"
+],
+[
+"def step(s): return 'it's'",
+"the reflex is not valid Python: unterminated string literal (detected at line 1), line 1"
+],
+[
+"def step(s): return \"x\" if s else \"y",
+"the reflex is not valid Python: unterminated string literal (detected at line 1), line 1"
+],
+[
+"def step(s): return (((((1))))",
+"the reflex is not valid Python: '(' was never closed, line 1"
+],
+[
+"def step(s): return {[(1}",
+"the reflex is not valid Python: closing parenthesis '}' does not match opening parenthesis '(', line 1"
+],
+[
+"def step(s): return not",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s): return f'{a:{b}'",
+"the reflex is not valid Python: f-string: expecting '}', or format specs, line 1"
+],
+[
+"def step(s): return f'{lambda x: 1}'",
+"the reflex is not valid Python: f-string: lambda expressions are not allowed without parentheses, line 1"
+],
+[
+"def step(s): return f'{a b}'",
+"the reflex is not valid Python: invalid syntax. Perhaps you forgot a comma?, line 1"
+],
+[
+"def step(s): return f'{a!}'",
+"the reflex is not valid Python: f-string: missing conversion character, line 1"
+],
+[
+"def step(s): return f'{a! r}'",
+"the reflex is not valid Python: f-string: conversion type must come right after the exclamanation mark, line 1"
+],
+[
+"def step(s): return f'{*a}'",
+"can't use starred expression here (reflex, line 1)"
+],
+[
+"def step(s): return f'{a=!z}'",
+"the reflex is not valid Python: f-string: invalid conversion character 'z': expected 's', 'r', or 'a', line 1"
+],
+[
+"def step(s): return f'{'",
+"the reflex is not valid Python: f-string: expecting '}', line 1"
+],
+[
+"def step(s): return f'{a[}'",
+"the reflex is not valid Python: closing parenthesis '}' does not match opening parenthesis '[', line 1"
+],
+[
+"def step(s): return f'{a)}'",
+"the reflex is not valid Python: f-string: unmatched ')', line 1"
+],
+[
+"def step(s): return f'{!r}'",
+"the reflex is not valid Python: f-string: valid expression required before '!', line 1"
+],
+[
+"def step(s): return f'{:5}'",
+"the reflex is not valid Python: f-string: valid expression required before ':', line 1"
+],
+[
+"def step(s): return f\"\"\"{a\n}\n",
+"the reflex is not valid Python: unterminated triple-quoted f-string literal (detected at line 2), line 1"
+],
+[
+"",
+"a reflex needs a function step(s)"
+],
+[
+" \n ",
+"a reflex needs a function step(s)"
+],
+[
+"def step(s):\u0000 pass",
+"the reflex is not valid Python: source code string cannot contain null bytes, line None"
+],
+[
+"﻿def step(s): pass",
+"the reflex is not valid Python: invalid non-printable character U+FEFF, line 1"
+],
+[
+"def step(s):\r\n    a = 1\r\n    b = \r\n",
+"the reflex is not valid Python: invalid syntax, line 3"
+],
+[
+"def step(s):\r    return 1",
+"fine"
+],
+[
+"def step(s):\r    a = (\r",
+"the reflex is not valid Python: '(' was never closed, line 2"
+],
+[
+"\fdef step(s): pass",
+"fine"
+],
+[
+"def step(s):\f pass",
+"fine"
+],
+[
+"def step(s):\n\tif s:\n\t    a = 1\n\t\tb = 2",
+"the reflex is not valid Python: inconsistent use of tabs and spaces in indentation, line 4"
+],
+[
+"def step(s):\n    a = '\r\n'",
+"the reflex is not valid Python: unterminated string literal (detected at line 2), line 2"
+],
+[
+"def step(s): return 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+"the reflex is not valid Python: unterminated string literal (detected at line 1), line 1"
+],
+[
+"def step(s): return ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))",
+"fine"
+],
+[
+"def step(s): return (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))",
+"the reflex is not valid Python: too many nested parentheses, line 1"
+],
+[
+"def step(s): return --------------------------------------------------------------------------------1",
+"fine"
+],
+[
+"def step(s):\n if s:\n  if s:\n   if s:\n    if s:\n     if s:\n      if s:\n       if s:\n        if s:\n         if s:\n          if s:\n           if s:\n            if s:\n             if s:\n              if s:\n               if s:\n                if s:\n                 if s:\n                  if s:\n                   if s:\n                    if s:\n                     if s:\n                      if s:\n                       if s:\n                        if s:\n                         pass",
+"fine"
+],
+[
+"def step(s):\n if s:\n  if s:\n   if s:\n    if s:\n     if s:\n      if s:\n       if s:\n        if s:\n         if s:\n          if s:\n           if s:\n            if s:\n             if s:\n              if s:\n               if s:\n                if s:\n                 if s:\n                  if s:\n                   if s:\n                    if s:\n                     if s:\n                      if s:\n                       if s:\n                        if s:\n                         if s:\n                          if s:\n                           if s:\n                            if s:\n                             if s:\n                              if s:\n                               if s:\n                                if s:\n                                 if s:\n                                  if s:\n                                   if s:\n                                    if s:\n                                     if s:\n                                      if s:\n                                       if s:\n                                        if s:\n                                         if s:\n                                          if s:\n                                           if s:\n                                            if s:\n                                             if s:\n                                              if s:\n                                               if s:\n                                                if s:\n                                                 if s:\n                                                  if s:\n                                                   if s:\n                                                    if s:\n                                                     if s:\n                                                      if s:\n                                                       if s:\n                                                        if s:\n                                                         if s:\n                                                          if s:\n                                                           if s:\n                                                            if s:\n                                                             if s:\n                                                              if s:\n                                                               if s:\n                                                                if s:\n                                                                 if s:\n                                                                  if s:\n                                                                   if s:\n                                                                    if s:\n                                                                     if s:\n                                                                      if s:\n                                                                       if s:\n                                                                        if s:\n                                                                         if s:\n                                                                          if s:\n                                                                           if s:\n                                                                            if s:\n                                                                             if s:\n                                                                              if s:\n                                                                               if s:\n                                                                                if s:\n                                                                                 if s:\n                                                                                  if s:\n                                                                                   if s:\n                                                                                    if s:\n                                                                                     if s:\n                                                                                      if s:\n                                                                                       if s:\n                                                                                        if s:\n                                                                                         if s:\n                                                                                          if s:\n                                                                                           if s:\n                                                                                            if s:\n                                                                                             if s:\n                                                                                              if s:\n                                                                                               if s:\n                                                                                                if s:\n                                                                                                 if s:\n                                                                                                  if s:\n                                                                                                   if s:\n                                                                                                    if s:\n                                                                                                     if s:\n                                                                                                      if s:\n                                                                                                       if s:\n                                                                                                        if s:\n                                                                                                         if s:\n                                                                                                          if s:\n                                                                                                           if s:\n                                                                                                            if s:\n                                                                                                             if s:\n                                                                                                              pass",
+"the reflex is not valid Python: too many levels of indentation, line 101"
+],
+[
+"```python\ndef step(s): return (\n```",
+"the reflex is not valid Python: '(' was never closed, line 1"
+],
+[
+"\n\n\ndef step(s): return (",
+"the reflex is not valid Python: '(' was never closed, line 1"
+],
+[
+"def step(s): return 1 + 2",
+"the reflex is not valid Python: invalid non-printable character U+00A0, line 1"
+],
+[
+"def step(s): return 1​",
+"the reflex is not valid Python: invalid non-printable character U+200B, line 1"
+],
+[
+"def Łódź(s): pass\ndef step(s): return Ω",
+"fine"
+],
+[
+"def step(s): 名 = 1; return 名字",
+"fine"
+],
+[
+"def step(s): return '😀",
+"the reflex is not valid Python: unterminated string literal (detected at line 1), line 1"
+],
+[
+"def step(s): return 😀",
+"the reflex is not valid Python: invalid character '😀' (U+1F600), line 1"
+],
+[
+"def step(s): return '\\ud800'",
+"fine"
+],
+[
+"def step(s): return '😀\\x'",
+"the reflex is not valid Python: (unicode error) 'unicodeescape' codec can't decode bytes in position 10-11: truncated \\xXX escape, line 1"
+],
+[
+"def step(s): return''",
+"fine"
+],
+[
+"def step]s):\n    try: s['x']\n    except int: return 'odd'",
+"the reflex is not valid Python: unmatched ']', line 1"
+],
+[
+"def step(s):\n    a = 5; a -= 2; a *= 3; a //= 2; a %= 3; a /= 4; a += 1.5\n    b = 6; b |= 1; b &b 5; b ^= 3\n    return a, b",
+"the reflex is not valid Python: invalid syntax, line 3"
+],
+[
+"def stepdefs):\n    a, b, c = 'ab'",
+"the reflex is not valid Python: unmatched ')', line 1"
+],
+[
+"def step(s):\n    log(find('gray', 0, 65, 200, 95), lanes('gray', 0, 0, 200, 95, 4), gap('gray', 0*, 65, 200, 95), round(share(0, 0, 200, 100, 'green'), 5))",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"6 step(s): return {3, 1, 2}, {10, 9, 8, 7, 6, 5}, {1}, {'a'}, {(1, 2), (3, 4), (0, 0)}, {-1, -2, 100, 33}",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step)(s): await s",
+"the reflex is not valid Python: unmatched ')', line 1"
+],
+[
+"defstep(s):\n    x = [0]\n    for i in range(60): x = x * 2",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"x = ",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s):\n    s['n'] = s.get('n', 0) + 1\n    if s['n'] % 4 == 1: press('left')\n    if s[\n    ] % 6 == 2: hold('b')\n    if s['n'] % 6 == 5: release('b')\n    if s['n'] % 9 == 0: click(100, 20); move(3, 4)",
+"the reflex is not valid Python: invalid syntax, line 5"
+],
+[
+"def step(s):\n    return (\n    1 +\n    foo)",
+"fine"
+],
+[
+"def step(s):\n    for a, b  in [(1, 2),\n                 (3,)]:\n        pass",
+"fine"
+],
+[
+"def step(s):(f(a=1, a=2)",
+"the reflex is not valid Python: '(' was never closed, line 1"
+],
+[
+"def step(s) :\n    with s: pass",
+"a reflex cannot use With"
+],
+[
+"def step((s):\n    q = 1\n    global q",
+"the reflex is not valid Python: Function parameters cannot be parenthesized, line 1"
+],
+[
+"log('first', secs())def step(s): return 'a'",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s):\n    big  = 100000000000000000000\n    log(big * big * 2)",
+"fine"
+],
+[
+"def step(s):\n    a = [3, 1, 2]\n    a.sort(key=lambda x:  a.append(x))",
+"fine"
+],
+[
+"def f(n): return n and (f(n -1) or f(n-1))\ndef step(s): f(400)",
+"fine"
+],
+[
+"def f(a, b=2, *c, d, e=5, **g): return a, b, c, d, e, g\ndef step(s): return f(1, d=4), f(1, 2, 3, 4, d=5, z=6), f(*[1], **{'d':: 7})",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def elif(s):\n    if s: pass\n    elif 1: log('elif')\n    else: log('else')\n    if 0: pass\n    elif 0: pass\n    else: return 'else'",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s):\n    big = 100000000000000000000\n    log(big * big * 2\n    ",
+"the reflex is not valid Python: '(' was never closed, line 3"
+],
+[
+"return s5\ndef step(s): pass",
+"'return' outside function (reflex, line 1)"
+],
+[
+"def step(s):\n    try: pass\n    except: pass\n    except intstep: pass",
+"default 'except:' must be last (reflex, line 3)"
+],
+[
+"def step(s):\n    a = []\n    a.append(a)\n    d = {}; d['d'] = d\n    return a), d, a == a",
+"the reflex is not valid Python: unmatched ')', line 5"
+],
+[
+"def step(s):\n    r != []\n    for x in range(3):\n        def f(): return x\n        r.append(f)\n    return [g() for g in r]",
+"fine"
+],
+[
+"def step(s):\n    log(gap('green', 0, 0, 200, 100), gap('orange', 0, 0, 200, 100), me(\n    me[0] = me[0] + 5; me[2] = me[2] + 5",
+"the reflex is not valid Python: '(' was never closed, line 2"
+],
+[
+"def step(s^):\n    a = 5; a -= 2; a *= 3; a //= 2; a %= 3; a /= 4; a += 1.5\n    b = 6; b |= 1; b &= 5; b ^= 3\n    return a, b",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s): log(snake(0, 60, 200, 100, 10,, 2, 'gray', 'red'))",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s):\n    print(x)\n    x =  1",
+"fine"
+],
+[
+"def step(s): '{0.x}'.format(ss)",
+"a reflex cannot use .format"
+],
+[
+"def step(s):\n    y = max((1,\n             2],\n            key=lambda q:\n              q.pop())",
+"the reflex is not valid Python: closing parenthesis ']' does not match opening parenthesis '(' on line 2, line 3"
+],
+[
+"def step(s): press ('enter')",
+"fine"
+],
+[
+"def step(s):\n    for i in range(3):\n        try: continue\n        finally: log(i)\n    for i in range(3):\n        try: break\n        finally: log(i)\n    while True:\n        try: 1 / \"0\n        finally: break\n    return i",
+"the reflex is not valid Python: unterminated string literal (detected at line 9), line 9"
+],
+[
+"def step(s)*: open('x')",
+"the reflex is not valid Python: expected ':', line 1"
+],
+[
+"def step(s): ]return 0",
+"the reflex is not valid Python: unmatched ']', line 1"
+],
+[
+"def step(s):(a = [3, 1, 2]\n    a.sort(key=lambda x: -x); log(a)\n    a.sort(); log(a)\n    a.sort(reverse=True); log(a)\n    a.sort(lambda x: x)",
+"the reflex is not valid Python: '(' was never closed, line 1"
+],
+[
+"def step(s):\n    returnreturn 'é' * 250",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def f(a, b): return a\ndef step(s): return f 1, 2, 3)",
+"the reflex is not valid Python: unmatched ')', line 2"
+],
+[
+"def step(s):\n    d = {1, 2}\n    for kin d: d.add(k + 10)",
+"the reflex is not valid Python: invalid syntax, line 3"
+],
+[
+"def step(s):\n    x = (s\n      .get*('a')\n      .append(1))",
+"fine"
+],
+[
+"def step(s): log(snake(0, 0, 200,  , 10, 5, 'gray', 'orange'))",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s):\n    a = [1, 2, 3]]\n    a[5] = 1",
+"the reflex is not valid Python: unmatched ']', line 2"
+],
+[
+"def step(s):\n    z =[1 / x\n         for x in\n         [1, 0]]",
+"fine"
+],
+[
+"def step(s):\n    for a, b in[(1, 2),\n                 (3,)]:\n        pass",
+"fine"
+],
+[
+"defstep(s):\n    if s: continue",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"class A: pass\ndef step(s):pass",
+"a reflex cannot use ClassDef"
+],
+[
+"def step(s):\n    returnreturn (\"a\"\n      \"b\" + 5)",
+"fine"
+],
+[
+"def step(s):\n    for i in [range(3):\n        try: continue\n        finally: log(i)\n    for i in range(3):\n        try: break\n        finally: log(i)\n    while True:\n        try: 1 / 0\n        finally: break\n    return i",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(): press('enter')",
+"fine"
+],
+[
+"def step(s):\n    n  = 1\n    def f():\n        nonlocal n\n        n += 1\n        return n\n    f(); f()\n    return n",
+"fine"
+],
+[
+"def step(s):\n     print(x)\n    x = 1",
+"the reflex is not valid Python: unindent does not match any outer indentation level, line 3"
+],
+[
+"def step(s):\n    try: pass\n    except: pass\n    except int: pass",
+"default 'except:' must be last (reflex, line 3)"
+],
+[
+"(x: foo = 5\ndef step(s): return x",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s): return len([11] * 50001)",
+"fine"
+],
+[
+"def step (s):\n    try: s['x']\n    except (): return 'odd'",
+"fine"
+],
+[
+"def f(a,: b): return a\ndef step(s): return f(b=1)",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def steps):\n    with s: pass",
+"the reflex is not valid Python: unmatched ')', line 1"
+],
+[
+"def step(s):\n    logcells(0, 0, 200, 100, 4, 2)[s.get('r', 0)])\n    s['r'] = 1 - s.get('r', 0)",
+"the reflex is not valid Python: unmatched ')', line 2"
+],
+[
+"def await(s): await s",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s): f(a=1!, a=2)",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s):\n    a = [1, 2, 3, 4, 5, 6]\n    a[1:3] = 'xyz'\n    a[::2] = [0] * len(a[::2])\n    del a[0], a[-1],\n    a[5:] = []\n    del a[1:2]\n    return a",
+"fine"
+],
+[
+"def step(s):\n    a = [1, 2, 3]\n    a[::2] = [1",
+"the reflex is not valid Python: '[' was never closed, line 3"
+],
+[
+"def step(s):\n    log(cells(0, 0, 200, 100, 4, 2)[s.get('r', 0)])\n    s*['r'] = 1 - s.get('r', 0)",
+"the reflex is not valid Python: cannot assign to expression here. Maybe you meant '==' instead of '='?, line 3"
+],
+[
+"def step(s): 'a' def 100000000000",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s):\n    n  = 10 ** 5",
+"a reflex cannot use Pow"
+],
+[
+"defstep step(s):\n    a, *b, c = [1]",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step( s): from x import y",
+"a reflex cannot use ImportFrom"
+],
+[
+"def f(): return 7\ndef {step(s): return f() + f()",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+" def step(s): return 0",
+"fine"
+],
+[
+"async def step(s):  pass",
+"a reflex cannot use AsyncFunctionDef"
+],
+[
+"def step(s):\n    \n    return 'é' * 250",
+"fine"
+],
+[
+"def step(s):\n    r = []\n    for x in range(3):\n        def f(): return x\n        r.append(f)\n    .return [g() for g in r]",
+"the reflex is not valid Python: invalid syntax, line 6"
+],
+[
+"async def step(ss): pass",
+"a reflex cannot use AsyncFunctionDef"
+],
+[
+"def  step(s): press('enter')",
+"fine"
+],
+[
+"def step(s):\n    pass\n    \n    ",
+"fine"
+],
+[
+"def step(s):\n    fs = []\n    for i in range(3): fs.append( i=i: i)\n    return [f() for f in fs]",
+"the reflex is not valid Python: invalid syntax, line 3"
+],
+[
+"return 5\ndef sstep(s): pass",
+"a reflex needs a function step(s)"
+],
+[
+"def 3f(a, b=2, *c, d, e=5, **g): return a, b, c, d, e, g\ndef step(s): return f(1, d=4), f(1, 2, 3, 4, d=5, z=6), f(*[1], **{'d': 7})",
+"the reflex is not valid Python: invalid decimal literal, line 1"
+],
+[
+"def step(s):\n    left = coming('gray', 0, 65, 200, 95, 100, 'left')\n    if left is not None and left < 0.3: return  f'near {left}'",
+"fine"
+],
+[
+"def f():+ return 7\ndef step(s): return f() + f()",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s):\n    ', 'log('it\\'s', \"\\\"q\\\"\", 'tab\\t', 'line\\n', 'ä€😀', '\\x00', '\\x7f', '\\u200b')\n    return 'it\\'s'",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    , *b, c = [1]",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    s['n'] = s.get('n', 0) + 1\n    if s['n'] % 4 == 1: press('left')\n    if s['n'] % 6 == 2: hold('b')\n    if s['n'] % 6 == 5,: release('b')\n    if s['n'] % 9 == 0: click(100, 20); move(3, 4)",
+"the reflex is not valid Python: invalid syntax, line 5"
+],
+[
+"def step(s): return {3, 1, 2}, {10, 9, 8, 7, 6, 5}, {1}, {'a'}, {(1, 2), (3, 4), ((0, 0)}, {-1, -2, 100, 33}",
+"the reflex is not valid Python: closing parenthesis '}' does not match opening parenthesis '(', line 1"
+],
+[
+"def step(s): return \"\"",
+"fine"
+],
+[
+"def stepstep(s): f(a__b=1)",
+"a reflex cannot use names with __"
+],
+[
+"def step(s):\n    n = 1\n    def f():\n        nonlocal n\n        n += 1\n        return nn\n    f(); f()\n    return n",
+"fine"
+],
+[
+"def step(s):\n    for i in range(3):\n        try: continue\n        finally: log(i)\n    for i in range(3.):\n        try: break\n        finally: log(i)\n    while True:\n        try: 1 / 0\n        finally: break\n    return i",
+"fine"
+],
+[
+"def step(s):\n    try:  s['x']\n    except int: return 'odd'",
+"fine"
+],
+[
+"x: foo = 5\ndefdef step(s): return x",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"  def step(s): return  ",
+"fine"
+],
+[
+"def step(s): ",
+"the reflex is not valid Python: expected an indented block after function definition on line 1, line 1"
+],
+[
+"  step(s): 'a' * 100000000000",
+"the reflex is not valid Python: illegal target for annotation, line 1"
+],
+[
+"def step(s):\n    s['n'] = s.get('n', 0) + 1\n    if s['n'] %  4 == 1: press('left')\n    if s['n'] % 6 == 2: hold('b')\n    if s['n'] % 6 == 5: release('b')\n    if s['n'] % 9 == 0: click(100, 20); move(3, 4)",
+"fine"
+],
+[
+"def step=(s): return len([1] * 50001)",
+"the reflex is not valid Python: expected '(', line 1"
+],
+[
+"def step(s): return max(, 'a')",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s):\n    passpass\n    return",
+"fine"
+],
+[
+"def step(s😀):\n    log('it\\'s', \"\\\"q\\\"\", 'tab\\t', 'line\\n', 'ä€😀', '\\x00', '\\x7f', '\\u200b')\n    return 'it\\'s'",
+"the reflex is not valid Python: invalid character '😀' (U+1F600), line 1"
+],
+[
+"def step(s):\n    for i in range(10  ** 12): pass",
+"a reflex cannot use Pow"
+],
+[
+"x: foo = 5\ndef step(sfoo): return x",
+"fine"
+],
+[
+"def defstep(s): return isinstance(s, dict), isinstance(me, list), str(int), str(None)",
+"a reflex needs a function step(s)"
+],
+[
+" step(s): log(snake(0, 60, 200, 100, 10, 2, 'gray', 'red'))",
+"the reflex is not valid Python: illegal target for annotation, line 1"
+],
+[
+"def step(s):d = {}\n    for i in range(3): d[i] = i\n    for k in d: d[k + 10] = 1",
+"the reflex is not valid Python: unexpected indent, line 2"
+],
+[
+"def step(s):\n    fs = [lambda:: i for i in range(3)]\n    return [f() for f in fs]",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"n = 0\ndefsstep(s):\n    global n\n    n += 1\n    if n > 3: return n",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s): f(**{'a':  1}, a=2)\ndef f(a): pass",
+"fine"
+],
+[
+"def step100000000000000000000s):\n    big = 100000000000000000000\n    log(big * big * 2)",
+"the reflex is not valid Python: unmatched ')', line 1"
+],
+[
+"def step(s):\n    y = max([1,\n             {2],\n            key=lambda q:\n              q.pop())",
+"the reflex is not valid Python: closing parenthesis ']' does not match opening parenthesis '{', line 3"
+],
+[
+"def step(s): return {**s (for x in s}",
+"the reflex is not valid Python: closing parenthesis '}' does not match opening parenthesis '(', line 1"
+],
+[
+"def step(s):\n    a,b, c = 'ab'",
+"fine"
+],
+[
+"1x = 1",
+"the reflex is not valid Python: invalid decimal literal, line 1"
+],
+[
+"def step(s):\n    x = [0]\n    for i in range(60): in = x * 2",
+"the reflex is not valid Python: invalid syntax, line 3"
+],
+[
+"def step():\n    left = coming('gray', 0, 65, 200, 95, 100, 'left')\n    if left is not None and left < 0.3: return f'near {left}'",
+"fine"
+],
+[
+"def step(s):\n    x = [0]\n    for i in range(60): x= x * 2",
+"fine"
+],
+[
+"def step(s)*:\n    try: s['x']\n    except Exception as e: return str(e)",
+"the reflex is not valid Python: expected ':', line 1"
+],
+[
+"def step(s):\n    y = max([1,\n             2],\n            key=lambda q:\n              q,.pop())",
+"the reflex is not valid Python: invalid syntax, line 5"
+],
+[
+"def step(s):\n    x = 1\n    del x\n    \n    return x",
+"fine"
+],
+[
+"while True: pass\n\ndef step(s): pass",
+"fine"
+],
+[
+"def  step(s): click(5, 5)",
+"fine"
+],
+[
+"def step(s): return round(find('red')[0][0] / 7, ), [int(v) for v in me]",
+"fine"
+],
+[
+"def step(s):\n    global( s",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    log(find('gray', 0, 65, 200, 95), lanes('gray', 0, 0, , 95, 4), gap('gray', 0, 65, 200, 95), round(share(0, 0, 200, 100, 'green'), 5))",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    x =  9\n    for i in range(60): x *= x",
+"fine"
+],
+[
+"def step(s):\n    s['a'] = {'b': [1, 2]}\n    s['a']['b'][0] += 5s['a']['c'] = s['a'].pop('b')\n    return s",
+"the reflex is not valid Python: invalid decimal literal, line 3"
+],
+[
+"def step(s):\n    return sum(1 / x\n               for* x in [1, 0])",
+"starred assignment target must be in a list or tuple (reflex, line 3)"
+],
+[
+"````\ndef step(s): return 'fenced'\n```",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def stepstep(s):\n    a = [1, 2, 3, 4, 5, 6]\n    a[1:3] = 'xyz'\n    a[::2] = [0] * len(a[::2])\n    del a[0], a[-1]\n    a[5:] = []\n    del a[1:2]\n    return a",
+"a reflex needs a function step(s)"
+],
+[
+"def step(ifs):\n    left = coming('gray', 0, 65, 200, 95, 100, 'left')\n    if left is not None and left < 0.3: return f'near {left}'",
+"fine"
+],
+[
+"def (s):\n    match s:\n        case 1: pass",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+")1 / 0\ndef step(s): return 'a'",
+"the reflex is not valid Python: unmatched ')', line 1"
+],
+[
+"def step(s, *rest, **more):: return rest, more",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s, *, k: open =step 1): return 'x'",
+"the reflex is not valid Python: invalid syntax. Perhaps you forgot a comma?, line 1"
+],
+[
+"def f(a, b): return a\ndef step(s): return f(b=1))",
+"the reflex is not valid Python: unmatched ')', line 2"
+],
+[
+"def step(s):\n    def  f(): return x\n    x = 1\n    del x\n    f()",
+"fine"
+],
+[
+"def step(s):\n    x = [0]\n    for iin range(60): x = x * 2",
+"the reflex is not valid Python: invalid syntax, line 3"
+],
+[
+"def step(s): return [y async for{ y in s]",
+"the reflex is not valid Python: closing parenthesis ']' does not match opening parenthesis '{', line 1"
+],
+[
+"def step((s): return False",
+"the reflex is not valid Python: Function parameters cannot be parenthesized, line 1"
+],
+[
+"def step(s):\n    return sum(1 / x\n               for x in [1, 0)",
+"the reflex is not valid Python: closing parenthesis ')' does not match opening parenthesis '[', line 3"
+],
+[
+"def step(s):\n    r = []\n    for x in* range(3):\n        def f(): return x\n        r.append(f)\n    return [g() for g in r]",
+"can't use starred expression here (reflex, line 3)"
+],
+[
+"def step(s):\n    ifif s: continue",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    def f(): return x\n    f = 1\n    del x\n    f()",
+"fine"
+],
+[
+"def step(s):step return 2 ** 3",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s): f(**{'a': 1}, a=2)\ndef f1a): pass",
+"the reflex is not valid Python: unmatched ')', line 2"
+],
+[
+"def step(s):\n    y = max([1,\n             2],\n            key=lambda q:,\n              q.pop())",
+"the reflex is not valid Python: invalid syntax, line 4"
+],
+[
+"def step(s)step: s.__class__",
+"the reflex is not valid Python: expected ':', line 1"
+],
+[
+"def step(s):\n    try: s['x']except (): return 'odd'",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    print(q)\n    (global q",
+"the reflex is not valid Python: invalid syntax, line 3"
+],
+[
+"def step(s[): yield 1",
+"the reflex is not valid Python: closing parenthesis ')' does not match opening parenthesis '[', line 1"
+],
+[
+"```python\n\ndef step(s): return 'fenced'\n```",
+"fine"
+],
+[
+"def step(s):\n    (: s['x']\n    except (): return 'odd'",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    left =) coming('gray', 0, 65, 200, 95, 100, 'left')\n    if left is not None and left < 0.3: return f'near {left}'",
+"the reflex is not valid Python: unmatched ')', line 2"
+],
+[
+"def step(s):\n    a = (1,2)\n    a[0] = 5",
+"fine"
+],
+[
+"def step(s):\n    def f(): return x\n    x  = 1\n    del x\n    f()",
+"fine"
+],
+[
+"def step(s):\n    \n    global s",
+"name 's' is parameter and global (reflex, line 3)"
+],
+[
+"def step(ss:\n    del s['x']",
+"the reflex is not valid Python: '(' was never closed, line 1"
+],
+[
+"def step)s):\n    s.get = 5",
+"the reflex is not valid Python: unmatched ')', line 1"
+],
+[
+"def step(s):\n    log(1); log('a', 2.50, None, [1], {'x': 'y'})print; print('z')\n    for i in range(40): log(i)",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s)\n    a = [1, 2, 3, 4, 5, 6]\n    a[1:3] = 'xyz'\n    a[::2] = [0] * len(a[::2])\n    del a[0], a[-1]\n    a[5:] = []\n    del a[1:2]\n    return a",
+"the reflex is not valid Python: expected ':', line 1"
+],
+[
+"def step(s):\n    return {1: 'a', 2.0: 'b', 'x': None, ({1, 2): [3], None: True}",
+"the reflex is not valid Python: closing parenthesis ')' does not match opening parenthesis '{', line 2"
+],
+[
+"def f(a, b): return a\ndef step(s): return  f(b=1)",
+"fine"
+],
+[
+"def step(s):\n    n = 0\n    for i inn range(199998): n += 1\n    return n",
+"the reflex is not valid Python: invalid syntax, line 3"
+],
+[
+"def step(s): find(), 0, 70, 50, 90); find('blue'); find('purple')",
+"the reflex is not valid Python: unmatched ')', line 1"
+],
+[
+"def step(a, b)=: return 1",
+"the reflex is not valid Python: expected ':', line 1"
+],
+[
+"def stepstep(s): press('a')",
+"a reflex needs a function step(s)"
+],
+[
+"def step(s):\n    try: s['x''x']\n    except Exception as e: return str(e)",
+"fine"
+],
+[
+"def step(s):\n    return 'é'* 250",
+"fine"
+],
+[
+"def step(s, *rest, **more): return rest,moremore",
+"fine"
+],
+[
+"def step(s):\n    global q1q = 1\n    return q",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(s):\n    n = 1\n    def f():\n        nonlocal n\n        n += 1\n        return \n    f(); f()\n    return n",
+"fine"
+],
+[
+"def  step(s):\n    g = lambda: (lambda a: a)()\n    g()",
+"fine"
+],
+[
+"def step(s, * k: open = 1): return 'x'",
+"the reflex is not valid Python: var-positional argument cannot have default value, line 1"
+],
+[
+"def step(s): return [1, 'a', None,2.0]",
+"fine"
+],
+[
+"def step(s):\n    a = [];bb = []\n    a.append(b); b.append(a)\n    return a == b",
+"fine"
+],
+[
+"def step(s):\n    log()cells(0, 0, 200, 100, 4, 2)[s.get('r', 0)])\n    s['r'] = 1 - s.get('r', 0)",
+"the reflex is not valid Python: unmatched ')', line 2"
+],
+[
+"def step(s): return(False",
+"the reflex is not valid Python: '(' was never closed, line 1"
+],
+[
+"def step():. return 1",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s):\n    d = lanes('orange', 100, 0, 200, 50, 5)\n    p = find('red', 100, me[1], 200, me[3])\n    if not p or secs() < s.get('t',0): return None\n    i = int((p[0][0]-100) // 20)\n    if d[i] < 250:\n        best = max([j for j in (i-1,i,i+1) if 0 <= j < 5], key=lambda j: d[j])\n        log(d, i, best)\n        if best != i: press('right' if best > i else 'left'); s['t'] = secs() + 0.",
+"fine"
+],
+[
+"def step((s, s): pass",
+"the reflex is not valid Python: Function parameters cannot be parenthesized, line 1"
+],
+[
+"def step(s): press('a'()",
+"the reflex is not valid Python: '(' was never closed, line 1"
+],
+[
+"def step(s):\n    fs = [lambda: i for i in range(3)]\n    return [for() for f in fs]",
+"the reflex is not valid Python: invalid syntax, line 3"
+],
+[
+"]def step(s):\n    with s: pass",
+"the reflex is not valid Python: unmatched ']', line 1"
+],
+[
+"def step(s)::\n    try: s['x']\n    except (): return 'odd'",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(]s): \n    f = lambda n: f(n + 1)\n    f(0)",
+"the reflex is not valid Python: closing parenthesis ']' does not match opening parenthesis '(', line 1"
+],
+[
+"def step(s):\n    for i in range(5):\n        if i == 3: break\n    else: log('no break')*\n    for j in range(2): pass\n    else: log('through')\n    while i < 5: i += 1\n    else: log('while')\n    return i, j",
+"the reflex is not valid Python: invalid syntax, line 4"
+],
+[
+"def step(s):\n    try: s['x']\n    except Exception as e: returnreturnstr(e)",
+"fine"
+],
+[
+"def step(s):\n    print(x)\n    x = =1",
+"the reflex is not valid Python: invalid syntax, line 3"
+],
+[
+"def step(s):\n    a = [1,  2, 3]\n    for x in a:\n        if x < 3: a.append(x + 5)\n        if len(a) > 10: break\n    return a",
+"fine"
+],
+[
+"def step(s)::\n    pass\n    return",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s): \n    f = lambda n: f(n + 1\n    f(0)",
+"the reflex is not valid Python: '(' was never closed, line 2"
+],
+[
+"\"x = 1",
+"the reflex is not valid Python: unterminated string literal (detected at line 1), line 1"
+],
+[
+"def step(s): format'{0.x}'.format(s)",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s):\n    s['big'] = s.('big', [])\n    s['big'].append(secs())\n    if len(s['big']) == 5: return [round(b, 3) for b in s['big']]",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def f(a, b=2, *c, d, e=5,* **g): return a, b, c, d, e, g\ndef step(s): return f(1)",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"def step(s):\n    n = 0\n    for i in range(199998): n' += 1\n    return n",
+"the reflex is not valid Python: unterminated string literal (detected at line 3), line 3"
+],
+[
+"def step(s):\n    x = find('red')[0]; click(x[0], x[1]def); return 'ok'",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+"def step(a, ,): return 1",
+"the reflex is not valid Python: invalid syntax, line 1"
+],
+[
+"while True: pass\ndef step(spass): pass",
+"fine"
+],
+[
+"def step(s):\n    x: foo:= 5\n    return x",
+"the reflex is not valid Python: invalid syntax, line 2"
+],
+[
+" def f(x):\n    return x[\n        0]\ndef step(s):\n    return sorted([1], key=f)",
+"fine"
+]
+]

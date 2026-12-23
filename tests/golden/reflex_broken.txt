@@ -1,0 +1,902 @@
+def step(s)
+    return 1
+=====
+def step(s):
+return 1
+=====
+def step(s):
+    if s
+        return 1
+=====
+def step(s):
+    if s:
+    return 1
+=====
+def step(s):
+    for i in range(3)
+        log(i)
+=====
+def step(s):
+    while True
+        log(1)
+=====
+def step(s):
+    if s:
+        log(1)
+    else
+        log(2)
+=====
+def step(s):
+    if s:
+        log(1)
+    elif s == 2
+        log(2)
+=====
+def step(s):
+    if s = 1:
+        return 1
+=====
+def step(s):
+    if s.x = 1:
+        return 1
+=====
+def step(s):
+    a = 1
+      b = 2
+=====
+def step(s):
+    if s:
+        a = 1
+      b = 2
+=====
+def step(s):
+    log((1, 2)
+    return 1
+=====
+def step(s):
+    log(1, 2))
+    return 1
+=====
+def step(s):
+    a = [1, 2
+    return a
+=====
+def step(s):
+    a = {1: 2
+    return a
+=====
+def step(s):
+    a = [1, 2)
+    return a
+=====
+def step(s):
+    a = (1,
+         2]
+=====
+def step(s):
+    a = 'text
+    return a
+=====
+def step(s):
+    a = "text
+    return a
+=====
+def step(s):
+    a = """text
+    return a
+=====
+def step(s):
+    a = f'{s
+    return a
+=====
+def step(s):
+    a = f'{s}
+    return a
+=====
+def step(s):
+    a = f'{}'
+=====
+def step(s):
+    a = f'{s!x}'
+=====
+def step(s):
+    a = f'}'
+=====
+def step(s):
+    a = f'{s'
+=====
+def step(s):
+    a = f'{s s}'
+=====
+def step(s):
+    a = 1 +
+    return a
+=====
+def step(s):
+    a = 1 + * 2
+=====
+def step(s):
+    a = 1 b
+=====
+def step(s):
+    log(1 2)
+=====
+def step(s):
+    a = [1 2]
+=====
+def step(s):
+    a = {1: 2 3: 4}
+=====
+def step(s):
+    a = {1: 2, 3}
+=====
+def step(s):
+    a = {1: 2, 3:}
+=====
+def step(s):
+    a = {'x': *s}
+=====
+def step(s):
+    5 = a
+=====
+def step(s):
+    'a' = 1
+=====
+def step(s):
+    log(1) = 2
+=====
+def step(s):
+    a + 1 = 2
+=====
+def step(s):
+    None = 1
+=====
+def step(s):
+    True = 1
+=====
+def step(s):
+    [1, 2] = s
+=====
+def step(s):
+    (a, 5) = s
+=====
+def step(s):
+    a + 1 += 2
+=====
+def step(s):
+    a, b += 2
+=====
+def step(s):
+    log(1) += 2
+=====
+def step(s):
+    a == 1 = 2
+=====
+def step(s):
+    -a = 2
+=====
+def step(s):
+    (a if s else b) = 2
+=====
+def step(s):
+    lambda: 1 = 2
+=====
+def step(s):
+    f'x' = 2
+=====
+def step(s):
+    {} = 2
+=====
+def step(s):
+    {1} = 2
+=====
+def step(s):
+    [x for x in s] = 2
+=====
+def step(s):
+    a and b = 2
+=====
+def step(s):
+    ... = 2
+=====
+def step(s):
+    for 5 in s: pass
+=====
+def step(s):
+    for log(1) in s: pass
+=====
+def step(s):
+    del 5
+=====
+def step(s):
+    del log(1)
+=====
+def step(s):
+    del a + b
+=====
+def step(s):
+    del
+=====
+def step(s):
+    log(a=1, 2)
+=====
+def step(s):
+    log(**s, 2)
+=====
+def step(s):
+    log(**s, *s)
+=====
+def step(s):
+    log(5=1)
+=====
+def step(s):
+    log(a.b=1)
+=====
+def step(s):
+    log(True=1)
+=====
+def step(s):
+    log(a=1, a=2)
+=====
+def step(s):
+    log(a=)
+=====
+def step(s):
+    log(x for x in s, 1)
+=====
+def step(s):
+    log(1, x for x in s)
+=====
+def step(s, s): return 1
+=====
+def step(a=1, s): return 1
+=====
+def step(*a, *b): return 1
+=====
+def step(*): return 1
+=====
+def step(**k, a): return 1
+=====
+def step(*a=1): return 1
+=====
+def step(5): return 1
+=====
+def step(s, /, /): return 1
+=====
+def step(/, s): return 1
+=====
+def step(s): return lambda a=1, b: 2
+=====
+def step(s): return lambda a, a: 2
+=====
+def step: return 1
+=====
+def (s): return 1
+=====
+def step(s) return 1
+=====
+def step(s) -> : return 1
+=====
+def step(s:): return 1
+=====
+def class(s): return 1
+=====
+def step(s):
+    class = 1
+=====
+def step(s):
+    in = 1
+=====
+def step(s):
+    for in s: pass
+=====
+def step(s):
+    for x s: pass
+=====
+def step(s):
+    for x of s: pass
+=====
+def step(s):
+    else: pass
+=====
+def step(s):
+    elif s: pass
+=====
+def step(s):
+    if s: log(1) else: log(2)
+=====
+def step(s):
+    return 1 if s
+=====
+def step(s):
+    return 1 if s else
+=====
+def step(s):
+    return [x for x in]
+=====
+def step(s):
+    return [x for in s]
+=====
+def step(s):
+    return [x for x s]
+=====
+def step(s):
+    return [x if x for x in s]
+=====
+def step(s):
+    return [1, 2 for x in s]
+=====
+def step(s):
+    return [x, y for x, y in s]
+=====
+def step(s):
+    return {x: y, 1 for x in s}
+=====
+def step(s):
+    return [*x for x in s]
+=====
+def step(s):
+    return {**x for x in s}
+=====
+def step(s):
+    return *s
+=====
+def step(s):
+    *a = s
+=====
+def step(s):
+    *a, *b = s
+=====
+def step(s):
+    a = *s
+=====
+def step(s):
+    log(*)
+=====
+def step(s):
+    a := 1
+=====
+def step(s):
+    a = b := 1
+=====
+def step(s):
+    (a.b := 1)
+=====
+def step(s):
+    (5 := 1)
+=====
+def step(s):
+    a = 1; b = 2 c = 3
+=====
+def step(s):
+    a++
+=====
+def step(s):
+    a = b++
+=====
+def step(s):
+    ++a
+=====
+def step(s):
+    a = !b
+=====
+def step(s):
+    a = b && c
+=====
+def step(s):
+    a = b || c
+=====
+def step(s):
+    a = b ? c : d
+=====
+def step(s):
+    a = $b
+=====
+def step(s):
+    a = 012
+=====
+def step(s):
+    a = 1_
+=====
+def step(s):
+    a = 1__0
+=====
+def step(s):
+    a = 1x
+=====
+def step(s):
+    a = 1.5x
+=====
+def step(s):
+    a = 0x
+=====
+def step(s):
+    a = 0xg
+=====
+def step(s):
+    a = 0b12
+=====
+def step(s):
+    a = 0o9
+=====
+def step(s):
+    a = 1e
+=====
+def step(s):
+    a = 1if s else 2
+=====
+def step(s):
+    a = 1.e+
+=====
+def step(s):
+    a = “text”
+=====
+def step(s):
+    a = 1 – 2
+=====
+def step(s):
+    a = 1 × 2
+=====
+def step(s):
+    a = 5€
+=====
+def step(s):
+    a = s[]
+=====
+def step(s):
+    a = s[1
+=====
+def step(s):
+    a = s[1:2:3:4]
+=====
+def step(s):
+    a = s.
+=====
+def step(s):
+    a = s.5
+=====
+def step(s):
+    a = s.if
+=====
+def step(s):
+    a = 'a' 'b
+=====
+def step(s):
+    a = '\xg'
+=====
+def step(s):
+    a = '\u12'
+=====
+def step(s):
+    a = '\N{no such thing}'
+=====
+def step(s):
+    a = '\N'
+=====
+def step(s):
+    a = '\U99999999'
+=====
+def step(s):
+    a = b'ä'
+=====
+def step(s):
+    a = 'x' b'y'
+=====
+def step(s):
+    a = \ 1
+=====
+def step(s):
+    a = 1 \
+=====
+def step(s):
+    a = 1 \
+
+    return 1
+=====
+def step(s):
+    print 1
+=====
+def step(s):
+    print 'a'
+=====
+def step(s):
+    exec 'a'
+=====
+def step(s):
+    import
+=====
+def step(s):
+    import a.
+=====
+def step(s):
+    from a import
+=====
+def step(s):
+    from a import *
+=====
+def step(s):
+    from a import b,
+=====
+def step(s):
+    import a as b.c
+=====
+def step(s):
+    try:
+        a = 1
+=====
+def step(s):
+    try:
+        a = 1
+    return 1
+=====
+def step(s):
+    try: a = 1
+    except ValueError, TypeError: pass
+=====
+def step(s):
+    try: a = 1
+    except
+        pass
+=====
+def step(s):
+    try
+        a = 1
+=====
+def step(s):
+    except: pass
+=====
+def step(s):
+    with s as 5: pass
+=====
+def step(s):
+    with s
+        pass
+=====
+def step(s):
+    global
+=====
+def step(s):
+    global a.b
+=====
+def step(s):
+    return
+  return
+=====
+def step(s):
+	a = 1
+        b = 2
+=====
+  def step(s):
+    return 1
+=====
+def step(s):
+    raise from a
+=====
+def step(s):
+    assert
+=====
+def step(s):
+    assert(s, 1
+=====
+def step(s):
+    async a = 1
+=====
+def step(s):
+    a = await
+=====
+def step(s):
+    a = yield = 1
+=====
+def step(s):
+    not a = 1
+=====
+def step(s):
+    a not b
+=====
+def step(s):
+    a is is b
+=====
+def step(s):
+    a <> b
+=====
+def step(s):
+    a =< b
+=====
+def step(s):
+    a => b
+=====
+def step(s):
+    a === b
+=====
+def step(s):
+    a !== b
+=====
+def step(s):
+    a = not
+=====
+def step(s):
+    a = b if c else d e
+=====
+def step(s):
+    if (a, b: pass
+=====
+def step(s):
+    if a and: pass
+=====
+def step(s):
+    if: pass
+=====
+def step(s):
+    while: pass
+=====
+def step(s):
+    if s then: pass
+=====
+def step(s):
+    if s {
+        pass
+    }
+=====
+def step(s) {
+    return 1
+}
+=====
+function step(s) { return 1; }
+=====
+let a = 1
+=====
+const a = 1
+=====
+a: = 1
+=====
+a: int, b: int = 1
+=====
+(a, b): int = 1
+=====
+5: int = 1
+=====
+@
+def step(s): pass
+=====
+@a
+b = 1
+=====
+class A
+    pass
+=====
+class A(: pass
+=====
+class: pass
+=====
+```python
+def step(s): return 1
+```
+=====
+Here is the code:
+def step(s): return 1
+=====
+def step(s): return 1
+That moves left.
+=====
+def step(s):
+    # nothing
+=====
+def step(s):
+
+=====
+def step(s):
+    if s:
+        # nothing
+    return 1
+=====
+def step(s):
+    for x in s:
+    return 1
+=====
+def step(s):
+    while s:
+    return 1
+=====
+def step(s):
+    if s:
+        return 1
+    else:
+    return 2
+=====
+def step(s):
+    if s:
+        return 1
+    elif s:
+    return 2
+=====
+def step(s):
+    try:
+    return 2
+=====
+def step(s):
+    try: pass
+    except:
+    return 2
+=====
+def step(s):
+    try: pass
+    finally:
+    return 2
+=====
+def step(s):
+    try: pass
+    except ValueError as e:
+    return 2
+=====
+def step(s):
+    with s:
+    return 2
+=====
+class A:
+a = 1
+=====
+def step(s):
+    match s:
+        case 1
+            pass
+=====
+def step(s):
+    match s:
+        case 1:
+        pass
+=====
+def step(s):
+    a = (1
+    b = 2
+    return a
+=====
+def step(s):
+    a = max(1, 2
+    if a:
+        return 1
+=====
+def step(s):
+    x = {'a': 1, 'b' 2}
+=====
+def step(s):
+    x = ['a', 'b' 5]
+=====
+def step(s):
+    x = log('a' 5)
+=====
+def step(s):
+    x = log(a b)
+=====
+def step(s):
+    x = (a b)
+=====
+def step(s):
+    x = a b
+=====
+def step(s):
+    x = 5 a
+=====
+def step(s):
+    x = [a, , b]
+=====
+def step(s):
+    x = log(, a)
+=====
+def step(s):
+    x = log(a,, b)
+=====
+def step(s):
+    x = ,
+=====
+def step(s):
+    x = 
+=====
+def step(s):
+    = 5
+=====
+def step(s):
+    x y = 5
+=====
+def step(s):
+    return x y
+=====
+def step(s):
+    pass pass
+=====
+def step(s):
+    break 5
+=====
+def step(s):
+    )
+=====
+def step(s):
+    a = 5 if s else b = 6
+=====
+def step(s):
+    if a == 1 or b = 2: pass
+=====
+def step(s):
+    if (a = 2): pass
+=====
+def step(s):
+    if not a = 2: pass
+=====
+def step(s):
+    while a = 2: pass
+=====
+def step(s):
+    if a[0] = 2: pass
+=====
+def step(s):
+    log(a = 2 = 3)
+=====
+def step(s):
+    log(a + b = 3)
+=====
+def step(s):
+    x = [a = 3]
+=====
+def step(s):
+    x = {a = 3}
+=====
+def step(s):
+    x = (a = 3)
+=====
+def step(s):
+    x = {'a' = 3}
+=====
+def step(s):
+    nonlocal
+=====
+def step(s): return 1;;
+=====
+def step(s): return 1; if s: pass
+=====
+def step(s): x = 1; def f(): pass
+=====
+def step(s): if s: return 1
+=====
+def step(s): for x in s: return 1
+=====
+if 1: pass else: pass
+=====
+def step(s): return 'a'b
+=====
+def step(s): return "a" + 'b"
+=====
+def step(s): return 'it's'
+=====
+def step(s): return "x" if s else "y
+=====
+def step(s): return (((((1))))
+=====
+def step(s): return {[(1}
+=====
+def step(s): return not
+=====
+def step(s): return f'{a:{b}'
+=====
+def step(s): return f'{lambda x: 1}'
+=====
+def step(s): return f'{a b}'
+=====
+def step(s): return f'{a!}'
+=====
+def step(s): return f'{a! r}'
+=====
+def step(s): return f'{*a}'
+=====
+def step(s): return f'{a=!z}'
+=====
+def step(s): return f'{'
+=====
+def step(s): return f'{a[}'
+=====
+def step(s): return f'{a)}'
+=====
+def step(s): return f'{!r}'
+=====
+def step(s): return f'{:5}'
+=====
+def step(s): return f"""{a
+}

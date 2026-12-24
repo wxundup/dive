@@ -157,6 +157,15 @@ pub fn hard(command: &str, talking: bool) -> bool {
     talking || found(hard_words(), command) || found(question(), command) || command.split_whitespace().count() > 8
 }
 
+/// Several steps that hang together. It does the first and forgets the rest, so a Claude does them when there is one.
+pub fn long(command: &str) -> bool {
+    command.split_whitespace().count() > 14 || re!(r"(?i)\b(?:and then|and|then|but|except|so|because|whichever|whoever|each|every|until|unless|minus|plus|based on)\b|,").find_iter(command).filter(|m| m.is_ok()).count() > 1
+}
+/// It points back to what was done or said before.
+pub fn points_back(command: &str) -> bool {
+    found(re!(r"(?i)\b(?:her|him|his|them|their|it|that|those|these|this|one|ones|same|again|also|too|now|then|next|other)\b"), command)
+}
+
 /// Why a press on this control goes beyond the command: "save", "destroy", or None.
 pub fn unasked(name: &str, role: &str, command: &str) -> Option<&'static str> {
     if found(saves(), name) && !found(asked(), command) && !plain(command).contains(&plain(name)) {

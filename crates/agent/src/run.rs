@@ -841,6 +841,13 @@ impl Agent {
                 action = json!({"a": "research", "q": t.command}); // it can: Dive reads the web itself
             }
         }
+        if t.broad && self.main().is_some() {
+            // the smallest model gets no second try of its own: what it hands back or cannot tell apart goes to the next one
+            let told = crate::pure::told(&t.command);
+            let gives_up = action["a"] == "say" && { let s = word(&action, "text"); REFUSES.is_match(&s) || LACKS.is_match(&s) || NOT_THERE.is_match(&s) || CANNOT_SEE.is_match(&s) || told && (DEFERS.is_match(&s) || ASKS_BACK.is_match(&s)) };
+            let several = action["a"] == "click" && self.st(|s| s.view.clone()).is_some_and(|v| crate::pure::several(&action, &v));
+            if gives_up || several { return wrong(t, if several { "there are several controls with that name".into() } else { "it was not found".into() }) }
+        }
         if action["a"] == "say" && !t.broad && t.sent_on != Some(t.every.len()) && !asks(&t.command) {
             // it reports in the middle of the task. When nothing ran since it was told to go on, its words stand
             let text = word(&action, "text");
@@ -889,13 +896,17 @@ impl Agent {
                 return wrong(t, if again { TRIED_NOTHING } else { further }.into());
             }
         }
-        if ["say", "show"].contains(&word(&action, "a").as_str()) && !t.nudged && !t.broad && t.kind != "check" && WHY_OUT.is_match(&t.command) && pat!(r"\d[\d,]*\.\d\d\b").find_iter(&dumps(&action)).count() > 1 {
+        if says_or_shows(&action) && !t.nudged && !t.broad && t.kind != "check" && WHY_OUT.is_match(&t.command) && pat!(r"\d[\d,]*\.\d\d\b").is_match(&dumps(&action)) {
             return wrong(t, CHECK_SUMS.into());
         }
-        if ["say", "show"].contains(&word(&action, "a").as_str()) && !t.nudged && !t.broad && t.kind == "new" && self.tried() == 0 && asks(&t.command)
+        if says_or_shows(&action) && !t.nudged && !t.broad && let Some(n) = self.st(|s| s.view.clone()).and_then(|v| crate::pure::misread(&t.command, &dumps(&action), &v)) {
+            return wrong(t, format!("{n} is not on the screen like that. Read the number again in the list of controls and give it digit by digit as it stands there. They have not heard the first one, so do not mention it"));
+        }
+        if says_or_shows(&action) && !t.nudged && !t.broad && t.kind == "new" && self.tried() == 0 && asks(&t.command)
             && let Some((id, name)) = self.st(|s| s.view.clone()).and_then(|v| crate::pure::unread(&t.command, &dumps(&action), &v))
         {
-            return wrong(t, format!("Do not guess that from the picture. Click {id} {} first and read its fields, at the time they ask about, then give the whole answer in one or two sentences. They have not heard your first one, so do not mention it. Leave out every number you cannot read", dive_types::py::repr(&name)));
+            let times = if pat!(r"(?i)\b(?:when (?:does|do|is|are|will|should)|what time|how (?:long|fast))\b").is_match(&t.command) { "A time field shows where the playhead is, not when something begins: that is where its bar or first key stands under the ruler" } else { "They did not ask when or for how long, so give no times" };
+            return wrong(t, format!("Do not guess that from the picture. Click {id} {} first and read its fields, at the time they ask about, then give the whole answer in one or two sentences. They have not heard your first one, so do not mention it. Leave out every number you cannot read. {times}", dive_types::py::repr(&name)));
         }
         if some(&action, "x").is_some() && !acted.is_empty() && !self.facing()? {
             t.look = true; // it went to a window on a screen it has no picture of
@@ -1010,6 +1021,9 @@ const PRECISE: [&str; 5] = ["drag", "set", "board", "draw", "each"];
 /// It works in the app in front.
 fn touches(a: &Value) -> bool {
     match word(a, "a").as_str() { "click" | "type" | "drag" | "set" | "repeat" | "each" | "use" | "board" => true, "key" => !GLOBAL_KEY.is_match(&word(a, "k")), "draw" => a["on"] != "screen", _ => false }
+}
+fn says_or_shows(a: &Value) -> bool {
+    ["say", "show"].contains(&word(a, "a").as_str())
 }
 fn acts(a: &Value) -> bool {
     touches(a) || ["open", "url", "focus", "scroll", "run", "reflex", "move"].contains(&word(a, "a").as_str())

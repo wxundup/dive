@@ -34,8 +34,16 @@ use talks::Talk;
 type Board = dive_desk::canvas::Board<draw::Lent, draw::Ours>;
 type Brief = Arc<dyn Fn() -> String + Send + Sync>;
 type Harmful = Arc<dyn Fn(&Value, &View, &str) -> bool + Send + Sync>;
-/// The condition, what to do then, the window and its title, and words that show up in it when it is true.
-type OnWhen = Arc<dyn Fn(&str, &str, isize, &str, &str) -> Result + Send + Sync>;
+/// How to tell without a model that a condition has come true. Either may be empty.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sign<'a> {
+    /// words that show up in the window then
+    pub shows: &'a str,
+    /// what the number is now that has to pass a limit, as the screen says it
+    pub now: &'a str,
+}
+/// The condition, what to do then, the window and its title, and the sign of it.
+type OnWhen = Arc<dyn Fn(&str, &str, isize, &str, Sign) -> Result + Send + Sync>;
 type OnResearch = Arc<dyn Fn(&str, &str, bool) + Send + Sync>;
 type OnWake = Arc<dyn Fn(&str, bool) -> Option<String> + Send + Sync>;
 
@@ -298,8 +306,8 @@ impl Agent {
     pub fn set_harmful(&self, f: impl Fn(&Value, &View, &str) -> bool + Send + Sync + 'static) {
         self.st(|s| s.harmful = Some(Arc::new(f)));
     }
-    /// (condition, then, window, its title)
-    pub fn set_on_when(&self, f: impl Fn(&str, &str, isize, &str, &str) -> Result + Send + Sync + 'static) {
+    /// (condition, then, window, its title, the sign of it)
+    pub fn set_on_when(&self, f: impl Fn(&str, &str, isize, &str, Sign) -> Result + Send + Sync + 'static) {
         self.st(|s| s.on_when = Some(Arc::new(f)));
     }
     /// (question, then, instead)

@@ -23,7 +23,7 @@
     return n + (globalThis.dive?.base || 0);
   };
   // short messages such as "Saved" are often gone again before anybody reads the page
-  const SAYS = '[role=status],[role=alert],[aria-live=polite],[aria-live=assertive],output,[class*=toast i],[class*=snackbar i]', said = new Map();
+  const SAYS = '[role=status],[role=alert],[aria-live=polite],[aria-live=assertive],output,[class*=toast i],[class*=snackbar i]', said = new Map(), when = new WeakMap();
   const watch = new MutationObserver(all => {
     changed = performance.now();
     for (const m of all.slice(0, 60)) {
@@ -31,7 +31,7 @@
       for (const n of m.type === 'childList' ? [...m.addedNodes].slice(0, 8) : [m.target]) {
         const e = n.nodeType === 1 ? n : n.parentElement, it = e && (e.closest(SAYS) || n.nodeType === 1 && e.childElementCount < 12 && e.querySelector(SAYS));
         const words = it && tidy(it.innerText);
-        if (words && words.length <= 300) { said.delete(it); said.set(it, words); if (said.size > 5) said.delete(said.keys().next().value); }
+        if (words && words.length <= 300) { said.delete(it); said.set(it, words); when.set(it, performance.now()); if (said.size > 5) said.delete(said.keys().next().value); }
       }
     }
   });
@@ -250,10 +250,13 @@
     },
     quiet() { return [Math.round(performance.now() - changed), document.readyState]; },
     // what the page says without its figures, which may count on all the time
-    passed() { // what was said and is not there any more
-      const gone = [...said].filter(([e, w]) => !(e.isConnected && e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && tidy(e.innerText).includes(w))).map(s => s[1]);
+    // the last message that came since then, but not that something is still going on. at: performance.now()
+    heard(at) { const last = [...said].filter(([e, w]) => (when.get(e) || 0) > at && !/^(?:\w+ing\b|please wait)|\d ?%|(?:…|\.\.\.)$/i.test(w)).pop(); return last ? last[1] : ''; },
+    clock() { return performance.now(); },
+    passed() { // what was said since the last time, and whether it is still there
+      const all = new Map([...said].map(([e, w]) => [w, e.isConnected && e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && tidy(e.innerText).includes(w)]));
       said.clear();
-      return [...new Set(gone)];
+      return [...all];
     },
     shape() { return lines(document.body || document.documentElement).map(l => l.t.replace(/\d+/g, '')).join('\n').slice(0, 20000); },
     // what these words stand on, for a thing without a number of its own. When they are there several times: each with what is around it

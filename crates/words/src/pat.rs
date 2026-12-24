@@ -184,6 +184,16 @@ impl Pat {
             (m.end() > m.start()).then_some(m)
         })
     }
+    /// finditer() with the groups.
+    pub fn captures_iter<'a, 't: 'a>(&'a self, text: &'t str) -> impl Iterator<Item = Captures<'t, str>> + 'a {
+        let mut at = 0;
+        std::iter::from_fn(move || {
+            let m = self.captures_at(text, at)?;
+            let whole = m.get(0)?;
+            at = whole.end();
+            (whole.end() > whole.start()).then_some(m)
+        })
+    }
     pub fn split<'t>(&self, text: &'t str) -> Vec<&'t str> {
         let (mut out, mut last) = (vec![], 0);
         for m in self.find_iter(text) {

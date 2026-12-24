@@ -214,7 +214,8 @@ pub fn told(command: &str) -> bool {
 
 /// Where an app keeps what they are talking about, when the app has a page for it and they called it something else.
 pub fn place(command: &str, view: &View) -> String {
-    const KEPT: [(&str, &str); 6] = [
+    const KEPT: [(&str, &str); 7] = [
+        (r"(?i)\b(?:reconcil\w*|bank statement|(?:match|agree|balance|tally|line up) with (?:the |our |my )?(?:bank|statement)|(?:match|balance)(?:es|s)? (?:the |our |my )?(?:bank|statement))\b", r"(?i)\A(?:bank )?reconcil\w*(?:…|\.\.\.)?\z"),
         (r"(?i)\b(?:bill(?:ed|ing|s)?|invoic\w*|ow(?:e|es|ed|ing)|overdue|unpaid|late (?:paying|payers?|payments?)|has(?:n(?:'|’)t| not) paid|paid (?:us|me|invoice)|chase)\b", r"(?i)\A(?:sales )?(?:invoices|receivables|billing)\z"),
         (r"(?i)\b(?:aim|target\w*|year olds|people (?:into|who (?:like|love)))\b", r"(?i)\A(?:audiences?|targeting)(?:…|\.\.\.)?\z"),
         (r"(?i)\b(?:appointments?|meetings?|free (?:on|at|slot)|double[- ]booked)\b", r"(?i)\Acalendar\z"),
@@ -225,7 +226,28 @@ pub fn place(command: &str, view: &View) -> String {
     let found = |name: &str| view.elements.iter().enumerate().find(|(_, e)| ["button", "link", "tab", "listitem", "menuitem", "treeitem"].contains(&e.role.as_str()) && dive_types::Re::new(name).is_ok_and(|r| r.is_match(e.name.trim()).unwrap_or(false)));
     let title = view.title.to_lowercase();
     KEPT.iter().filter(|k| dive_types::Re::new(k.0).is_ok_and(|r| r.is_match(command).unwrap_or(false))).filter_map(|k| found(k.1)).filter(|(_, e)| !title.contains(&e.name.trim().to_lowercase()) && !e.state.contains("selected"))
-        .map(|(i, e)| format!("\nThis app has a page of its own for that: {i} {}. Go there first", py::repr(e.name.trim()))).collect()
+        .map(|(i, e)| format!("\nThis app has a page of its own for that: {i} {}. Go there first", py::repr(e.name.trim()))).chain(line_below(command, view)).collect()
+}
+/// What people call "the little line under the headline" is a layer with a name of its own, and often one that is not in the picture at this moment.
+fn line_below(command: &str, view: &View) -> Option<String> {
+    let said = pat!(r"(?i)\b(?:the|that|this) (?:(?:little|small|smaller|tiny|thin|short|second|first|grey|gray|white|other) )*(?:line|text|words?|bit|sentence|writing)(?: of text)? (?:that(?:'|’)?s |which is |just |right )*(?:under|below|beneath|underneath) (?:the |that |it\b)(?:\w+\b)?").find(command)?;
+    let (i, e) = view.elements.iter().enumerate().find(|(_, e)| ["button", "link", "listitem", "treeitem", "text"].contains(&e.role.as_str()) && pat!(r"(?i)\A(?:sub ?-?(?:headings?|titles?|headlines?|heads?|lines?|text)|tag ?lines?|strap ?lines?)\z").is_match(e.name.trim()))?;
+    Some(format!("\n\"{}\" is most likely {i} {}, even when it is not in the picture at this moment", said.as_str(), py::repr(e.name.trim())))
+}
+
+/// Whether a click by number goes to one of several controls that are called the same, such as the Accept of one of three invitations.
+pub fn several(action: &Value, view: &View) -> bool {
+    let Some(e) = action["id"].as_u64().and_then(|i| view.elements.get(i as usize)) else { return false };
+    let name = e.name.trim();
+    !name.is_empty() && ["button", "link", "checkbox", "menuitem"].contains(&e.role.as_str()) && view.elements.iter().filter(|o| o.role == e.role && o.name.trim().eq_ignore_ascii_case(name) && !o.state.contains("disabled")).count() > 1
+}
+
+/// A long number in an answer, such as a phone or an account number, that is not on the screen like that while others of its length are: a digit was misread.
+pub fn misread(command: &str, answer: &str, view: &View) -> Option<String> {
+    let long = |text: &str| re!(r"(?<![\w.])\+?\d(?:[ \-]?\d){6,}(?![\w])").find_iter(text).filter_map(|m| m.ok()).map(|m| m.as_str().to_string()).collect::<Vec<_>>();
+    let digits = |text: &str| text.chars().filter(char::is_ascii_digit).collect::<String>();
+    let there: Vec<String> = view.elements.iter().flat_map(|e| long(&format!("{} {}", e.name, e.state))).map(|n| digits(&n)).collect();
+    long(answer).into_iter().find(|n| { let n = digits(n); !digits(command).contains(&n) && !there.iter().any(|t| t.contains(&n) || n.contains(t.as_str())) && there.iter().any(|t| t.len() == n.len()) })
 }
 
 /// They asked about one thing by its name, and the answer was only guessed from the picture: it has numbers that stand nowhere on the screen, or tells how the thing moves. (its place in the list, its name)

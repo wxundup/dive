@@ -458,6 +458,23 @@ fn does_not_answer_an_open_question() {
     });
 }
 #[test]
+fn a_number_passes_its_limit() {
+    let page = |price: &str| format!("text \"£32\"\ntext \"{price}\"\nbutton \"Sell all\"\nText in document \"Live\":\nLamp £32 MRLW shares {price} Sell all");
+    with(json!({"screen": page("£148.10")}), |s| {
+        // the button is there all along, so it is no sign
+        s.core.quiet.when_sign("the MRLW share price goes over £150", "click Sell all", 1, "Live", dive_agent::Sign { shows: "Sell all", now: "£148.10" }).unwrap();
+        for p in ["£149.10", "£150", "£147.31"] {
+            s.w.now.lock()["screen"] = json!(page(p));
+            s.wait(20.0);
+            assert_eq!(s.ran().len(), 0, "{p}");
+        }
+        s.w.now.lock()["screen"] = json!(page("£150.20"));
+        s.wait(1.0);
+        assert_eq!(s.ran(), ["click Sell all"]);
+        assert_eq!(s.all("agent", "who_for").len(), 0, "no model was asked");
+    });
+}
+#[test]
 fn an_old_message_is_no_answer() {
     let old = "You: coming?\nSam: hello, 3 days ago";
     with(json!({"screen": old, "true": "Sam"}), |s| {

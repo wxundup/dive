@@ -790,7 +790,9 @@ impl Work {
                         if open.is_empty() {
                             let said = tidy(&told_or(&d, "result"));
                             let refused = self.known.lock().answers.values().any(|a| !a);
-                            let more = if WANTS_YES.hit(&said) && !refused { Some(SEND_IT) } else if GAVE_UP.hit(&said) && !refused { Some(LOOK_FURTHER) } else { None };
+                            // the program has said that it is done. That its file was not seen on the disk is no reason to begin again
+                            let left: String = said.split_inclusive(['.', '!', '?']).filter(|s| !dive_types::re!(r"(?i)\bon (?:the |your |this )?(?:disk|pc|computer)\b|\bthe (?:\w+ )?file (?:itself|anywhere)\b").is_match(s).unwrap_or(false)).collect();
+                            let more = if WANTS_YES.hit(&said) && !refused { Some(SEND_IT) } else if GAVE_UP.hit(&left) && !refused { Some(LOOK_FURTHER) } else { None };
                             if let Some(more) = more.filter(|m| !talk.pushed.contains(m)) {
                                 talk.pushed.push(more);
                                 talk.waiting += 1;
@@ -1278,7 +1280,7 @@ pub fn said(tool: &str, given: &Value) -> (String, &'static str) {
         let all: Vec<String> = given["steps"].as_array().into_iter().flatten().take(3).filter_map(|s| {
             let on = told_or(s, "on");
             let on = on.split_once('"').map_or(on.clone(), |x| x.1.trim_end_matches('"').into());
-            let on = Some(on).filter(|o| !o.is_empty() && o.parse::<u64>().is_err());
+            let on = Some(on).filter(|o| !o.is_empty() && !o.starts_with(['{', '[']) && o.parse::<u64>().is_err());
             Some(match s["do"].as_str()? {
                 "type" => format!("type “{}”", py::head(&told_or(s, "text"), 40)),
                 "choose" => format!("choose {}", told_or(s, "option")),

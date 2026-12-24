@@ -37,7 +37,7 @@ impl Hearing for FakeEars {
 
 /// Notes when the main conversation was asked and answered.
 struct Watched {
-    inner: Claude,
+    inner: Arc<dyn Brain>,
     kind: String,
     agent: Arc<OnceLock<Weak<Agent>>>,
     trace: Arc<Mutex<Trace>>,
@@ -68,6 +68,7 @@ impl Brain for Watched {
     fn kind(&self) -> &str { &self.kind }
     fn label(&self) -> String { self.inner.label() }
     fn model(&self) -> String { self.inner.model() }
+    fn broad(&self) -> bool { self.inner.broad() }
     fn needs_end(&self) -> bool { self.inner.needs_end() }
     fn alive(&self) -> bool { self.inner.alive() }
     fn turns(&self) -> usize { self.inner.turns() }
@@ -186,10 +187,12 @@ impl Scene {
             hands: Some(body.hands),
             eyes: Some(body.eyes),
             brains: set.brains.or_else(|| Some(Arc::new(move |kind: &str, system: &str, _| {
-                if !["haiku", "sonnet", "opus"].contains(&kind) {
-                    return failed("only Haiku here");
-                }
-                let inner = Claude::new(if any { kind } else { "haiku" }, |_| {}, system, false)?;
+                let (inner, kind): (Arc<dyn Brain>, &str) = match kind {
+                    "haiku" | "sonnet" | "opus" => (Arc::new(Claude::new(if any { kind } else { "haiku" }, |_| {}, system, false)?), kind),
+                    // free, and it only gets words, from made-up apps
+                    "nemotron" if any => (Arc::new(dive_models::nemotron::Nemotron::new(Default::default())), "small"),
+                    _ => return failed("only Claude here"),
+                };
                 Ok(Arc::new(Watched { inner, kind: kind.into(), agent: slot.clone(), trace: traced.clone(), reply: Mutex::default() }) as Arc<dyn Brain>)
             }))),
             pc: Some(set.pc),

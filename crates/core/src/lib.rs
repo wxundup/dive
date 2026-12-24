@@ -9,6 +9,7 @@ pub mod field;
 pub mod files;
 pub mod hear;
 pub mod keys;
+pub mod meter;
 pub mod mind;
 pub mod pc;
 pub mod quiet;

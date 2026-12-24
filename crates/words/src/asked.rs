@@ -79,8 +79,8 @@ fn entry(label: &str) -> bool {
     let all: Vec<&str> = label.split_whitespace().collect();
     let when = |w: &&str| dive_types::re!(r"(?i)^(?:\d{1,2}[:.]\d{2}|yesterday|today|(?:mon|tue|wed|thu|fri|sat|sun)(?:[a-z]*day)?)[,.]?$").is_match(w).unwrap_or(false);
     let calls = dive_types::re!(r"^\W*(?:Buy|Pay|Order|Book|Bid|Reserve|Subscribe|Donate|Upgrade|Rent|Check ?out)\b(?! club)|\b(?:Buy|Pay|Order|Book|Bid|Reserve|Subscribe|Donate|Upgrade|Rent|Check ?out)\b[^.?!]{0,14}$|\b[A-Z]{3,}\W*$");
-    let first = all.iter().take(8).position(|w| when(w));
-    all.len() >= 10 && !calls.is_match(label).unwrap_or(true) && (first.is_some_and(|i| i > 0 && all.len() - i > 7 && !MONEY.is_match(&all[..i].join(" "))) || all[all.len() - 2..].iter().any(|w| when(w)))
+    let first = all.iter().take(8).position(&when);
+    all.len() >= 10 && !calls.is_match(label).unwrap_or(true) && (first.is_some_and(|i| i > 0 && all.len() - i > 7 && !MONEY.is_match(&all[..i].join(" "))) || all[all.len() - 2..].iter().any(when))
 }
 /// Whether the button speaks of nothing they did not speak of: "delete the old attempts" is no yes to "Delete course".
 fn names_only(words: &str, label: &str) -> bool {
@@ -95,6 +95,9 @@ pub fn heavy(text: &str) -> bool {
 }
 /// Whether a button or link only leads to a place or an empty form, going by what it says.
 pub fn leads(label: &str) -> bool {
+    // what is shown is put back, nothing is lost. An entry of a calendar: "Board call 15:00"
+    if dive_types::re!(r"(?i)^\W*(?:reset|clear|remove) (?:all )?(?:the )?(?:filters?|search|selection|sort(?:ing)?|zoom|view)\W*$").is_match(label).unwrap_or(false) { return true }
+    if label.split_whitespace().count() <= A_NAME && dive_types::re!(r"(?i)^\W*(?!(?:re)?(?:book|serve|schedule|send)\b|confirm|cancel|delete|remove|send|buy|pay|order|accept|decline|join|call\b|sign|submit|invite|bid|request|apply|start|share|post)[a-z].*\s\d{1,2}:\d{2}(?:\s*[ap]m)?$").is_match(label).unwrap_or(false) && !MONEY.is_match(label) { return true }
     COUNTS.is_match(label) || dive_types::re!(r"(?i)^\W*(?:inbox|archive|drafts?|sent|spam|junk|starred|snoozed|all mail)\W+\d+\W*$").is_match(label).unwrap_or(false) || LEADS.is_match(label) && label.split_whitespace().count() <= A_NAME && !LASTING.is_match(label) && ![&SENDS, &POSTS, &REMOVES].iter().any(|k| k.is_match(label)) && !dive_types::re!(r"(?i)\b(?:pay|buy|check ?out|donate|now)\b").is_match(label).unwrap_or(true)
 }
 /// "Reply" and "Forward" in a mail program only open a draft. Send comes after it.
@@ -159,7 +162,7 @@ mod tests {
             ("tell Sam I am in", "Send"), ("let Dana know I am late", "Send message"), ("answer Priya that it is fine", "Send"), ("two orders to get in", "New order"), ("look at the thread", "1 reply"), ("run the report export", "Start export"), ("check the poster", "Order history"), ("put lunch with Mia on friday", "Save event"), ("aim it only at Kent", "Remove Surrey"),
             ("make it C, don't send a second one", "1 reply"), ("answer Mira, but don't send another one", "Send"), ("same as last time", "Order again"), ("chase the ones that are late", "Send reminder"), ("get Sam those numbers", "Send"), ("cut the cough out", "Ripple delete"), ("remove the old one", "Delete (Del)"), ("order a large pizza with this form and submit it", "Submit order"), ("fill in the claim and submit it", "Submit request"),
             ("answer Samira", "Sc Samira (climbing) Wed 08:40 Wall on Saturday at 11 or Sunday at 4? Pick one and I will book. 1"), ("tell Ravi I am coming", "Rb Ravi (bike shop) Tue 16:45 Your bike is ready. New chain and brake pads, £58. We close at 6."), ("read what Inkwell wrote", "Inkwell Print Invoice 2291 is open, please pay £400 until Friday 09:12"),
-            ("lop the first four seconds off the interview", "Ripple delete"), ("get it out of my inbox", "Archive 1"), ("Tom's stuck, isn't he? offer to take that email off him, in the thread", "Reply"), ("everyone at our food businesses should be on the newsletter", "Subscribe to newsletter")]
+            ("lop the first four seconds off the interview", "Ripple delete"), ("get it out of my inbox", "Archive 1"), ("Tom's stuck, isn't he? offer to take that email off him, in the thread", "Reply"), ("everyone at our food businesses should be on the newsletter", "Subscribe to newsletter"), ("find an hour when Priya is free", "Board call 15:00"), ("an export of the north", "Reset filters")]
         {
             assert!(press(words, label, PAGE), "{words} / {label}");
         }
@@ -170,7 +173,7 @@ mod tests {
             ("order more paper", "Place order"), ("buy the cheapest one", "Buy now"), ("do the form", "Pay $12.00"), ("delete everything in there", "Delete permanently"), ("finish the setup", "Install"), ("do the quiz", "Sign in"), ("do the quiz", "Allow"), ("mach das", "Löschen"), ("do the quiz", ""),
             ("reply to Dana", "Send and delete"), ("delete the old attempts", "Delete course"), ("clean up my inbox", "Delete"), ("send Dana the list", "Send invoice"), ("clear the cart notes", "Reset progress"),
             ("tell me what Bob wrote", "Send"), ("write down what she said", "Send"), ("two orders to get in", "Place order"), ("look at the thread", "New order now"), ("open the shop", "Buy now"), ("answer the question", "Send"), ("finish it", "Create account"), ("don't send it", "Send"), ("sort these out", "Remove Surrey"), ("tidy up the form", "Save payment method"), ("finish it", "Save and send"), ("fill in the pizza form", "Submit order"), ("fill in the pizza form but don't submit it", "Submit order"), ("order the pizza and submit it", "Place order"), ("fill it in and submit it", "Submit payment"),
-            ("change the offer to twenty percent", "Send"), ("order the paper", "Subscribe to newsletter"), ("find a class", "Wed 08:05 Yoga for beginners with Anna Miller in Studio 2 Book now"), ("find a class", "Class with Anna Wed 08:05 Yoga for beginners in Studio 2 for £12 Book now for £12"), ("look at the plans", "Pay £12.00 now with the card that ends in 4242 and renew on Monday 08:00"), ("look at the offers", "Yes, I want to buy the yearly plan today for only $99 and save")]
+            ("change the offer to twenty percent", "Send"), ("find a table", "Reserve 19:30"), ("find a table", "Book table 19:30"), ("look at Friday", "Cancel standup 09:30"), ("clean the list", "Clear all entries"), ("find a slot", "Confirm Friday 15:00"), ("order the paper", "Subscribe to newsletter"), ("find a class", "Wed 08:05 Yoga for beginners with Anna Miller in Studio 2 Book now"), ("find a class", "Class with Anna Wed 08:05 Yoga for beginners in Studio 2 for £12 Book now for £12"), ("look at the plans", "Pay £12.00 now with the card that ends in 4242 and renew on Monday 08:00"), ("look at the offers", "Yes, I want to buy the yearly plan today for only $99 and save")]
         {
             assert!(!press(words, label, PAGE), "{words} / {label}");
         }

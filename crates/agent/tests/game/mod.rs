@@ -466,7 +466,7 @@ pub fn played(case: &Value, folder: &std::path::Path) -> Arc<Game> {
     if o["core"] != false {
         let (g1, g2, g3) = (g.clone(), g.clone(), g.clone());
         a.set_on_research(move |q, then, instead| g1.note(json!(["research", q, then, instead])));
-        a.set_on_when(move |what, then, h, title, _shows| { g2.note(json!(["when", what, then, h, title])); Ok(()) });
+        a.set_on_when(move |what, then, h, title, _sign| { g2.note(json!(["when", what, then, h, title])); Ok(()) });
         a.set_on_wake(move |phrase, add| { g3.note(json!(["wake", phrase, add])); (phrase == "Hey Siri").then(|| "That name is taken".into()) });
     }
     if o["harm"].is_array() {

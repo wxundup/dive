@@ -297,7 +297,7 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
             if waits { rested = 0.0 } else if rested == 0.0 { rested = now() }
             if done.wrong.is_empty() || !waits && now() - rested > 4.0 || now() - at > limit { break }
             if !waits { continue }
-            asked.extend(settle(&scene, 2.0));
+            asked.extend(settle(&scene, left(limit)));
             took[i] = now() - at;
         }
     }
@@ -315,9 +315,9 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
     }
     let turns = trace.turns;
     drop(trace);
-    let answer = said(&scene);
+    let (answer, by) = (said(&scene), scene.agent.who());
     scene.close();
-    json!({"id": id, "kind": task["kind"], "level": task["level"], "ok": ok, "good": done.good, "of": done.of, "wrong": done.wrong, "secs": took, "turns": turns, "asked": asked, "said": answer})
+    json!({"id": id, "kind": task["kind"], "level": task["level"], "ok": ok, "good": done.good, "of": done.of, "wrong": done.wrong, "secs": took, "turns": turns, "asked": asked, "said": answer, "by": by})
 }
 /// Until it rests. Whoever asked for something says yes when Dive wants to be sure. The questions are returned.
 fn settle(scene: &Scene, limit: f64) -> Vec<String> {

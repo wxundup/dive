@@ -53,6 +53,8 @@ struct Tab {
     apart: Vec<(String, String)>,
     /// what was shown of it last: address, title, lines
     told: (String, String, Vec<String>),
+    /// the lines there are now, when a step has read them in between and the model has not been told
+    since: Vec<String>,
     question: Option<Question>,
     /// the control that was pressed last
     pressed: String,
@@ -357,7 +359,7 @@ impl Pages {
             let want = v.as_str()?.to_lowercase();
             let want = want.replace(['"', '“', '”'], "");
             let want = want.trim();
-            let all: Vec<(u64, String, String)> = t.told.2.iter().flat_map(|l| dive_types::re!(r#"\[(\d+) ([a-z ]+?) "([^"]*)""#).captures_iter(l.as_str()).flatten().filter_map(|c| Some((c[1].parse().ok()?, c[2].to_string(), c[3].to_lowercase()))).collect::<Vec<_>>()).collect();
+            let all: Vec<(u64, String, String)> = if t.since.is_empty() { &t.told.2 } else { &t.since }.iter().flat_map(|l| dive_types::re!(r#"\[(\d+) ([a-z ]+?) "([^"]*)""#).captures_iter(l.as_str()).flatten().filter_map(|c| Some((c[1].parse().ok()?, c[2].to_string(), c[3].to_lowercase()))).collect::<Vec<_>>()).collect();
             let one = |is: &dyn Fn(&(u64, String, String)) -> bool| { let mut hits = all.iter().filter(|a| is(a)); hits.next().filter(|_| hits.next().is_none()).map(|a| a.0) };
             one(&|a| a.2 == want).or_else(|| one(&|a| a.1 == want)).or_else(|| one(&|a| format!("{} {}", a.1, a.2) == want || format!("{} {}", a.2, a.1) == want)).or_else(|| if want.len() > 2 { one(&|a| a.2.starts_with(want)) } else { None })
         })
@@ -451,6 +453,7 @@ impl Pages {
         let place = |u: &str| u.split('#').next().unwrap_or("").to_string();
         let new = place(&t.told.0) != place(&url) || t.told.1 != title && t.told.2.is_empty();
         let before = std::mem::replace(&mut t.told, (url.clone(), title.clone(), lines.iter().map(|l| l.0.clone()).collect())).2;
+        t.since.clear();
         (t.title, t.url, t.new, t.signed) = (title.clone(), url.clone(), false, about["signed"] == true);
         let mut out = notes;
         out.push(format!("Page: {title}  {}", py::head(&url, 200)));
@@ -459,6 +462,8 @@ impl Pages {
         if url.starts_with("file:") && (new || !only_new) { out.extend(self.flaws(t)) }
         let words: Vec<String> = find.to_lowercase().split_whitespace().map(Into::into).collect();
         if !words.is_empty() {
+            // only a part of it is told now, so what is new elsewhere still has to be
+            if !new { t.since = std::mem::replace(&mut t.told.2, before) }
             let hit = |l: &str| { let l = l.to_lowercase(); words.iter().all(|w| l.contains(w)) };
             let some = |l: &str| { let l = l.to_lowercase(); words.iter().any(|w| l.contains(w)) };
             let whole = lines.iter().any(|l| hit(&l.0));
@@ -825,6 +830,7 @@ impl Pages {
                 let part = n.map_or(Ok(Self::main(t)), |n| self.part(t, n))?;
                 let ask = match n { Some(n) => format!("dive.seen({n}, null)"), None => format!("dive.seen(0, {})", js(&words)) };
                 let mut last = Value::Null;
+                let from = self.run(t, &Self::main(t), "dive.clock()").ok().and_then(|v| v.as_f64()).unwrap_or(f64::MAX) - 1500.0; // it may have come right after the step before
                 // the words may be a guess. When something else has come instead and stays, that is what they waited for
                 let (mut kept, mut still, mut next): (Option<Value>, Option<(Value, Instant)>, f64) = (None, None, 0.0);
                 while begun.elapsed().as_secs_f64() < most {
@@ -839,13 +845,18 @@ impl Pages {
                         if met {
                             // what has come can be named by the next step
                             let main = Self::main(t);
-                            if let Ok((_, lines)) = self.lines(t, main, 0, 0) { t.told.2 = lines.into_iter().map(|l| l.0).collect() }
+                            if let Ok((_, lines)) = self.lines(t, main, 0, 0) { t.since = lines.into_iter().map(|l| l.0).collect() }
                             return Ok(format!("{want}{} after {:.1} s", number.filter(|_| !(s["over"].is_null() && s["under"].is_null())).map_or(String::new(), |n| format!(", now {n},")), begun.elapsed().as_secs_f64()));
                         }
                         last = now;
                     }
                     if n.is_none() && !want.is_empty() && s["over"].is_null() && s["under"].is_null() && begun.elapsed().as_secs_f64() > next {
                         next += 1.0;
+                        if s["gone"] != true && (0.5..12.0).contains(&begun.elapsed().as_secs_f64()) && let Ok(said) = self.run(t, &Self::main(t), &format!("dive.heard({from})")) && !text(&said).is_empty() {
+                            let main = Self::main(t);
+                            if let Ok((_, lines)) = self.lines(t, main, 0, 0) { t.since = lines.into_iter().map(|l| l.0).collect() }
+                            return Ok(format!("{want} did not come, but the page said “{}”. When that means it is done, it is: do not look for it elsewhere and do not do it again", text(&said)));
+                        }
                         let now = self.run(t, &Self::main(t), "dive.shape()").unwrap_or_default();
                         let first = kept.get_or_insert_with(|| now.clone());
                         if *first == now { still = None } else {
@@ -991,7 +1002,12 @@ impl Pages {
             t.notes.push("The page wants to print. The step {\"do\":\"pdf\"} saves it as a file".into());
         }
         if let Ok(Value::Array(said)) = self.run(t, &Self::main(t), "dive.passed()") {
-            t.notes.extend(said.iter().map(|w| format!("Meanwhile the page said for a moment: “{}”", text(w))));
+            for (words, still) in said.iter().map(|s| (text(&s[0]), s[1] == true)) {
+                let done = dive_types::re!(r"(?i)\b(?:saved|sent|rendered|exported|created|added|updated|published|scheduled|booked|ordered|placed|submitted|uploaded|imported|posted|invited|done|completed?|finished|success\w*|confirmed)\b").is_match(words.as_str()).unwrap_or(false)
+                    && !dive_types::re!(r"(?i)\b(?:not|errors?|fail\w*|could ?n.t|can.?t|cannot|invalid|undo ?ne)\b").is_match(words.as_str()).unwrap_or(true);
+                if still && !done { continue } // it stands in the page below
+                t.notes.push(format!("The page {}: “{words}”.{}", if still { "says" } else { "said for a moment" }, if done { " That is the proof, so do not look for it on the disk and do not do it again" } else { "" }));
+            }
         }
         self.opened(&mut tabs);
         let Some(t) = tabs.last_mut() else { return Ok("The page closed itself. No page is open now".into()) };

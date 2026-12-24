@@ -154,7 +154,7 @@ A model needs about a second for each answer, which is too slow for a moving gam
 
 ## When something has happened
 
-"When the export is done, close the window." "Tell me when Mira answers." "In ten minutes, open my mail." Dive watches that one window every few seconds, or the clock, and then does it. What was there before you asked does not count as an answer. "Stop waiting" or "don't close it any more" calls it off. At most five at a time, for up to three hours, and only while Dive runs.
+"When the export is done, close the window." "Tell me when Mira answers." "In ten minutes, open my mail." Dive watches that one window every few seconds, or the clock, and then does it. "When the price goes over £150, sell them" and "tell me when the upload reaches 90 percent" follow the number itself, up to four times a second and without a model. A button that is about to show up is pressed the moment it is there. What was there before you asked does not count as an answer. "Stop waiting" or "don't close it any more" calls it off. At most five at a time, for up to three hours, and only while Dive runs.
 
 ## A colleague, not a remote control
 

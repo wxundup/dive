@@ -1,7 +1,8 @@
 //! What Dive reads out of a command and out of a reply before a model is asked again: who is meant, whether it is an instruction, and whether a reply gives up too early.
 use dive_agent::patterns::*;
-use dive_agent::pure::{place, told, unread, who};
-use dive_types::{Element, View};
+use dive_agent::pure::{misread, place, several, told, unread, who};
+use dive_models::nemotron::{long, points_back};
+use dive_types::{Element, View, json};
 
 fn screen(names: &[&str]) -> View {
     let elements = names.iter().enumerate().map(|(i, n)| Element { role: "item".into(), name: (*n).into(), l: 0, t: i as i32 * 20, r: 100, b: i as i32 * 20 + 18, state: String::new() }).collect();
@@ -22,6 +23,33 @@ fn a_name_that_fits_several() {
 }
 
 #[test]
+fn what_the_smallest_model_leaves_to_claude() {
+    for yes in ["on the budget tab, work out what's left on every line, budget minus what we've spent", "reply to Mira and say we can make it, then archive it", "sort the list by date and hide everything older than May so that only the new ones are left"] { assert!(long(yes), "{yes}") }
+    for no in ["press help and then the size one", "accept the Tidewater invite", "open my mail and search for invoices", "set the volume to 40"] { assert!(!long(no), "{no}") }
+    assert!(points_back("now send her mail on to Sam") && !points_back("open the calculator"));
+    let mut v = screen(&["Accept", "Decline", "Accept", "Close"]);
+    for e in &mut v.elements { e.role = "button".into() }
+    assert!(several(&json!({"a": "click", "id": 0}), &v) && !several(&json!({"a": "click", "id": 1}), &v) && !several(&json!({"a": "click", "x": 3, "y": 4}), &v));
+}
+
+#[test]
+fn a_long_number_is_read_right() {
+    let v = screen(&["Lena Vogt", "Mobile 07700 900200", "Order 4471", "Account 20-45-77 1234567"]);
+    assert_eq!(misread("what's Lena's mobile", "Lena's mobile is 07700 900100.", &v).as_deref(), Some("07700 900100"));
+    for (command, right) in [("what's Lena's mobile", "It is 07700 900200."), ("what's Lena's mobile", "It is 07700900200."), ("which order", "Order 4471, for £1,250,000."), ("call 07700 900482", "Calling 07700 900482"), ("how many people live there", "About 8 900 000 000 people")] {
+        assert_eq!(misread(command, right, &v), None, "{right}");
+    }
+}
+
+#[test]
+fn the_line_under_the_headline() {
+    let mut v = screen(&["Logo", "Subheading", "Headline"]);
+    for e in &mut v.elements { e.role = "listitem".into() }
+    for yes in ["the little line under the headline should drift up", "make the text below the title bigger"] { assert!(place(yes, &v).contains("1 'Subheading'"), "{yes}") }
+    for no in ["draw a line under the headline", "make the headline bigger"] { assert_eq!(place(no, &v), "", "{no}") }
+}
+
+#[test]
 fn an_instruction_in_any_part() {
     for yes in [
         "February won't match the bank. work out why and sort it, the bank statement is right", "the little line under the headline should drift up into place as it fades in, make that happen, gently",
@@ -36,7 +64,7 @@ fn an_instruction_in_any_part() {
 
 #[test]
 fn replies_that_hand_it_back() {
-    for s in ["I'd open Pipeline first.", "I need to scroll to find it", "Please pick Ease out on the Y keyframe."] {
+    for s in ["Fern & Flour appears twice. Open the bank statement so I can check.", "I'd open Pipeline first.", "I need to scroll to find it", "Removed duplicate $46.80 Fern & Flour Cafe, 3 Feb. Check bank total.", "Please pick Ease out on the Y keyframe."] {
         assert!(DEFERS.is_match(s), "{s}");
     }
     for s in ["Which Sam do you mean?", "Order is ready; confirm and I'll place it.", "Tell me which one"] {
@@ -48,7 +76,7 @@ fn replies_that_hand_it_back() {
     for s in ["The statement isn't open.", "I can't find the bank statement"] {
         assert!(NOT_THERE.is_match(s), "{s}");
     }
-    for s in ["Sent it to Sam Ortiz.", "February matches now: one fee was missing.", "It is 42 dollars."] {
+    for s in ["Sent it to Sam Ortiz.", "February matches now: one fee was missing.", "It is 42 dollars.", "The rent check is in the tray."] {
         assert!(!DEFERS.is_match(s) && !ASKS_BACK.is_match(s) && !LACKS.is_match(s) && !NOT_THERE.is_match(s), "{s}");
     }
 }

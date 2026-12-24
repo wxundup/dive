@@ -405,6 +405,11 @@ impl Agent {
         let (model, b) = self.st(|s| (s.model.clone(), s.small.clone()));
         if !is_small(&model) || model == "nemotron" && (view.controls() < RICH || nemotron::beyond(command) || !nemotron::room(keep)) { return Ok(None) }
         let now = self.now();
+        if model == "nemotron" && self.main().is_some() {
+            // what Claude has just done is not in its talk, so it would do it once more
+            let claudes = self.st(|s| s.brain.clone()).is_some_and(|b| b.brain.turns() > 0 && now - b.brain.used() < 180.0) && b.as_ref().is_none_or(|b| self.st(|s| s.brain.as_ref().is_some_and(|c| c.brain.used() > b.brain.used())));
+            if nemotron::long(command) || claudes && nemotron::points_back(command) { return Ok(None) }
+        }
         let old = b.filter(|b| b.brain.model() == model && b.brain.turns() < KEEP_TURNS && now - b.brain.used() <= KEEP_FOR);
         let fresh = old.is_none();
         let b = match old { Some(b) => b, None => self.make(&model, &if model == "nemotron" { String::new() } else { persona(&SYSTEM) }, false, "")? };

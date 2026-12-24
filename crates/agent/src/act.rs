@@ -608,7 +608,11 @@ impl Agent {
                 let hwnd = if full(a, "title").is_some() { self.window(a)? } else { self.eyes.front() };
                 if hwnd == 0 { return run(NO_WINDOW) }
                 let Some(on_when) = self.st(|s| s.on_when.clone()) else { return run("that cannot be done here") };
-                on_when(py::head(&what, 300), py::head(&then, 600), hwnd, &self.eyes.title(hwnd), py::head(&one_line(&or_empty(a, "shows")), 80))?;
+                // left out, they would only be told that it is time
+                if then.is_empty() && !ONLY_TELL.is_match(&self.st(|s| s.asked.clone())) {
+                    return val("when needs \"then\": in words, what to do once it is true, or \"tell them\"");
+                }
+                on_when(py::head(&what, 300), py::head(&then, 600), hwnd, &self.eyes.title(hwnd), crate::Sign { shows: py::head(&one_line(&or_empty(a, "shows")), 80), now: py::head(&one_line(&or_empty(a, "now")), 40) })?;
                 self.st(|s| s.said = "I’m watching for it".into());
             }
             "wake" => {

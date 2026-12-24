@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, LazyLock, Weak};
 
 use chrono::{Local, NaiveTime, TimeZone};
+use dive_agent::Sign;
 use dive_background::{Job, Jobs, Setup};
 use dive_models::decide as deciding;
 use dive_types::{Fault, Result, Value, json, py};
@@ -17,6 +18,7 @@ use dive_words::repair::takes_back;
 use parking_lot::Mutex;
 
 use crate::core::{Core, EVER, tenth};
+use crate::meter::{Meter, form};
 use crate::mind::{Work, Works};
 
 macro_rules! pats {
@@ -51,6 +53,7 @@ pats! {
     pub JUST_PRESS = r"(?i)^(?:please )?(?:click|press|hit|tap|push|claim|take|grab)\b(?:(?!\b(?:and|then|unless|if|but|or)\b)[^.,;])*$";
     pub CALLED_OFF = r"(?i)\b(?:stop|cancel|forget|call off|never ?mind|quit|no need to|don't|do not|dont)\b[^.?!]*\b(?:wait(?:ing)?|watch(?:ing)?|conditions?|timer|keep an eye|look(?:ing)? out)\b";
     pub NOT_ANY_MORE = r"(?i)^(?:(?:no|okay|ok|actually|wait|please|oh)[, ]+)*(?:don't|do not|dont|no need to) (?P<verb>\w+)\b.*\b(?:any ?more|after all|when|once|then)\b";
+    APPEARS = r"(?i)\b(?:appears?|shows?(?: up)?|pops? up|comes? up|turns? up|is (?:there|visible|available|back|on (?:the )?screen)|becomes?)\b";
     /// something has to come: what is there already does not count
     pub CHANGES = r"(?i)\b(?:answers?|repl(?:y|ies)|writes?(?: back)?|texts?|messages?|responds?|calls?|comments?|e?mails?|arrives?|comes? in|new|changes?|joins?|posts?)\b";
     pub CLOSES = r"(?i)\b(?:clos(?:e|es|ed|ing)|quits?|exit(?:s|ed)?|shut(?:s)?(?: down)?|gone|ends?|ended|over|disappears?)\b";
@@ -132,6 +135,33 @@ pub fn pressable(then: &str, shown: &str) -> bool {
     words.is_empty() || shown.lines().filter(|l| l.starts_with("button") || l.starts_with("link")).any(|l| { let l = l.to_lowercase(); 2 * words.iter().filter(|w| l.contains(w.as_str())).count() >= words.len() })
 }
 
+/// The lines that have the sign now and were not there before. A line in which only something else changed, such as the price in the text of a
+/// page that has had this button all along, is no news.
+pub fn news<'a>(sign: &[String], old: &str, now: &'a str) -> Vec<&'a str> {
+    let times = |l: &str| { let l = l.to_lowercase(); sign.iter().map(|word| l.matches(word.as_str()).count()).min().unwrap_or(0) };
+    let total = |text: &str| text.lines().map(times).sum::<usize>();
+    let had: HashSet<&str> = old.lines().collect();
+    let forms: HashSet<String> = old.lines().map(form).collect();
+    let more = total(now) > total(old);
+    now.lines().filter(|l| !had.contains(l) && times(l) > 0 && (more || l.chars().count() < 200 && !forms.contains(&form(l)))).collect()
+}
+
+/// Whether all they wait for is a button to press once it is there.
+fn awaits(condition: &str, then: &str) -> bool {
+    JUST_PRESS.is_match(then) && APPEARS.is_match(condition)
+}
+/// The one button that was not there before and shares a word with what they want to press. The model that named it had not seen it yet, so
+/// the "courier slot" may turn out to be called "Claim 14:00 slot".
+pub fn popped_up(then: &str, shows: &[String], old: &str, now: &str) -> Option<String> {
+    let presses = |l: &&str| l.starts_with("button") || l.starts_with("link");
+    let had: HashSet<String> = old.lines().filter(presses).map(form).collect();
+    let words: Vec<String> = then.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(String::from).chain(shows.iter().cloned())
+        .filter(|w| w.chars().count() > 3 && !["click", "press", "push", "claim", "take", "grab", "button", "link", "that", "this", "when", "once", "soon", "shows", "appears", "with", "from", "there"].contains(&w.as_str())).collect();
+    let new: Vec<&str> = now.lines().filter(presses).filter(|l| !had.contains(&form(l)) && { let l = l.to_lowercase(); words.iter().any(|w| l.contains(w.as_str())) }).collect();
+    let [one] = new[..] else { return None };
+    one.split_once(" \"").and_then(|x| x.1.rsplit_once('"')).map(|x| x.0.into())
+}
+
 /// Where a site that they name signs people in. What is not known here is tried as name.com, which the user sees and can put right.
 pub fn address(site: &str) -> String {
     const KNOWN: [(&str, &str); 19] = [("gmail", "mail.google.com"), ("google", "accounts.google.com"), ("google mail", "mail.google.com"), ("google calendar", "calendar.google.com"), ("google drive", "drive.google.com"), ("google docs", "docs.google.com"),
@@ -169,6 +199,8 @@ pub struct Watch {
     pub began: f64,
     /// words that show up in the window when it is true. Looking for them takes no model
     pub shows: Vec<String>,
+    /// what the number says that has to pass a limit
+    pub now: String,
     over: Arc<AtomicBool>,
 }
 
@@ -445,15 +477,15 @@ impl Quiet {
     // --- waiting for something to happen --------------------------------------------
     /// Does `then`, in words, once the condition is true in that window.
     pub fn when(&self, condition: &str, then: &str, hwnd: isize, title: &str) -> Result {
-        self.when_shows(condition, then, hwnd, title, "")
+        self.when_sign(condition, then, hwnd, title, Sign::default())
     }
-    /// shows: words of a button or text that is not there yet. Once it is, this is true at that moment.
-    pub fn when_shows(&self, condition: &str, then: &str, hwnd: isize, title: &str, shows: &str) -> Result {
+    /// Once words of the sign are there that were not, or its number has passed the limit, this is true at that moment.
+    pub fn when_sign(&self, condition: &str, then: &str, hwnd: isize, title: &str, sign: Sign) -> Result {
         let Some(core) = self.core.upgrade() else { return Err(Fault::Stopped) };
         let now = core.now();
         let w = Watch {
             id: format!("{:08x}", rand::random::<u32>()), condition: condition.into(), then: if TELL_ME.is_match(then) { String::new() } else { then.into() }, hwnd, name: title.into(), due: due(condition, now),
-            title: format!("When {}", WHEN.replace(condition, "")), began: now, shows: shows.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(Into::into).collect(), over: Arc::default(),
+            title: format!("When {}", WHEN.replace(condition, "")), began: now, now: sign.now.into(), shows: sign.shows.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(Into::into).collect(), over: Arc::default(),
         };
         {
             let mut all = self.watches.lock();
@@ -496,7 +528,8 @@ impl Quiet {
         let mut read = (core.pc.reader)();
         let (mut before, mut same, mut again, mut start, mut claude) = (None, 0, 0.0, None::<HashSet<String>>, 0.0);
         // with a sign to look for, a model looks later: the one that asked for this has just seen that it is not there
-        let (mut wait, mut old, mut judge) = (0.5, None::<HashSet<String>>, core.now() + SLOWER);
+        let (mut wait, mut old, mut judge) = (0.5, None::<String>, core.now() + SLOWER);
+        let (mut meter, mut looked, mut met) = (None::<Meter>, 0, 0.0);
         loop {
             if core.until(core.now() + wait, over) || core.closed() || core.now() - w.began > LONGEST {
                 return Err("");
@@ -507,18 +540,35 @@ impl Quiet {
             if !(core.pc.is_window)(w.hwnd) {
                 return if CLOSES.is_match(&w.condition) { Ok(None) } else { Err("its window was closed") };
             }
-            if !w.shows.is_empty() {
-                let now: HashSet<String> = shown.lines().map(Into::into).collect();
-                let has = |l: &str| { let l = l.to_lowercase(); w.shows.iter().all(|word| l.contains(word)) };
+            let quick = |now: f64| (3.0 * (now - reading)).clamp(0.25, 2.0); // a large page does not keep the PC busy
+            // a number and its limit need no model, and are looked at so often that nothing in between is missed
+            if meter.is_none() && looked < 3 && !TIMED.is_match(&w.condition) {
+                meter = Meter::find(&w.condition, &w.now, &shown);
+                looked += 1; // a page may still have been loading
+            }
+            if let Some(m) = &meter {
+                if let Some(value) = m.read(&shown) {
+                    if m.passed(value) { return Ok(None) }
+                    met = core.now();
+                }
+                if core.now() - met < SLOWER {
+                    wait = quick(core.now());
+                    continue;
+                }
+            }
+            if !w.shows.is_empty() || awaits(&w.condition, &w.then) {
                 let presses = |l: &str| l.starts_with("button") || l.starts_with("link");
-                let mut fresh: Vec<&String> = old.iter().flat_map(|old| now.iter().filter(|l| !old.contains(*l) && has(l))).collect();
+                let mut fresh = old.as_deref().map_or(vec![], |old| news(&w.shows, old, &shown));
                 fresh.sort_by_key(|l| !presses(l));
                 // a line of text can be news by itself, but not when the thing they want pressed is not there yet
                 if let Some(new) = fresh.first().filter(|l| presses(l) || pressable(&w.then, &shown)) {
                     return Ok(new.split_once(" \"").and_then(|x| x.1.rsplit_once('"')).filter(|_| presses(new)).map(|x| x.0.into()));
                 }
-                old = Some(now);
-                let slow = std::mem::replace(&mut wait, (3.0 * (core.now() - reading)).clamp(0.25, 2.0)); // a large page does not keep the PC busy
+                if awaits(&w.condition, &w.then) && let Some(name) = old.as_deref().and_then(|old| popped_up(&w.then, &w.shows, old, &shown)) {
+                    return Ok(Some(name));
+                }
+                old = Some(shown.clone());
+                let slow = std::mem::replace(&mut wait, quick(core.now()));
                 if core.now() < judge { continue }
                 judge = core.now() + slow; // and now and then a model looks too, in case the words are others
             }

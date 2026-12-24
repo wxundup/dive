@@ -124,7 +124,7 @@ fn rows_words_moments_and_downloads() {
     has(&o.act(json!([{"do":"click","on":"line","x":12,"y":22}])), "line 12,22");
     has(&o.act(json!([{"do":"click","on":"line","x":300,"y":700}])), "is not in");
     // the step after a wait comes at once
-    let sold = o.act(json!([{"do":"wait","for":"Oil price","over":89,"seconds":10},{"do":"click","on":"Sell"}]));
+    let sold = o.act(json!([{"do":"wait","for":"Oil price","under":76,"seconds":10},{"do":"wait","for":"Oil price","over":89,"seconds":10},{"do":"click","on":"Sell"}]));
     assert!(["90", "95", "100"].iter().any(|n| sold.contains(&format!("sold at {n}"))), "{sold}");
     let saved = o.act(json!([{"do":"click","on":"Save list"}]));
     has(&saved, "Downloaded: ");
@@ -157,8 +157,17 @@ fn what_is_wrong_with_the_look() {
     has(&o.act(json!([{"do":"paste","on":"Sheet","text":"1\t2"}])), "got 1|2 1");
     // a message that is gone again before the page is read
     let done = o.act(json!([{"do":"click","on":"Render"},{"do":"wait","seconds":1.2}]));
-    has(&done, "said for a moment: “Rendered teaser. It is in your library”");
+    has(&done, "The page said for a moment: “Rendered teaser. It is in your library”. That is the proof");
     assert!(!o.act(json!([{"do":"wait","seconds":0.2}])).contains("for a moment"), "told once");
+    // what a step has waited for is news, also when the page is searched in between
+    has(&o.act(json!([{"do":"click","on":"Render"},{"do":"wait","for":"in your library","seconds":5}])), "The page says: “Rendered teaser. It is in your library”. That is the proof");
+    o.act(json!([{"do":"wait","seconds":0.8}]));
+    o.pages.act(&[json!({"do":"click","on":"Render"})], &[]).unwrap();
+    // waiting for one word when the page answers with others
+    let begun = std::time::Instant::now();
+    let done = o.act(json!([{"do":"click","on":"Render"},{"do":"wait","for":"Finished","seconds":60},{"do":"click","on":"Grid"}]));
+    has(&done, "“Finished” is there did not come, but the page said “Rendered teaser. It is in your library”");
+    assert!(begun.elapsed().as_secs_f64() < 4.0 && !done.contains("did not work"), "{done}");
     // a filter and a thing to drag with the same name
     let done = o.act(json!([{"do":"drag","on":"Region","to":"Rows"}]));
     has(&done, "Region is in the rows");

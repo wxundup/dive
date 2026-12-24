@@ -228,7 +228,8 @@ fn whose() {
     nap(100);
     let since = now() - 0.2;
     assert!(h.check().is_ok() && h.meddled(since) != Ok(Some(true)));
-    (m.uses(), m.clicked.store(true, SeqCst));
+    m.uses();
+    m.clicked.store(true, SeqCst);
     soon("the click in its window", || h.meddled(since) == Ok(Some(true)));
     assert!(m.quiet_for() > 0.7, "it waits until they are done");
     assert_eq!((h.check(), h.stopped(), h.meddled(now())), (Ok(()), false, Ok(None)));
@@ -309,15 +310,18 @@ fn goes_on() {
     assert_eq!((h.aside(), m.sent.load(SeqCst)), (0, 2));
     // they type in it: it steps aside, waits and says so once
     let since = now();
-    (m.uses(), h.touched());
+    m.uses();
+    h.touched();
     soon("aside", || h.aside() == one);
     assert_eq!(h.meddled(since), Ok(Some(true)));
     assert!(m.quiet_for() > 0.7);
     // after they took it back it takes longer, until it has the mouse again
-    (m.rests(3.5), b.passes(3.5));
+    m.rests(3.5);
+    b.passes(3.5);
     h.click(save.0, save.1, "left", 1, None).unwrap();
     assert_eq!((h.aside(), m.sent.load(SeqCst)), (one, 2));
-    (m.rests(9.5), b.passes(9.5));
+    m.rests(9.5);
+    b.passes(9.5);
     h.click(save.0, save.1, "left", 1, None).unwrap();
     assert_eq!((h.aside(), m.sent.load(SeqCst)), (0, 4));
     h.ends();
@@ -342,7 +346,8 @@ fn goes_on() {
     h.focus(one).unwrap();
     assert_eq!((h.aside(), apart::front()), (one, two));
     h.click(save.0, save.1, "left", 1, None).unwrap();
-    (m.rests(40.0), b.passes(30.0));
+    m.rests(40.0);
+    b.passes(30.0);
     h.click(save.0, save.1, "left", 1, None).unwrap();
     assert_eq!((h.aside(), apart::front()), (0, one), "they did nothing at all since the command began");
     h.ends();
@@ -357,7 +362,8 @@ fn goes_on() {
     for (rests, sounds, fills, at) in [(20.0, false, false, two), (61.0, true, false, two), (61.0, false, true, two), (61.0, false, false, one)] {
         b.passes(200.0);
         m.rests(rests);
-        (m.sounds.store(sounds, SeqCst), m.fills.store(fills, SeqCst));
+        m.sounds.store(sounds, SeqCst);
+        m.fills.store(fills, SeqCst);
         h.click(save.0, save.1, "left", 1, None).unwrap();
         assert_eq!((apart::front(), h.aside() == 0), (at, at == one), "{rests} {sounds} {fills}");
     }

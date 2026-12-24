@@ -1,6 +1,6 @@
 //! Conditions that are about a number: which number in the window is meant, and when it has passed its limit.
 use dive_core::meter::{Limit, Meter};
-use dive_core::quiet::{news, popped_up};
+use dive_core::quiet::{news, popped_up, says_yes, turned_up};
 
 const PAGE: &str = "Title: Live | Today - Thorium\ntext \"£32\"\ntext \"Highest: collector_77\"\ntext \"1:25\"\nedit \"Your bid £\"\nbutton \"Place bid\"\ntext \"£139.11\"\ntext \"You hold 40 shares\"\nbutton \"Sell all\"\ntext \"0 popped\"\nbutton \"Close\" #2\nText in document \"Live | Today\":\nLive View  Quarterly report export Start export   Not started Courier slots appear now and then, for a moment each.  Lot 14: brass desk lamp £32 Highest: collector_77 Closes in 1:25 Your bid £   Place bid    MRLW shares £139.11 You hold 40 shares Sell all  Balloons 0 popped";
 
@@ -56,4 +56,21 @@ fn a_sign_has_to_be_new() {
     assert_eq!(news(&words("finished"), "text \"Working 40%\"\nText in document \"X\": Working 40%", "text \"Finished\"\nText in document \"X\": Finished").len(), 2);
     assert_eq!(news(&words("100%"), "text \"99%\"", "text \"100%\""), ["text \"100%\""]);
     assert_eq!(news(&words("finished"), "text \"May finished yesterday\"", "text \"June finished\""), ["text \"June finished\""]);
+}
+
+#[test]
+fn a_button_can_be_what_was_to_appear() {
+    let old = "button \"Place bid\"\ntext \"Courier slots appear now and then\"\nbutton \"Reply\"";
+    let with = |l: &str| format!("{old}\n{l}");
+    for (condition, line) in [("a courier delivery slot appears", "button \"Claim delivery slot\""), ("a courier delivery slot appears in the Courier slots area", "button \"Claim delivery slot\""), ("a courier delivery slot appears under the quarterly report export", "button \"Claim delivery slot\""), ("the download link shows up on the page", "link \"Download report\"")] {
+        assert!(turned_up(condition, old, &with(line)), "{condition}");
+    }
+    for (condition, line) in [("a courier delivery slot appears", "button \"Delivery address\""), ("a courier delivery slot appears", "text \"The next delivery slot is not there yet\""), ("a reply from Mira appears", "button \"Reply to Jonas\""), ("a courier delivery slot appears", "button \"Place bid\""), ("it is there", "button \"OK\"")] {
+        assert!(!turned_up(condition, old, &with(line)), "{condition} / {line}");
+    }
+}
+#[test]
+fn a_verdict_counts_wherever_it_stands() {
+    for t in ["yes", "Yes.", "The button is greyed out and it says \"Ready to download\", which fits.\n\nyes", "**Yes**"] { assert!(says_yes(t), "{t}") }
+    for t in ["no", "No, yes would be wrong", "It says \"Exporting\", so not yet.\n\nno", "", "I cannot tell"] { assert!(!says_yes(t), "{t}") }
 }

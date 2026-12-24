@@ -162,6 +162,19 @@ pub fn popped_up(then: &str, shows: &[String], old: &str, now: &str) -> Option<S
     one.split_once(" \"").and_then(|x| x.1.rsplit_once('"')).map(|x| x.0.into())
 }
 
+/// Whether a new button is the thing that a condition says will appear: "a courier delivery slot appears" and then there is "Claim delivery slot".
+/// Most of its words have to be in it, because here a model goes on from there and nothing is pressed yet.
+pub fn turned_up(condition: &str, old: &str, now: &str) -> bool {
+    let presses = |l: &&str| l.starts_with("button") || l.starts_with("link");
+    let had: HashSet<String> = old.lines().filter(presses).map(form).collect();
+    let what = APPEARS.find(condition).map_or(condition, |m| &condition[..m.start()]); // where it appears is not on the button
+    let mut words: Vec<String> = what.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() > 3 && !["button", "link", "that", "this", "when", "once", "soon", "with", "from", "there", "page", "panel", "area", "next", "under", "window", "screen"].contains(w)).map(|w| w.trim_end_matches('s').into()).collect();
+    words.sort();
+    words.dedup();
+    let need = words.len().min(2).max(words.len().div_ceil(2));
+    !words.is_empty() && now.lines().filter(presses).any(|l| !had.contains(&form(l)) && { let l = l.to_lowercase(); words.iter().filter(|w| l.contains(w.as_str())).count() >= need })
+}
+
 /// Where a site that they name signs people in. What is not known here is tried as name.com, which the user sees and can put right.
 pub fn address(site: &str) -> String {
     const KNOWN: [(&str, &str); 19] = [("gmail", "mail.google.com"), ("google", "accounts.google.com"), ("google mail", "mail.google.com"), ("google calendar", "calendar.google.com"), ("google drive", "drive.google.com"), ("google docs", "docs.google.com"),
@@ -528,7 +541,8 @@ impl Quiet {
         let mut read = (core.pc.reader)();
         let (mut before, mut same, mut again, mut start, mut claude) = (None, 0, 0.0, None::<HashSet<String>>, 0.0);
         // with a sign to look for, a model looks later: the one that asked for this has just seen that it is not there
-        let (mut wait, mut old, mut judge) = (0.5, None::<String>, core.now() + SLOWER);
+        let signs = !w.shows.is_empty() || awaits(&w.condition, &w.then);
+        let (mut wait, mut old, mut judge) = (0.5, None::<String>, if signs { core.now() + SLOWER } else { 0.0 });
         let (mut meter, mut looked, mut met) = (None::<Meter>, 0, 0.0);
         loop {
             if core.until(core.now() + wait, over) || core.closed() || core.now() - w.began > LONGEST {
@@ -556,7 +570,7 @@ impl Quiet {
                     continue;
                 }
             }
-            if !w.shows.is_empty() || awaits(&w.condition, &w.then) {
+            if signs || APPEARS.is_match(&w.condition) {
                 let presses = |l: &str| l.starts_with("button") || l.starts_with("link");
                 let mut fresh = old.as_deref().map_or(vec![], |old| news(&w.shows, old, &shown));
                 fresh.sort_by_key(|l| !presses(l));
@@ -567,6 +581,7 @@ impl Quiet {
                 if awaits(&w.condition, &w.then) && let Some(name) = old.as_deref().and_then(|old| popped_up(&w.then, &w.shows, old, &shown)) {
                     return Ok(Some(name));
                 }
+                if APPEARS.is_match(&w.condition) && old.as_deref().is_some_and(|old| turned_up(&w.condition, old, &shown)) { return Ok(None) }
                 old = Some(shown.clone());
                 let slow = std::mem::replace(&mut wait, quick(core.now()));
                 if core.now() < judge { continue }
@@ -616,7 +631,17 @@ impl Quiet {
         *claude = core.now();
         // no model, no network: look again later
         let said = core.agent.who_for(&format!("Condition: {}\nWindow: {}\n{time}{}", w.condition, py::repr(&w.name), py::head(shown, 6000)), HOLDS).ok()?;
-        Some(said.trim().to_lowercase().starts_with("yes"))
+        Some(says_yes(&said))
+    }
+}
+
+/// The verdict in an answer that should be one word. A model sometimes thinks aloud first and gives it at the end.
+pub fn says_yes(said: &str) -> bool {
+    let low = said.to_lowercase();
+    let mut words = low.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
+    match words.next() {
+        Some(first @ ("yes" | "no")) => first == "yes",
+        _ => words.next_back() == Some("yes"),
     }
 }
 

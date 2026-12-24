@@ -113,6 +113,17 @@ fn table(three: HANDLE, four: HANDLE) -> Vec<u8> {
 impl Browser {
     /// Starts it on the desktop of that name with that profile. more: switches of the caller, for tests.
     pub fn start(desk: &str, profile: &Path, more: &[&str]) -> Result<Self> {
+        // while another one is still closing on that profile, a new one leaves again at once
+        for _ in 0..2 {
+            let begun = Instant::now();
+            match Self::once(desk, profile, more) {
+                Err(e) if e.to_string().contains(GONE) && begun.elapsed() < Duration::from_secs(5) => std::thread::sleep(Duration::from_millis(700)),
+                done => return done,
+            }
+        }
+        Self::once(desk, profile, more)
+    }
+    fn once(desk: &str, profile: &Path, more: &[&str]) -> Result<Self> {
         let say = |e: &dyn std::fmt::Display| Fault::Failed(format!("Dive's own browser did not start: {e}"));
         let Some(exe) = program() else { return failed("There is no browser that Dive can work: Edge, Chrome, Brave, Vivaldi or another one built on Chromium") };
         std::fs::create_dir_all(profile).map_err(|e| say(&e))?;
@@ -161,13 +172,13 @@ impl Browser {
         let sent = { let mut pen = self.pen.lock(); pen.write_all(&bytes).and_then(|_| pen.flush()) };
         if sent.is_err() || self.line.gone.load(SeqCst) {
             self.line.waiting.lock().remove(&id);
-            return Some(failed("Dive's browser is gone"));
+            return Some(failed(GONE));
         }
         let begun = Instant::now();
         loop {
             match rx.recv_timeout(Duration::from_millis(30)) {
                 Ok(answer) => return Some(answer),
-                Err(RecvTimeoutError::Disconnected) => return Some(failed("Dive's browser is gone")),
+                Err(RecvTimeoutError::Disconnected) => return Some(failed(GONE)),
                 Err(RecvTimeoutError::Timeout) if enough() || begun.elapsed().as_secs_f64() > seconds => {
                     self.line.waiting.lock().remove(&id);
                     return None;
@@ -190,10 +201,10 @@ impl Browser {
     /// Closes it as they would, so that sign-ins are kept.
     pub fn close(&self) {
         let _ = self.ask_for("", "Browser.close", json!({}), 3.0);
-        let begun = Instant::now();
-        while self.alive() && begun.elapsed() < Duration::from_secs(4) { std::thread::sleep(Duration::from_millis(30)) }
+        unsafe { WaitForSingleObject(self.process.0, 4000) }; // it writes to its profile after the pipe is cut
     }
 }
+const GONE: &str = "Dive's browser is gone";
 const SWITCHES: [&str; 15] = ["--no-first-run", "--no-default-browser-check", "--mute-audio", "--hide-crash-restore-bubble", "--disable-session-crashed-bubble", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
     "--disable-background-timer-throttling", "--disable-features=CalculateNativeWinOcclusion,Translate,MediaRouter,HardwareMediaKeyHandling", "--disable-notifications", "--window-position=0,0", "--window-size=1300,950", "--force-device-scale-factor=1",
     "--allow-browser-signin=false", "--disable-sync"];

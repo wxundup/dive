@@ -52,3 +52,15 @@ fn it_goes_when_nothing_is_asked() {
     assert_eq!(how("Get-Date"), "allow", "and comes back");
     end_reader();
 }
+
+/// Adding up totals needs no question. What reaches a file or a running program through a field does.
+#[test]
+fn a_script_may_fill_in_its_own_table() {
+    for fine in ["$h=@{}; foreach ($r in @(@('East',900),@('West',680))) { if (-not $h.ContainsKey($r[0])) { $h[$r[0]] = [pscustomobject]@{Region=$r[0]; Deals=0; Total=0} }; $h[$r[0]].Deals++; $h[$r[0]].Total += $r[1] }; $h.Values | Sort-Object Total -Descending | Format-Table", "$o = [pscustomobject]@{Sum=0}; 1..9 | ForEach-Object { $o.Sum += $_ }; $o.Sum"] {
+        assert_eq!(how(fine), "allow", "{fine}");
+    }
+    for real in ["$f = Get-Item C:\\a.txt; $f.IsReadOnly = $true", "$f = Get-Item C:\\a.txt; $f.LastWriteTimeUtc = '2020-01-01'", "$f = Get-Item C:\\a.txt; $f.PSObject.Properties['IsReadOnly'].Value = $true", "$f = Get-Item C:\\a.txt; foreach ($p in $f.PSObject.Properties) { $p.Value = $true }",
+        "$f = Get-Item C:\\a.txt; $n = 'ReadOnly'; $f.\"Is$n\" = $true", "$f = Get-Item C:\\a.txt; $n = 'IsReadOnly'; $f.$n = $true", "$h = @{}; $h['a'] = Get-Item C:\\a.txt; $h['a'].Attributes = 'Hidden'", "$p = Get-Process notepad; $p.PriorityClass = 'High'", "$p = Get-Process notepad; $p[0].ProcessorAffinity = 1", "(Get-Item C:\\a.txt).Total = 1", "$env:PATH.x = 1", "$unknown.x = 1"] {
+        assert_eq!(how(real), "ask", "{real}");
+    }
+}

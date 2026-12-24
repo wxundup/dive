@@ -512,6 +512,10 @@ impl Agent {
                     None => point.into_iter().chain(self.point(a, "2")?).collect(),
                 };
                 if points.len() < 2 { return val("drag needs a start and an end") }
+                let flat = |p: &[(f64, f64)]| p.len() == 2 && ((p[0].0 - p[1].0).abs() < 4.0 || (p[0].1 - p[1].1).abs() < 4.0);
+                if flat(&points) && full(a, "hold").is_none() && let Some(shape) = self.st(|s| s.did.iter().rev().nth(1).and_then(|d| SHAPE_TOOL.captures(d).map(|c| c[1].to_lowercase()))) {
+                    return val(format!("a flat drag makes a line and no {shape}. Drag from one corner of it to the opposite one, so both x2 and y2 differ. For a circle or a square both by the same"));
+                }
                 (self.on_cue)(Cue { k: kind.into(), points: points.clone(), ..Default::default() });
                 h.drag(&points, button(a), hold(a)?)?;
             }
@@ -643,7 +647,12 @@ impl Agent {
                     return val("when needs \"then\": in words, what to do once it is true, or \"tell them\"");
                 }
                 on_when(py::head(&what, 300), py::head(&then, 600), hwnd, &self.eyes.title(hwnd), crate::Sign { shows: py::head(&one_line(&or_empty(a, "shows")), 80), now: py::head(&one_line(&or_empty(a, "now")), 40) })?;
-                self.st(|s| s.said = "I’m watching for it".into());
+                self.st(|s| {
+                    let asked = s.waits.iter().rev().find(|w| w.0 == s.asked).map_or_else(|| s.asked.clone(), |w| w.1.clone()); // a second wait goes on from the first
+                    s.waits.push((py::head(&then, 600).into(), asked));
+                    if s.waits.len() > 5 { s.waits.remove(0); }
+                    s.said = "I’m watching for it".into();
+                });
             }
             "wake" => {
                 let phrase = one_line(&or_empty(a, "phrase"));

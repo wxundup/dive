@@ -169,6 +169,19 @@ pub fn digits(text: &str) -> String {
         .into_owned()
 }
 
+/// What a number said in two halves is as an amount of money: "twenty three forty" is 23.40 on a bill and 2340 as an order number.
+pub fn prices(text: &str) -> Vec<(String, String)> {
+    SPOKEN.find_iter(text).filter_map(|said| {
+        let lower = said.as_str().to_lowercase();
+        let words: Vec<&str> = lower.split([' ', '-', '\t', '\n']).filter(|w| !w.is_empty()).collect();
+        let (first, n) = below_hundred(&words)?;
+        let oh = (words.get(n) == Some(&"oh")) as usize;
+        let (cents, m) = words.get(n + oh..).filter(|w| !w.is_empty()).and_then(below_hundred)?;
+        // "over one fifty" is mostly 150, so only a first half from ten up
+        (first >= 10 && (cents >= 10) != (oh == 1) && n + oh + m == words.len()).then(|| (said.as_str().to_string(), format!("{first}.{cents:02}")))
+    }).collect()
+}
+
 /// The parts of a request, cut before each new instruction: "open notepad and then open spotify".
 pub fn split(text: &str) -> Vec<&str> {
     SPLITS.split(text).into_iter().filter(|p| !strip(p).is_empty()).collect()

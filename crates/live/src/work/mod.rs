@@ -1,4 +1,4 @@
-//! Real work: 100 spoken tasks in made-up apps that work like the ones people use (bench/work), done by a real model and judged by the state of the apps.
+//! Real work: 135 spoken tasks in made-up apps that work like the ones people use (bench/work), done by a real model and judged by the state of the apps.
 //!
 //! work front [kinds or ids, separated by commas] [model=haiku] [jobs=3] [out=folder]: Dive as it is in front of the user, with its real eyes, mouse and keyboard, on a desktop nobody sees
 //! work back ...: the same tasks as jobs in the background, in Dive's own browser

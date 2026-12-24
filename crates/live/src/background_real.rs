@@ -82,7 +82,9 @@ pub(crate) struct Seen {
     windows: HashMap<isize, (u32, String, String)>,
     front: HashSet<(isize, String)>,
     jumps: Vec<((i32, i32), (i32, i32))>,
-    consoles: HashMap<isize, (String, String)>,
+    consoles: HashMap<isize, (String, String, String)>,
+    /// What started last, with its parent: a console window does not say whose it is
+    started: std::collections::VecDeque<(f64, u32, String)>,
     samples: u32,
 }
 fn last_input() -> u32 {
@@ -96,10 +98,20 @@ fn watch(over: &AtomicBool, seen: &Mutex<Seen>) {
     let before: HashSet<isize> = visible().into_iter().collect();
     seen.lock().ours.insert(std::process::id());
     let (mut prev, mut n) = (None::<(u32, (i32, i32))>, 0u32);
+    let mut running: HashSet<u32> = processes().into_iter().map(|p| p.0).collect();
     while !over.load(Ordering::SeqCst) {
         let mut s = seen.lock();
         if n % 3 == 0 {
             s.ours.extend(children().into_iter().map(|c| c.0));
+            let all = processes();
+            let name = |pid: u32| all.iter().find(|p| p.0 == pid).map_or("something gone", |p| p.2.as_str());
+            for (pid, parent, program) in all.iter().filter(|p| !running.contains(&p.0)) {
+                s.started.push_back((now(), *pid, format!("{program} from {}", name(*parent))));
+            }
+            while s.started.front().is_some_and(|p| p.0 < now() - 3.0) {
+                s.started.pop_front();
+            }
+            running = all.iter().map(|p| p.0).collect();
         }
         let front = unsafe { GetForegroundWindow() }.0 as isize;
         if front != 0 && !before.contains(&front) && s.ours.contains(&owner(front)) {
@@ -111,7 +123,8 @@ fn watch(over: &AtomicBool, seen: &Mutex<Seen>) {
                 s.windows.insert(h, (pid, class, text_of(HWND(h as _), false)));
             } else if CONSOLES.contains(&class.as_str()) {
                 // Windows Terminal hosts our consoles but is not our child
-                s.consoles.insert(h, (class, text_of(HWND(h as _), false)));
+                let just: Vec<String> = s.started.iter().map(|(_, pid, what)| format!("{what}{}", if s.ours.contains(pid) { ", ours" } else { "" })).collect();
+                s.consoles.entry(h).or_insert_with(|| (class, text_of(HWND(h as _), false), just.join("; ")));
             }
         }
         // a cursor that moved although Windows saw no input at all was put there by a program (SetCursorPos)

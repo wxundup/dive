@@ -239,6 +239,48 @@ fn a_number_and_a_place_have_to_agree() {
     assert_eq!(pressed("{\"a\":\"click\",\"id\":1,\"x\":100,\"y\":20}") + pressed("{\"a\":\"click\",\"id\":1,\"x\":180,\"y\":90}"), 2);
 }
 #[test]
+fn a_circle_is_not_drawn_flat() {
+    let world = || json!({"front": 1, "windows": [{"h": 1, "title": "Board - Browser", "process": "thorium", "elements": [["button", "Ellipse (O)", 10, 10, 60, 30, ""], ["button", "Arrow (A)", 70, 10, 130, 30, ""]]}]});
+    let drawn = |tool: u8, y2: u32| played(world(), json!([format!("{{\"a\":\"click\",\"id\":{tool}}}\n{{\"a\":\"drag\",\"x\":20,\"y\":60,\"x2\":80,\"y2\":{y2}}}\n{{\"a\":\"look\"}}"), "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["draw one on the board"]), "drag").len();
+    assert_eq!((drawn(0, 60), drawn(0, 120), drawn(1, 60)), (0, 1, 1));
+}
+#[test]
+fn two_waits_are_no_single_one() {
+    for t in ["the export has finished and a courier delivery slot is shown", "the download is done and then a table shows up", "the export has finished and a courier delivery slot appears"] { assert!(FIRST_THEN.is_match(t), "{t}") }
+    for t in ["the export has finished", "a delivery slot appears", "the price goes over £150", "Mira answers and says yes", "the upload is complete"] { assert!(!FIRST_THEN.is_match(t), "{t}") }
+}
+#[test]
+fn watching_is_no_empty_promise() {
+    for t in ["The export runs. I'll keep watching for a slot.", "I'm winning at £36, and I'll keep bidding up to £80", "Export finished. Still watching for the next slot.", "I’ll let you know when it is done", "Watching for the button."] { assert!(PROMISES.is_match(t), "{t}") }
+    for t in ["The slot is claimed.", "They are waiting for the proofs.", "I will not send it.", "Waiting for you to pick one", "The video shows Lena watching for birds"] { assert!(!PROMISES.is_match(t), "{t}") }
+    let world = || json!({"front": 1, "windows": [{"h": 1, "title": "Live - Browser", "process": "thorium", "elements": [["button", "Start export", 10, 10, 60, 30, ""]]}]});
+    let when = "{\"a\":\"when\",\"if\":\"the export has finished\",\"then\":\"as soon as a slot shows up, claim it\"}";
+    let whens = |replies: Value| played(world(), replies, json!(["start the export, then get me the next slot"]), "when").len();
+    // it says that it watches, and nothing does
+    let empty = "{\"a\":\"click\",\"id\":0}\n{\"a\":\"say\",\"text\":\"The export runs. I'll keep watching for a slot.\"}\n{\"a\":\"done\"}";
+    assert_eq!(whens(json!([empty, when])), 1);
+    assert_eq!(whens(json!(["{\"a\":\"say\",\"text\":\"No slot yet, so I'm still waiting for one.\"}", when])), 1);
+    // two waits in one go, or looking again and again, are sent back too
+    assert_eq!(whens(json!(["{\"a\":\"when\",\"if\":\"the export has finished and a slot appears\",\"then\":\"claim it\"}", when])), 1);
+    let looks = "{\"a\":\"wait\",\"ms\":3000}\n{\"a\":\"look\"}";
+    let asks = played(world(), json!([looks, looks, when]), json!(["get me the next slot"]), "ask");
+    assert!(asks.last().unwrap()[3].as_str().unwrap().contains("miss what shows for a moment"));
+}
+#[test]
+fn a_dialog_after_a_yes_is_answered_first() {
+    let event = json!(["button", "Climbing 18:00", 10, 10, 60, 30, ""]);
+    let world = |dialog: bool| json!({"front": 1, "windows": [{"h": 1, "title": "Calendar - Browser", "process": "thorium", "elements": [event]}],
+        "on": {"key:delete": {"elements": if dialog { json!([event, ["dialog", "Delete event", 100, 100, 300, 200, ""], ["button", "Delete", 200, 160, 280, 190, ""]]) } else { json!([event]) }}}});
+    let drags = |dialog: bool| played(world(dialog), json!(["{\"a\":\"click\",\"id\":0}\n{\"a\":\"key\",\"k\":\"delete\",\"risk\":\"Removes Climbing\"}\n{\"a\":\"drag\",\"x\":20,\"y\":60,\"x2\":80,\"y2\":90}\n{\"a\":\"look\"}", "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["take climbing out and make the call longer"]), "drag").len();
+    assert_eq!((drags(true), drags(false)), (0, 1), "a step meant for the calendar does not go into the dialog over it");
+    // an app in which the Delete key does nothing
+    let told = |gone: bool| {
+        let world = json!({"front": 1, "windows": [{"h": 1, "title": "Calendar - Browser", "process": "thorium", "elements": [event]}], "on": {"key:delete": {"elements": if gone { json!([]) } else { json!([event]) }}}});
+        played(world, json!(["{\"a\":\"click\",\"id\":0}\n{\"a\":\"key\",\"k\":\"delete\"}\n{\"a\":\"look\"}", "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["take climbing out"]), "ask").iter().filter(|a| a[3].as_str().is_some_and(|t| t.contains("'Climbing 18:00' is still on the screen"))).count()
+    };
+    assert_eq!((told(false), told(true)), (1, 0));
+}
+#[test]
 fn a_message_goes_out_once() {
     let world = || json!({"front": 1, "windows": [{"h": 1, "title": "Den | #seeds - Browser", "process": "thorium", "elements": [["edit", "Message #seeds", 10, 10, 190, 30, ""], ["listitem", "lounge", 10, 40, 190, 60, ""], ["edit", "Search", 10, 70, 190, 90, ""]]}]});
     let written = |replies: Value| played(world(), replies, json!(["tell them I'll have two"]), "type").len();

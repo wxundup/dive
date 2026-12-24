@@ -97,7 +97,13 @@ pub fn parse(script: &str) -> Result<Option<Facts>, Stop> {
     if reader.is_none() {
         *reader = Reader::start();
     }
-    let json = reader.as_mut().and_then(|r| r.read(script));
+    let (begun, used) = (Instant::now(), reader.as_ref().is_some_and(|r| r.count > 0));
+    let mut json = reader.as_mut().and_then(|r| r.read(script));
+    if json.is_none() && used && begun.elapsed() < PATIENCE { // it was ended just now, and that is not the fault of the script
+        *reader = None;
+        *reader = Reader::start();
+        json = reader.as_mut().and_then(|r| r.read(script));
+    }
     if json.is_none() || rule!(r"(?i)\bconfiguration\b").hit(script) {
         *reader = None; // it hangs or is gone, or it learned new keywords, which must not change how the next script is read
     }
@@ -212,6 +218,9 @@ const ALIAS: &str = "ls=get-childitem dir=get-childitem gci=get-childitem gi=get
     gl=get-location ps=get-process gps=get-process gsv=get-service sls=select-string sleep=start-sleep gp=get-itemproperty gm=get-member diff=compare-object compare=compare-object \
     md=new-item mkdir=new-item ni=new-item sc=set-content ac=add-content epcsv=export-csv ipcsv=import-csv cp=copy-item copy=copy-item cpi=copy-item gcim=get-ciminstance rvpa=resolve-path h=get-history";
 /// these change nothing and read no files
+/// How the fields begin that change a file, a drive or a running program when they are set, and the ways around their names: $f.PSObject.Properties['IsReadOnly'].Value
+const REAL_FIELDS: &str = "attributes creationtime lastaccesstime lastwritetime isreadonly unixfilemode linktarget volumelabel priority processoraffinity maxworkingset minworkingset enableraisingevents synchronizingobject startinfo idealprocessor \
+    accesscontrol currentlocation psobject psbase psadapted psextended properties members value";
 const PURE: &str = "select-object where-object foreach-object sort-object measure-object group-object format-table format-list format-wide out-string out-null write-output write-host compare-object get-unique get-member get-date get-random get-culture \
     new-timespan convertto-json convertfrom-json convertto-csv convertfrom-csv convertto-html get-location get-process get-service get-volume get-psdrive get-disk get-physicaldisk get-partition get-computerinfo get-timezone \
     get-ciminstance start-sleep split-path join-path get-hotfix get-netadapter get-printer";
@@ -425,7 +434,7 @@ impl<'a> Script<'a> {
             if t.is_some_and(|t| t.is("index")) {
                 t = t.and_then(|t| t.on.as_deref());
             }
-            if !t.is_some_and(|t| t.is("var") && !t.drive) || !matches!(&**op, "Equals" | "PlusEquals" | "MinusEquals" | "MultiplyEquals" | "DivideEquals") {
+            if !t.is_some_and(|t| t.is("var") && !t.drive || self.own_field(t)) || !matches!(&**op, "Equals" | "PlusEquals" | "MinusEquals" | "MultiplyEquals" | "DivideEquals") {
                 return doubt("it changes something that is not its own");
             }
         }
@@ -445,6 +454,18 @@ impl<'a> Script<'a> {
             }
         }
         f.runs.iter().try_for_each(|r| self.run(r))
+    }
+
+    /// A field of an object the script holds in a variable, as a script that adds up totals has it: $sum[$r.Region].Total += 1. What a file or a program lets one set reaches past the script.
+    fn own_field(&self, mut t: &Node) -> bool {
+        while t.is("prop") || t.is("index") {
+            let real = t.is("prop") && (REAL_FIELDS.split_ascii_whitespace().any(|w| t.v.to_lowercase().starts_with(w)) || !t.v.starts_with(char::is_alphabetic) || !t.v.chars().all(|c| c.is_alphanumeric() || c == '_'));
+            match t.on.as_deref().filter(|_| !real) {
+                Some(on) => t = on,
+                None => return false,
+            }
+        }
+        t.is("var") && !t.drive && !t.splat && self.values.get(&t.v.to_lowercase()).is_some_and(|v| !v.is_empty())
     }
 
     fn writes(&mut self, path: Option<String>) -> Way_ {

@@ -100,6 +100,10 @@ Talk to someone else in the middle of a task and Dive leaves it alone. Pip comes
 
 The [guide](docs/guide.md) has the rest.
 
+## How often it gets the job done
+
+We wrote 35 spoken tasks after the work on Dive was finished, in made-up apps for mail, bookkeeping, spreadsheets, calendars, design, video, motion graphics and whiteboards. With Claude Haiku, Dive finished 30 of them on the first try. The version before finished 17. As background work, it finished all 33 that can be done there. [What was tried, and what still fails](docs/how-it-works.md#how-much-real-work-it-finishes).
+
 ## One small program
 
 Dive was first written in Python and is now Rust throughout: one `dive.exe` of 38 MB. This is what the whole program takes on a Ryzen 7 9800X3D, with the same recording played into both versions:

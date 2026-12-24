@@ -108,6 +108,10 @@ struct State {
     ink: Vec<String>,
     /// whether this command drew
     drew: bool,
+    /// what is to be done once something has come true, and the words of the user it comes from
+    waits: Vec<(String, String)>,
+    /// what was clicked and then deleted with the key: its role, its name, and how many there were
+    removed: Option<(String, String, usize)>,
     /// the answer that is still open in Dive's bar, and the words that made what is on show
     kept: String,
     kept_for: String,

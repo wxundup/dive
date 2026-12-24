@@ -53,6 +53,8 @@ struct Task {
     /// told that it is its own to do, after this many steps
     pushed_at: Option<usize>,
     announced: bool,
+    /// it said that it keeps watching
+    promised: bool,
     pushed: bool,
     /// replies in a row without anything to carry out
     silent: usize,
@@ -97,7 +99,7 @@ impl Agent {
             s.posted = None;
             s.flipped = None;
             (s.asked, s.t0, s.view) = (command.into(), now, view.map(Arc::new));
-            (s.reused, s.drew, s.sent, s.unseen, s.card, s.adrift, s.opening, s.loading) = (false, false, false, false, None, None, None, None);
+            (s.reused, s.drew, s.sent, s.unseen, s.card, s.adrift, s.opening, s.loading, s.removed) = (false, false, false, false, None, None, None, None, None);
         });
         let mut command = command.to_string();
         let done = self.steps(&mut command);
@@ -406,6 +408,9 @@ impl Agent {
             note.push("You two are talking, so these words are most likely for you, also without your name. If they tell you to do something, do it. If they answer you or go on about it, reply with one say and no other action: they are no text to type. A no, or words clearly for someone else, get ignore".into());
         }
         if kind == "new" { note.push(format!("It is {}.", (self.pc.date)())) }
+        if kind == "new" && let Some((_, asked)) = self.st(|s| s.waits.iter().rev().find(|w| w.0 == command).cloned()) {
+            note.push(format!("What they were waiting for is there now. They had said: \"{asked}\". Do what is left of that, in the sense they said it: \"get me one\" or \"grab it\" means take it, not only tell them"));
+        }
         let first = match kind {
             "more" => "The user goes on: ",
             "fix" => "The user interrupted, about what you were just doing: ",
@@ -416,6 +421,7 @@ impl Agent {
         note.push(format!("{first}{command}"));
         let exact = plain::digits(command);
         if exact != command { note.push(format!("With the numbers as digits: {exact}")) }
+        for (said, price) in plain::prices(command) { note.push(format!("Where \"{said}\" is an amount of money, it is {price}")) }
         if !again.is_empty() && !same(&again, command) && difflib::ratio(&again.to_lowercase(), &command.to_lowercase()) > 0.4 { note.push(format!("Also heard as: {again}")) }
         if !mended.is_empty() { note.push(mended) }
         if let Some(m) = TURNS.captures(command).filter(|m| !m.get(1).is_some_and(|m| BEGINS_A_MESSAGE.is_match(&command[..m.start()]))) {
@@ -505,7 +511,7 @@ impl Agent {
         });
         let mut t = Task {
             broad: small && talk.brain.broad(), talk, small, command: command.into(), kind: kind.into(), note, replies, every: vec![], look: false, place: None, troubles: 0, blind: String::new(), idle: false,
-            looks: 0, picture: check.then_some(true), sharp: check, tries: 0, nudged: check, pushed_at: None, announced: false, pushed: check, silent: 0, tidy: false, before, fixes: vec![], open_fixes: vec![], since: 0, halted,
+            looks: 0, picture: check.then_some(true), sharp: check, tries: 0, nudged: check, pushed_at: None, announced: false, promised: false, pushed: check, silent: 0, tidy: false, before, fixes: vec![], open_fixes: vec![], since: 0, halted,
             seen: HashMap::new(), fruitless: 0, broken: 0, sent_on: None,
         };
         loop { // as long as it gets somewhere
@@ -630,6 +636,8 @@ impl Agent {
             let picture = *t.picture.get_or_insert_with(|| self.sees(&t.talk, &t.command, &view));
             // To a small model a small picture beside a good list of controls, the full one when it is all there is or a small one was not enough.
             let width = if !picture { 0 } else if t.small && !t.sharp && view.controls() >= RICH && t.looks < 2 && !LOOKS.is_match(&t.command) { 1024 } else { WIDTH };
+            let still = self.st(|s| s.removed.take()).filter(|(role, name, n)| count(&view, role, name) >= *n && !view.elements.iter().any(|e| e.role == "dialog"));
+            if let Some((_, name, _)) = still { t.note += &format!("\n{} is still on the screen after the Delete key. If that is the one that had to go, right-click it, or open it, and use the Delete there. The other steps of that reply have run, so do not take them again", py::repr(&name)) }
             view = self.ask(&t.talk, &t.note, &t.command, view, width)?;
         }
         self.st(|s| if let Some(extra) = s.extra.take() { s.seen.insert(extra.screen, extra); }); // it has just been shown this one too
@@ -688,6 +696,10 @@ impl Agent {
         } else if t.announced && finished && t.every.is_empty() && problem.is_none() && !t.pushed {
             (t.pushed, finished) = (true, false);
             problem = Some("You only said what you would do. Nothing ran. Do it now".into());
+        } else if t.promised && (finished || !t.look && acted.last().is_some_and(says_or_shows)) && problem.is_none() && !t.pushed && !t.every.iter().any(|a| a["a"] == "when") {
+            (t.pushed, finished) = (true, false);
+            self.st(|s| s.said.clear());
+            problem = Some(NOBODY_WATCHES.into());
         }
         finished = finished || (self.talking() || t.broad) && !acted.is_empty() && !t.look && problem.is_none();
         // Dive watches now and does the rest itself. Waiting next to it would do everything twice
@@ -716,11 +728,11 @@ impl Agent {
             problem = Some(if self.in_talk() { SAID_NOTHING } else { NOTHING_RAN }.into());
         }
         // the app may ask back before it does a thing like that
-        if finished && problem.is_none() && acted.iter().rev().find(|a| a["a"] != "say").is_some_and(|a| a["a"] == "click" && truthy(a.get("risk")))
+        if finished && problem.is_none() && acted.iter().rev().find(|a| a["a"] != "say").is_some_and(could_ask_back)
             && let Some(asks) = self.asks_back(&before)?
         {
             (finished, t.look) = (false, true);
-            problem = Some(format!("That opened {}. Nothing is done before it is answered, and they have said yes already. Answer it now", py::repr(&asks)));
+            problem = Some(answer_it(&asks));
         }
         let said = self.st(|s| s.said.clone());
         if finished && problem.is_none() { return Ok(Some(Said(if said.is_empty() { "Done".into() } else { said }))) }
@@ -761,6 +773,7 @@ impl Agent {
         t.fruitless = if problem || acted.iter().all(|a| a["a"] == "wait") { t.fruitless + 1 } else { 0 };
         if t.fruitless >= FRUITLESS { return Err("I stopped, because I was not getting any further with this") }
         if acted.is_empty() { return Ok(None) }
+        if t.fruitless == 2 && !problem && !t.broad && !t.every.iter().any(|a| a["a"] == "reflex") { return Ok(Some(WAITS)) }
         let steps = acted.iter().map(dumps).collect::<Vec<_>>().join("\n");
         let shown = format!("{}\n{}", before.title, before.listing());
         let bare = shown.replace(|c: char| c.is_ascii_digit(), "");
@@ -864,6 +877,7 @@ impl Agent {
         }
         if action["a"] == "say" {
             let text = word(&action, "text");
+            t.promised |= !t.broad && PROMISES.is_match(&text);
             if (ANNOUNCES.is_match(&text) || CLAIMS.is_match(&text) && !asks(&t.command) && !GOAL.is_match(&plain::digits(&t.command))) && !text.trim_end_matches(dive_desk::text::is_space).ends_with('?') {
                 t.announced = true; // not an answer, and nobody needs to read it: they see what happens
                 return Ok(Next::Go);
@@ -886,6 +900,12 @@ impl Agent {
             t.look = true; // its numbers and places belong to the window that was in front before
             return Ok(Next::Break);
         }
+        // a dialog in the way would swallow the next step
+        if touches(&action) && acted.last().is_some_and(could_ask_back) && let Some(before) = self.st(|s| s.view.clone()) && let Some(asks) = self.asks_back(&before)? {
+            t.look = true;
+            *problem = Some(format!("{}. The rest of your reply has not happened", answer_it(&asks)));
+            return Ok(Next::Break);
+        }
         if let Some(text) = says.clone().filter(|s| t.blind.is_empty() && !t.broad && (starts || ELSEWHERE.is_match(&t.command)) && CANNOT_SEE.is_match(s))
             && let Some(other) = self.other_screen()?
         {
@@ -900,6 +920,9 @@ impl Agent {
                 if !again { t.pushed_at = Some(self.tried()) }
                 return wrong(t, if again { TRIED_NOTHING } else { further }.into());
             }
+        }
+        if action["a"] == "when" && !t.nudged && !t.broad && FIRST_THEN.is_match(&word(&action, "if")) {
+            return wrong(t, WAIT_TWICE.into());
         }
         if says_or_shows(&action) && !t.nudged && !t.broad && t.kind != "check" && WHY_OUT.is_match(&t.command) && pat!(r"\d[\d,]*\.\d\d\b").is_match(&dumps(&action)) {
             return wrong(t, CHECK_SUMS.into());
@@ -937,6 +960,11 @@ impl Agent {
                 *problem = Some(format!("{} failed: {}. Later actions in that reply were skipped.", dumps(&action), String::from(e)));
                 return Ok(Next::Break);
             }
+        }
+        if action["a"] == "key" && ["delete", "del", "backspace"].contains(&word(&action, "k").to_lowercase().as_str())
+            && let Some(id) = acted.last().filter(|b| b["a"] == "click").and_then(|b| b["id"].as_u64())
+        {
+            self.st(|s| s.removed = s.view.as_ref().and_then(|v| Some((v, v.elements.get(id as usize)?))).filter(|(_, e)| !e.name.is_empty() && !["edit", "document", "combobox"].contains(&e.role.as_str())).map(|(v, e)| (e.role.clone(), e.name.clone(), count(v, &e.role, &e.name))));
         }
         acted.push(action.clone());
         t.every.push(action.clone());
@@ -1026,6 +1054,16 @@ const PRECISE: [&str; 5] = ["drag", "set", "board", "draw", "each"];
 /// It works in the app in front.
 fn touches(a: &Value) -> bool {
     match word(a, "a").as_str() { "click" | "type" | "drag" | "set" | "repeat" | "each" | "use" | "board" => true, "key" => !GLOBAL_KEY.is_match(&word(a, "k")), "draw" => a["on"] != "screen", _ => false }
+}
+/// A step after which many apps ask "Are you sure?" themselves.
+fn could_ask_back(a: &Value) -> bool {
+    ["click", "key"].contains(&word(a, "a").as_str()) && truthy(a.get("risk"))
+}
+fn count(view: &View, role: &str, name: &str) -> usize {
+    view.elements.iter().filter(|e| e.role == role && e.name == name).count()
+}
+fn answer_it(asks: &str) -> String {
+    format!("That opened {}. Nothing is done before it is answered, and they have said yes already. Answer it now", py::repr(asks))
 }
 fn says_or_shows(a: &Value) -> bool {
     ["say", "show"].contains(&word(a, "a").as_str())

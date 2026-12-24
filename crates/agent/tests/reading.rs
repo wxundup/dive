@@ -66,7 +66,7 @@ fn an_instruction_in_any_part() {
 
 #[test]
 fn replies_that_hand_it_back() {
-    for s in ["Fern & Flour appears twice. Open the bank statement so I can check.", "I'd open Pipeline first.", "I need to scroll to find it", "Removed duplicate $46.80 Fern & Flour Cafe, 3 Feb. Check bank total.", "Please pick Ease out on the Y keyframe."] {
+    for s in ["Fern & Flour appears twice. Open the bank statement so I can check.", "I'd open Pipeline first.", "I need to scroll to find it", "Removed duplicate $46.80 Fern & Flour Cafe, 3 Feb. Check bank total.", "Please pick Ease out on the Y keyframe.", "I'm not sure; my last click landed on empty canvas, so nothing changed.", "The drag had no effect.", "The row keeps toggling off after my click, so I'm stopping here."] {
         assert!(DEFERS.is_match(s), "{s}");
     }
     for s in ["Which Sam do you mean?", "Order is ready; confirm and I'll place it.", "Tell me which one"] {
@@ -78,7 +78,7 @@ fn replies_that_hand_it_back() {
     for s in ["The statement isn't open.", "I can't find the bank statement"] {
         assert!(NOT_THERE.is_match(s), "{s}");
     }
-    for s in ["Sent it to Sam Ortiz.", "February matches now: one fee was missing.", "It is 42 dollars.", "The rent check is in the tray."] {
+    for s in ["Sent it to Sam Ortiz.", "February matches now: one fee was missing.", "It is 42 dollars.", "The rent check is in the tray.", "It was already on, so nothing changed.", "The plane landed on time.", "The music is stopping now.", "Three clicks, and the ad is live."] {
         assert!(!DEFERS.is_match(s) && !ASKS_BACK.is_match(s) && !LACKS.is_match(s) && !NOT_THERE.is_match(s), "{s}");
     }
 }

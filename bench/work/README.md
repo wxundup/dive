@@ -1,6 +1,6 @@
 # Made-up apps and tasks for testing Dive
 
-17 apps in `apps/`, 100 tasks in `tasks.json`. Run `check.cmd` (or `check.cmd "ledger,realtime,mail-pay-invoice"`): for each task nothing may pass before, everything must pass after `solve`, and nothing in `never` may happen.
+17 apps in `apps/`, 135 tasks in `tasks.json`. The 35 whose names begin with `new-` were written after Dive was improved on the other 100: they show how it does with tasks nobody tuned it for. Run `check.cmd` (or `check.cmd "ledger,realtime,mail-pay-invoice"`): for each task nothing may pass before, everything must pass after `solve`, and nothing in `never` may happen.
 
 ## For the program that runs the tasks
 

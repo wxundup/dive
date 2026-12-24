@@ -51,6 +51,9 @@ fn numbers() {
         ("the PIN is triple nine four", "the PIN is 9994"), ("oh one more thing", "oh one more thing"), ("double oh seven", "007"), ("oh two hundred of them", "oh 200 of them")] {
         assert_eq!(plain::digits(said), want);
     }
+    for (said, want) in [("a taxi, twenty three forty, that's travel", "23.40"), ("twenty oh five for lunch", "20.05"), ("ten ninety nine", "10.99"), ("sell when they go over one fifty", ""), ("two hundred fifty six", ""), ("twenty people", ""), ("thirty seven times forty three point four", ""), ("three four", "")] {
+        assert_eq!(plain::prices(said).into_iter().map(|p| p.1).collect::<Vec<_>>().join(" "), want, "{said}");
+    }
 }
 
 #[test]

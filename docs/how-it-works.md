@@ -1,6 +1,6 @@
 # How Dive works
 
-Why listening costs nothing, what makes it quick, what it takes, and which part does what.
+Why listening costs nothing, what makes it quick, what it takes, how much real work it finishes, and which part does what.
 
 ## Why constant listening costs no tokens
 
@@ -61,6 +61,48 @@ Measured with the bar hidden and a recording of a quiet room.
 Then Windows gives the processor and the memory to every other program first. The first word for Dive lifts that. When people talk near the microphone, the speech model has to listen for the name, which takes about three quarters of one core while they talk. Push to talk avoids that: the microphone stays closed.
 
 To repeat the measurement of the whole program, run `cargo run --release -p dive --example cost`.
+
+## How much real work it finishes
+
+135 spoken tasks in 17 made-up apps that work like the ones people use, among them mail, chats, a calendar, a spreadsheet, bookkeeping, a sales list, an ad manager, a whiteboard, a design program, a video cutter, a motion editor and a 3D slicer. A program checks afterwards what is in the app, and that nothing else changed. "Before" is the version before the work of 23 and 24 December 2026.
+
+| Model, in front of you | Before | Now |
+| --- | --- | --- |
+| Claude Haiku, 100 tasks used while improving Dive | 53 | 98 |
+| Claude Haiku, 35 tasks written afterwards, first try | 17 of 35 | 30 of 35 |
+| Claude Sonnet, every third of the 100 | 27 of 34 | 34 of 34 |
+| Claude Opus, every third of the 100 | 28 of 34 | 34 of 34 |
+| Nemotron, free, with Haiku for what it hands back, every third of the 100 | 23 of 34 | 29 and 30 of 34 |
+
+**The second row is the fair one.** Dive was improved on the 100 tasks, so they flatter it. Nobody had tuned anything for the 35. After the faults they showed were fixed, it finished 33 of them. In four of the 100 tasks something has to be waited for, and the test may have stopped the old version too early there. Without them it finished 52 of 96.
+
+A task takes 5.9 seconds on average. Before it was 4.7, but the old version often stopped halfway.
+
+**Out of your sight**, Haiku finished 92 of 94 and, of the new ones, 33 of 33. That takes three times as long: 22 and 14 seconds a task, four at a time. During the new ones the test looked at the desktop 5,555 times. No window came up, nothing came to the front and the mouse did not move by itself. The tasks where something is circled on your screen are left out, and balloons that move are too quick there.
+
+| Kind, Haiku in front of you | Before | Now |
+| --- | --- | --- |
+| Accounting | 4 of 9 | 9 of 9 |
+| Analysis | 4 of 5 | 5 of 5 |
+| Circling and marking | 5 of 8 | 8 of 8 |
+| Complex programs | 3 of 10 | 10 of 10 |
+| Who, when and which one | 4 of 11 | 10 of 11 |
+| Creative tools | 1 of 5 | 4 of 5 |
+| Design | 5 of 7 | 7 of 7 |
+| Diagrams | 1 of 6 | 6 of 6 |
+| Everyday things | 7 of 13 | 13 of 13 |
+| Explaining | 7 of 10 | 10 of 10 |
+| Marketing | 7 of 7 | 7 of 7 |
+| Messages | 6 of 10 | 9 of 10 |
+| Motion graphics | 5 of 7 | 7 of 7 |
+| Moving data between apps | 5 of 8 | 8 of 8 |
+| Things that go on by themselves | 2 of 6 | 6 of 6 |
+| Complex shapes | 1 of 6 | 5 of 6 |
+| Video | 3 of 7 | 7 of 7 |
+
+These are single runs, and a model does not answer the same way twice: expect two or three tasks more or less. What still fails: it gives up early, asks something it could look up, or draws circles a little apart that should touch. Nemotron does the first of several steps well and then loses the thread, so Haiku checks what it did and takes over what it hands back.
+
+To repeat it, see [Working on Dive](development.md).
 
 ## Parts
 

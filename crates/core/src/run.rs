@@ -5,7 +5,7 @@ use std::sync::Arc;
 use dive_background::Job;
 use dive_types::{Fault, Value, View, json, py, re};
 use dive_words::intent::{STOP, approval, hailed, interrupts, strip_wake};
-use dive_words::lanes::{asks_model, wants_mouse};
+use dive_words::lanes::{asks_model, follows, stays_there, wants_mouse};
 use dive_words::persona;
 
 use crate::core::{AFTER_QUESTION, AFTER_TASK, Core, EVER, STEPS, hit, list, tenth};
@@ -55,6 +55,9 @@ impl Core {
         if !heard && self.get(|s| s.asking) && let Some(said) = approval(&text) {
             return self.answer(said != "no"); // typed
         }
+        if !heard && self.sides.is_some() && self.get(|s| s.asking && s.job.is_none()) {
+            return self.answered("reply", &text, true);
+        }
         if self.set(|s| {
             s.orders += 1;
             !s.jobs.is_empty() && !s.running
@@ -73,8 +76,8 @@ impl Core {
         self.to_task(&text, along, last, false);
     }
     /// Which model it is, and whose the mouse is: nobody has to be asked for that, also in the middle of a task.
-    fn at_once(&self, text: &str) -> bool {
-        if self.get(|s| s.asking) {
+    pub(crate) fn at_once(&self, text: &str) -> bool {
+        if self.get(|s| s.asking && (self.sides.is_none() || s.job.is_some())) {
             return false;
         }
         if asks_model(text) {
@@ -147,8 +150,18 @@ impl Core {
             let _handed = Handed(self);
             return self.goes_on(&text, along, last, at_once);
         }
-        let view = self.set(|s| s.view.take().filter(|_| now - s.view_at < 1.0));
+        let mut view = self.set(|s| s.view.take().filter(|_| now - s.view_at < 1.0));
+        let there = self.goes_back(&text);
+        if there != 0 && self.theirs.begin_in(there) {
+            view = None; // that was of their window
+            self.agent.push_aside(&format!("these words sound like more about that, so you are in the window {} again. The user is in {} now. Only if the words are plainly about that one, focus it", py::repr(&self.eyes.title(there)), py::repr(&self.eyes.title(self.eyes.front()))));
+        }
         self.go("command", move |c| c.run(text, view.map(Arc::unwrap_or_clone)));
+    }
+    /// "No, put it back" is about what was done last. That may be in a window behind theirs, and nothing in theirs is touched for it. 0: it is a command like any other.
+    pub(crate) fn goes_back(&self, text: &str) -> isize {
+        let last = self.get(|s| s.history.first().and_then(|h| h["command"].as_str().map(str::to_string))).unwrap_or_default();
+        if self.sides.is_some() && (follows(text, &last) || !self.agent.by_name() && stays_there(text)) { self.theirs.left() } else { 0 }
     }
     /// Something is said to the command that runs.
     fn goes_on(&self, text: &str, along: bool, last: bool, at_once: bool) {
@@ -255,7 +268,7 @@ impl Core {
         if self.sides.is_some() {
             if status == "stopped" {
                 self.set(|s| s.over = None);
-            } else if !self.has_the_floor(true, result == "Done", &result) {
+            } else if !self.has_the_floor(true, result == "Done", false, &result) {
                 return;
             }
         }

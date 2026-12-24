@@ -848,7 +848,7 @@ impl Agent {
                 self.st(|s| s.progress = py::head(&text, 600).into());
                 return Ok(Next::Go);
             }
-            "pass" if self.st(|s| !s.brief.is_empty()) => {
+            "pass" if self.st(|s| s.brief.contains("\"pass\"")) => {
                 self.st(|s| s.passed = Some(truthy(action.get("now"))));
                 return Ok(Next::Out(Ignored));
             }

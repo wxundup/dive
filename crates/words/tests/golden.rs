@@ -255,7 +255,9 @@ fn judge_questions() {
         d.same("asked", w, json!(judge::asked(asked, row["code"].as_str().unwrap(), w, row["heard"].as_str().unwrap(), call)), &row["asked"]);
     }
     let fixed = &load("texts_fixed.json")[0];
-    for (name, text) in [("PERSONA", persona::PERSONA), ("WORKER", persona::WORKER), ("PROMPT", judge::PROMPT), ("ALLOWED", judge::ALLOWED), ("STEP", intent::STEP.as_str())] {
+    // the older version had no conversation beside the one that waits, so nothing could be "apart"
+    let allowed = judge::ALLOWED.split('\n').filter(|l| !l.starts_with("apart ")).collect::<Vec<_>>().join("\n").replace("it is not for the assistant:", "it is not about the question:");
+    for (name, text) in [("PERSONA", persona::PERSONA), ("WORKER", persona::WORKER), ("PROMPT", judge::PROMPT), ("ALLOWED", &allowed), ("STEP", intent::STEP.as_str())] {
         d.same(name, name, json!(text), &fixed[name]);
     }
     d.done();

@@ -1,7 +1,7 @@
 //! Draws with the tools of whatever drawing app is in front. What is clicked and dragged where is decided in dive_glass::tools.
 use dive_glass::sketch::Item;
 use dive_glass::tools::{self, Move, Tools};
-use dive_types::View;
+use dive_types::{Together, View};
 
 use crate::Agent;
 use crate::py::R;
@@ -18,12 +18,18 @@ impl Agent {
     pub(crate) fn draw_with(&self, tools: &Tools, items: &[Item], free: Box4, k: f64) -> R {
         let h = &*self.hands;
         let moves = match tools::plan(tools, items, free, k) { Ok(m) => m, Err(e) => return crate::py::run(e.to_string()) };
-        for m in moves {
+        let mut together = None;
+        for (i, m) in moves.iter().enumerate() {
+            let words = moves[i + 1..].iter().find(|m| !matches!(m, Move::Pause(_)));
+            if matches!(m, Move::Click(..)) && matches!(words, Some(Move::Type(_))) { together = Some(Together::new(h)) }
             match m {
-                Move::Click((x, y), count) => h.click(x, y, "left", count, None)?,
-                Move::Drag(points) => h.drag(&points, "left", None)?,
-                Move::Type(text) => h.type_text(&text)?,
-                Move::Pause(s) => h.pause(s)?,
+                Move::Click((x, y), count) => h.click(*x, *y, "left", *count, None)?,
+                Move::Drag(points) => h.drag(points, "left", None)?,
+                Move::Type(text) => {
+                    h.type_text(text)?;
+                    drop(together.take());
+                }
+                Move::Pause(s) => h.pause(*s)?,
                 Move::Next => h.check()?,
             }
         }

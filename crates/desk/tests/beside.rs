@@ -225,6 +225,70 @@ fn whose() {
     t.join().unwrap();
     assert_eq!((h.aside(), &m.up.lock()[..]), (one, &[2, 1027, 1027, 4][..]));
 }
+
+#[test]
+fn their_window_stays_in_front() { there("their_window_stays_in_front", in_front) }
+fn in_front() {
+    let (one, two) = (window("One", (60, 60, 500, 400)), window("Two", (100, 100, 700, 600)));
+    bring(one);
+    let (m, h, eyes, _) = pair(false);
+    let save = at(&look(&eyes).elements, "Save");
+    h.click(save.0, save.1, "left", 1, None).unwrap();
+    // they switch in the middle of a step, and nobody asks for it
+    m.pressed.store(true, SeqCst);
+    nap(60);
+    bring(two);
+    soon("aside without a look", || h.aside() == one);
+    m.pressed.store(false, SeqCst);
+    nap(700);
+    // a step of its own brings its window to the front, and the next one comes before anybody looked
+    for next in [false, true] {
+        h.click(save.0, save.1, "left", 1, None).unwrap();
+        bring(one);
+        if next { h.click(save.0, save.1, "left", 1, None).unwrap(); }
+        soon("theirs is in front again", || apart::front() == two);
+        nap(120);
+        assert_eq!((apart::front(), h.aside()), (two, one));
+    }
+    // they go there themselves, to look at it
+    m.pressed.store(true, SeqCst);
+    nap(60);
+    bring(one);
+    m.pressed.store(false, SeqCst);
+    nap(500);
+    assert_eq!((apart::front(), h.aside()), (one, one));
+    assert!(!h.begin_in(one), "it is a command for the window in front");
+    h.ends();
+    // what they waited for has come true in the one, while they are in the other
+    bring(two);
+    assert!(h.begin_in(one));
+    h.starts();
+    h.begin();
+    assert_eq!((h.aside(), eyes.front(), apart::front()), (one, one, two));
+    h.click(save.0, save.1, "left", 1, None).unwrap();
+    bring(one);
+    soon("theirs is in front again", || apart::front() == two);
+    h.ends();
+    h.starts();
+    assert_eq!((h.aside(), eyes.front()), (0, two), "only that one command");
+    // "and now the other one": it goes back to where it was, and that stays behind too
+    h.focus(one).unwrap();
+    assert_eq!((h.aside(), apart::front()), (one, two));
+    h.click(save.0, save.1, "left", 1, None).unwrap();
+    h.ends();
+    assert_eq!(apart::front(), two);
+    // "show me that window"
+    h.starts();
+    h.focus(one).unwrap();
+    h.ends();
+    assert_eq!(apart::front(), one);
+    // and after that it is a window like any other
+    bring(two);
+    h.starts();
+    h.focus(one).unwrap();
+    assert_eq!((h.aside(), apart::front()), (0, one));
+    h.ends();
+}
 impl Mouse { fn set(&self, x: i32, y: i32) { self.x.store(x, SeqCst); self.y.store(y, SeqCst) } }
 
 // --- a browser -----------------------------------------------------------------
@@ -264,9 +328,16 @@ fn page() {
     assert_eq!(h.aside(), a);
     let v = look(&eyes);
     let p = |n: &str| at(&v.elements, n);
+    // looks all the time whether something of the page covers theirs, also for a moment only
+    static COVERED: AtomicUsize = AtomicUsize::new(0);
+    static LOOKS: AtomicBool = AtomicBool::new(true);
+    std::thread::spawn(move || while LOOKS.load(SeqCst) {
+        COVERED.fetch_add((apart::shown().into_iter().find(|w| *w == a || *w == b) == Some(a)) as usize, SeqCst);
+        std::thread::sleep(Duration::from_millis(1));
+    });
     let click = |n: &str| {
         h.click(p(n).0, p(n).1, "left", 1, None).unwrap();
-        assert!(apart::focus_of(b) == b, "what they type goes to {}", win::title(apart::focus_of(b)));
+        assert!(apart::focus_of(b) == b, "after {n} what they type goes to {}, in front {}, open {:?}", win::title(apart::focus_of(b)), win::title(apart::front()), apart::shown().iter().map(|w| win::title(*w)).collect::<Vec<_>>());
     };
     click("Press");
     says(a, "\"p\":1");
@@ -299,6 +370,16 @@ fn page() {
     let stroke: Vec<_> = (0..12).map(|i| (x - 100.0 + i as f64 * 12.0, y + 60.0 + (i % 3) as f64 * 15.0)).collect();
     h.drag(&stroke, "left", None).unwrap();
     soon("a stroke", || !win::title(a).contains("\"stroke\":0"));
+    // the label opens with one step and gets its words with the next
+    assert!(h.together(true));
+    h.click(x - 60.0, y + 90.0, "left", 2, None).unwrap();
+    nap(300); // time enough for their window to come back too soon, and for the words to go there
+    h.type_text("Print").unwrap();
+    h.together(false);
+    says(a, "\"label\":\"Print\"");
+    assert!(apart::focus_of(b) == b, "they have their keyboard back");
+    LOOKS.store(false, SeqCst);
+    assert_eq!(COVERED.load(SeqCst), 0, "their window was covered for a moment");
     let row = v.elements.iter().find(|e| e.name.starts_with("row")).map(|e| (e.l as f64 + 80.0, e.center().1)).unwrap();
     h.click(row.0, row.1, "left", 1, None).unwrap();
     says(a, "\"hov\":1");

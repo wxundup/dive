@@ -168,6 +168,8 @@ struct State {
     reflexed: Option<draw::Reflexed>,
     /// where the step before this one clicked
     clicked: Option<(f64, f64)>,
+    /// the same when it may have opened a field there that closes as soon as it loses the keyboard: where, how often it was clicked, and when
+    opened: Option<((f64, f64), u32, f64)>,
     last_box: Option<Area>,
     /// what Dive typed last, and in which command
     typed: (String, f64),

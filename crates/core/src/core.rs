@@ -17,6 +17,7 @@ use dive_models::signin::{self, Account};
 use dive_models::{chatgpt, claude, cloud, keystore};
 use dive_types::{Eyes, Fault, Hands, Map, Re, Result, Send_, Value, View, json, py};
 use dive_words::judge::{self, Judge};
+use dive_words::lanes::anywhere;
 use dive_words::wake;
 use parking_lot::Mutex;
 
@@ -77,6 +78,8 @@ pub struct Options {
     pub listen: bool,
     pub hands: Option<Arc<dyn Hands>>,
     pub eyes: Option<Arc<dyn Eyes>>,
+    /// Hands and eyes of the agent alone, when they are not the same. On the real PC they always are its own.
+    pub own: Option<(Arc<dyn Hands>, Arc<dyn Eyes>)>,
     pub brains: Option<Brains>,
     /// Without one it is the real PC if hands is None too, and otherwise a pretend one.
     pub pc: Option<Pc>,
@@ -95,7 +98,7 @@ pub type Decide = Arc<dyn Fn(&Value, &Value, f64) -> Option<Answers> + Send + Sy
 impl Default for Options {
     fn default() -> Self {
         Self {
-            send: Arc::new(|_| ()), on_cue: Arc::new(|_| ()), folder: dive_types::home(), listen: false, hands: None, eyes: None, brains: None, pc: None, agent_pc: None, clock: None, mind: None, ears: None, work: None, decide: None, sides: None,
+            send: Arc::new(|_| ()), on_cue: Arc::new(|_| ()), folder: dive_types::home(), listen: false, hands: None, eyes: None, own: None, brains: None, pc: None, agent_pc: None, clock: None, mind: None, ears: None, work: None, decide: None, sides: None,
         }
     }
 }
@@ -268,7 +271,7 @@ pub struct State {
     pub(crate) turns: Vec<u64>,
     /// the words being said now are not for the task; who asks now, 0 for the task; when they last pressed Escape
     pub(crate) set_apart: bool,
-    pub(crate) asker: u64,
+    pub asker: u64,
     pub(crate) escaped: f64,
 
     /// the step Dive proposed last, and those they did not want
@@ -284,6 +287,8 @@ pub struct State {
     pub ask_until: f64,
     pub asked_at: f64,
     pub note: String,
+    /// the note is about something else than the question
+    pub(crate) noted: bool,
     pub weighing: usize,
     pub(crate) weighed: Map<String, Value>,
     /// the background job that asks, or None when it is the step under way
@@ -452,7 +457,8 @@ impl Core {
             }
             (Some(hands), eyes) => {
                 let eyes = eyes.unwrap_or_else(|| Arc::new(dive_desk::screen::Eyes::new()));
-                (hands.clone(), eyes.clone(), o.pc.unwrap_or_default(), (hands, eyes, o.agent_pc.unwrap_or_default()))
+                let own = o.own.unwrap_or_else(|| (hands.clone(), eyes.clone()));
+                (hands, eyes, o.pc.unwrap_or_default(), (own.0, own.1, o.agent_pc.unwrap_or_default()))
             }
         };
         if !saved.contains_key("model") {
@@ -474,7 +480,7 @@ impl Core {
             aside: false, deciding: 0, pricked: false, told: vec![], ended_at: 0.0, call: false, called_at: 0.0, said: vec![], unnamed: Default::default(), called_off: 0.0, upto: 0, mark: 0, dropped: false, speech: String::new(), guesses: 0, early: 0,
             began: 0.0, view: None, view_at: 0.0, scout_on: false, turn: (0, 0), releases: vec![], keys: vec![], held: false, tapped: 0.0, pressed: None,
             running: false, handing: 0, ending: false, command: String::new(), started: 0.0, was_open: (0.0, false), task_at: 0.0, stepped_aside: false, lanes: vec![], lane_ids: 0, over: None, read_until: 0.0, turns: vec![], set_apart: false, asker: 0, escaped: 0.0, lead: String::new(), turned_down: HashSet::new(),
-            asking: false, answered: None, one_question: false, about: Default::default(), about_id: 0, ask_until: 0.0, asked_at: 0.0, note: String::new(), weighing: 0, weighed: Map::new(), job: None, cfg,
+            asking: false, answered: None, one_question: false, about: Default::default(), about_id: 0, ask_until: 0.0, asked_at: 0.0, note: String::new(), noted: false, weighing: 0, weighed: Map::new(), job: None, cfg,
         };
         let core = Arc::new_cyclic(|me: &Weak<Core>| {
             // whoever calls back holds no part of the core alive, and is not answered any more once it is gone
@@ -1211,7 +1217,12 @@ impl Core {
         if !self.until(self.now() + 600.0, || self.free()) {
             return if self.closed() { } else { self.say(&format!("Still to do: {then}"), 20.0) };
         }
-        if hwnd != 0 && (self.pc.is_window)(hwnd) && hit(dive_types::re!(r"(?i)\b(?:it|this|that|there|the (?:window|tab|app|program|page|game))\b"), then) && self.hands.focus(hwnd).is_err() {
+        let there = hit(dive_types::re!(r"(?i)\b(?:it|this|that|there|the (?:window|tab|app|program|page|game))\b"), then);
+        // they are in another window by now, and nobody takes that from them
+        let beside = hwnd != 0 && (there || !anywhere(then)) && (self.pc.is_window)(hwnd) && self.theirs.begin_in(hwnd);
+        if beside {
+            self.set(|s| s.view = None); // that was of their window
+        } else if hwnd != 0 && there && (self.pc.is_window)(hwnd) && self.hands.focus(hwnd).is_err() {
             return self.say(&format!("Still to do: {then}"), 20.0); // Windows did not let it come to the front
         }
         self.submit(then);

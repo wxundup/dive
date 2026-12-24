@@ -12,8 +12,8 @@ Everything you can say and set. To install it, see the [README](../README.md).
 - On the screen itself, Dive outlines each control it uses, and marks clicks, drags and scrolling where they happen.
 - "Hey Dive, open Notepad" works hands-free. You can also hold Right Ctrl while you talk.
 - Call it what you like. Settings, **Wake phrase** takes up to five: "Hey Jarvis", "Computer", "Assistant" or a word you made up. Or say "from now on I call you Jarvis". The microphone beside a phrase learns how you say it: say it three times and Dive keeps how it was heard. With an everyday word such as "computer", a sentence that only begins with that word is checked before Dive acts on it.
-- While it works, just talk to correct it: "No, the other one", "and then save it". It pauses while you speak and carries on from there.
-- "Stop", Esc or a click of your own stops it. Moving the mouse only pauses it: it goes on once the mouse is still, and stops if you keep moving for more than 1.5 seconds. Afterwards, say what to do instead, or "continue".
+- While it works, just talk to correct it: "No, the other one", "and then save it". It pauses while you speak and carries on from there. You can also ask or tell it something else meanwhile, and use the PC yourself. See [While it works](#while-it-works).
+- "Stop" ends it, and so does Esc. When it works in another window than yours, Esc is yours too, so press it twice. A click of your own in the window it is working in also ends it. Afterwards, say what to do instead, or "continue".
 - "This" and "that" work. Dive knows which text you selected and which control the mouse is on. Both go to the model with your command.
 - You can turn to someone else at any moment, also in the middle of a sentence. Dive leaves that alone and comes back when you do. See [Who was that for?](#who-was-that-for)
 - It remembers the last few commands of a conversation: "make it blue", "now do that on the second one", "do that again".
@@ -26,6 +26,33 @@ Everything you can say and set. To install it, see the [README](../README.md).
 - Say a whole list in one go: "Hey Dive, put Anna in the name field, then set the size to large, and ...". Each step runs once you start on the next, while you keep talking.
 - Background ("this is for my sister"), conditions and things you take back ("actually no, don't") are not acted on. Anything risky waits until you have stopped talking.
 
+## While it works
+
+A running task does not keep Dive or the PC to itself.
+
+**Talk to it.** What has nothing to do with the task is dealt with beside it, and the task does not wait. The answer stays on show long enough to read, with a line below it that says what the task is doing.
+
+| You say during a task | Dive does |
+|---|---|
+| "What model are you?" | tells you at once, without asking a model |
+| "What's the capital of Peru?", "how far are you?" | answers |
+| "Circle the total for me" | draws on the window you have in front |
+| "Turn the music down", "open the calculator" | does it |
+| "No, the second one", "and then save it" | changes the task |
+| "Give me my mouse back" | goes on without the mouse |
+| "Stop" | stops everything |
+
+Two such things run at once beside the task. More wait their turn, and each gets its own answer. This also works while Dive waits for your yes: the answer appears in the question, which stays open.
+
+**Use the PC.** Dive begins with your mouse, so you can watch. As soon as you move the mouse for about a third of a second, click somewhere else or go to another window, it lets go and goes on in its own window, behind yours. Its clicks and keys then go only to that window. Your pointer, your keyboard and the window in front stay yours.
+
+What to know about that:
+
+- Programs that read the mouse directly, such as games and some drawing programs, take nothing from a window behind. Apps from the Microsoft Store take only presses of buttons and words in fields.
+- When you type in another window of the same browser, Dive waits for a short pause in your typing before each step, because the two windows share the keyboard.
+- Dragging inside some web pages needs the real mouse.
+- For something long, say "in the background". See [Work in the background](#work-in-the-background).
+
 ## Saying yes or no
 
 Every question can be answered by voice, in your own words and without the name.
@@ -36,6 +63,7 @@ Every question can be answered by voice, in your own words and without the name.
 | "No", "don't send that", "leave it" | does not do it, and the model is told what you refused |
 | "Yes, but make it Friday", "change the name to Anna" | makes the change, then asks again |
 | "What does it say?", "who is it going to?" | answers, and keeps waiting |
+| "What time is it in Tokyo?", "circle the total" | does that, and keeps waiting |
 | "Hold on" | keeps waiting |
 
 - Tapping the talk key is a yes and Esc is a no. Holding the talk key lets you talk. You can also type the answer.

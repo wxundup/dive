@@ -48,6 +48,12 @@ Read [install.ps1](install.ps1) before you run it, as with any script from the i
 
 Dive asks before it sends, deletes, buys or runs a script. The buttons that belong to your task, such as Submit in "finish this exercise", need no second yes. It recognizes these steps by rules and by the model's own warning, and can miss one, so keep an eye on it.
 
+## You can go on talking, and working
+
+> "Fix the Nimbus charges, they're software." "What model are you?" "Circle the postage for me."
+
+Ask something else while a task runs and the answer comes at once, with the task still going below it. Take the mouse or switch to another window and Dive lets go of it: the task goes on in its own window, behind yours. [What works that way](docs/guide.md#while-it-works)
+
 ## It works on a desktop you never see
 
 > "In the background, put the launch date Priya posted into my calendar and invite Samira."

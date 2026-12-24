@@ -6,7 +6,7 @@ use crate::intent::{ASKS, QUESTION, STOP, interrupts};
 
 pats! {
     /// said before the thing itself, and says nothing about whose it is
-    LEAD = concat!(r"(?i)^(?:(?:oh|uh|um|hey|okay|ok|so|well|and|also|but|wait|hold on|actually|sorry|please|now|real quick|quick(?:ly)?|quick question|one (?:quick )?(?:question|thing|more thing)|by the way|btw|",
+    LEAD = concat!(r"(?i)^(?:(?:oh|uh|um|h+m+|mm+|ah|er|erm|hey|okay|ok|so|well|and|also|but|wait|hold on|actually|sorry|please|now|real quick|quick(?:ly)?|quick question|one (?:quick )?(?:question|thing|more thing)|by the way|btw|",
         r"(?:while|when) (?:you're|you are|it's|it is|that's|that is) (?:at it|doing (?:that|this|it)|working(?: on (?:that|this|it))?|running)|in the mean ?time|meanwhile|on the side|at the same time|dive)\b[,.:!]*\s+)+");
     /// "and then tell me the total", "after that close it": the next step, whatever it is
     AFTER = r"(?i)^(?:(?:and|so|but|okay|ok|oh)[, ]+)*(?:then|after (?:that|this|it)|afterwards|next|finally|lastly|(?:when|once|as soon as) (?:you(?:'re| are|'ve| have)?|it(?:'s| is)?|that(?:'s| is)?|this(?: is)?) (?:done|finished|ready|there|through|over)|at the end|in the end|before (?:you|that))\b";
@@ -25,6 +25,8 @@ pats! {
         r"(?:do|put|add|move|remove|leave|keep|change|replace|rename|include|skip|swap) (?:it|them|that|this|those|these|all|one|another|two|three|the|a|an|some|my)\b|again\b|once more\b|same\b|the same\b|continue\b|carry on\b|keep going\b|go on\b|go ahead\b|yes\b|yeah\b|yep\b|no\b|only\b|just the\b|both\b|all of (?:them|it)\b)(?!.*\b(?:songs?|tracks?|music|ads?|volume)\b)");
     /// done in the window in front, so while the task has that one it is about the task
     IN_FRONT = r"(?i)^(?:click|double click|right click|tap|type|write|enter|fill|scroll|press|hit|select|copy|cut|paste|undo|redo|save|submit|send|close|go (?:back|forward|up|down)|delete|zoom|drag|hover|refresh|reload|tick|untick|check the|uncheck|sort|filter|pick|choose|set (?:it|the))\b";
+    /// about what they are looking at or writing themselves
+    HERE = r"(?i)\b(?:this|these|here|i(?:'m| am) (?:looking|writing|reading|typing|in)|i (?:just )?(?:wrote|typed|selected))\b|^(?:scroll|zoom|copy|cut|paste|select|undo|redo|page|go (?:back|forward|up|down)|type|write|dictate)\b";
     DRAWS = r"(?i)\b(?:draw|sketch|diagram|flow ?chart|paint|whiteboard|excalidraw|tldraw|canvas)\b";
     /// how it is going, not how the thing they ask about is
     THE_TASK = r"(?i)\b(?:what are you doing|how(?:'s| is) (?:it|that) going|how far|are you (?:still|done|finished|stuck|there)|still (?:doing|working|on)|how (?:long|much longer)|what(?:'s| is) (?:taking|left)|did (?:it|that) work)\b";
@@ -46,17 +48,46 @@ pub fn asks_model(text: &str) -> bool {
 pub fn wants_mouse(text: &str) -> bool {
     MOUSE_BACK.is_match(text.trim())
 }
+fn corrects(text: &str, command: &str) -> bool {
+    interrupts(text, command) || interrupts(p!(r"(?i)^(?:(?:h+m+|mm+|ah|er|erm|oh|well|so)\b[,.\s]*)+").replace(text, "").trim(), command)
+}
 /// Goes on with the last thing they asked for, whatever that was: "no, the other one", "make it red", "and the date too".
 pub fn follows(text: &str, command: &str) -> bool {
     let text = text.trim();
     if STOP.is_match(text) || AFTER.is_match(text) { return false }
-    if interrupts(text, command) { return true }
+    if corrects(text, command) { return true }
     let bare = LEAD.replace(text, "").into_owned();
     let bare = bare.trim_matches(|c: char| c.is_whitespace() || ",.!".contains(c));
     let order = ORDERS.replace(bare, "").into_owned();
     if LEANS.is_match(&order) { return true }
     let own = bare.ends_with('?') || TELLS.is_match(bare) || APART.is_match(&order) || SHOWS.is_match(bare);
     !own && ADDS_ON.is_match(text)
+}
+
+/// A question, or something to be shown: nothing that a running task could be told with it.
+pub fn stands_alone(text: &str, command: &str) -> bool {
+    let bare = LEAD.replace(text.trim(), "").into_owned();
+    let bare = bare.trim_matches(|c: char| c.is_whitespace() || ",.!".contains(c));
+    !bare.is_empty() && !belongs(text, command, true, false) && (asks(bare) || THE_TASK.is_match(bare) || shows(bare))
+}
+/// Said without the name right after something was done in a window behind theirs: about that, or about what is in front of them.
+pub fn stays_there(text: &str) -> bool {
+    let bare = LEAD.replace(text.trim(), "").trim().to_string();
+    let order = ORDERS.replace(&bare, "").into_owned();
+    !HERE.is_match(&order) && !asks(&bare) && !shows(&bare) && !p!(r"(?i)^(?:open|launch|start|play|pause|resume|skip|unmute|louder|quieter|search|google|look up|research|find out|remind|set (?:a|an) (?:timer|alarm|reminder)|wake me|remember|forget|switch to|go to|bring up|clear|erase|wipe)\b").is_match(&order)
+}
+/// Meant for the screen in front of them, or for no window at all: an app or a page to open, music, a reminder, something to be shown. Not "read me the total": that stands in the window it is about.
+pub fn anywhere(text: &str) -> bool {
+    let bare = LEAD.replace(text.trim(), "").trim().to_string();
+    p!(r"(?i)^(?:open|launch|play|pause|resume|skip|mute|unmute|next (?:song|track)|previous (?:song|track)|(?:volume|sound|music|brightness)|turn (?:it |the |my )?(?:\w+ )?(?:up|down)|louder|quieter|search|google|look up|research|find out|remind|set (?:a|an) (?:timer|alarm|reminder)|wake me|switch to|go to|bring up)\b").is_match(&ORDERS.replace(&bare, "")) || shows(&bare)
+}
+/// To be drawn on their screen.
+pub fn shows(text: &str) -> bool {
+    SHOWS.is_match(LEAD.replace(text.trim(), "").trim())
+}
+/// A question, and no order that is put like one.
+fn asks(bare: &str) -> bool {
+    !ORDERS.is_match(bare) && !LEANS.is_match(bare) && (bare.ends_with('?') || TELLS.is_match(bare) || ASKS.is_match(bare) || QUESTION.is_match(bare))
 }
 
 /// While a task runs: whether these words are for it. command: all they asked it for so far. in_front: it works in the window in front of them.
@@ -69,10 +100,9 @@ pub fn belongs(text: &str, command: &str, in_front: bool, straight_on: bool) -> 
     let bare = bare.trim_matches(|c: char| c.is_whitespace() || ",.!".contains(c));
     if bare.is_empty() { return true }
     let order = ORDERS.replace(bare, "").into_owned();
-    let asks = order == bare && !LEANS.is_match(bare) && (bare.ends_with('?') || TELLS.is_match(bare) || ASKS.is_match(bare) || QUESTION.is_match(bare));
-    if asks || THE_TASK.is_match(bare) { return false } // also "wait, what does that button do"
+    if asks(bare) || THE_TASK.is_match(bare) { return false } // also "wait, what does that button do"
     if !in_front && IN_FRONT.is_match(&order) { return false } // "undo", in the window they are in themselves
-    if interrupts(text, command) { return true }
+    if corrects(text, command) { return true }
     if SHOWS.is_match(bare) { return DRAWS.is_match(command) }
     if TELLS.is_match(&order) { return false }
     if straight_on && ADDS_ON.is_match(text) { return true }

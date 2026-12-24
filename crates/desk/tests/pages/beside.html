@@ -15,6 +15,8 @@ w.onclick=()=>open('second.html','_blank','width=500,height=400');
 for(const x of [i,t,e,s,c,r])x.addEventListener('input',show);
 addEventListener('keydown',ev=>{if(ev.key.length>1||ev.ctrlKey)st.keys+=ev.key+' ';show()});
 let down=0;k.onpointerdown=()=>{down=1};k.onpointermove=ev=>{if(down){st.stroke++;k.getContext('2d').fillRect(ev.offsetX,ev.offsetY,4,4);show()}};k.onpointerup=()=>{down=0};
+// a label as drawing programs have it: its field goes as soon as it loses the keyboard
+k.ondblclick=()=>{const q=document.createElement('input');q.style='position:fixed;left:450px;top:260px';document.body.append(q);q.focus();q.onblur=()=>{st.label=q.value;q.remove();show()}};
 d.ondragstart=ev=>{ev.dataTransfer.setData('text/plain','card');st.drag+='start ';show()};d.ondragend=ev=>{st.drag+='end '+ev.dataTransfer.dropEffect+' ';show()};
 e.ondragover=ev=>ev.preventDefault();e.ondrop=ev=>{ev.preventDefault();st.drag+='drop ';show()};
 addEventListener('scroll',show);show();

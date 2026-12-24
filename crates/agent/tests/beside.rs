@@ -85,7 +85,7 @@ fn until(yes: impl Fn() -> bool) -> bool {
 fn it_knows_what_goes_on_and_hands_words_over() {
     for (says, passed) in [("{\"a\":\"pass\"}\n", Some(false)), ("{\"a\":\"pass\",\"now\":true}\n", Some(true))] {
         let b = bench(vec![(says, None), ("{\"a\":\"say\",\"text\":\"Lima\"}\n{\"a\":\"done\"}\n", None)], |s| s.single = true);
-        b.agent.set_brief("You are doing two things at once. The first is this task: 'fill in the form'.");
+        b.agent.set_brief("You are doing two things at once. The first is this task: 'fill in the form'. When the words are for that task, reply with {\"a\":\"pass\"}.");
         assert_eq!((b.run("use the work address"), b.agent.passed()), (None, passed));
         assert!(b.got()[0].contains("fill in the form"), "{}", b.got()[0]);
         assert_eq!((b.run("what's the capital of Peru").as_deref(), b.agent.passed()), (Some("Lima"), None), "an old one does not count again");

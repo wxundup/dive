@@ -134,7 +134,7 @@ fn question_yes_and_no() {
 fn question_steps_aside_and_waits() {
     // something else they want done comes first. No answer never becomes a no
     asks(json!({"plan": [["do", 1.0, "Open it", "open"], ["end", "Done"]]}), |s| {
-        s.core.instead("open the calculator");
+        s.core.instead("open the calculator", false);
         s.wait(0.2);
         assert!(!s.core.get(|s| s.asking) && answers(s).is_empty());
         s.wait(1.5);
@@ -154,7 +154,7 @@ fn question_steps_aside_and_waits() {
 #[test]
 fn question_with_a_change() {
     asks(free(), |s| {
-        s.core.instead("put them in the archive instead");
+        s.core.instead("put them in the archive instead", false);
         s.wait(0.1);
         assert_eq!(answers(s), [false]);
         assert!(s.told().last().unwrap().contains("put them in the archive instead"));

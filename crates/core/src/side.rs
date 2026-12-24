@@ -7,9 +7,10 @@ use std::sync::Arc;
 use dive_agent::{Agent, Brains, Setup};
 use dive_types::{Eyes, Fault, Hands, Value, View, json, py};
 use dive_words::intent::interrupts;
-use dive_words::lanes::{belongs, follows};
+use dive_words::lanes::{belongs, follows, stands_alone};
 use dive_words::persona;
 
+use crate::ask::TO_ALLOW;
 use crate::core::{AFTER_QUESTION, AFTER_TASK, Core, EVER, More, STEPS, State, list, tenth};
 use crate::mind::Mind;
 
@@ -231,7 +232,7 @@ impl Core {
 
     // --- one of them at work -----------------------------------------------------
     /// What the one beside has to know: what goes on, and that the words may be for that after all.
-    fn brief(&self) -> String {
+    fn brief(&self, text: &str) -> String {
         let (running, command, steps, ended) = self.get(|s| (s.running, s.command.clone(), quoted(&s.steps), s.history.first().map(|h| (h["command"].clone(), h["result"].clone()))));
         if !running {
             return ended.map_or(String::new(), |(command, result)| format!("The task before this is over: {command}, with the result {result}."));
@@ -241,14 +242,18 @@ impl Core {
         let steps = if steps.is_empty() { "none yet".into() } else { list(&steps[steps.len().saturating_sub(8)..]) };
         let window = if title.is_empty() { String::new() } else { format!(" It works in the window {}.", py::repr(py::head(&title, 80))) };
         let progress = if progress.is_empty() { String::new() } else { format!(" How far it is, as it noted itself: {}.", py::repr(&progress)) };
+        // a question is never handed to the task, where nobody would answer it
+        let pass = if stands_alone(text, &command) { "They are for you and not for that task, so deal with them yourself." } else { "Only when the words do change, correct or add to that task, reply with nothing but {\"a\":\"pass\"}, or {\"a\":\"pass\",\"now\":true} when it has to go another way at once." };
         format!("You are doing two things at once. The first is this task, which goes on by itself while you deal with the new words: {}. Its last steps: {steps}.{progress}{window} \
 The new words are most likely something else: answer them in one short say, or do them at once in as few steps as they take. Do nothing for the task, and click and type nothing in its window. Drawing marks on it is fine. If they ask what you are doing or how far it is, tell them from the steps above. \
-Only when the words do change, correct or add to that task, reply with nothing but {{\"a\":\"pass\"}}, or {{\"a\":\"pass\",\"now\":true}} when it has to go another way at once.", py::repr(py::head(&command, 600)))
+{pass}", py::repr(py::head(&command, 600)))
     }
 
     /// Deals with words that are not for the running task. False: they are.
     pub(crate) fn goes_beside(&self, text: &str) -> bool {
-        let whose = self.whose(text);
+        self.beside(text, self.whose(text))
+    }
+    pub(crate) fn beside(&self, text: &str, whose: Whose) -> bool {
         if whose == Whose::Task {
             return false;
         }
@@ -308,11 +313,11 @@ Only when the words do change, correct or add to that task, reply with nothing b
         if self.get(|s| s.lanes.iter().any(|l| l.id == id && l.busy)) {
             return;
         }
-        self.gets_ready(&mind);
+        self.gets_ready(&mind, rest);
         mind.guess(rest, view, early);
     }
-    fn gets_ready(&self, mind: &Arc<dyn Mind>) {
-        mind.set_brief(&self.brief());
+    fn gets_ready(&self, mind: &Arc<dyn Mind>, text: &str) {
+        mind.set_brief(&self.brief(text));
         mind.set_ink(self.agent.ink());
         if mind.recent().is_empty() {
             mind.set_recent(self.agent.recent());
@@ -320,7 +325,7 @@ Only when the words do change, correct or add to that task, reply with nothing b
     }
 
     fn works_beside(&self, id: u64, mind: &Arc<dyn Mind>, mut text: String, mut view: Option<View>) {
-        self.gets_ready(mind);
+        self.gets_ready(mind, &text);
         let ink = mind.ink();
         let ended = loop {
             match catch_unwind(AssertUnwindSafe(|| mind.run(&text, view.take()))).unwrap_or_else(|_| Err(Fault::Failed("Something went wrong".into()))) {
@@ -386,7 +391,7 @@ Only when the words do change, correct or add to that task, reply with nothing b
         if status == "stopped" {
             return if refused { self.show_over(id, "stopped", "Not done", "", 2.5, &[]) } else { self.over_with(id) };
         }
-        if !self.has_the_floor(false, false, &result) {
+        if !self.has_the_floor(false, false, card.is_none(), &result) {
             return;
         }
         let question = status == "done" && persona::awaits(&result);
@@ -406,7 +411,7 @@ Only when the words do change, correct or add to that task, reply with nothing b
     /// Nothing of it stays on show.
     fn over_with(&self, id: u64) {
         self.set(|s| s.over.take_if(|o| o.lane == id));
-        if !self.get(|s| s.speaks() || s.asking) {
+        if !self.get(State::speaks) {
             self.front();
         }
     }
@@ -444,9 +449,24 @@ Only when the words do change, correct or add to that task, reply with nothing b
     pub(crate) fn note(&self, phase: &str, text: &str, hint: &str, hold: f64, more: More) {
         if self.sides.is_some() && self.get(State::at_work) { self.show_over(0, phase, text, hint, hold, more) } else { self.show(phase, text, hint, hold, more) }
     }
-    /// Shows it, with what the task does now below it. Their own words and a question come first.
+    /// Shows it, with what the task does now below it. Their own words come first, and an open question stays: an answer is written into it.
     pub(crate) fn put_over(&self) {
         let now = self.now();
+        if let Some(line) = self.set(|s| {
+            let o = s.over.clone().filter(|_| s.asking && s.job.is_none())?;
+            let line = match o.phase.as_str() {
+                "say" | "error" if o.more.is_empty() => {
+                    s.ask_until = s.ask_until.max(now + TO_ALLOW);
+                    o.text
+                }
+                "working" => format!("{} …", o.text),
+                _ => String::new(),
+            };
+            s.noted = !line.is_empty();
+            Some(line)
+        }) {
+            return self.ask_view("", Some(&line));
+        }
         let Some((o, below)) = self.get(|s| Some((s.over.clone().filter(|_| !s.speaks() && !s.asking)?, s.below()))) else { return };
         let mut more: Vec<(&str, Value)> = o.more.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
         if let Some(below) = below {
@@ -457,7 +477,8 @@ Only when the words do change, correct or add to that task, reply with nothing b
     /// What belongs on show when something in front of it is over: what is done beside the task, the task, or nothing.
     pub(crate) fn front(&self) {
         if self.get(|s| s.asking && s.job.is_none()) {
-            return; // the question stays
+            // the question stays, without what was no part of it
+            return if self.set(|s| s.over.is_none() && std::mem::take(&mut s.noted)) { self.ask_view("", Some("")) };
         }
         if self.get(|s| s.over.is_some()) {
             return self.put_over();
@@ -479,14 +500,15 @@ Only when the words do change, correct or add to that task, reply with nothing b
     /// The end of what was in front. Called by the clock.
     pub(crate) fn over_ends(&self) {
         let now = self.now();
-        if self.set(|s| s.over.take_if(|o| now >= o.until)).is_some() && !self.get(|s| s.speaks() || s.asking) {
+        if self.set(|s| s.over.take_if(|o| now >= o.until)).is_some() && !self.get(State::speaks) {
             self.front();
         }
     }
     /// Results come one after the other: each waits until the one before it has been read, they have finished their sentence and a question is answered.
+    /// fits: short enough to be read next to an open question.
     /// for_task: the result of the task itself. small: nothing to read, so it leaves an answer in front of it all its time.
     /// False: a new task has begun meanwhile, and nobody waits for the result of the old one.
-    pub(crate) fn has_the_floor(&self, for_task: bool, small: bool, text: &str) -> bool {
+    pub(crate) fn has_the_floor(&self, for_task: bool, small: bool, fits: bool, text: &str) -> bool {
         let patience = self.now() + 12.0;
         let me = self.set(|s| {
             s.lane_ids += 1;
@@ -498,7 +520,7 @@ Only when the words do change, correct or add to that task, reply with nothing b
             let (at, over) = self.set(|s| {
                 let at = if small { s.over.as_ref().map(|o| o.until).filter(|at| *at != EVER).unwrap_or(0.0) } else { 0.0 }.max(s.read_until);
                 let over = for_task && s.running;
-                mine = !over && s.turns.first() == Some(&me) && now >= at && !(s.asking && s.job.is_none()) && (!s.speaks() || now >= patience);
+                mine = !over && s.turns.first() == Some(&me) && now >= at && (fits || !(s.asking && s.job.is_none())) && (!s.speaks() || now >= patience);
                 if mine || over {
                     s.turns.retain(|t| *t != me);
                 }

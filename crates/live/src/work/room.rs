@@ -5,10 +5,11 @@ use std::sync::Arc;
 use dive_desk::browser::Browser;
 use dive_desk::hands::Hands as Mouse;
 use dive_desk::page::{self, Copied};
-use dive_desk::{apart, screen};
+use dive_desk::{apart, beside, screen};
 use dive_glass::cues::Cue;
 use dive_types::{Area, Brain, Check, Eyes, Hands, Picture, Result, Value, View, failed, json, now};
 use parking_lot::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
 use super::site::Site;
 use crate::pretend::nap;
@@ -61,6 +62,7 @@ impl Rack {
         let session = b.ask("", "Target.attachToTarget", json!({"targetId": target, "flatten": true}))?["sessionId"].as_str().unwrap_or("").to_string();
         b.ask(&session, "Page.enable", json!({}))?;
         page::private(b, &session);
+        b.ask(&session, "Page.addScriptToEvaluateOnNewDocument", json!({"source": NO_PRINTS, "runImmediately": true}))?;
         let w = b.ask("", "Browser.getWindowForTarget", json!({"targetId": target}))?["windowId"].clone();
         b.ask("", "Browser.setWindowBounds", json!({"windowId": w, "bounds": {"windowState": "maximized"}}))?;
         b.ask(&session, "Page.navigate", json!({"url": url}))?;
@@ -71,8 +73,9 @@ impl Rack {
         for (target, _) in self.open.lock().drain(..) { let _ = self.browser.ask_for("", "Target.closeTarget", json!({"targetId": target}), 3.0); }
     }
     /// The page in the window in front.
-    fn front(&self) -> Option<String> {
-        let title = dive_desk::win::title(apart::front());
+    fn front(&self) -> Option<String> { self.page(apart::front()) }
+    fn page(&self, hwnd: isize) -> Option<String> {
+        let title = dive_desk::win::title(hwnd);
         let all = self.browser.ask("", "Target.getTargets", json!({})).ok()?;
         let open = self.open.lock();
         all["targetInfos"].as_array()?.iter().filter(|i| i["title"].as_str().is_some_and(|t| !t.is_empty() && title.starts_with(t))).find_map(|i| open.iter().find(|o| i["targetId"] == o.0.as_str()).map(|o| o.1.clone()))
@@ -80,15 +83,29 @@ impl Rack {
 }
 
 struct Fingers {
-    mouse: Mouse,
+    mouse: Arc<Mouse>,
+    /// for the names of apps
+    list: Mouse,
     rack: Arc<Rack>,
+}
+/// No page of a test comes out of a printer: neither its script nor a key can ask for that.
+const NO_PRINTS: &str = "window.print = () => {}; addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') e.preventDefault(); }, true);";
+fn pretend_apps() -> Mouse {
+    Mouse::with(Box::new(apart::Posted::default()), APPS.iter().map(|a| (a.to_lowercase(), a.to_lowercase())).collect())
+}
+/// Hands and eyes on this desktop. always: never with the mouse.
+fn pair(rack: &Arc<Rack>, always: bool) -> (Arc<Fingers>, Arc<Sight>, Arc<beside::Beside>) {
+    let (mouse, eyes, b) = beside::with(always, Box::new(apart::Posted::default()));
+    let f = Arc::new(Fingers { mouse, list: pretend_apps(), rack: rack.clone() });
+    (f.clone(), Arc::new(Sight(eyes, f)), b)
 }
 impl Fingers {
     /// Copying and pasting without the clipboard of Windows, which belongs to whoever sits at this PC.
     fn clip(&self, combo: &str, send: impl Fn() -> Result) -> Result {
         let keys: Vec<String> = combo.to_lowercase().split('+').map(|k| k.trim().to_string()).collect();
+        if keys.iter().any(|k| k == "ctrl") && keys.last().is_some_and(|k| k == "p") { return failed("there is no printer here") }
         let what = match (keys.iter().any(|k| k == "ctrl"), keys.last().map(String::as_str)) { (true, Some("c")) => "copy", (true, Some("x")) => "cut", (true, Some("v")) => "paste", _ => return send() };
-        let Some(session) = self.rack.front() else { return failed("nothing here takes that key") };
+        let Some(session) = self.rack.page(if self.aside() != 0 { self.aside() } else { apart::front() }) else { return failed("nothing here takes that key") };
         page::hush(&self.rack.browser, &[&session])?;
         send()?;
         nap(0.04);
@@ -106,7 +123,7 @@ impl Spot<'_> {
 /// A real mouse stays where it is. Windows knows of no mouse on this desktop and tells a page at once that it left, so within a page the browser itself plays the mouse.
 impl Fingers {
     fn in_page(&self, x: f64, y: f64) -> Option<Spot<'_>> {
-        if apart::root_at(x as i32, y as i32) != apart::front() { return None } // an open list lies over the page
+        if self.aside() != 0 || apart::root_at(x as i32, y as i32) != apart::front() { return None } // an open list lies over the page
         let (page, b) = (self.rack.front()?, &self.rack.browser);
         let at = b.ask(&page, "Runtime.evaluate", json!({"expression": "[screenX + (outerWidth - innerWidth) / 2, screenY + outerHeight - innerHeight - Math.max(0, (outerWidth - innerWidth) / 2)]", "returnByValue": true})).ok()?;
         let [left, top] = [0, 1].map(|i| at["result"]["value"][i].as_f64());
@@ -116,6 +133,14 @@ impl Fingers {
     fn rest(&self, p: &Spot) -> Result { p.send(json!({"type": "mouseMoved"})) }
 }
 impl Hands for Fingers {
+    fn starts(&self) { self.mouse.starts() }
+    fn ends(&self) { self.mouse.ends() }
+    fn touched(&self) { self.mouse.touched() }
+    fn begin_in(&self, hwnd: isize) -> bool { self.mouse.begin_in(hwnd) }
+    fn left(&self) -> isize { self.mouse.left() }
+    fn together(&self, on: bool) -> bool { self.mouse.together(on) }
+    fn step_aside(&self) -> bool { Hands::step_aside(&*self.mouse) }
+    fn aside(&self) -> isize { self.mouse.aside() }
     fn begin(&self) { self.mouse.begin() }
     fn check(&self) -> Result { self.mouse.check() }
     fn stop(&self) { self.mouse.stop() }
@@ -145,12 +170,12 @@ impl Hands for Fingers {
     fn own_escape(&self) -> f64 { self.mouse.own_escape() }
     fn drag(&self, points: &[(f64, f64)], button: &str, hold: Option<&str>) -> Result { self.mouse.drag(points, button, hold) }
     fn scroll(&self, x: f64, y: f64, amount: i32) -> Result { self.mouse.scroll(x, y, amount) }
-    fn find_app(&self, name: &str, strict: bool) -> Option<String> { self.mouse.find_app(name, strict) }
-    fn near(&self, name: &str) -> Vec<String> { self.mouse.near(name) }
+    fn find_app(&self, name: &str, strict: bool) -> Option<String> { self.list.find_app(name, strict) }
+    fn near(&self, name: &str) -> Vec<String> { self.list.near(name) }
     fn open_app(&self, name: &str) -> Result<bool> {
         self.check()?;
         if let Some((hwnd, _)) = self.find_window(name) { return self.focus(hwnd).map(|_| true) }
-        self.mouse.app_to_open(name)?; // the usual words when there is no such app
+        self.list.app_to_open(name)?; // the usual words when there is no such app
         failed(format!("{name} does not start on this PC right now"))
     }
     fn open_url(&self, url: &str) -> Result {
@@ -164,11 +189,7 @@ impl Hands for Fingers {
         let t = title.trim().to_lowercase();
         self.windows().into_iter().find(|w| { let n = w.1.to_lowercase(); n == t || n.starts_with(&t) || n.contains(&format!("| {t}")) })
     }
-    fn focus(&self, hwnd: isize) -> Result {
-        self.check()?;
-        apart::activate(hwnd);
-        Ok(())
-    }
+    fn focus(&self, hwnd: isize) -> Result { self.mouse.focus(hwnd) }
     fn to_screen(&self, hwnd: isize, area: Area) -> Result { self.mouse.to_screen(hwnd, area) }
     fn raw_key(&self, name: &str, down: bool) { self.mouse.raw_key(name, down) }
     fn raw_click(&self, x: i32, y: i32) { self.mouse.raw_click(x, y) }
@@ -176,24 +197,24 @@ impl Hands for Fingers {
     fn cursor(&self) -> (i32, i32) { self.mouse.cursor() }
 }
 /// The real eyes. Only the place of the mouse is that of the mouse in this room.
-struct Sight(screen::Eyes, Arc<Fingers>);
+struct Sight(Arc<screen::Eyes>, Arc<Fingers>);
 impl Eyes for Sight {
-    fn look(&self, wait: f64, on: Option<usize>, windows: &[(isize, String)]) -> View { View { mouse: Some(self.1.cursor()), ..Eyes::look(&self.0, wait, on, windows) } }
-    fn settle(&self, check: Check, longest: f64) -> Result { Eyes::settle(&self.0, check, longest) }
-    fn wait_ready(&self, check: Check, longest: f64) -> Result { Eyes::wait_ready(&self.0, check, longest) }
-    fn name_at(&self, x: i32, y: i32) -> Option<String> { Eyes::name_at(&self.0, x, y) }
-    fn set_value(&self, x: i32, y: i32, value: &str) -> Result<String> { Eyes::set_value(&self.0, x, y, value) }
-    fn text_in(&self, at: Option<(i32, i32)>) -> Option<String> { Eyes::text_in(&self.0, at) }
-    fn cursor_at(&self, x: i32, y: i32) -> Option<bool> { Eyes::cursor_at(&self.0, x, y) }
-    fn grab(&self, area: Area) -> Picture { Eyes::grab(&self.0, area) }
-    fn screens(&self) -> Vec<Area> { Eyes::screens(&self.0) }
-    fn screen_of(&self, hwnd: isize) -> usize { Eyes::screen_of(&self.0, hwnd) }
-    fn front(&self) -> isize { Eyes::front(&self.0) }
-    fn title(&self, hwnd: isize) -> String { Eyes::title(&self.0, hwnd) }
-    fn frame(&self, hwnd: isize) -> Option<Area> { Eyes::frame(&self.0, hwnd) }
-    fn process(&self, hwnd: isize) -> String { Eyes::process(&self.0, hwnd) }
-    fn is_elevated(&self, hwnd: isize) -> bool { Eyes::is_elevated(&self.0, hwnd) }
-    fn dpi(&self, hwnd: isize) -> f64 { Eyes::dpi(&self.0, hwnd) }
+    fn look(&self, wait: f64, on: Option<usize>, windows: &[(isize, String)]) -> View { View { mouse: Some(self.1.cursor()), ..Eyes::look(&*self.0, wait, on, windows) } }
+    fn settle(&self, check: Check, longest: f64) -> Result { Eyes::settle(&*self.0, check, longest) }
+    fn wait_ready(&self, check: Check, longest: f64) -> Result { Eyes::wait_ready(&*self.0, check, longest) }
+    fn name_at(&self, x: i32, y: i32) -> Option<String> { Eyes::name_at(&*self.0, x, y) }
+    fn set_value(&self, x: i32, y: i32, value: &str) -> Result<String> { Eyes::set_value(&*self.0, x, y, value) }
+    fn text_in(&self, at: Option<(i32, i32)>) -> Option<String> { Eyes::text_in(&*self.0, at) }
+    fn cursor_at(&self, x: i32, y: i32) -> Option<bool> { Eyes::cursor_at(&*self.0, x, y) }
+    fn grab(&self, area: Area) -> Picture { Eyes::grab(&*self.0, area) }
+    fn screens(&self) -> Vec<Area> { Eyes::screens(&*self.0) }
+    fn screen_of(&self, hwnd: isize) -> usize { Eyes::screen_of(&*self.0, hwnd) }
+    fn front(&self) -> isize { Eyes::front(&*self.0) }
+    fn title(&self, hwnd: isize) -> String { Eyes::title(&*self.0, hwnd) }
+    fn frame(&self, hwnd: isize) -> Option<Area> { Eyes::frame(&*self.0, hwnd) }
+    fn process(&self, hwnd: isize) -> String { Eyes::process(&*self.0, hwnd) }
+    fn is_elevated(&self, hwnd: isize) -> bool { Eyes::is_elevated(&*self.0, hwnd) }
+    fn dpi(&self, hwnd: isize) -> f64 { Eyes::dpi(&*self.0, hwnd) }
 }
 
 /// Where a mark is on the screen. Of an arrow only its tip counts.
@@ -205,7 +226,7 @@ fn boxed(m: &dive_glass::glass::Mark) -> Option<[f64; 4]> {
 }
 
 /// Answers a line with the name of a task by a line with what came of it, until there are no more.
-pub fn serve(site: Arc<Site>, tasks: &[Value], model: &str, out: PathBuf) -> bool {
+pub fn serve(site: Arc<Site>, tasks: &[Value], model: &str, out: PathBuf, aside: bool) -> bool {
     dive_desk::dpi_aware();
     if !apart::here() {
         eprintln!("a room only opens on a desktop of its own");
@@ -224,7 +245,7 @@ pub fn serve(site: Arc<Site>, tasks: &[Value], model: &str, out: PathBuf) -> boo
     }
     for line in std::io::stdin().lines().map_while(std::result::Result::ok) {
         let Some(task) = tasks.iter().find(|t| t["id"] == line.trim()) else { continue };
-        let got = play(&site, &rack, task, model, &out);
+        let got = play(&site, &rack, task, model, &out, aside);
         println!("RESULT {got}");
         rack.clear();
     }
@@ -233,12 +254,13 @@ pub fn serve(site: Arc<Site>, tasks: &[Value], model: &str, out: PathBuf) -> boo
     true
 }
 
-fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::path::Path) -> Value {
+fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::path::Path, aside: bool) -> Value {
     let id = task["id"].as_str().unwrap_or("").to_string();
     site.visit(&id, task);
     *rack.copied.lock() = Copied::default();
-    let list: Vec<(String, String)> = APPS.iter().map(|a| (a.to_lowercase(), a.to_lowercase())).collect();
-    let fingers = Arc::new(Fingers { mouse: Mouse::with(Box::new(apart::Posted::default()), list), rack: rack.clone() });
+    let (fingers, sight, both) = pair(rack, false);
+    // what they see and do themselves, as the core has it on a real PC
+    let theirs = Arc::new(Fingers { mouse: Arc::new(Mouse::with(Box::new(apart::Posted::default()), vec![])), list: pretend_apps(), rack: rack.clone() });
     let ears = Arc::new(FakeEars::default());
     let mut set = Setting::new(model);
     set.ears = Some(ears.clone());
@@ -251,16 +273,27 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
     (set.pc.reader, set.pc.is_window) = (real.reader, real.is_window);
     let drawn: Arc<Mutex<Vec<Cue>>> = Arc::default();
     let into = drawn.clone();
-    let agent_pc = dive_agent::Pc {
-        inside: Arc::new(screen::inside), work_area: Arc::new(screen::work_area), owner: Arc::new(dive_glass::glass::owner), read_words: Arc::new(dive_desk::sight::read), browser: set.browser.clone(),
+    let browser = set.browser.clone();
+    let agent_pc = move || dive_agent::Pc {
+        inside: Arc::new(screen::inside), work_area: Arc::new(screen::work_area), owner: Arc::new(dive_glass::glass::owner), read_words: Arc::new(dive_desk::sight::read), browser: browser.clone(),
         date: Arc::new(|| "Wednesday 11 March 2026, 10:05".into()),
         ..dive_agent::Pc::default()
     };
+    if aside {
+        let (rack, pc) = (rack.clone(), agent_pc.clone());
+        set.sides = Some(dive_core::Sides::Agents(Arc::new(move || {
+            let (hands, eyes, _) = pair(&rack, true);
+            (hands, eyes, pc())
+        })));
+    }
     // Core starts its conversations while the pages load
-    let scene = Scene::over(Body { hands: fingers.clone(), eyes: Arc::new(Sight(screen::Eyes::new(), fingers.clone())), agent_pc, on_cue: Arc::new(move |c| {
+    let scene = Scene::over(Body { hands: theirs.clone(), eyes: Arc::new(Sight(Arc::new(screen::Eyes::new()), theirs)), own: Some((fingers.clone(), sight)), agent_pc: agent_pc(), on_cue: Arc::new(move |c| {
         let mut all = into.lock();
         match c.k.as_str() { "mark" => all.push(c), "unmark" | "clear" => all.clear(), _ => {} }
     }) }, "dive_work_", set);
+    let core = Arc::downgrade(&scene.core);
+    both.on_change(move |w| if let Some(c) = core.upgrade() { c.stepped_aside(w) });
+    let own = if aside { Own::open(rack) } else { None };
     for app in task["apps"].as_array().into_iter().flatten().rev() {
         if let Err(e) = rack.window(&site.address(&id, app.as_str().unwrap_or(""))) { return json!({"id": id, "error": e.to_string()}) }
     }
@@ -282,6 +315,7 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
     let mut done = super::site::check(task, &site.told(&id), "", &[]);
     for (i, text) in words.iter().enumerate() {
         let at = crate::everyday::hear(&scene, &ears, &if i == 0 { format!("hey dive {text}") } else { text.to_string() });
+        if i == 0 && let Some(own) = &own { own.uses_the_pc(&scene, &ears, &fingers, &boxes, &id); }
         let left = |t: f64| (t - (now() - at)).max(1.0);
         asked.extend(settle(&scene, left(limit)));
         took.push(now() - at);
@@ -305,8 +339,10 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
     let (steps, trace) = (scene.events.lock().iter().filter(|e| e.1["type"] == "step").map(|e| format!("{:6.1} {} {}", e.0 - start, e.1["step"]["kind"].as_str().unwrap_or(""), e.1["step"]["text"].as_str().unwrap_or(""))).collect::<Vec<_>>(), scene.trace.lock());
     let shown: Vec<String> = scene.events.lock().iter().filter(|e| e.1["type"] == "state").map(|e| format!("{:6.1} {}: {}", e.0 - start, e.1["phase"].as_str().unwrap_or(""), e.1["text"].as_str().unwrap_or(""))).collect();
     let lines: Vec<String> = trace.lines.iter().map(|l| format!("{:6.1} {}", l.0 - start, l.1)).collect();
+    let (well, told) = own.as_ref().map_or((true, Value::Null), |o| o.ends());
+    if !well { done.wrong.push("what they did meanwhile".into()) }
     let ok = done.wrong.is_empty();
-    let _ = std::fs::write(out.join(format!("{id}.txt")), format!("{}\n{id} [{} {}] in front: {first}\n{}\n\nanswers:\n{}\n\nasked: {asked:?}\nwrong: {:#?}\n\nsteps:\n{}\n\nshown:\n{}\n\ntalk:\n{}\n",
+    let _ = std::fs::write(out.join(format!("{id}.txt")), format!("{}\n{id} [{} {}] in front: {first}\n{}\n\nanswers:\n{}\n\nasked: {asked:?}\nbeside: {told}\nwrong: {:#?}\n\nsteps:\n{}\n\nshown:\n{}\n\ntalk:\n{}\n",
         if ok { "ok" } else { "FAILED" }, task["kind"].as_str().unwrap_or(""), task["level"], words.join("\n"), said(&scene), done.wrong, steps.join("\n"), shown.join("\n"), lines.join("\n")));
     if !ok {
         let _ = std::fs::write(out.join(format!("{id}.json")), json!(site.told(&id)).to_string()); // what the pages said they have
@@ -317,7 +353,7 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
     drop(trace);
     let (answer, by) = (said(&scene), scene.agent.who());
     scene.close();
-    json!({"id": id, "kind": task["kind"], "level": task["level"], "ok": ok, "good": done.good, "of": done.of, "wrong": done.wrong, "secs": took, "turns": turns, "asked": asked, "said": answer, "by": by})
+    json!({"id": id, "beside": told, "kind": task["kind"], "level": task["level"], "ok": ok, "good": done.good, "of": done.of, "wrong": done.wrong, "secs": took, "turns": turns, "asked": asked, "said": answer, "by": by})
 }
 /// Until it rests. Whoever asked for something says yes when Dive wants to be sure. The questions are returned.
 fn settle(scene: &Scene, limit: f64) -> Vec<String> {
@@ -334,4 +370,123 @@ fn settle(scene: &Scene, limit: f64) -> Vec<String> {
     if scene.busy() { scene.core.stop() }
     nap(0.03);
     asked
+}
+
+/// What they do themselves while Dive works: a window of their own, in which they write a letter.
+struct Own {
+    hwnd: isize,
+    page: String,
+    rack: Arc<Rack>,
+    left: Arc<AtomicBool>,
+    seen: Arc<Mutex<Seen>>,
+}
+#[derive(Default)]
+struct Seen {
+    typed: String,
+    /// windows that came in front of theirs, and for how long
+    lost: std::collections::BTreeMap<String, f64>,
+    told: Vec<String>,
+    wrong: Vec<String>,
+}
+const LETTER: &str = "Dear Anna, thank you for the lovely weekend at the lake. The children still talk about the boat and the ducks. I will send you the pictures as soon as I have sorted them. Next time you have to come to us, the garden is at its best in June. ";
+const PAGE: &str = "<title>Letter to Anna</title><style>body{font:20px sans-serif;margin:40px}textarea{width:900px;height:300px;font:inherit}</style><h1>Letter to Anna</h1><textarea id=t autofocus></textarea><p id=p>Postage to pay: 3.40 euros</p><button id=b onclick=\"this.dataset.n=1\">Translate</button>";
+impl Own {
+    fn open(rack: &Arc<Rack>) -> Option<Own> {
+        rack.window("about:blank").ok()?;
+        let page = rack.open.lock().last()?.1.clone();
+        // written into an empty page, so that its words are not in the address too
+        rack.browser.ask(&page, "Runtime.evaluate", json!({"expression": format!("document.open();document.write({});document.close()", json!(PAGE))})).ok()?;
+        let end = now() + 8.0;
+        let hwnd = loop {
+            if let Some(w) = apart::shown().into_iter().find(|w| dive_desk::win::title(*w).starts_with("Letter to Anna")) { break w }
+            if now() > end { return None }
+            nap(0.05);
+        };
+        Some(Own { hwnd, page, rack: rack.clone(), left: Arc::default(), seen: Arc::default() })
+    }
+    fn js(&self, js: &str) -> Value {
+        self.rack.browser.ask(&self.page, "Runtime.evaluate", json!({"expression": js, "returnByValue": true})).map(|v| v["result"]["value"].clone()).unwrap_or_default()
+    }
+    /// After the first step they go to their window with Alt+Tab, write, and ask for something.
+    fn uses_the_pc(&self, scene: &Scene, ears: &FakeEars, hands: &Arc<Fingers>, boxes: &dyn Fn() -> Vec<[f64; 4]>, id: &str) {
+        let end = now() + 20.0;
+        while scene.busy() && now() < end && !scene.events.lock().iter().any(|e| e.1["type"] == "step") { nap(0.02) }
+        nap(0.3);
+        if !scene.core.get(|s| s.running) { return self.seen.lock().told.push("it was over already".into()) }
+        hands.touched();
+        apart::activate(self.hwnd);
+        let (left, seen, hands, rack, page, hwnd) = (self.left.clone(), self.seen.clone(), hands.clone(), self.rack.clone(), self.page.clone(), self.hwnd);
+        std::thread::spawn(move || {
+            nap(0.15);
+            let (mut letters, mut next, mut words) = (LETTER.chars(), now(), 0);
+            let mut had = now(); // when their window last had the keyboard
+            while !left.load(SeqCst) {
+                let front = apart::front();
+                if front == hwnd { had = now() }
+                // a window over theirs counts from the first moment. The keyboard is away for each step in the same browser, and what they type then waits for it
+                let over = apart::shown().into_iter().find(|w| !dive_desk::win::title(*w).is_empty()).filter(|w| *w != hwnd).or_else(|| (now() - had > 1.0).then_some(front));
+                if let Some(over) = over { *seen.lock().lost.entry(dive_desk::win::title(over)).or_default() += 0.02 }
+                if now() >= next && let Some(c) = letters.next() {
+                    hands.touched();
+                    if rack.browser.ask(&page, "Input.insertText", json!({"text": c.to_string()})).is_ok() { seen.lock().typed.push(c) }
+                    // they think after a sentence, and for a moment every few words
+                    words += usize::from(c == ' ');
+                    next = now() + if c == '.' { 1.6 } else if c == ',' || c == ' ' && words % 5 == 0 { 0.8 } else { 0.09 };
+                }
+                nap(0.02);
+            }
+        });
+        nap(0.5);
+        let answered = |at: f64, ok: &dyn Fn(&Value) -> bool| scene.events.lock().iter().find(|e| e.0 >= at && e.1["type"] == "state" && ok(&e.1)).map(|e| e.0 - at);
+        // on its own, or in an open question
+        let reads = |m: &Value, part: &str| match m["phase"].as_str() { Some("say") => &m["text"], Some("asking") => &m["hint"], _ => &Value::Null }.as_str().is_some_and(|t| t.contains(part));
+        let wait = |at: f64, what: &str, done: &dyn Fn() -> Option<f64>| {
+            let took = loop {
+                if let Some(t) = done() { break Some(t) }
+                // the task's own question stays open meanwhile, and one about what they ask for now gets its yes
+                if scene.core.get(|s| s.asking && s.answered.is_none() && s.asker != 0) { nap(0.6); scene.core.answer(true); }
+                if now() - at > 15.0 { break None }
+                nap(0.02);
+            };
+            let (still, open) = scene.core.get(|s| (s.running, s.asking));
+            let mut seen = self.seen.lock();
+            match took {
+                Some(t) => seen.told.push(format!("{what} after {t:.1} s{}", if open { " (with a question open)" } else if still { "" } else { " (the task was over)" })),
+                None => seen.wrong.push(format!("{what}: nothing came")),
+            }
+        };
+        let had = boxes().len();
+        match id.bytes().map(usize::from).sum::<usize>() % 3 {
+            0 => {
+                let at = crate::everyday::hear(scene, ears, "hey dive what's the capital of Peru");
+                wait(at, "answer", &|| answered(at, &|m| reads(m, "Lima")));
+            }
+            1 => {
+                let at = crate::everyday::hear(scene, ears, "hey dive circle the postage for me");
+                wait(at, "circle", &|| (boxes().len() > had).then(|| now() - at));
+                let r = self.js("(()=>{const r=p.getBoundingClientRect(),d=devicePixelRatio;return [r.left*d,r.top*d+(outerHeight-innerHeight)*d,r.right*d,r.bottom*d+(outerHeight-innerHeight)*d]})()");
+                let r: Vec<f64> = r.as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+                if let (Some(b), [.., top, _, bottom]) = (boxes().last(), &r[..]) && !(b[1] < bottom + 30.0 && b[3] > top - 30.0) { self.seen.lock().wrong.push(format!("the circle {b:?} is not at {r:?}")) }
+            }
+            _ => {
+                let at = crate::everyday::hear(scene, ears, "hey dive press the translate button");
+                wait(at, "press", &|| (self.js("b.dataset.n||0").as_str() == Some("1")).then(|| now() - at));
+            }
+        }
+        if scene.core.get(|s| s.running) {
+            let at = crate::everyday::hear(scene, ears, "hey dive what model are you");
+            wait(at, "model", &|| answered(at, &|m| reads(m, "running on")));
+        }
+    }
+    /// Whether they were left alone, and what was seen.
+    fn ends(&self) -> (bool, Value) {
+        self.left.store(true, SeqCst);
+        nap(0.15);
+        let text = self.js("t.value").as_str().unwrap_or("").to_string();
+        let mut seen = self.seen.lock();
+        if text != seen.typed { let typed = seen.typed.clone(); seen.wrong.push(format!("the letter says {text:?} and they wrote {typed:?}")) }
+        let lost: Vec<String> = seen.lost.iter().filter(|l| *l.1 > 0.25).map(|l| format!("{:?} lay in front for {:.1} s", l.0, l.1)).collect();
+        seen.wrong.extend(lost);
+        (seen.wrong.is_empty(), json!(seen.told.iter().chain(&seen.wrong).cloned().collect::<Vec<_>>().join(", ")))
+    }
 }

@@ -4,7 +4,7 @@
 //! which lets Dive move, center, recolor or remove them. The clipboard is put back afterwards. Any other drawing program gets strokes with the mouse.
 use crate::hands::Hands;
 use crate::text::{self, dumps, one_line, quoted, str_, truthy};
-use crate::{screen, sight};
+use crate::sight;
 use dive_types::{Area, Fault, Map, Picture, Result, Value, failed, json, py, re};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -151,7 +151,7 @@ impl Desk for RealDesk {
         self.clip = None; // what was on it comes back, also when they stopped it just now
         done
     }
-    fn grab(&mut self, area: Area) -> Picture { screen::grab(area) }
+    fn grab(&mut self, area: Area) -> Picture { self.hands.grab(area) }
     fn key(&mut self, combo: &str) -> Result {
         self.hands.keys(combo)?;
         self.hands.pause(0.02)

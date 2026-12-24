@@ -3,9 +3,11 @@ use dive_background::Job;
 use dive_types::{json, py, re};
 use dive_words::intent::{CHANGE, COMMAND};
 use dive_words::judge;
+use dive_words::lanes::{asks_model, shows, stands_alone};
 
 use crate::core::{Core, EVER, State, hit};
 use crate::hear::after_space;
+use crate::side::Whose;
 
 /// seconds they have to allow a risky step, and one with a script to read. After that it counts as no
 pub const TO_ALLOW: f64 = 30.0;
@@ -54,6 +56,7 @@ impl Core {
             s.about = (reason.into(), code.into());
             s.about_id += 1;
             s.note.clear();
+            s.noted = false;
             s.weighed.clear();
             (s.asked_at, s.ask_until, s.asking) = (now, now + if code.is_empty() { TO_ALLOW } else { TO_READ }, true);
         });
@@ -135,6 +138,8 @@ impl Core {
                 self.set(|s| s.ask_until = s.ask_until.max(now + TO_ALLOW));
                 self.ask_view("", Some("Take your time"));
             }
+            // nobody has to work out what that means
+            "reply" if self.talks_beside() && (asks_model(rest) || sure && shows(rest)) => self.goes_apart(rest),
             "reply" if !rest.is_empty() => {
                 let about = self.set(|s| {
                     s.weighing += 1;
@@ -142,16 +147,31 @@ impl Core {
                 });
                 self.weigh(rest);
                 let rest = rest.to_string();
-                self.go("weigh", move |c| c.weighed(&rest, about));
+                self.go("weigh", move |c| c.weighed(&rest, about, sure || forced));
             }
             _ => self.ask_view("", None),
         }
     }
 
+    /// The question is the task's or one beside it, and there can be another conversation while it is open.
+    fn talks_beside(&self) -> bool {
+        self.sides.is_some() && self.get(|s| s.job.is_none())
+    }
+    /// They said something else than an answer. It is dealt with at once, and the question stays open below it.
+    fn goes_apart(&self, rest: &str) {
+        let now = self.now();
+        self.set(|s| s.ask_until = s.ask_until.max(now + TO_ALLOW));
+        self.for_them();
+        if !self.at_once(rest) {
+            self.beside(rest, Whose::New);
+        }
+    }
+
     /// A job asked, and they said something else than yes or no: how to do it differently, which the job has to hear, or a new command.
-    pub fn instead(&self, rest: &str) {
+    /// apart: it is certain that it has nothing to do with the job. The job asks again later.
+    pub fn instead(&self, rest: &str, apart: bool) {
         let quick = self.agent.fast_actions(rest, None).is_some_and(|q| !q.is_empty());
-        if quick || COMMAND.is_match(rest) && !hit(re!(r"(?i)\b(?:it|that|this|them|those|instead)\b"), rest) {
+        if apart || quick || COMMAND.is_match(rest) && !hit(re!(r"(?i)\b(?:it|that|this|them|those|instead)\b"), rest) {
             self.for_them();
             self.agent.set_mended("");
             self.set(|s| s.asking = false);
@@ -169,7 +189,7 @@ impl Core {
         self.agent.set_again("");
     }
 
-    fn weighed(&self, rest: &str, about: u64) {
+    fn weighed(&self, rest: &str, about: u64, sure: bool) {
         struct Done<'a>(&'a Core);
         impl Drop for Done<'_> {
             fn drop(&mut self) {
@@ -183,10 +203,13 @@ impl Core {
         if self.get(|s| !s.asking || s.about_id != about || s.answered.is_some()) {
             return;
         }
+        // no answer from the model: a question that Dive was asked is better answered than left
+        let got = got.or_else(|| (sure && self.talks_beside() && stands_alone(rest, "")).then(|| ("apart".into(), String::new())));
         let (meant, words) = got.unwrap_or_else(|| (if CHANGE.is_match(rest) || COMMAND.is_match(rest) { "change" } else { "other" }.into(), String::new()));
         match meant.as_str() {
             "yes" | "no" => self.set(|s| s.answered = Some(meant == "yes")),
-            "change" if self.get(|s| s.job.is_some()) => self.instead(rest),
+            "apart" if self.talks_beside() => self.goes_apart(rest),
+            "change" | "apart" if self.get(|s| s.job.is_some()) => self.instead(rest, meant == "apart"),
             "change" => {
                 self.for_them();
                 self.submit_as(rest, false, true, true);

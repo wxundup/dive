@@ -7,7 +7,7 @@ use dive_glass::cues::Cue;
 use dive_glass::sketch;
 use dive_memory::research;
 use dive_models::nemotron;
-use dive_types::{Element, Fault, Map, Value, difflib, json, py};
+use dive_types::{Element, Fault, Map, Together, Value, difflib, json, py};
 use dive_words::persona::plainer;
 
 use crate::Agent;
@@ -180,6 +180,7 @@ impl Agent {
     fn put(&self, x: f64, y: f64, role: &str, value: &str) -> R {
         let h = &*self.hands;
         let write = |then: &str| -> R {
+            let _together = Together::new(h);
             h.click(x, y, "left", 1, None)?;
             if role == "combobox" { h.pause(0.05)? } else { self.into_field((x, y))?; h.keys("ctrl+a")? }
             h.type_text(value.trim_end_matches('%'))?;
@@ -226,6 +227,7 @@ impl Agent {
             let cell = format!("{column}{row}");
             let is_there = self.eyes.text_in(Some((x as i32, y as i32))).is_some_and(|t| t.trim().eq_ignore_ascii_case(&cell));
             if is_there && self.eyes.text_in(None).is_none_or(|t| t.is_empty()) { return Ok(()) } // and the cursor is in no other field
+            let _together = Together::new(h);
             h.click(x, y, "left", 1, None)?;
             h.pause(0.03)?;
             h.keys("ctrl+a")?;
@@ -452,6 +454,7 @@ impl Agent {
         self.st(|s| {
             s.log.push((round2(now - s.t0), a.clone()));
             if kind != "type" { s.clicked = point.filter(|_| once) }
+            if kind != "type" && kind != "wait" { s.opened = None }
             if (to_people || kind == "click" && SENDS.is_match(&field)) && s.typed.1 == s.t0 && !s.typed.0.trim().is_empty() {
                 s.posted = Some((s.typed.0.clone(), s.typed_in.clone()));
             } else if ["url", "focus", "open"].contains(&kind) || kind == "click" && s.posted.as_ref().is_some_and(|p| p.1 != field) {
@@ -464,7 +467,9 @@ impl Agent {
             "click" => {
                 let Some((x, y)) = point else { return val("click needs id or x,y") };
                 self.show("click", point);
-                h.click(x, y, button(a), often(a, "count")?.clamp(1, 3) as u32, hold(a)?)?;
+                let count = often(a, "count")?.clamp(1, 3) as u32;
+                h.click(x, y, button(a), count, hold(a)?)?;
+                if button(a) == "left" && hold(a)?.is_none() && ["", "document", "image", "cell", "edit", "group", "pane"].contains(&&*on) { self.st(|s| s.opened = Some(((x, y), count, self.now()))) }
             }
             "type" if full(a, "cell").is_some() => {
                 let (cell, text) = (str_(need(a, "cell")?), str_(need(a, "text")?));
@@ -475,6 +480,13 @@ impl Agent {
             "type" => {
                 point = point.or_else(|| self.message_field());
                 self.show("type", point);
+                let opened = self.st(|s| s.opened.take());
+                let together = Together::new(h);
+                if point.is_none() && together.1 && let Some(((x, y), count, at)) = opened {
+                    h.pause((0.55 - (self.now() - at)).max(0.0))?; // or it would count as a third click
+                    h.click(x, y, "left", count, None)?;
+                    h.pause(0.03)?;
+                }
                 if let Some((x, y)) = point {
                     h.click(x, y, "left", 1, None)?;
                     h.pause(0.02)?;
@@ -485,6 +497,7 @@ impl Agent {
                 if !table && (full(a, "clear").is_some() || self.corrects(a, point)? || self.replaces(a)?) { h.keys("ctrl+a")? }
                 self.st(|s| s.clicked = None);
                 let text = str_(need(a, "text")?);
+                if text.len() > 200 { drop(together) } // they are not kept from their own keyboard that long
                 h.type_text(&text)?;
                 self.st(|s| (s.typed, s.arriving) = ((text, s.t0), true));
             }

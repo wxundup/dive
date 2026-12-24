@@ -255,7 +255,8 @@ pub fn activate(hwnd: isize) {
         let root = GetAncestor(h(hwnd), GA_ROOT);
         let root = if root.is_invalid() { h(hwnd) } else { root };
         if IsIconic(root).as_bool() { let _ = ShowWindow(root, SW_RESTORE); }
-        if GetForegroundWindow() == root { return }
+        // another window of the same program may have the keyboard while this one is in front
+        if GetForegroundWindow() == root && GetAncestor(h(focus_of(root.0 as isize)), GA_ROOT) == root { return }
         let (mine, other) = (GetCurrentThreadId(), GetWindowThreadProcessId(root, None));
         let joined = AttachThreadInput(mine, other, true).as_bool();
         let _ = BringWindowToTop(root);

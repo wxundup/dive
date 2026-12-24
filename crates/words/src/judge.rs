@@ -36,7 +36,8 @@ yes   they clearly allow exactly this step, in whatever words
 no   they do not want it, or not now
 change   they want something else or something different first: another text, person, item or time, or an extra step. Also "yes, but ..." when the step has to be different
 answer: ...   they ask something about the step. Answer in at most 14 words, only from what you are given. If you cannot know it, say so
-other   it is not about the question: talk with somebody else, a remark, a video playing nearby
+apart   a question or an order that has nothing to do with this step, which the assistant can deal with while the step waits: "what's the capital of Peru", "what model are you", "circle the total", "click the second link", "turn the music down", "open the calculator"
+other   it is not for the assistant: talk with somebody else, a remark, a video playing nearby
 Nothing may happen that they did not clearly allow: when you are between yes and anything else, do not reply yes. The words come from a speech recogniser and may be slightly wrong."#;
 
 /// seconds; after that the local rules decide
@@ -119,10 +120,10 @@ pub fn asked(reason: &str, code: &str, command: &str, words: &str, call: bool) -
     out.join("\n")
 }
 
-/// ("yes" | "no" | "change" | "answer" | "other", what to tell them), or None when it makes no sense.
+/// ("yes" | "no" | "change" | "answer" | "apart" | "other", what to tell them), or None when it makes no sense.
 pub fn reply(text: &str) -> Option<(String, String)> {
     let line = strip(strip(text).split('\n').next().unwrap_or(""));
-    let m = p!(r"(?i)\A\W*(yes|no|change|answer|other)\b\W*(.*)$").captures(line)?;
+    let m = p!(r"(?i)\A\W*(yes|no|change|answer|apart|other)\b\W*(.*)$").captures(line)?;
     Some((m[1].to_lowercase(), py::head(strip(&m[2]), 160).to_string()))
 }
 

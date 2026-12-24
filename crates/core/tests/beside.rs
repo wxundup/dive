@@ -216,6 +216,54 @@ fn a_question_beside_the_task_is_answered_there() {
         assert_eq!(steps(s), alone);
     });
 }
+/// "May I ...?" is open, and they say something else: that is dealt with, and the question is still there for their answer.
+#[test]
+fn an_open_question_does_not_keep_them_from_asking() {
+    let mut talk = talk();
+    let task = json!(["send the invoice", [["do", 0.5, "Open the invoice", "click"], ["ask", "send it to Tidewater", ""], ["do", 0.3, "Click Send", "click"], ["end", "It is sent."]]]);
+    talk["plans"].as_array_mut().unwrap().insert(0, task);
+    talk["replies"] = json!([["capital of peru", "apart"], ["how much is it", "answer: 225 pounds"], ["brother", "other"], ["to the other address", "change"]]);
+    let line = |s: &Stage| states(s).last().map(|x| (x.1["phase"].as_str().unwrap().to_string(), x.1["hint"].as_str().unwrap().to_string())).unwrap();
+    let hint = "Say yes or no, or what to change";
+    with(talk.clone(), |s, minds| {
+        s.core.submit("dive send the invoice");
+        wait(s, 1.5);
+        assert_eq!(line(s), ("asking".into(), hint.into()));
+        s.say("dive what model are you", false);
+        assert_eq!(line(s), ("asking".into(), s.core.which_model()));
+        wait(s, 9.0);
+        assert_eq!(line(s), ("asking".into(), hint.into()), "the answer goes away again");
+        s.say("dive what's the capital of Peru", false);
+        wait(s, 1.6);
+        assert_eq!(line(s), ("asking".into(), "Lima".into()));
+        assert_eq!(told(s, "side1", "run"), ["what's the capital of Peru"]);
+        s.say("dive circle the total for me", false);
+        wait(s, 0.6);
+        assert!(s.w.log.lock().iter().any(|e| e[1] == "cue" && e[2] == "mark"), "nothing was drawn");
+        s.say("dive how much is it", false);
+        wait(s, 0.5);
+        assert_eq!(line(s), ("asking".into(), "225 pounds".into()), "that was about the step");
+        s.say("my brother is coming over", false);
+        wait(s, 0.5);
+        assert_eq!((minds.lock().len(), told(s, "side1", "run").len()), (1, 2));
+        assert!(s.core.get(|s| s.asking && s.running), "it was open for {} s", now(s));
+        assert!(told(s, "agent", "steer").is_empty());
+        s.say("yes", false);
+        wait(s, 2.0);
+        assert_eq!(shown(s, "say", "It is sent.").len(), 1);
+    });
+    // typed words are understood like spoken ones, and a change is still one
+    with(talk, |s, _| {
+        s.core.submit("dive send the invoice");
+        wait(s, 1.5);
+        s.core.submit("what's the capital of Peru");
+        wait(s, 1.6);
+        assert_eq!(line(s), ("asking".into(), "Lima".into()));
+        s.core.submit("send it to the other address");
+        wait(s, 1.2);
+        assert_eq!(told(s, "agent", "steer"), ["send it to the other address"]);
+    });
+}
 #[test]
 fn stop_stops_everything() {
     with(talk(), |s, _| {
@@ -292,6 +340,28 @@ fn the_mouse_is_theirs_when_they_ask_for_it() {
         assert!(all(s, "side1").iter().all(|e| e[2] != "run"));
         assert!(states(s).iter().any(|x| x.1["phase"] == "say" && x.1["text"].as_str().unwrap().contains("the mouse is yours")));
         assert!(s.core.get(|s| s.running) && told(s, "agent", "stop").is_empty());
+    });
+}
+/// They write a letter by now, and "no, put it back" is not about that.
+#[test]
+fn a_correction_goes_back_to_where_the_task_was() {
+    let begun = |s: &Stage| all(s, "hands").into_iter().filter(|e| e[2] == "begin in").map(|e| e[3].clone()).collect::<Vec<_>>();
+    let mut talk = talk();
+    talk["judge"] = json!([["put it back", "dive"]]);
+    with(talk, |s, _| {
+        s.core.submit("make the headline red");
+        wait(s, 2.0);
+        s.w.now.lock()["front"] = json!(["Letter", []]);
+        s.w.now.lock()["left"] = json!(9);
+        s.say("dive write a poem about the sea", false);
+        wait(s, 2.0);
+        assert!(begun(s).is_empty(), "that is for the window in front");
+        s.say("hm no, put it back how it was", false);
+        wait(s, 2.0);
+        assert_eq!(begun(s), [9]);
+        let runs: Vec<Value> = all(s, "agent").into_iter().filter(|e| e[2] == "run").collect();
+        assert_eq!((runs.len(), &runs[2][4]), (3, &Value::Null), "it had a look at the letter: {runs:?}");
+        assert!(told(s, "agent", "guess").iter().all(|g| !g.contains("put it back")), "{:?}", told(s, "agent", "guess"));
     });
 }
 #[test]

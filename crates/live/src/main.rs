@@ -19,7 +19,7 @@ fn main() {
     }
     let mut args = Args(std::env::args().skip(1).collect());
     if args.0.is_empty() {
-        eprintln!("dive-live <sim|coherence|everyday|talking|practice|remembering|waiting|background_real|quiz|listening|reflexes|work> ...");
+        eprintln!("dive-live <answers|sim|coherence|everyday|talking|practice|remembering|waiting|background_real|quiz|listening|reflexes|work> ...");
         std::process::exit(2);
     }
     let suite = args.0.remove(0);
@@ -28,6 +28,7 @@ fn main() {
         "reflexes" if args.0.first().is_some_and(|a| a == "agent") => dive_live::reflexes::run_agent(&args),
         "reflexes" if args.0.first().is_none_or(|a| a == "haiku") => dive_live::reflexes::run_model(&args),
         "access" => dive_live::access::run(&args),
+        "answers" => dive_live::answers::run(&args),
         "listening" => dive_live::listening::run(&args),
         "remembering" => dive_live::remembering::run(&args),
         "background_real" => dive_live::background_real::run(&args),

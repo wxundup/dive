@@ -86,8 +86,11 @@ impl Pc {
             apps: Arc::new(move || hands.apps()),
             is_window: Arc::new(|hwnd| unsafe { IsWindow(Some(HWND(hwnd as _))) }.as_bool()),
             reader: Arc::new(|| {
-                let mut ui = None;
-                Box::new(move |hwnd, _| read_window(&mut ui, hwnd))
+                let (mut ui, mut awake) = (None, None);
+                Box::new(move |hwnd, _| {
+                    dive_desk::beside::stay_awake(hwnd, &mut awake);
+                    read_window(&mut ui, hwnd)
+                })
             }),
             open_file: Arc::new(start),
             open_page: Arc::new(|url| { dive_models::signin::open_browser(url); }),

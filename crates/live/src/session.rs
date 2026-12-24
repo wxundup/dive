@@ -135,6 +135,8 @@ pub struct Setting {
     pub brains: Option<dive_agent::Brains>,
     /// Use the size that is asked for, not Haiku for everything
     pub any_size: bool,
+    /// None: everything they say goes to the one conversation
+    pub sides: Option<dive_core::Sides>,
 }
 /// The PC a scene plays on.
 pub struct Body {
@@ -142,6 +144,8 @@ pub struct Body {
     pub eyes: Arc<dyn dive_types::Eyes>,
     pub agent_pc: dive_agent::Pc,
     pub on_cue: dive_agent::OnCue,
+    /// those of the agent, when they are not the same
+    pub own: Option<(Arc<dyn dive_types::Hands>, Arc<dyn dive_types::Eyes>)>,
 }
 impl Setting {
     pub fn new(model: &str) -> Self {
@@ -153,6 +157,7 @@ impl Setting {
             pc: dive_core::Pc { has_claude: Arc::new(|| true), ..dive_core::Pc::default() },
             brains: None,
             any_size: false,
+            sides: None,
         }
     }
 }
@@ -169,7 +174,7 @@ pub struct Scene {
 impl Scene {
     pub fn new(world: Arc<dyn Pretend>, prefix: &str, set: Setting) -> Scene {
         let browser = set.browser.clone();
-        Self::over(Body { hands: Arc::new(FakeHands::new(world.clone())), eyes: Arc::new(FakeEyes(world)), agent_pc: dive_agent::Pc { browser, ..dive_agent::Pc::default() }, on_cue: Arc::new(|_| ()) }, prefix, set)
+        Self::over(Body { hands: Arc::new(FakeHands::new(world.clone())), eyes: Arc::new(FakeEyes(world)), agent_pc: dive_agent::Pc { browser, ..dive_agent::Pc::default() }, on_cue: Arc::new(|_| ()), own: None }, prefix, set)
     }
     pub fn over(body: Body, prefix: &str, set: Setting) -> Scene {
         let folder = temp(prefix);
@@ -186,6 +191,7 @@ impl Scene {
             on_cue: body.on_cue,
             hands: Some(body.hands),
             eyes: Some(body.eyes),
+            own: body.own,
             brains: set.brains.or_else(|| Some(Arc::new(move |kind: &str, system: &str, _| {
                 let (inner, kind): (Arc<dyn Brain>, &str) = match kind {
                     "haiku" | "sonnet" | "opus" => (Arc::new(Claude::new(if any { kind } else { "haiku" }, |_| {}, system, false)?), kind),
@@ -198,6 +204,7 @@ impl Scene {
             pc: Some(set.pc),
             agent_pc: Some(body.agent_pc),
             ears: set.ears,
+            sides: set.sides,
             work: set.work.or_else(|| Some(haiku_jobs(jobs.clone()))),
             // the decision model never answers, as in the Python suites without a key: it would use their OpenRouter key many times over
             decide: Some(Arc::new(|_, _, _| None)),
@@ -245,7 +252,7 @@ impl Scene {
     /// Running, being decided, or still waiting for the rest of a sentence.
     pub fn busy(&self) -> bool {
         let at = now();
-        self.core.get(|s| s.running || s.deciding > 0 || s.carry.is_some() && at < s.carry_until + 0.1)
+        self.core.get(|s| s.at_work() || s.deciding > 0 || s.carry.is_some() && at < s.carry_until + 0.1)
     }
     /// Until it rests. A question about a risky step is answered no, as the pretend confirm of the Python suites did; the reasons are returned.
     pub fn rest(&self, limit: f64) -> Vec<String> {

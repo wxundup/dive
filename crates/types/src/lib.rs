@@ -244,6 +244,10 @@ pub trait Hands: Send + Sync {
     fn own_escape(&self) -> f64 { 0.0 }
     /// A command begins: with the mouse, in the window in front.
     fn starts(&self) {}
+    /// The next command begins in this window and without the mouse, because they are in another one now. False: that cannot be done here.
+    fn begin_in(&self, _hwnd: isize) -> bool { false }
+    /// The window the last command worked in without the mouse, while they are still in theirs and it was a moment ago. Otherwise 0.
+    fn left(&self) -> isize { 0 }
     /// The command is over.
     fn ends(&self) {}
     /// They pressed a key themselves.
@@ -252,6 +256,9 @@ pub trait Hands: Send + Sync {
     fn step_aside(&self) -> bool { false }
     /// The window it works in like that, or 0 while it uses the mouse and the keyboard.
     fn aside(&self) -> isize { 0 }
+    /// From here on, until it is called with false, the steps belong together, such as a double click that opens a label and the words for it. True: without this
+    /// the window would lose the keyboard between them, because they are in another window that shares it.
+    fn together(&self, _on: bool) -> bool { false }
     fn drag(&self, points: &[(f64, f64)], button: &str, hold: Option<&str>) -> Result;
     fn scroll(&self, x: f64, y: f64, amount: i32) -> Result;
     fn find_app(&self, name: &str, strict: bool) -> Option<String>;
@@ -270,6 +277,19 @@ pub trait Hands: Send + Sync {
     fn raw_click(&self, x: i32, y: i32);
     fn raw_move(&self, x: i32, y: i32);
     fn cursor(&self) -> (i32, i32);
+}
+/// Steps that belong together, for as long as this lives. See Hands::together.
+pub struct Together<'a>(&'a dyn Hands, pub bool);
+impl<'a> Together<'a> {
+    pub fn new(hands: &'a dyn Hands) -> Self {
+        let matters = hands.together(true);
+        Self(hands, matters)
+    }
+}
+impl Drop for Together<'_> {
+    fn drop(&mut self) {
+        self.0.together(false);
+    }
 }
 
 /// Reads the screen. The real one is dive_desk::screen.

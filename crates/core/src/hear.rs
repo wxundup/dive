@@ -533,6 +533,9 @@ impl Core {
             self.show("listening", "", &self.get(State::under_way), 0.0, &[]);
         }
         if asking && upto == 0 {
+            if kind == "reply" && self.sides.is_some() && asks_model(&rest) {
+                return Some(0.3);
+            }
             if kind == "reply" {
                 self.weigh(&rest);
             }
@@ -593,6 +596,9 @@ impl Core {
 
     /// A head start, by the model that will carry it out. Nobody starts early on what may go to the background.
     fn guess(&self, rest: &str, view: Arc<View>, early: bool) {
+        if self.goes_back(rest) != 0 {
+            return; // it is about another window than this look
+        }
         if self.quiet.on() || MAYBE.is_match(rest) {
             return self.consider(rest);
         }
@@ -777,7 +783,7 @@ impl Core {
             !s.running && !s.asking
         }) && !self.get(State::beside) {
             self.show("say", text, "", if hold > 0.0 { hold } else { (text.chars().count() as f64 * 0.07).clamp(3.0, 12.0) }, &[]);
-        } else if self.sides.is_some() && !self.get(|s| s.asking) {
+        } else if self.sides.is_some() && !self.get(|s| s.asking && s.job.is_some()) {
             self.show_over(0, "say", text, "", if hold > 0.0 { hold } else { (text.chars().count() as f64 * 0.07).clamp(3.0, 12.0) }, &[]);
         }
     }

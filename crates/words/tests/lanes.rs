@@ -78,3 +78,28 @@ fn goes_on_with_the_last_thing() {
         assert!(!follows(text, "circle the save button"), "{text}");
     }
 }
+#[test]
+fn a_question_is_never_a_change_to_the_task() {
+    use dive_words::lanes::stands_alone;
+    let task = "fill in the order form with the addresses from my list";
+    for text in ["what's the capital of Peru", "hey, quick question, how long do I boil an egg", "how far are you", "circle the total", "can you show me where the postage is", "is it going to rain"] { assert!(stands_alone(text, task), "{text}") }
+    for text in ["use the work address", "can you do the second one too", "the other one", "and then save it", "open the calculator", "make it blue", "stop", ""] { assert!(!stands_alone(text, task), "{text}") }
+    assert!(!stands_alone("circle the second box", "draw a flow chart of the order"));
+}
+#[test]
+fn a_correction_goes_back_to_what_was_done_last() {
+    use dive_words::lanes::follows;
+    let last = "make the headline on the post red";
+    for text in ["hm no, put it back how it was and do the line under it instead", "Hmm, no, make it C. change what you wrote, don't send a second one", "actually the other one", "and the date too", "make it bigger", "well no, not that one"] { assert!(follows(text, last), "{text}") }
+    for text in ["what's the weather", "open Spotify", "write a letter to Anna", "hmm what does that say"] { assert!(!follows(text, last), "{text}") }
+    // without the name, and with nothing that points at what they do themselves
+    use dive_words::lanes::stays_there;
+    for text in ["and mute the lounge would you, it's driving me mad", "Wednesday then, let them know", "I'm with Tom on that, tell them, in the same thread", "now send her mail on to Sam", "and turn down whichever one sits on top of something else"] { assert!(stays_there(text), "{text}") }
+    for text in ["make this bold", "scroll down", "open Spotify", "what's the weather", "circle the total", "write a poem about the sea", "fix the sentence I just wrote"] { assert!(!stays_there(text), "{text}") }
+}
+#[test]
+fn some_things_need_no_window() {
+    use dive_words::lanes::anywhere;
+    for text in ["open Spotify", "play some music", "circle the total", "can you remind me to call Sam"] { assert!(anywhere(text), "{text}") }
+    for text in ["bid three pounds more", "click Claim", "press the export button", "use the new price", "tell me the total", "read the next delivery slot shown and tell the user its date and time", "check whether it worked"] { assert!(!anywhere(text), "{text}") }
+}

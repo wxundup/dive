@@ -19,6 +19,12 @@ Everything else is dropped. A model is only called for a real command, and for t
 - Waits end as soon as the screen has changed and gone still.
 - If another window comes to the front before the first action, Dive looks again instead of acting there.
 
+## How it does two things at once
+
+- **Whose words.** `lanes.rs` decides on this PC, without a model, whether words said during a task belong to it. A question or a drawing never does. When it is unclear, the words go beside the task, and the conversation there can hand them back.
+- **A conversation beside the task.** It has a model process of its own, taken from the ones Dive keeps ready, and knows the task and its last steps. It never uses the mouse. At most two run at once.
+- **Working in a window behind yours.** Dive sends clicks and keys as messages to that one window and lets the window paint itself for the picture. Browsers put a covered page to sleep, so Dive keeps it awake for the time of the task. When a step brings the window to the front, yours is put back.
+
 ## How it works out of your sight
 
 A background task is a Claude Code process of its own. Dive gives it tools and decides about each step before it happens.

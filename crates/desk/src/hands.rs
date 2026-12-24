@@ -271,6 +271,10 @@ impl Hands {
     fn mode(&self) -> Option<&Beside> { self.beside.as_ref().map(|b| &*b.0) }
     /// These hands, while they work without the mouse.
     fn aside(&self) -> Option<&Beside> { self.mode().filter(|b| b.on()) }
+    /// What is there on the screen, or in its own window while that lies behind theirs.
+    pub(crate) fn grab(&self, area: Area) -> dive_types::Picture {
+        match self.aside() { Some(b) if b.behind() => crate::apart::grab_of(area, &b.layers()), _ => screen::grab(area) }
+    }
     /// The window that is in front for these hands.
     fn front(&self) -> isize { self.mode().map_or_else(front, |b| b.front()) }
     /// An error once they stopped it. Waits while they talk or move the mouse.
@@ -551,7 +555,7 @@ impl Hands {
     pub fn focus(&self, hwnd: isize) -> Result {
         self.check()?;
         if let Some(b) = self.mode() {
-            if b.stays() { b.bind(hwnd); return Ok(()) } // they are busy in another window, so it is worked in where it lies
+            if b.stays_behind(hwnd) { return Ok(()) } // it is worked in where it lies
             b.others_aside();
             to_front(hwnd);
             b.bind(hwnd);
@@ -715,6 +719,9 @@ impl dive_types::Hands for Hands {
     fn starts(&self) { if let Some(b) = self.mode() { b.starts() } }
     fn ends(&self) { if let Some(b) = self.mode() { b.ends() } }
     fn touched(&self) { if let Some(b) = self.mode() { b.touch() } }
+    fn begin_in(&self, hwnd: isize) -> bool { self.mode().is_some_and(|b| b.begin_in(hwnd)) }
+    fn left(&self) -> isize { self.mode().map_or(0, |b| b.left()) }
+    fn together(&self, on: bool) -> bool { self.mode().is_some_and(|b| b.together(on)) }
     fn step_aside(&self) -> bool { self.mode().is_some_and(|b| b.step_aside()) }
     fn aside(&self) -> isize { self.aside().map_or(0, |b| b.window()) }
     fn check(&self) -> Result { self.check() }

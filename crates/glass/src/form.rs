@@ -60,6 +60,8 @@ impl Along {
         for w in points.windows(2) { long.push(long[long.len() - 1] + (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)) }
         Self { points, long }
     }
+    /// How many strokes it takes to draw all its corners.
+    fn wants(&self) -> usize { (self.points.len() / 10).clamp(1, 3) }
     pub fn length(&self) -> f64 { self.long[self.long.len() - 1] }
     pub fn at(&self, u: f64) -> Spot {
         if self.points.len() < 2 { return self.points[0] }
@@ -78,8 +80,9 @@ pub fn seg(a: Spot, b: Spot) -> Stroke { stroke(|u| (mix(a.0, b.0, u), mix(a.1, 
 /// Any lines in exactly n strokes. The longest ones are cut into more pieces.
 pub fn shared(lines: &[Along], n: usize) -> Vec<Stroke> {
     if lines.is_empty() { return vec![[(0.0, 0.0); P]; n] }
-    let mut parts = vec![1usize; lines.len()];
-    for _ in lines.len()..n {
+    let mut parts: Vec<usize> = lines.iter().map(Along::wants).collect();
+    if parts.iter().sum::<usize>() > n { parts.fill(1) }
+    for _ in parts.iter().sum()..n {
         let i = (0..lines.len()).max_by(|a, b| (lines[*a].length() / parts[*a] as f64).total_cmp(&(lines[*b].length() / parts[*b] as f64))).unwrap_or(0);
         parts[i] += 1;
     }
@@ -295,7 +298,7 @@ impl Look {
     }
     /// How many strokes it needs.
     pub fn needs(&self, t: f64) -> usize {
-        match self { Look::Bars(b) => b.x.len().max(K), Look::Lines { of, .. } => of.iter().map(|l| (l.points.len() / 10).clamp(1, 3)).sum::<usize>().clamp(K, 96.max(of.len())), Look::Marks { of, .. } => of(t).len().max(K), Look::Still(f) => f.s.len(), Look::Mid(m) => m.from.needs(t).max(m.to.needs(t)), _ => K }
+        match self { Look::Bars(b) => b.x.len().max(K), Look::Lines { of, .. } => of.iter().map(Along::wants).sum::<usize>().clamp(K, 96.max(of.len())), Look::Marks { of, .. } => of(t).len().max(K), Look::Still(f) => f.s.len(), Look::Mid(m) => m.from.needs(t).max(m.to.needs(t)), _ => K }
     }
     /// Whether it moves by itself, so that it has to be drawn again and again.
     pub fn lives(&self, t: f64) -> bool {

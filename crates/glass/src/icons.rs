@@ -136,8 +136,8 @@ fn line(out: &mut Vec<Vec<Spot>>, from: Spot, to: Spot) {
 }
 fn curve(out: &mut Vec<Vec<Spot>>, a: Spot, b: Spot, c: Spot, d: Spot) {
     let mut from = a;
-    for i in 1..=14 {
-        let (t, u) = (i as f64 / 14.0, 1.0 - i as f64 / 14.0);
+    for i in 1..=24 {
+        let (t, u) = (i as f64 / 24.0, 1.0 - i as f64 / 24.0);
         let f = |a: f64, b: f64, c: f64, d: f64| u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d;
         let p = (f(a.0, b.0, c.0, d.0), f(a.1, b.1, c.1, d.1));
         line(out, from, p);

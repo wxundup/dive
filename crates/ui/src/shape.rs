@@ -536,11 +536,15 @@ impl Shape {
                     Some(In::Stop) => return,
                     Some(In::Message(m)) => self.message(m),
                     Some(In::Open) => self.open(),
-                    Some(In::Way) if !matches!(self.going, Going::Carried(_)) => {
+                    Some(In::Way) => {
                         (self.yields, self.next) = (self.now() + YIELDS, 0.0);
+                        if matches!(self.going, Going::Carried(_)) {
+                            // the mouse goes elsewhere now, and must not take it along
+                            self.release();
+                            let _ = unsafe { ReleaseCapture() };
+                        }
                         self.touch();
                     }
-                    Some(In::Way) => {}
                     Some(In::Act(a)) => {
                         reader::act(&mut self.app, a);
                         self.next = 0.0;
@@ -850,7 +854,9 @@ impl Shape {
     /// It was let go. It stands where that was, or at the nearest place where all of it can be seen, and that is remembered.
     fn release(&mut self) {
         let now = self.now();
-        self.travel(now);
+        if now >= self.yields {
+            self.travel(now);
+        }
         let Going::Carried(c) = std::mem::replace(&mut self.going, Going::No) else { return };
         let k = self.scale as f64;
         let speed = (c.speed.0 as f64 * k, c.speed.1 as f64 * k);

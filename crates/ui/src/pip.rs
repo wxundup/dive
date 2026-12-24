@@ -240,6 +240,8 @@ pub struct Pip {
     nod: f64,
     blink_at: f64,
     act: Option<(Act, f64)>,
+    /// that one was asked for since the last picture
+    asked: bool,
     act_at: f64,
     /// what it did last, so that nothing comes twice in a row
     did: [Option<std::mem::Discriminant<Act>>; 6],
@@ -274,7 +276,7 @@ impl Pip {
     pub fn new(now: f64) -> Pip {
         let dice = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64) | 1;
         Pip {
-            pose: REST, speed: [0.0; PULLS.len()], last: now, voice: 0.0, shut: -1e6, nod: -1e6, blink_at: now + 2500.0, act: None, act_at: now + 4500.0, did: [None; 6], bored: 0, talks: -1e6,
+            pose: REST, speed: [0.0; PULLS.len()], last: now, voice: 0.0, shut: -1e6, nod: -1e6, blink_at: now + 2500.0, act: None, asked: false, act_at: now + 4500.0, did: [None; 6], bored: 0, talks: -1e6,
             way: Way::Here, carried: None, swung: (0.0, [-1e6; 5]), dizzy: -1e6, was: None, dice, resting: false,
         }
     }
@@ -295,7 +297,7 @@ impl Pip {
         self.nod = now;
     }
     pub fn act(&mut self, act: Act, now: f64) {
-        self.act = Some((act, now));
+        (self.act, self.asked) = (Some((act, now)), true);
     }
     /// Its mouth moves for this long.
     pub fn talk(&mut self, now: f64, ms: f64) {
@@ -393,13 +395,13 @@ impl Pip {
         if changed {
             self.was = Some((w.mood, w.look.clone(), w.held));
         }
+        let asked = std::mem::take(&mut self.asked);
         if w.calm {
             if self.carried.is_some() {
                 (to.hang, to.body, to.paws) = (1.0, 1.0, 0.0);
             }
-            if self.leaving() {
-                self.way = Way::Gone;
-            }
+            // on the way in or out, it is there already
+            self.way = if matches!(self.way, Way::Leaving(_) | Way::Gone) { Way::Gone } else { Way::Here };
             (self.pose, self.act) = (to, None);
             return Some(f64::INFINITY);
         }
@@ -409,10 +411,16 @@ impl Pip {
         let dt = ((now - self.last) / 1000.0).clamp(0.0, 0.032) as f32;
         self.last = now;
         if changed && before != Some(w.mood) && self.carried.is_none() {
-            (self.bored, self.act) = (0, self.act.filter(|a| a.0 == Act::Land));
+            // what came with the new mood stays, and a step is played to its end while the next one is thought about
+            let at_it = |m: Mood| matches!(m, Mood::Work | Mood::Overwork | Mood::Think);
+            let keeps = self.act.is_some() && (asked || before.is_some_and(at_it) && at_it(w.mood));
+            self.bored = 0;
             self.act_at = now + 2200.0 + self.chance() * 2500.0;
-            if let Some(act) = self.pick(first(w.mood)) {
-                self.act(act, now);
+            if !keeps {
+                self.act = self.act.filter(|a| a.0 == Act::Land);
+                if let Some(act) = self.pick(first(w.mood)) {
+                    self.act = Some((act, now));
+                }
             }
         }
         let loud = if w.mood == Mood::Hear { w.level } else { 0.0 };

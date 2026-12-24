@@ -179,6 +179,23 @@ fn carried_over_the_screen() {
         }
         std::thread::sleep(Duration::from_millis(200));
         assert_eq!(at(shown), first, "what is no place is the first one");
+        // Dive's own mouse is about to click while they carry it: it stays where it was, and can be taken again after
+        let n = spots().len();
+        drag((x, y), to);
+        let r = at(shown);
+        ui.give_way();
+        assert!(!unsafe { IsWindowVisible(hand) }.as_bool(), "nothing of it is in the way");
+        until("let go", || spots().len() == n + 1);
+        mouse(WM_MOUSEMOVE, to.0 + 300, to.1);
+        mouse(WM_LBUTTONUP, to.0 + 300, to.1);
+        until("there for the mouse again", || unsafe { IsWindowVisible(hand) }.as_bool() && at(hand) == at(shown));
+        let now = at(shown);
+        assert!((now.left - r.left).abs() <= 3 && (now.top - r.top).abs() <= 3, "{now:?} not {r:?}");
+        let opened = || calls.lock().unwrap().iter().filter(|c| c.0 == "panel" && c.1 == json!(true)).count();
+        let before = opened();
+        mouse(WM_LBUTTONDOWN, to.0, to.1 + 10);
+        mouse(WM_LBUTTONUP, to.0, to.1 + 10);
+        until("open again", || opened() == before + 1);
     }
 }
 #[test]

@@ -118,6 +118,24 @@ fn while_a_task_runs_it_only_waves() {
     assert!(matches!(s.app.pip.does(), Some(Act::Wave(_))));
 }
 #[test]
+fn it_shows_the_step_that_began() {
+    let mut s = on_screen(1280.0, 800.0, (640.0, 9.0));
+    st(&mut s, "working", "Thinking", json!({"running": true}));
+    s.go(300.0);
+    // the mood changes with the step
+    st(&mut s, "working", "Type the name", json!({"running": true, "kind": "type"}));
+    s.go(100.0);
+    assert_eq!(s.app.pip.does(), Some(Act::Type));
+    // a quick step is still played to its end while Dive thinks about the next one
+    st(&mut s, "working", "Thinking", json!({"running": true}));
+    s.go(100.0);
+    assert_eq!(s.app.pip.does(), Some(Act::Type));
+    // but nothing of it is left once it is done
+    st(&mut s, "done", "Done", json!({}));
+    s.go(100.0);
+    assert_ne!(s.app.pip.does(), Some(Act::Type));
+}
+#[test]
 fn it_has_a_life_of_its_own() {
     let look = Look::default();
     let mut everything = HashSet::new();
@@ -185,6 +203,17 @@ fn it_hops_into_its_hole_and_out_again() {
     p.come(at, true);
     p.step(at + 8.0, &want(Mood::Idle, &look, false, true));
     assert!(!p.gone() && p.pose.sink == 0.0 && p.pose.lift == 0.0);
+}
+#[test]
+fn animations_switched_off_on_the_way_in() {
+    let look = Look::default();
+    let (mut p, mut at) = (Pip::new(0.0), 0.0);
+    p.vanish();
+    p.come(at, false);
+    play(&mut p, &mut at, 100.0, &want(Mood::Idle, &look, false, false));
+    assert!(p.travels());
+    p.step(at, &want(Mood::Idle, &look, false, true));
+    assert!(!p.travels() && !p.gone() && p.pose.sink == 0.0, "there, and nothing left to draw");
 }
 #[test]
 fn in_a_hand_it_swings() {

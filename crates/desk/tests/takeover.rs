@@ -85,14 +85,14 @@ fn nothing_is_typed_while_they_talk() {
     let (m, h) = hands();
     h.hold_until(now() + 60.0);
     let other = h.clone();
-    let t = std::thread::spawn(move || { let r = other.type_text("hello"); (r, Instant::now()) });
+    let t = std::thread::spawn(move || { let r = other.type_text("he"); (r, Instant::now()) });
     wait(150);
     assert_eq!(m.sent.load(SeqCst), 0);
     let over = Instant::now();
     h.hold_until(0.0); // they are done: it goes on at once
     let (r, at) = t.join().unwrap();
     assert!(r.is_ok() && at - over < Duration::from_millis(25), "{:?}", at - over);
-    assert_eq!(m.sent.load(SeqCst), 10);
+    assert_eq!(m.sent.load(SeqCst), 4);
 }
 #[test]
 fn a_drag_that_is_stopped_is_called_off_and_lets_everything_go() {

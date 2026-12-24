@@ -90,10 +90,10 @@ pub fn find(lines: &[Vec<Word>], words: &str) -> Vec<Spot> {
                 let places: Vec<usize> = (0..letters.len()).filter(|i| is_word(letters[*i])).collect();
                 let place = |i: usize| places.get(i).or(places.last()).copied().unwrap_or(0);
                 let (mut from, mut to) = (place(k), place(k + last.chars().count() - 1) + 1);
-                let signs = |all: &mut dyn Iterator<Item = char>| all.take_while(|c| !is_word(*c)).filter(|c| !c.is_whitespace()).count();
-                let (first, then) = (signs(&mut words.trim().chars()), signs(&mut words.trim().chars().rev()));
-                for _ in 0..first { if from > 0 && !is_word(letters[from - 1]) { from -= 1 } }
-                for _ in 0..then { if to < letters.len() && !is_word(letters[to]) { to += 1 } }
+                let first: Vec<char> = words.trim().chars().take_while(|c| !is_word(*c)).collect();
+                let then: Vec<char> = words.trim().chars().rev().take_while(|c| !is_word(*c)).collect();
+                for c in first.iter().rev() { if from > 0 && letters[from - 1] == *c { from -= 1 } }
+                for c in then.iter().rev() { if to < letters.len() && letters[to] == *c { to += 1 } }
                 let spot = (l + wide * from as f64, *t, r.min(l + wide * to as f64), *b);
                 let low = text.to_lowercase();
                 let new = k == 0 && !joined(i) || low.char_indices().any(|(n, c)| !is_word(c) && low[n + c.len_utf8()..].starts_with(&whole));

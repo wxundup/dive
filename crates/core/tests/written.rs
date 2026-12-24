@@ -185,7 +185,7 @@ fn away_and_back() {
         assert_eq!(texts(screen), ["Lima"]);
         s.core.unwrite(only(screen).id);
         assert!(screen.lock().is_empty(), "closed with the button");
-        s.say("make that bigger", false);
+        s.say("make that bigger", true); // also while a talk is open, when the window could be meant
         wait(s, 0.2);
         assert!(only(screen).style.points() > 25.0, "it had only just gone");
         s.core.clicked_through(only(screen).id);

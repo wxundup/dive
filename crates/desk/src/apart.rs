@@ -407,7 +407,7 @@ impl Posted {
         let message = match (alt, up) { (true, false) => WM_SYSKEYDOWN, (true, true) => WM_SYSKEYUP, (_, false) => WM_KEYDOWN, _ => WM_KEYUP };
         // letters that are still waiting would be read with Ctrl down: "Hello" and then Ctrl+O became Ctrl+H as well
         if !up && matches!(vk, 0x11 | 0x12) && WAITING.lock().0 > 0 { drained(w) }
-        with_state(w, &down, || {
+        with_state(w, &down, up, || {
             post(w, message, vk as usize, LPARAM(l as i32 as isize));
             if !up && !matches!(vk, 0x10..=0x12) || !down.is_empty() { drained(w) }
         });
@@ -421,9 +421,12 @@ fn carrier(w: isize) -> Option<isize> {
         Some(gui.hwndCapture.0 as isize).filter(|c| *c != 0 && win::class(*c) == "CLIPBRDWNDCLASS")
     }
 }
-/// The app asks Windows which keys are down while it reads the message, so that has to be true for its thread meanwhile.
-fn with_state(w: isize, down: &[u16], send: impl FnOnce()) {
-    if down.iter().all(|k| !matches!(k, 0x10..=0x12)) { return send() }
+/// The app asks Windows which keys are down while it reads the message, so that has to be true for its thread meanwhile. What they hold on their real
+/// keyboard, such as Shift in a game, must not get into it: "bread" became "Bread", and with Ctrl it would be a shortcut.
+fn with_state(w: isize, down: &[u16], up: bool, send: impl FnOnce()) {
+    const HELD: [usize; 9] = [0x10, 0x11, 0x12, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5];
+    let ours = down.iter().any(|k| matches!(k, 0x10..=0x12));
+    if up && !ours { return send() }
     unsafe {
         let mut m = MSG::default();
         let _ = PeekMessageW(&mut m, None, 0, 0, PM_NOREMOVE); // gives this thread a queue
@@ -431,7 +434,19 @@ fn with_state(w: isize, down: &[u16], send: impl FnOnce()) {
         let joined = AttachThreadInput(mine, other, true).as_bool();
         let mut keys = [0u8; 256];
         let _ = GetKeyboardState(&mut keys);
-        let before = keys;
+        let mut before = keys;
+        if !ours && HELD.iter().all(|k| keys[*k] & 0x80 == 0) && keys[0x14] & 1 == 0 {
+            send(); // as it should be
+            if joined { let _ = AttachThreadInput(mine, other, false); }
+            return;
+        }
+        // afterwards it is as on their keyboard when it is the window they are in, and otherwise nothing is held
+        let theirs = !here() && GetWindowThreadProcessId(GetForegroundWindow(), None) == other;
+        for k in HELD {
+            keys[k] = 0;
+            before[k] = if theirs && GetAsyncKeyState(k as i32) < 0 { 0x80 } else { 0 };
+        }
+        keys[0x14] = 0; // letters are pressed as if Caps Lock were off
         for k in down {
             keys[*k as usize] = 0x80;
             if let Some(l) = match k { 0x10 => Some(0xA0), 0x11 => Some(0xA2), 0x12 => Some(0xA4), _ => None } { keys[l] = 0x80 }

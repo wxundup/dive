@@ -641,7 +641,9 @@ fn short(s: &Value, n: usize) -> String { py::head(&split(&say(s)).collect::<Vec
 /// One picture. Each kind keeps only what it is drawn from.
 fn view(v: &Value) -> Result<Value> {
     let blank = json!("");
-    let kind = say(or(get(v, "kind"), &blank)).trim().to_lowercase();
+    let mut kind = say(or(get(v, "kind"), &blank)).trim().to_lowercase();
+    // "pie", "column" and the like, with numbers in them
+    if !["bars", "line", "steps", "table", "clock", "part", "map", "flow", "icon", ""].contains(&&*kind) && get(v, "items").is_array() { kind = "bars".into() }
     Ok(match kind.as_str() {
         "" => Value::Null,
         "bars" | "line" => {

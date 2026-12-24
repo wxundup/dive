@@ -453,8 +453,8 @@ impl Core {
         {
             return Some(Heard { rest: format!("{before} {rest}"), r: whole, a, mode, left: Some((left, from)) });
         }
-        if !mode && self.meant_for_the_agent(&r.acts) {
-            return None;
+        if !mode && (self.meant_for_the_agent(&r.acts) || self.about_writing(&rest).is_some()) {
+            return None; // "make it bigger" right after Dive wrote something is no word for the window
         }
         if !invited && !(ours && (!r.acts.is_empty() || r.more)) {
             return None;

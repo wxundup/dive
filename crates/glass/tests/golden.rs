@@ -67,7 +67,7 @@ fn as_python() {
         };
         if !fine {
             bad += 1;
-            if let Ok(v) = &got { now[i]["ok"] = v.clone() }
+            match &got { Ok(v) => now[i]["ok"] = v.clone(), Err(e) => now[i]["error"] = json!(e.to_string()) }
             if bad <= 5 {
                 let cut = |s: String| s.chars().take(400).collect::<String>();
                 println!("{} {}\n  now    {}\n  before {}", c["f"], cut(c["in"].to_string()), cut(format!("{got:?}")), cut(c.get("ok").or(c.get("error")).unwrap().to_string()));

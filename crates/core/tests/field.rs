@@ -13,7 +13,7 @@ use dive_words::access::Frame;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
 use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
-use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows::Win32::UI::Input::KeyboardAndMouse::{SetFocus, SetKeyboardState};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, w};
 
@@ -25,6 +25,12 @@ unsafe extern "system" fn window(hwnd: HWND, msg: u32, wide: WPARAM, long: LPARA
         if msg == WM_SETFOCUS && let Ok(field) = GetWindow(hwnd, GW_CHILD) {
             let _ = SetFocus(Some(field));
             return LRESULT(0);
+        }
+        if msg == WM_APP {
+            // this thread takes the key for held down, as it does after a moment in which it was
+            let mut keys = [0u8; 256];
+            keys[wide.0] = if wide.0 == 0x14 { 1 } else { 0x80 };
+            let _ = SetKeyboardState(&keys);
         }
         DefWindowProcW(hwnd, msg, wide, long)
     }
@@ -87,7 +93,9 @@ fn dictates(class: &'static str) -> Vec<String> {
     std::thread::sleep(Duration::from_millis(300));
     let s = stage();
     let mut wrong = vec![];
-    for (said, want) in TALK {
+    for (n, (said, want)) in TALK.iter().enumerate() {
+        // somebody plays meanwhile, and holds Shift, Ctrl or Caps Lock
+        unsafe { SendMessageW(HWND(top as _), WM_APP, Some(WPARAM([0x10, 0x11, 0x14][n % 3])), None); }
         s.say(said, false);
         s.w.clock.sleep(1.5);
         let got = stands(field);

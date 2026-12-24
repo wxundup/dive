@@ -118,7 +118,7 @@ fn hands_as_python() {
             check(json!(r.err().map(|e| e.to_string())), &c[2]["no"], &(&c[0], a));
             // what belongs together goes to Windows together
             let batches = fake.batches.lock();
-            match s(&c[0]) { "keys" | "click" => assert!(batches.len() <= 1, "{c}"), "type" => assert_eq!(batches.len(), s(a).chars().count().div_ceil(40)), _ => {} }
+            match s(&c[0]) { "keys" | "click" => assert!(batches.len() <= 1, "{c}"), "type" => { let n = s(a).chars().count(); assert_eq!(batches.len(), n.div_ceil(if n <= 160 { n.div_ceil(12).max(2) } else { 40 })) } _ => {} }
         });
     });
     if record { std::fs::write(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/hands.json"), now.lock().to_string()).unwrap() }

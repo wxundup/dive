@@ -1,9 +1,9 @@
 //! Films the whole of Dive doing what docs/look/dive-loop.mp4 shows, on a desktop nobody sees: the real core, agent, hands and eyes on a real page in a real
 //! browser (docs/look/trains.html), in a throwaway folder. Only the model is scripted, and the words come as text instead of sound.
-//! cargo run --release -p dive --example film -- <film.mp4> [scene] [frames a second]
+//! cargo run --release -p dive --example film -- <film.mp4> [film, writes, marks or things] [frames a second]
 use std::collections::VecDeque;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
@@ -24,8 +24,10 @@ struct Scene {
     said: &'static [Said],
     /// one reply for each question the model gets. A line with ~ is a pause in milliseconds
     replies: &'static [&'static str],
-    /// the page is there from the start on
-    page: bool,
+    /// the page in docs/look
+    page: &'static str,
+    /// that page is there from the start on, and the dot rests in its corner
+    open: bool,
     secs: f64,
 }
 const FILM: Scene = Scene {
@@ -60,8 +62,56 @@ const FILM: Scene = Scene {
 {"a":"say","text":"You leave Thursday at 09:10"}
 {"a":"done"}"#,
     ],
-    page: false,
+    page: "trains",
+    open: false,
     secs: 48.0,
+};
+/// An answer that is changed by voice.
+const WRITES: Scene = Scene {
+    said: &[(0.8, 3.0, "Hey Dive, what’s left to bake for Saturday?"), (6.6, 7.4, "Make it bigger."), (9.6, 10.9, "Green, and in handwriting."), (13.2, 14.1, "The rye is done."), (16.4, 17.2, "Get rid of it.")],
+    replies: &[
+        r#"~250
+{"a":"overlay","text":"Still to bake\n- 12 rye loaves\n- 30 almond rolls\n- 2 lemon cakes"}
+{"a":"done"}"#,
+        r#"~150
+{"a":"overlay","n":1,"done":[1]}
+{"a":"done"}"#,
+    ],
+    page: "orders",
+    open: true,
+    secs: 19.5,
+};
+/// Rings on what is on the screen.
+const MARKS: Scene = Scene {
+    said: &[(0.8, 2.8, "Hey Dive, which of these still have to be baked?"), (8.6, 9.6, "And the biggest one?")],
+    replies: &[
+        r#"~250
+{"a":"mark","find":"No"}
+{"a":"say","text":"Three of them"}
+{"a":"done"}"#,
+        r#"~250
+{"a":"mark","find":"30 almond rolls"}
+{"a":"say","text":"Café Lund, 30 almond rolls"}
+{"a":"done"}"#,
+    ],
+    page: "orders",
+    open: true,
+    secs: 15.0,
+};
+/// Pictures of things nobody prepared.
+const THINGS: Scene = Scene {
+    said: &[(0.8, 2.8, "Hey Dive, what do I pack for the beach?"), (12.6, 13.9, "And when is high tide?")],
+    replies: &[
+        r#"~250
+{"a":"show","text":"Sunscreen, a parasol, a book and something to drink","views":[{"kind":"icon","name":"sun"},{"kind":"icon","name":"beach umbrella"},{"kind":"icon","name":"book"},{"kind":"icon","name":"bottle"}]}
+{"a":"done"}"#,
+        r#"~250
+{"a":"show","title":"Water level today","text":"High tide is at 3 in the afternoon","view":{"kind":"line","unit":"m","items":[["9",0.6],["11",1.3],["13",2.2],["15",2.7],["17",2.1],["19",1.2],["21",0.5]]}}
+{"a":"done"}"#,
+    ],
+    page: "orders",
+    open: true,
+    secs: 24.0,
 };
 
 struct Scripted { replies: Arc<Mutex<VecDeque<&'static str>>>, now: Mutex<VecDeque<String>>, turns: AtomicUsize }
@@ -169,29 +219,30 @@ fn main() {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let to = PathBuf::from(args.first().expect("a file for the film"));
-    let fps: f64 = args.get(1).and_then(|f| f.parse().ok()).unwrap_or(30.0);
-    let scene = FILM;
+    let scene = match args.get(1).map_or("film", String::as_str) { "writes" => WRITES, "marks" => MARKS, "things" => THINGS, _ => FILM };
+    let fps: f64 = args.get(2).and_then(|f| f.parse().ok()).unwrap_or(30.0);
     let whole = screen::screens()[0];
 
     // the page, in a browser with a profile of its own
     let folder = std::env::temp_dir().join(format!("dive_film_{}", std::process::id()));
     std::fs::create_dir_all(folder.join("browser")).expect("a folder to work in");
-    let page = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/look/trains.html")).expect("the page");
+    let page = std::fs::canonicalize(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/look")).join(scene.page).with_extension("html")).expect("the page");
     let page = format!("file:///{}", page.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/"));
     let mut browser = Command::new(dive_desk::browser::program().expect("a browser"));
     browser.arg(format!("--app={page}")).arg(format!("--user-data-dir={}", folder.join("browser").display()))
         .args(["--no-first-run", "--no-default-browser-check", "--mute-audio", "--disable-sync", "--allow-browser-signin=false", "--disable-gpu", "--force-device-scale-factor=1", "--force-renderer-accessibility", "--disable-backgrounding-occluded-windows",
             "--disable-renderer-backgrounding", "--disable-features=CalculateNativeWinOcclusion,Translate", "--window-position=0,-31"]).arg(format!("--window-size={},{}", whole.2 - whole.0, whole.3 - whole.1 + 31)); // its title bar is above the screen
+    if scene.open { browser.arg("--start-fullscreen"); }
     let mut browser = browser.stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("the browser starts");
     let begun = Instant::now();
     let there = loop {
-        if let Some(w) = apart::shown().into_iter().find(|w| win::title(*w).contains("Trains")) { break w }
+        if let Some(w) = apart::shown().into_iter().find(|w| ["Trains", "Harbor Bakery"].iter().any(|t| win::title(*w).contains(t))) { break w }
         assert!(begun.elapsed() < Duration::from_secs(40), "the page did not come up");
         std::thread::sleep(Duration::from_millis(100));
     };
-    if !scene.page { ground(whole) }
+    if scene.open { apart::activate(there) } else { ground(whole) }
 
-    std::fs::write(folder.join("config.json"), json!({"model": "haiku", "decider": "off", "mode": "wake", "microphone": "none", "memory": false, "spot": if std::env::var_os("DIVE_FILM_CORNER").is_some() { json!(null) } else { json!([0.5, 0.5375]) }}).to_string()).expect("the settings");
+    std::fs::write(folder.join("config.json"), json!({"model": "haiku", "decider": "off", "mode": "wake", "microphone": "none", "memory": false, "spot": if scene.open { json!(null) } else { json!([0.5, 0.5375]) }}).to_string()).expect("the settings");
     let replies = Arc::new(Mutex::new(scene.replies.iter().copied().collect::<VecDeque<_>>()));
     let app = dive_app::App::start_with(folder.clone(), Default::default(), |why| { eprintln!("ended: {why:?}"); std::process::exit(1) }, move |_, folder| {
         let brains: dive_core::Brains = Arc::new(move |_, _, _| Ok(Arc::new(Scripted { replies: replies.clone(), now: Default::default(), turns: AtomicUsize::new(0) })));
@@ -250,7 +301,7 @@ fn main() {
             std::thread::sleep(Duration::from_millis(15));
         }
     }) };
-    let (mut was, mut up) = (String::new(), scene.page);
+    let (mut was, mut up) = (String::new(), scene.open);
     while start.elapsed().as_secs_f64() < secs {
         let s = core.get(|s| format!("{} | {}", s.state["phase"].as_str().unwrap_or(""), s.state["text"].as_str().unwrap_or("")));
         if s != was { println!("{:6.2} {s}", start.elapsed().as_secs_f64()); was = s }

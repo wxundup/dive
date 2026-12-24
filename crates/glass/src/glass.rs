@@ -75,14 +75,17 @@ impl Default for Mark {
     }
 }
 
-/// A circle as a hand draws it, the one of the film: once round and a little further, never quite closed. k: pixels for each point of size.
-pub fn r#loop(area: Area, k: f64) -> Vec<Spot> {
-    let (l, t, r, b) = area;
+/// How far a circle around this reaches from its middle, across and up.
+fn radii((l, t, r, b): Area, k: f64) -> Spot {
     let (w, h) = (r - l, b - t);
     // around a price of 95 by 30 it is as large as there, and around larger letters it keeps as much more room
     let room = (h * 0.57).clamp(13.0 * k, 34.0 * k);
-    let rx = w / 2.0 + room.max(w * 0.07) + if w > 2.5 * h { h * 0.35 } else { 0.0 };
-    let ry = h / 2.0 + room.max(h * 0.09);
+    (w / 2.0 + room.max(w * 0.07) + if w > 2.5 * h { h * 0.35 } else { 0.0 }, h / 2.0 + room.max(h * 0.09))
+}
+/// A circle as a hand draws it, the one of the film: once round and a little further, never quite closed. k: pixels for each point of size.
+pub fn r#loop(area: Area, k: f64) -> Vec<Spot> {
+    let (l, t, r, b) = area;
+    let (rx, ry) = radii(area, k);
     let n = (((rx + ry) / 5.0) as usize).clamp(48, 120);
     (0..=n).map(|i| {
         let u = i as f64 / n as f64;
@@ -126,10 +129,19 @@ pub fn bounds(m: &Mark) -> Area {
     })
 }
 
+/// What its lines need around the place they mark.
+fn margin(m: &Mark, k: f64) -> f64 {
+    let a = bounds(m);
+    let (w, h) = (a.2 - a.0, a.3 - a.1);
+    let room = 26.0 * k + w.max(h) * 0.12;
+    if m.shape != "circle" { return room }
+    let (rx, ry) = radii(a, k);
+    room.max((rx * 1.05 - w / 2.0).max(ry * 1.05 - h / 2.0) + 10.0 * k) // with half a line and what sets it off
+}
 /// The most room a mark can take, without measuring its words: enough to keep out of what the follower compares.
 pub fn reach(m: &Mark, k: f64) -> Area {
     let (l, t, r, b) = bounds(m);
-    let room = 26.0 * k + (r - l).max(b - t) * 0.12;
+    let room = margin(m, k);
     let words = m.label.as_ref().or(m.text.as_ref().filter(|_| m.shape == "text")).map_or(0, |s| s.chars().count());
     let (wide, high) = if words > 0 { ((words as f64 * 9.0 + 40.0) * k * (m.size.unwrap_or(14.0) / 14.0).max(1.0), 46.0 * k) } else { (0.0, 0.0) };
     (l - room - wide, t - room - high, r + room + wide, b + room + high)
@@ -253,7 +265,7 @@ pub fn along(way: &PenWay, t: f64) -> Spot {
 /// Exactly the room a mark takes when it is complete, words included.
 pub fn extent(tools: &Tools, m: &Mark, k: f64) -> Result<Area> {
     let (l, t, r, b) = bounds(m);
-    let room = 26.0 * k + (r - l).max(b - t) * 0.12;
+    let room = margin(m, k);
     let join = |a: Area, b: Area| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3));
     let mut out = if m.shape == "text" {
         let (face, rows) = writing(tools, m, k)?;

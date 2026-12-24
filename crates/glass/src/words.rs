@@ -94,8 +94,10 @@ pub fn room(map: &Map, (w, h): Spot, near: Spot, not: &[Area], k: f64) -> (Spot,
     let (mut best, mut out, mut own) = (f64::MAX, (a.0 + edge, a.1 + edge), 1.0);
     let mut look = |x: f64, y: f64| {
         let r = (x, y, x + w, y + h);
-        let busy = map.ground((r.0 - 8.0 * k, r.1 - 8.0 * k, r.2 + 8.0 * k, r.3 + 8.0 * k)).0 + if not.iter().any(|n| meet(r, *n)) { 4.0 } else { 0.0 };
-        let cost = busy * 2.4 + ((r.0 + r.2) / 2.0 - near.0).hypot((r.1 + r.3) / 2.0 - near.1) / far * 0.8;
+        let (busy, ground) = map.ground((r.0 - 26.0 * k, r.1 - 10.0 * k, r.2 + 26.0 * k, r.3 + 10.0 * k));
+        let busy = busy + if not.iter().any(|n| meet(r, *n)) { 4.0 } else { 0.0 };
+        // a place with nothing in it, even a thin line, is worth a way
+        let cost = busy * 2.4 + if busy > CLEAR { 0.2 } else if !ground.calm { 0.06 } else { 0.0 } + ((r.0 + r.2) / 2.0 - near.0).hypot((r.1 + r.3) / 2.0 - near.1) / far * 0.8;
         if cost < best - 1e-9 { (best, out, own) = (cost, (x, y), busy) }
     };
     look((near.0 - w / 2.0).clamp(a.0 + edge, most_x), (near.1 - h / 2.0).clamp(a.1 + edge, most_y));

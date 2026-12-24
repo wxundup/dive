@@ -84,6 +84,9 @@ impl App {
         if let Some(report) = report {
             kids.push(self.cta(id("card/report"), Some("arrow-square-out-bold"), "Open the report", move |a| a.call("open_report", report.clone())).margin(12.0, 0.0, 0.0, 0.0));
         }
+        if let Some(under) = self.under() {
+            kids.push(under.margin(10.0, 0.0, 0.0, 0.0));
+        }
         let mut n = Node::column(kids).pad(6.0, 16.0, 14.0, 16.0).wide(wide + 32.0);
         self.to_fit(&mut n);
         n

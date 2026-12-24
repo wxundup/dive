@@ -21,6 +21,7 @@ pub fn step_icon(kind: &str) -> &'static str {
         "scroll" => "arrows-down-up-bold",
         "open" | "focus" | "move" => "app-window-bold",
         "url" => "globe-simple-bold",
+        "aside" => "app-window-bold",
         "say" => "chat-circle-text-bold",
         "you" => "arrow-bend-down-right-bold",
         _ => "check-bold",
@@ -129,29 +130,53 @@ impl App {
         }
         Node::row(kids).gap(8.0).high(26.0)
     }
-    /// The newest thing Dive does comes up from below, the one before leaves upwards.
     fn doing_now(&mut self) -> Node {
-        let (now, calm, research) = (self.now, self.calm, self.s.phase == "research");
-        let key = if research { self.s.text.clone() } else { format!("{}{}", self.s.steps.len(), self.s.text) };
-        if self.act.last().is_none_or(|d| d.key != key || d.gone.is_some()) {
-            let first = self.act.is_empty();
-            for d in self.act.iter_mut().filter(|d| d.gone.is_none()) {
+        // the steps are those of the task, so they say nothing about what is done beside it
+        let key = if self.s.phase == "research" || self.s.under.is_some() { self.s.text.clone() } else { format!("{}{}", self.s.steps.len(), self.s.text) };
+        let all = self.newest(|a| &mut a.act, key, self.s.text.clone(), self.s.kind.clone());
+        self.in_turn(all, 12.0, Self::act)
+    }
+    /// What the running task does while an answer or something else is in front of it: one quiet line, so it is seen that it goes on.
+    pub fn under(&mut self) -> Option<Node> {
+        let (text, kind) = self.s.under.clone()?;
+        let all = self.newest(|a| &mut a.below, format!("{}{text}", self.s.steps.len()), text, kind);
+        // it is close to the words above, so it moves less than they do
+        let n = self.in_turn(all, 5.0, |a, d| {
+            let mut kids = vec![Node::text(d.text.clone(), SMALL, ONE, SOFT).at_most(272.0)];
+            let doing = a.doing(); // then there is an icon above it, and both words begin at the same place
+            if !d.kind.is_empty() {
+                let icon = Node::icon(step_icon(&d.kind), 13.0, SOFT);
+                kids.insert(0, if doing { Node::row(vec![icon]).middle().wide(17.0) } else { icon });
+            }
+            Node::row(kids).gap(if doing { 8.0 } else { 6.0 }).high(20.0)
+        });
+        Some(n)
+    }
+    fn newest(&mut self, of: fn(&mut App) -> &mut Vec<Doing>, key: String, text: String, kind: String) -> Vec<Doing> {
+        let (now, calm) = (self.now, self.calm);
+        let all = of(self);
+        if all.last().is_none_or(|d| d.key != key || d.gone.is_some()) {
+            let first = all.is_empty();
+            for d in all.iter_mut().filter(|d| d.gone.is_none()) {
                 d.gone = Some(now);
             }
-            self.act.push(Doing { key, kind: self.s.kind.clone(), text: self.s.text.clone(), born: if first || calm { now - 1000.0 } else { now }, gone: None });
+            all.push(Doing { key, kind: kind.clone(), text, born: if first || calm { now - 1000.0 } else { now }, gone: None });
         }
-        if let Some(d) = self.act.last_mut() {
-            d.kind = self.s.kind.clone();
+        if let Some(d) = all.last_mut() {
+            d.kind = kind;
         }
-        self.act.retain(|d| d.gone.is_none_or(|at| !calm && now - at < 100.0));
-        let all = self.act.clone();
-        let mut kids = vec![];
+        all.retain(|d| d.gone.is_none_or(|at| !calm && now - at < 100.0));
+        all.clone()
+    }
+    /// The newest one comes up from below, the one before leaves upwards.
+    fn in_turn(&mut self, all: Vec<Doing>, far: f32, draw: fn(&mut App, &Doing) -> Node) -> Node {
+        let (now, mut kids) = (self.now, vec![]);
         for d in &all {
-            let (mut n, k) = (self.act(d), pull(now - d.born, 260.0));
-            (n.alpha, n.dy) = (k, 12.0 * (1.0 - k));
+            let (mut n, k) = (draw(self, d), pull(now - d.born, 260.0));
+            (n.alpha, n.dy) = (k, far * (1.0 - k));
             if let Some(at) = d.gone {
                 let k = EASE_OUT.at(((now - at) / 100.0) as f32);
-                (n.alpha, n.dy, n.over, n.inert) = (n.alpha * (1.0 - k), n.dy - 12.0 * k, true, true);
+                (n.alpha, n.dy, n.over, n.inert) = (n.alpha * (1.0 - k), n.dy - far * k, true, true);
             }
             if k < 1.0 || d.gone.is_some() {
                 self.moves();
@@ -180,7 +205,13 @@ impl App {
             }
             kids.push(Node::column(said).at_most(310.0));
         }
-        if (doing || thinking || hearing && self.s.running) && !research {
+        let under = self.under();
+        let beside = under.is_some();
+        if let Some(under) = under {
+            let above = kids.pop().expect("the words");
+            kids.push(Node::column(vec![above, under.margin(1.0, 0.0, 0.0, 0.0)]));
+        }
+        if (doing || thinking || hearing && self.s.running) && !research && !beside {
             let steps = &self.s.steps;
             let steps = if doing { &steps[..steps.len().saturating_sub(1)] } else { &steps[..] };
             let mut past: Vec<_> = steps.iter().filter(|s| s.kind != "you").rev().take(5).map(|s| (step_icon(&s.kind), s.born)).collect();
@@ -202,7 +233,7 @@ impl App {
         if hearing {
             kids.push(self.level_bars().margin(0.0, 0.0, 0.0, 14.0));
         }
-        if let Some(since) = self.s.since.or(self.s.began).filter(|_| doing || thinking) {
+        if let Some(since) = self.s.since.or(self.s.began).filter(|_| (doing || thinking) && !beside) {
             let n = ((self.epoch() - since) / 1000.0).floor();
             self.wake(self.now + since + (n + 1.0) * 1000.0 - self.epoch());
             if n >= 3.0 {

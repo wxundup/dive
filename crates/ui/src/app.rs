@@ -174,6 +174,8 @@ pub struct App {
     pub kept: Option<crate::card::Kept>,
     pub picked: Option<usize>,
     pub act: Vec<crate::bar::Doing>,
+    /// the same for the task below what is in front of it
+    pub below: Vec<crate::bar::Doing>,
     pub bars: [f32; 4],
     bars_at: f64,
     /// what the mouse rests on and since when, and the hint that shows for it
@@ -190,7 +192,7 @@ impl App {
             focus: 0, focus_seen: false, mark: None, level: 0.0, hover: false, w: Spring::at_rest(REST.0 as f64), h: Spring::at_rest(REST.1 as f64),
             fill: Tween { from: 0.0, to: 0.0, began: now - 1000.0, ms: 1.0, ease: EASE_IN_OUT, seen: 0 }, size: REST, tone: (rgb(0xf7b27f), rgb(0xf7b27f), now - 1000.0), tweens: HashMap::new(), count: 0,
             dirty: true, moving: false, living: false, next: 0.0, hot: vec![], down: None, drag: Drag::None, mouse: None, turned: -1e6, caret_since: now, scrolls: HashMap::new(), old: Rect::default(), pip_next: None,
-            look: None, words: vec![], think_since: None, kept: None, picked: None, act: vec![], bars: [0.0; 4], bars_at: now, rests: (0, now), tip: None, caret_at: Rect::default(),
+            look: None, words: vec![], think_since: None, kept: None, picked: None, act: vec![], below: vec![], bars: [0.0; 4], bars_at: now, rests: (0, now), tip: None, caret_at: Rect::default(),
         }
     }
     pub fn epoch(&self) -> f64 {
@@ -487,7 +489,7 @@ impl App {
             if view != View::Idle {
                 let late = match view { View::Panel => 80.0, View::Ask | View::Card => 60.0, _ => 30.0 };
                 self.views.push(Shown { key, node: Node::column(vec![]), born: if calm || first { now - 1000.0 } else { now }, late, gone: None });
-                (self.words, self.think_since, self.act) = (vec![], None, vec![]);
+                (self.words, self.think_since, self.act, self.below) = (vec![], None, vec![], vec![]);
                 (self.kept, self.picked) = (None, None);
                 self.scrolls.remove(&crate::card::scroll());
             }

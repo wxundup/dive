@@ -161,6 +161,48 @@ fn main() {
             x.go(700.0);
             x.snap(0.0);
         }
+        "beside" => {
+            // a task goes on while they ask, draw and have something else done
+            let under = |text: &str, kind: &str| json!({"running": true, "under": {"text": text, "kind": kind}});
+            x.st("working", "Fill in the order form with the addresses from my list", "", run.clone());
+            x.go(150.0);
+            for text in ["Click Street", "Type “14 Harbour Road”"] {
+                x.step(text, if text.starts_with('C') { "click" } else { "type" });
+                x.st("working", text, "", on(if text.starts_with('C') { "click" } else { "type" }));
+                x.go(600.0);
+            }
+            x.snap(230.0);
+            x.st("listening", "what model are", "", under("Type “14 Harbour Road”", "type"));
+            x.talk(14);
+            x.snap(230.0);
+            x.st("say", "I’m running on Haiku 5.5", "", under("Type “14 Harbour Road”", "type"));
+            x.go(900.0);
+            x.snap(230.0);
+            x.step("Click Post code", "click");
+            x.st("say", "I’m running on Haiku 5.5", "", under("Click Post code", "click"));
+            x.go(60.0);
+            x.snap(230.0);
+            x.go(600.0);
+            x.snap(230.0);
+            x.st("working", "what’s the difference between these two plans", "", under("Click Post code", "click"));
+            x.go(700.0);
+            x.snap(230.0);
+            x.st("working", "Circle the total", "", mix(under("Type “2130 Ashgrove, Unit 7, second floor, left door”", "type"), json!({"kind": "mark"})));
+            x.go(700.0);
+            x.snap(230.0);
+            x.st("done", "Done", "", under("Press tab", "key"));
+            x.go(700.0);
+            x.snap(230.0);
+            x.st("say", DANA, "", under("Fill in the order form with the addresses from my list", ""));
+            x.go(1000.0);
+            x.snap(230.0);
+            x.st("say", "I’ll go on in Excel, the mouse is yours", "", under("Goes on without the mouse", "aside"));
+            x.go(900.0);
+            x.snap(230.0);
+            x.st("say", "x", "", mix(under("Type “Rotterdam”", "type"), json!({"card": sample()[0].clone()})));
+            x.go(1300.0);
+            x.snap(0.0);
+        }
         "cards" => {
             for card in sample().into_iter().take(8) {
                 x.card(card);

@@ -117,6 +117,8 @@ pub struct State {
     pub code: String,
     pub heard: String,
     pub card: Option<Value>,
+    /// what the task does while something else is in front of it, and the kind of that step
+    pub under: Option<(String, String)>,
     /// both in milliseconds since 1970
     pub since: Option<f64>,
     pub began: Option<f64>,
@@ -154,7 +156,7 @@ impl Default for State {
             "hands_free": false, "patience": "normal", "fast": false, "background_model": "opus", "decider": "free", "memory": true});
         let no = String::new;
         State {
-            phase: "starting".into(), text: "Starting".into(), hint: no(), kind: no(), code: no(), heard: no(), card: None, since: None, began: None, running: false, idle_mark: true, steps: vec![], tasks: vec![],
+            phase: "starting".into(), text: "Starting".into(), hint: no(), kind: no(), code: no(), heard: no(), card: None, under: None, since: None, began: None, running: false, idle_mark: true, steps: vec![], tasks: vec![],
             listening: true, wakes: false, problem: false, limits: None, cloud: false, claude: false, chatgpt: ChatGpt::default(), notes: Map::new(), commands: vec![], keys: vec![], mics: vec![], overhear: false, teach: None,
             jobs: vec![], ink: false, fast_problem: no(), decider_problem: no(), about: vec![], habits: vec![], recent: vec![], settings: settings.as_object().cloned().unwrap_or_default(), count: 0,
         }
@@ -175,6 +177,7 @@ impl State {
                 (self.text, self.hint, self.kind) = (text(m, "text"), text(m, "hint"), text(m, "kind"));
                 (self.code, self.heard) = (text(m, "code"), text(m, "heard"));
                 self.card = m.get("card").filter(|c| yes(Some(c))).cloned();
+                self.under = m.get("under").filter(|u| u.is_object()).map(|u| (text(u, "text"), text(u, "kind")));
                 self.since = Some(number(m, "began") * 1000.0).filter(|v| *v > 0.0);
                 self.idle_mark = m.get("idleMark").is_none_or(|v| yes(Some(v)));
             }

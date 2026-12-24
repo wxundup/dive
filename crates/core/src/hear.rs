@@ -434,6 +434,9 @@ impl Core {
         // the step being said now; finished ones are in the list of steps
         let speech = if speech.chars().count() > 150 { format!("… {}", after_space(py::tail(&speech, 150))) } else { speech };
         self.set(|s| s.speech.clone_from(&speech));
+        if apart && let Some(below) = self.get(State::below) {
+            return self.show("listening", &speech, "", 0.0, &[("under", below)]); // these words are not for the task, which goes on
+        }
         self.show("listening", &speech, &if upto == 0 { self.get(State::under_way) } else { String::new() }, 0.0, &[]);
     }
 

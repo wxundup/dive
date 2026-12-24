@@ -96,6 +96,11 @@ impl State {
     pub fn at_work(&self) -> bool {
         self.running || self.beside()
     }
+    /// What the running task does now, for the line below what is in front of it.
+    pub(crate) fn below(&self) -> Option<Value> {
+        let last = self.steps.iter().rev().find(|l| !matches!(l["kind"].as_str(), Some("you" | "say" | "aside")));
+        self.running.then(|| last.map_or_else(|| json!({"text": self.command, "kind": ""}), |l| json!({"text": l["text"], "kind": l["kind"]})))
+    }
     /// They are saying something, and see their words.
     fn speaks(&self) -> bool {
         self.talking && self.phase_is(&["listening"])
@@ -442,12 +447,7 @@ Only when the words do change, correct or add to that task, reply with nothing b
     /// Shows it, with what the task does now below it. Their own words and a question come first.
     pub(crate) fn put_over(&self) {
         let now = self.now();
-        let Some((o, below)) = self.get(|s| {
-            let o = s.over.clone().filter(|_| !s.speaks() && !s.asking)?;
-            let last = s.steps.iter().rev().find(|l| !matches!(l["kind"].as_str(), Some("you" | "say")));
-            let below = s.running.then(|| last.map_or_else(|| json!({"text": s.command, "kind": ""}), |l| json!({"text": l["text"], "kind": l["kind"]})));
-            Some((o, below))
-        }) else { return };
+        let Some((o, below)) = self.get(|s| Some((s.over.clone().filter(|_| !s.speaks() && !s.asking)?, s.below()))) else { return };
         let mut more: Vec<(&str, Value)> = o.more.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
         if let Some(below) = below {
             more.push(("under", below));

@@ -250,3 +250,28 @@ fn a_screen_reader_hears_the_same() {
         }
     }
 }
+
+/// While a task runs, an answer or something else in front of it does not hide that it goes on.
+#[test]
+fn the_task_stays_in_sight_below_an_answer() {
+    let mut s = stage();
+    let under = |text: &str| json!({"running": true, "under": {"text": text, "kind": "type"}});
+    st(&mut s, "working", "Type “Anna”", json!({"running": true, "kind": "type"}));
+    s.go(400.0);
+    st(&mut s, "say", "I’m running on Haiku 5.5", under("Type “Anna”"));
+    s.go(900.0);
+    assert_eq!((s.app.view(), all_words(&s).as_str()), (View::Bar, "I’m running on Haiku 5.5 Type “Anna”"));
+    let was = size(&s);
+    s.send(json!({"type": "step", "step": {"text": "Type “Lee”", "kind": "type", "t": 2.0}}));
+    st(&mut s, "say", "I’m running on Haiku 5.5", under("Type “Lee”"));
+    s.go(16.0);
+    assert!(s.app.views.last().unwrap().node.kids[0].alpha == 1.0, "the answer stays still");
+    s.go(900.0);
+    assert_eq!((size(&s), all_words(&s).as_str()), (was, "I’m running on Haiku 5.5 Type “Lee”"));
+    st(&mut s, "say", "Here", json!({"running": true, "card": {"title": "Hours", "text": "Nine."}, "under": {"text": "Press tab", "kind": "key"}}));
+    s.go(900.0);
+    assert!(s.app.view() == View::Card && all_words(&s).ends_with("Press tab"), "{}", all_words(&s));
+    st(&mut s, "working", "Press tab", json!({"running": true, "kind": "key"}));
+    s.go(900.0);
+    assert!(!all_words(&s).contains("Haiku"));
+}

@@ -10,7 +10,7 @@ Open PowerShell and paste:
 irm https://raw.githubusercontent.com/wxundup/dive/main/install.ps1 | iex
 ```
 
-You need 64-bit Windows 10 or 11 and 8 GB of free space, of which Dive keeps 5.3 GB. The installer needs no administrator. It downloads Dive (14 MB) and, once, 1.4 GB of speech models. When it is done, Pip appears at the top of your screen.
+You need 64-bit Windows 10 or 11 and 8 GB of free space, of which Dive keeps 5.3 GB. The installer needs no administrator. It downloads Dive (18 MB) and, once, 1.4 GB of speech models. When it is done, Pip appears at the top of your screen.
 
 Then click Pip, open Settings and connect one of these:
 
@@ -106,7 +106,7 @@ We wrote 35 spoken tasks after the work on Dive was finished, in made-up apps fo
 
 ## One small program
 
-Dive was first written in Python and is now Rust throughout: one `dive.exe` of 38 MB. This is what the whole program takes on a Ryzen 7 9800X3D, with the same recording played into both versions:
+Dive was first written in Python and is now Rust throughout: one `dive.exe` of 48 MB. This is what the whole program takes on a Ryzen 7 9800X3D, with the same recording played into both versions:
 
 | | Python | Rust |
 | --- | --- | --- |

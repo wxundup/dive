@@ -40,6 +40,7 @@ pub fn parse_keys(combo: &str) -> Result<Vec<u16>> {
     };
     let mut out = vec![];
     for name in parts.into_iter().filter(|p| !p.is_empty()).map(|p| text::strip(p).replace([' ', '_'], "")) {
+        let name = name.strip_prefix("arrow").filter(|n| ["up", "down", "left", "right"].contains(n)).unwrap_or(&name); // "ArrowUp", as pages call it
         let mut units = name.encode_utf16();
         if let Some(k) = KEYS.iter().find(|k| k.0 == name) {
             out.push(k.1);

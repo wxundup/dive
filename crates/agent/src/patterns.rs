@@ -41,6 +41,8 @@ pats! {
     pub NEEDS_THEM = r#"(?i)\b(?:passwords?|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|captcha|verif\w+|codes?|you (?:need|have) to|you(?:'|’)?ll need|your turn|can(?:'|’)?t|cannot|couldn(?:'|’)?t|won(?:'|’)?t|blocked|locked|not allowed|no way)\b"#;
     /// said in the middle of a request
     pub TURNS = r#"(?i)\w+(?:\W+\w+){3,}?\W+(?:and |and then |then )?((?:yeah|yeah no|no yeah|hi|hello|hey|sorry|babe|mom|dad|dude|bro|guys|oh|anyway)\b(?:\W+\w+){2,})"#;
+    /// "tell Sam on Relay" and then "yeah I've got five minutes": the words belong to the message
+    pub BEGINS_A_MESSAGE = r#"(?i)\b(?:tell|reply|respond|answer|message|text|write|say|saying|ask|post|comment)\b(?:\W+[\w'’-]+){0,5}\W*$"#;
     pub VISUAL = r#"(?i)\b(?:visuali[sz]\w*|draw|diagram|chart|graph|sketch|picture|illustrat\w*|show me how|map out)\b"#;
     pub ONE_FACT = r#"(?i)\b(?:how (?:many|much|long|far|old|tall|big|high|hot|cold|fast)|what(?:'|’)?s|what (?:is|are|was|were|does)|who|when|where)\b"#;
     pub IN_DEPTH = r#"(?i)\b(?:research\w*|look(?:ing)? into|reports?|compil\w+|compar\w+|sources?|stud(?:y|ies)|evidence|thorough\w*|properly|in[- ]depth|deep\w*|everything|find out|investigat\w+|pros and cons|best|reviews?|articles?|papers?|effects?|risks?|safe)\b"#;
@@ -79,6 +81,7 @@ pub(crate) static FAST: LazyLock<Vec<(Pat, &'static [&'static str])>> = LazyLock
     (Pat::new(r#"^(?:(?:show (?:me )?the )?desktop)$"#), &["win+d"]),
 ]);
 
+pub const CHECK: &str = "Before they hear that it is done, look at the screen as it is now and hold it against every part of what they asked: {asked}. These steps ran: {ran}. Is each part there, in the right app, chat, person, row or layer, with the right value, and is nothing left half open? If so, reply only done. If a part is missing or came out wrong, put just that right, then look again. What already went out or was added stays: never send, add or switch the same thing twice.";
 pub const STILL: &str = "\nStill talking.";
 pub const NOT_NAMED: &str = "They did not say your name.";
 pub const SAID_NOTHING: &str = "You did nothing and said nothing. If they turned something down or are closing the talk, reply ignore. If they are talking with you, answer with one say and no other action. Carry something out only if these very words tell you to.";

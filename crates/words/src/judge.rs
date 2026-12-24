@@ -13,16 +13,18 @@ use crate::pat::{repr, strip};
 
 pub const PROMPT: &str = r#"You overhear one person at their Windows PC. They have a voice assistant called Dive, and they also talk to people: in the room, on a call, on a stream, on the phone. They do not say when they switch. Decide who their newest words are for.
 
-Dive can only do things on this PC: open apps, sites and files, click, type, fill fields, scroll, play media, move windows, change settings, search, and answer questions about what is on the screen.
+Dive works on this PC, in every app and site: it opens, clicks, types, fills in, writes and sends messages, reacts, mutes, accepts and declines, logs calls, edits, draws, plays media, changes settings, searches, and answers questions about what is on the screen.
 
-Reply "dive" if the words tell Dive to do something it can do on this PC, change, repeat, correct or add to what it was just asked, answer its question, give a day, number, name or choice that fits what the two were just working out, argue with what it just said, tell it how to behave, or ask it something about the screen or the PC.
+Reply "dive" if the words tell Dive to do something on this PC, change, repeat, correct or add to what it was just asked, answer its question, give a day, number, name or choice that fits what the two were just working out, argue with what it just said, tell it how to behave, or ask it something about the screen or the PC.
 Reply "other" if they are for a person, or only a remark, a reaction, a laugh, thanks, or thinking out loud. In particular:
 - requests only a person can carry out: doors, food, driving, calling back, coming over, bringing or passing things, "send me that later"
 - talk about people, plans, feelings, games, or what somebody said, and questions about those
 - names, "bro", "dude", "babe", "mom", "guys", "you" as a person with a life
 - praise, and comments about Dive or about what just happened on the screen, such as "it just opened by itself" or "this thing is fast"
 - answers to somebody else's question, such as "maybe around seven"
-Being phrased as an instruction proves nothing. Look at the whole sentence and picture the scene: if the rest of it is about a body, a room, the weather, an object or a person's life, a verb like open, close, play, turn, move or save means the real thing, as in "open the door", "shut the window I'm cold", "play nice", "check this out", "tell me about it" or "go on then". But passing on a message with a chat open, as in "tell him I'm running late", is for Dive.
+
+Picture the scene and ask one thing: could this be done in the window in front, or in another app? An instruction that fits there is for Dive. Names in it are usually things in that window: "the kitchen" can be a channel in a chat app, "Friday's one" a message or a file, "the double booking" an entry in a calendar, "the wide shot" a clip in a video editor. Straight after a task, "and ...", "oh and ...", "now ..." and "no wait, ..." followed by such an instruction go on with it, also with "would you", a reason or a complaint around it: "hang on, I'm away then, write Monday", "and hide that panel would you, it's always in the way". Passing on a message, as in "tell him I'm running late", is for Dive when a chat or mail is open.
+If instead it is about a body, a room, the weather, an object or a person's life, a verb like open, close, play, turn, move or save means the real thing, as in "open the door", "shut the window I'm cold", "play nice", "check this out", "tell me about it" or "go on then".
 Short words that only make sense as a change to Dive's last task are for Dive: "the other one", "a bit lower", "no, Friday", "again", "now the second one".
 The words come from a speech recogniser and may be slightly wrong.
 Reply with exactly one word: dive or other."#;

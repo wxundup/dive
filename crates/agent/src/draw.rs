@@ -9,6 +9,7 @@ use dive_reflex as reflex;
 use dive_types::{Area, Hands, Picture, Result, Value, View, json, py};
 
 use crate::Agent;
+use crate::tools::{self, Tools};
 use crate::patterns::*;
 use crate::pure::element;
 use crate::py::{R, at, full, list, need, num, place, rows, run, some, str_, strip, val, valued, word};
@@ -174,7 +175,7 @@ To run exactly the same code again, now or when they ask later: {{\"a\":\"reflex
         Ok((hwnd, wide((l.max(mon.0), t.max(mon.1), r.min(mon.2), b.min(mon.3)))))
     }
     /// Puts marks on the screen. The first ones of a command replace those of earlier commands.
-    fn put(&self, a: &Value, marks: Vec<Mark>, hwnd: Option<isize>, about: String, words: Option<String>) -> R {
+    fn paint(&self, a: &Value, marks: Vec<Mark>, hwnd: Option<isize>, about: String, words: Option<String>) -> R {
         let keep = full(a, "keep").is_some();
         let replaces = self.st(|s| {
             let replaces = !s.drew && !s.ink.is_empty() && !keep;
@@ -218,7 +219,7 @@ To run exactly the same code again, now or when they ask later: {{\"a\":\"reflex
         } else if let Some(points) = full(a, "points") {
             let points = list(points, 400)?.iter().map(|p| place(p).and_then(|(x, y)| self.spot(&view, x, y))).collect::<R<Vec<_>>>()?;
             if points.len() < 2 { return val("points needs two places") }
-            return self.put(a, vec![Mark { points, ..style }], Some(hwnd), strip(&format!("{shape} {about}")).into(), None);
+            return self.paint(a, vec![Mark { points, ..style }], Some(hwnd), strip(&format!("{shape} {about}")).into(), None);
         } else if some(a, "id").is_some() || some(a, "on").is_some() {
             let e = match some(a, "on") { Some(on) => self.named_control(on)?, None => element(&view, need(a, "id")?)?.clone() };
             if about.is_empty() { about = e.name.clone() }
@@ -233,10 +234,10 @@ To run exactly the same code again, now or when they ask later: {{\"a\":\"reflex
         };
         if shape == "arrow" {
             let marks = boxes.iter().take(12).map(|b| Mark { points: self.tail(*b, area, hwnd), ..style.clone() }).collect();
-            return self.put(a, marks, Some(hwnd), format!("arrow to {about}"), None);
+            return self.paint(a, marks, Some(hwnd), format!("arrow to {about}"), None);
         }
         let marks = boxes.iter().map(|b| Mark { area: Some(*b), ..style.clone() }).collect();
-        self.put(a, marks, Some(hwnd), strip(&format!("{shape} {about}")).into(), words)
+        self.paint(a, marks, Some(hwnd), strip(&format!("{shape} {about}")).into(), words)
     }
     fn spot(&self, view: &View, x: f64, y: f64) -> R<(f64, f64)> {
         Ok((view.origin.0 as f64 + x / view.scale, view.origin.1 as f64 + y / view.scale))
@@ -291,6 +292,20 @@ To run exactly the same code again, now or when they ask later: {{\"a\":\"reflex
     pub(crate) fn draw(&self, a: &Value) -> R {
         let board = if a.get("on").is_some_and(|on| on == "screen") { None } else { self.open_board()? };
         let k = self.eyes.dpi(self.eyes.front());
+        // any other drawing app: with its own tools, so that they can go on with it there
+        if board.is_none() && a.get("on").is_none_or(|on| on != "screen") {
+            let view = self.view()?;
+            if view.hwnd == self.eyes.front() && let Some(tools) = Tools::of(&view) {
+                let page = view.elements.iter().filter(|e| e.role == "document").max_by_key(|e| (e.r - e.l) as i64 * (e.b - e.t) as i64).map_or(self.under(&view)?.1, |e| wide(e.area()));
+                let free = tools::room(&view, page, k);
+                let items = match full(a, "flow") {
+                    Some(flow) => { let edge = 24.0 * k; sketch::fit(&valued(sketch::flow(flow, k, 1.1, false))?, (free.0 + edge, free.1 + edge, free.2 - edge, free.3 - edge), 1.0) }
+                    None => self.items(full(a, "items"))?,
+                };
+                self.let_them_finish()?;
+                return self.draw_with(&tools, &items, free, k);
+            }
+        }
         let mut items = if let Some(flow) = full(a, "flow") {
             let items = valued(sketch::flow(flow, k, if board.as_ref().is_some_and(|b| b.kind == "tldraw") { 1.25 } else { 1.0 }, false))?;
             let (l, t, r, b) = match &board { Some(b) => b.free, None => self.under(&*self.view()?)?.1 };
@@ -313,7 +328,7 @@ To run exactly the same code again, now or when they ask later: {{\"a\":\"reflex
             }
         }
         let hwnd = if chart { None } else { Some(self.under(&view)?.0) };
-        self.put(a, sketch::marks(&items, k, chart), hwnd, if chart { "a diagram".into() } else { format!("a drawing of {} shapes", items.len()) }, None)
+        self.paint(a, sketch::marks(&items, k, chart), hwnd, if chart { "a diagram".into() } else { format!("a drawing of {} shapes", items.len()) }, None)
     }
     pub(crate) fn change_board(&self, a: &Value) -> R {
         let (edit, add) = (full(a, "edit"), full(a, "add"));

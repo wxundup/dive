@@ -13,6 +13,7 @@ pub mod pure;
 pub mod py;
 mod run;
 mod talks;
+mod tools;
 mod watch;
 
 use std::collections::{HashMap, HashSet};
@@ -130,6 +131,8 @@ struct State {
     /// the risky step they did not allow
     refused: String,
     sent: bool,
+    /// the last steps ran without a look at what came of them
+    unseen: bool,
     reused: bool,
     /// the last window switch has not been matched to a picture yet
     went: bool,

@@ -116,7 +116,8 @@ impl Agent {
         let (clicked, asked) = self.st(|s| (s.clicked, s.asked.clone()));
         let point = point.or(clicked); // it often clicks the field first and types in the next step
         let view = self.view()?;
-        let Some(e) = point.and_then(|p| view.elements.iter().filter(|e| e.role == "edit" && holds(e, p)).min_by_key(|e| space(e))) else { return Ok(false) };
+        let Some(e) = point.and_then(|p| view.elements.iter().filter(|e| ["edit", "number"].contains(&e.role.as_str()) && holds(e, p)).min_by_key(|e| space(e))) else { return Ok(false) };
+        if e.role == "number" { return Ok(true) }
         if ADDING.is_match(&asked) { return Ok(false) }
         Ok((e.b - e.t) as f64 <= 48.0 * self.eyes.dpi(self.eyes.front()) && !pat!(r"(?i)^(?:message|reply|comment|chat|text editor)").is_match(&e.name) && filled(e))
     }
@@ -128,6 +129,11 @@ impl Agent {
         let (Some(only), None) = (fields.next(), fields.next()) else { return None };
         (!elements.iter().any(|e| e.state.contains("focused") && ["edit", "document", "combobox"].contains(&e.role.as_str()))).then(|| spot(only))
     }
+    /// The cursor is where nothing is sent from: a search, or who a message is for and what it is about.
+    fn in_a_small_field(&self) -> bool {
+        self.eyes.look(0.35, None, &[]).elements.iter().find(|e| e.state.contains("focused") && ["edit", "combobox"].contains(&e.role.as_str()))
+            .is_some_and(|e| pat!(r"(?i)\b(?:search|find|filter|look up|jump|go to|to|cc|bcc|recipients?|subject|title|name|people|address|quick switch\w*)\b").is_match(&e.name) && !pat!(r"(?i)^(?:message|reply|write|comment|chat|type)\b").is_match(&e.name))
+    }
     /// Whether the window in front is one where messages are written.
     pub fn messaging(&self) -> bool {
         let hwnd = self.eyes.front();
@@ -135,6 +141,28 @@ impl Agent {
     }
     fn name_at(&self, (x, y): (f64, f64)) -> Option<String> {
         self.eyes.name_at(x as i32, y as i32)
+    }
+
+    /// Puts a control at a value: straight away where the control allows it, and otherwise as a person would.
+    fn put(&self, x: f64, y: f64, role: &str, value: &str) -> R {
+        let h = &*self.hands;
+        let write = |then: &str| -> R {
+            h.click(x, y, "left", 1, None)?;
+            h.pause(0.05)?;
+            if role != "combobox" { h.keys("ctrl+a")? }
+            h.type_text(value.trim_end_matches('%'))?;
+            if !then.is_empty() { h.keys(then)? }
+            Ok(())
+        };
+        let number = pat!(r"\A-?[\d.,]+\s*%?\z").is_match(value.trim());
+        if role == "edit" && !number { return write("") } // some models use it for words as well
+        let no = match self.eyes.set_value(x as i32, y as i32, value) { Ok(_) => return Ok(()), Err(e) => e };
+        match role {
+            _ if no.to_string().contains("Its choices:") => Err(no.into()),
+            "combobox" => write("enter"),
+            "edit" | "number" if number => write("tab"), // leaving the field is what makes it count
+            _ => Err(no.into()),
+        }
     }
 
     fn script(&self, name: Option<&str>, script: &str, given: &Map<String, Value>, about: &str) -> R {
@@ -186,7 +214,7 @@ impl Agent {
         let keys = if kind == "key" { valued(parse_keys(text(a, "k")?))? } else { vec![] };
         if keys.contains(&0x0D) || kind == "type" && str_(need(a, "text")?).contains('\n') {
             if TERMINALS.is_match(&self.eyes.process(hwnd)) { return Ok(Some("Run this in the terminal".into())) }
-            if self.messaging() {
+            if self.messaging() && !self.in_a_small_field() {
                 let (typed, t0, warned) = self.st(|s| (s.typed.clone(), s.t0, s.warned.clone()));
                 let text = if kind == "type" { strip(&word(a, "text")).to_string() } else if typed.1 == t0 { typed.0 } else { String::new() };
                 return Ok(Some(if !text.is_empty() { format!("Send “{}” in {}?", py::head(&text, 200), py::head(&self.eyes.title(hwnd), 60)) } else if !warned.is_empty() { warned } else { "Press Enter here, which may send a message".into() }));
@@ -252,6 +280,11 @@ impl Agent {
             return run("the browser did not come to the front, so this would have gone to the window from before. Look, and use focus to go to the browser");
         }
         if ["type", "key", "click", "set", "repeat", "each"].contains(&kind) { self.wait_until_ready()? }
+        for id in ["id", "id2"] { // models also write the name where the number belongs
+            let Some(name) = a.get(id).and_then(Value::as_str).filter(|n| !n.trim().is_empty() && n.trim().parse::<i64>().is_err()).map(str::to_string) else { continue };
+            let view = self.view()?;
+            a[id] = json!(nemotron::find(&name, &view, &[]).map_err(|r| E::Val(format!("{}. Use its number", r.why)))?);
+        }
         let mut point = if ["click", "type", "scroll", "hover", "set", "drag"].contains(&kind) { self.point(a, "")? } else { None };
         if ["click", "type", "key", "drag", "scroll", "hover", "set", "board"].contains(&kind) && self.eyes.is_elevated(self.eyes.front()) {
             return run("the active window runs as administrator, so Windows blocks control of it");
@@ -356,18 +389,12 @@ impl Agent {
             "set" => {
                 let Some((x, y)) = point else { return val("set needs id or x,y") };
                 self.show("set", point);
-                let role = match some(a, "id") { Some(id) => element(&*self.view()?, id)?.role.clone(), None => String::new() };
-                let written = role == "edit" || role == "combobox";
-                if written { need(a, "value")?; }
-                if written && !pat!(r"\A[\d.]+%?\z").is_match(&word(a, "value")) { // some models use it for words as well
-                    h.click(x, y, "left", 1, None)?;
-                    h.pause(0.05)?;
-                    if role == "edit" { h.keys("ctrl+a")? }
-                    h.type_text(&word(a, "value"))?;
-                    if role == "combobox" { h.keys("enter")? }
-                } else {
-                    self.eyes.set_value(x as i32, y as i32, &str_(need(a, "value")?))?;
-                }
+                let value = str_(need(a, "value")?);
+                let role = match some(a, "id") {
+                    Some(id) => element(&*self.view()?, id)?.role.clone(),
+                    None => self.view()?.elements.iter().filter(|e| holds(e, (x, y)) && ["edit", "number", "combobox", "slider"].contains(&e.role.as_str())).min_by_key(|e| space(e)).map(|e| e.role.clone()).unwrap_or_default(),
+                };
+                self.put(x, y, &role, &value)?;
             }
             "repeat" => {
                 let times = int(need(a, "times")?)?.clamp(1, 100);

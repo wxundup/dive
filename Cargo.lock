@@ -680,12 +680,14 @@ name = "dive-live"
 version = "1.0.0"
 dependencies = [
  "ab_glyph",
+ "base64 0.22.1",
  "chrono",
  "dive-agent",
  "dive-background",
  "dive-core",
  "dive-desk",
  "dive-ears",
+ "dive-glass",
  "dive-memory",
  "dive-models",
  "dive-reflex",

@@ -27,12 +27,12 @@ pats! {
 // always, unless diving is meant; a request has to follow; or it may be a person, so the words after it tell.
 static CALLS: LazyLock<Vec<(Pat, Option<bool>)>> = LazyLock::new(|| {
     let not_dive = r"(?!\W+(?:in|into|bars?|deep|deeper|down|under|below|right|head|headfirst|shops?|sites?|spots?|boats?|teams?|suits?|gear|trips?|instructors?|schools?|computers?|masters?|tours?|watch|watches|resorts?|lights?|times?|was|is|are|were|has|had|for|off|from|with|through|and|or|than|at|after|every|bomb|bombs|competition)\b)";
-    // "Hey Dive, in the chat with Mira type hello": a place first and what to do there after it. "Dive in the water" has no such word
-    let place = r"(?=\W+(?:in|on|at|for|from|with|under|after|every)\s+(?!and\b|you\b|to\b)(?:[\w']+[\s,]+){1,7}?(?:open|close|play|pause|click|type|write|search|find|put|set|send|turn|scroll|select|choose|copy|paste|press|delete|remove|move|rename|create|make|add|show|read|tell|fill|clear|change|check|switch|mute|look|save)\b)";
+    // Straight after a greeting it is the name, unless only diving can be meant: "hey, dive in", "hi dive instructors". "Hey Dive watch those shares" is no wristwatch
+    let diving = r"(?!\W+(?:(?:right )?in\W*$|(?:in|into)\s+(?:(?:the|that|this|our|my|a)\s+)?(?:water|pool|sea|ocean|lake|river|deep|reef|cave|wreck)\b|into it\b|(?:suits?|boats?|gear|masters?|instructors?|resorts?|competition|bombs?)\b))";
     let name = r"(?:sky[ -]?)?(?:dive|dyve|dives|diver|dive's|dives')";
     let dave = "(?:dave|five|die|drive|thive|di|dai|daive|dove|diva)";
     [
-        (format!(r"(?i)\b(?:hey|hay|heya|hi|hiya|ok|okay|yo|hello)[\s,.!-]*{name}\b(?:{place}|{not_dive})"), Some(true)),
+        (format!(r"(?i)\b(?:hey|hay|heya|hi|hiya|ok|okay|yo|hello)[\s,.!-]*{name}\b{diving}"), Some(true)),
         (format!(r"(?i)(?<!the )(?<!a )(?<!first )(?<!her )(?<!his )(?<!my )(?<!that )\b(?:high|hide)[\s,.!-]*{name}\b(?=\W*$)"), Some(true)),
         (format!(r"(?i)(?<!the )(?<!a )\b(?:high|hide)[\s,.!-]*{name}\b"), None),
         (format!(r"(?i)^\W*(?:a|ay|eh|day|he|they|the|yeah|hate|had|her)[\s,.!-]+{name}\b"), None),

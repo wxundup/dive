@@ -14,14 +14,15 @@ BEFORE = "((a,b)=>b.x-a.x>40||b.y-a.y>40)"
 boxcount = "D.items.filter(isBox).length"
 arrows = "D.items.filter(i=>i.type==='arrow')"
 
-flow = [('a', 'order|customer|places'), ('b', 'check'), ('c', 'print'), ('d', 'deliver')]
+# a step about checking, printing or delivering "the order" is not the first step
+flow = [('a', '^(?!.*(check|review|print|deliver)).*(order|customer|place)'), ('b', 'check'), ('c', 'print'), ('d', 'deliver')]
 T('board-order-flow', 'diagrams', 2, "can you sketch how an order goes through us: the customer places it, we check it, it goes to print, then it gets delivered",
   [('four labelled steps', js(flow, f"{boxcount}===4")),
    ('joined in order', js(flow, f"linked(a,b)&&linked(b,c)&&linked(c,d)&&{arrows}.length===3")),
    ('reads in one direction', js(flow, f"{BEFORE}(a,b)&&{BEFORE}(b,c)&&{BEFORE}(c,d)"))],
   {'board.html': boxes(['Customer orders', 'We check it', 'Print', 'Delivery']) + "connect(n0,n1);connect(n1,n2);connect(n2,n3);"})
 
-dec = [('q', 'approv|proof'), ('p', '^print'), ('d', 'design|redo|revis')]
+dec = [('q', 'approved|proof.*[?]|^proof ok'), ('p', '^print'), ('d', 'design|redo|revis')]
 T('board-proof-decision', 'diagrams', 2, "draw a little flowchart, is the proof approved? if yes it goes to print, if not it goes back to design",
   [('a diamond asks about the proof', js(dec, "q.type==='diamond'")),
    ('both branches leave the diamond', js(dec, "linked(q,p)&&linked(q,d)")),

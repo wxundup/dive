@@ -10,7 +10,7 @@ use dive_words::{judge, wake};
 
 use crate::lines::said;
 use crate::pc::Reader;
-use crate::pure::{LEVELS, RICH, SYSTEM, WARM, is_claude, is_small, is_tier, persona, same, wants_picture};
+use crate::pure::{LEVELS, RICH, SYSTEM, WARM, is_claude, is_small, is_tier, persona, same};
 use crate::py::{E, R, last, rows, run};
 use crate::{Agent, State};
 
@@ -441,7 +441,7 @@ impl Agent {
         if !talk.brain.warm(0.0) { return Ok(()) }
         *slot = None;
         let note = self.opening(command, fresh, "new", Some(false), &talk, Some(&view));
-        let view = self.ask(&talk, &note, command, view.clone(), wants_picture(command, &view) as usize * dive_types::WIDTH)?;
+        let view = self.ask(&talk, &note, command, view.clone(), self.sees(&talk, command, &view) as usize * dive_types::WIDTH)?;
         *slot = Some(Guess { command: command.into(), view, talk });
         Ok(())
     }

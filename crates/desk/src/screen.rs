@@ -19,8 +19,8 @@ use windows::core::{BSTR, Interface};
 pub use dive_types::View;
 
 pub const MAX_ELEMENTS: usize = 160;
-pub const ROLES: [(i32, &str); 15] = [(50000, "button"), (50002, "checkbox"), (50003, "combobox"), (50004, "edit"), (50005, "link"), (50007, "item"),
-    (50011, "menuitem"), (50013, "radio"), (50015, "slider"), (50019, "tab"), (50024, "treeitem"), (50029, "cell"),
+pub const ROLES: [(i32, &str); 16] = [(50000, "button"), (50002, "checkbox"), (50003, "combobox"), (50004, "edit"), (50005, "link"), (50007, "item"),
+    (50011, "menuitem"), (50013, "radio"), (50015, "slider"), (50016, "number"), (50019, "tab"), (50024, "treeitem"), (50029, "cell"),
     (50030, "document"), (50031, "splitbutton"), (50020, "text")];
 
 // --- what Dive itself shows ----------------------------------------------------
@@ -117,7 +117,7 @@ pub fn work_area(screen: Area) -> Area {
 pub fn screen_of(hwnd: isize) -> usize {
     monitor(hwnd).and_then(|m| screens().iter().position(|r| *r == m)).map_or(1, |i| i + 1)
 }
-/// Empty with one screen.
+/// Empty with one screen. Without sizes: a model that reads "2560x1440" here takes places in its smaller picture for places on that.
 pub fn describe_screens() -> String {
     describe(&screens())
 }
@@ -130,7 +130,7 @@ pub fn describe(all: &[Area]) -> String {
         _ if r.3 <= 0 => "above main",
         _ => "below main",
     };
-    let rows: Vec<_> = all.iter().enumerate().map(|(i, r)| format!("{} ({}, {}x{})", i + 1, side(i, r), r.2 - r.0, r.3 - r.1)).collect();
+    let rows: Vec<_> = all.iter().enumerate().map(|(i, r)| format!("{} ({})", i + 1, side(i, r))).collect();
     format!("Screens: {}", rows.join(", "))
 }
 
@@ -273,12 +273,13 @@ impl Uia {
     /// What a picture would show about a control: its text, on or off, chosen, focused.
     fn state(e: &IUIAutomationElement, role: &str) -> String {
         let mut out: Vec<String> = vec![];
-        if matches!(role, "edit" | "combobox" | "slider") && !unsafe { e.CachedIsPassword() }.is_ok_and(|b| b.as_bool()) {
+        if matches!(role, "edit" | "combobox" | "slider" | "number") && !unsafe { e.CachedIsPassword() }.is_ok_and(|b| b.as_bool()) {
             out.push(format!("value={}", quoted(py::head(&one_line(&cached_text(e, UIA_ValueValuePropertyId)), 80))));
         }
         if role == "checkbox" {
             match cached_int(e, UIA_ToggleToggleStatePropertyId) { 0 => out.push("off".into()), 1 => out.push("on".into()), _ => {} }
         }
+        if role == "button" && cached_int(e, UIA_ToggleToggleStatePropertyId) == 1 { out.push("on".into()) } // pressed in, such as Bold or Mute
         if matches!(role, "radio" | "tab" | "item" | "treeitem") && cached_yes(e, UIA_SelectionItemIsSelectedPropertyId) { out.push("selected".into()) }
         if role != "document" && unsafe { e.CachedHasKeyboardFocus() }.is_ok_and(|b| b.as_bool()) { out.push("focused".into()) }
         if role != "text" && !unsafe { e.CachedIsEnabled() }.is_ok_and(|b| b.as_bool()) { out.push("disabled".into()) }
@@ -297,7 +298,7 @@ impl Uia {
             if r.right - r.left < 3 || r.bottom - r.top < 3 || !(on.0 as f64 <= cx && cx < on.2 as f64 && on.1 as f64 <= cy && cy < on.3 as f64) { return true }
             let full = one_line(&name(unsafe { e.CachedName() }));
             let name = py::head(&full, 60);
-            if !name.is_empty() || *role == "edit" {
+            if !name.is_empty() || matches!(*role, "edit" | "number") {
                 words += (*role == "text") as usize;
                 out.push(Element::new(role, name, win::area(r), &Self::state(e, role)));
             }
@@ -327,6 +328,7 @@ impl Uia {
             let up = self.auto.ControlViewWalker().map_err(no)?;
             let mut e = self.auto.ElementFromPoint(POINT { x, y }).map_err(no)?;
             for _ in 0..4 { // the point may be on a part of it, such as the knob
+                if e.CurrentControlType().is_ok_and(|k| k == UIA_ComboBoxControlTypeId) { return self.choose(&e, value) }
                 if let Ok(p) = e.GetCurrentPattern(UIA_RangeValuePatternId).and_then(|p| p.cast::<IUIAutomationRangeValuePattern>()) {
                     let (low, high) = (p.CurrentMinimum().map_err(no)?, p.CurrentMaximum().map_err(no)?);
                     if p.CurrentIsReadOnly().map_err(no)?.as_bool() { return failed("this control is read only") }
@@ -341,6 +343,33 @@ impl Uia {
         }
         failed(format!("{NO}. Drag it, or click it and use the arrow keys"))
     }
+}
+impl Uia {
+    /// Picks from a dropdown without opening it. An error names what there is to pick.
+    fn choose(&self, list: &IUIAutomationElement, value: &str) -> Result<String> {
+        const NO: &str = "this dropdown does not tell what is in it. Click it and look";
+        let no = |_| Fault::Failed(NO.into());
+        unsafe {
+            let kind = |k: UIA_CONTROLTYPE_ID| self.auto.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(k.0));
+            let all = list.FindAll(TreeScope_Descendants, &kind(UIA_ListItemControlTypeId).map_err(no)?).map_err(no)?;
+            let found: Vec<(String, IUIAutomationElement)> = (0..all.Length().map_err(no)?.min(400)).filter_map(|i| all.GetElement(i).ok()).map(|e| (one_line(&name(e.CurrentName())), e)).filter(|e| !e.0.is_empty()).collect();
+            let names: Vec<&str> = found.iter().map(|f| f.0.as_str()).collect();
+            if names.is_empty() { return failed(NO) }
+            let Some(i) = choice(value, &names) else {
+                return failed(format!("{} is not in this dropdown. Its choices: {}", quoted(value), names.iter().take(40).map(|n| quoted(n)).collect::<Vec<_>>().join(", ")));
+            };
+            found[i].1.GetCurrentPattern(UIA_SelectionItemPatternId).and_then(|p| p.cast::<IUIAutomationSelectionItemPattern>()).and_then(|p| p.Select()).map_err(no)?;
+            Ok(found[i].0.clone())
+        }
+    }
+}
+/// Which of these they mean: the same words, or the only one that begins with them or has them.
+pub fn choice(value: &str, names: &[&str]) -> Option<usize> {
+    let bare = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    let (want, all) = (bare(value), names.iter().map(|n| bare(n)).collect::<Vec<_>>());
+    if want.is_empty() { return names.iter().position(|n| n.trim() == value.trim()) }
+    let only = |fits: &dyn Fn(&String) -> bool| { let mut hits = all.iter().enumerate().filter(|(_, n)| fits(n)); match (hits.next(), hits.next()) { (Some(h), None) => Some(h.0), _ => None } };
+    all.iter().position(|n| *n == want).or_else(|| only(&|n| n.starts_with(&want))).or_else(|| only(&|n| format!(" {n} ").contains(&format!(" {want} "))))
 }
 /// The number they mean by "40" or "50%", if this control goes that far.
 pub fn wanted(value: &str, low: f64, high: f64) -> Result<f64> {

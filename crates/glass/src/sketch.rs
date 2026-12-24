@@ -265,6 +265,7 @@ pub fn flow(chart: &Value, k: f64, roomy: f64, tight: bool) -> Result<Vec<Item>>
         // a diamond holds words of half its size
         boxes.push((if diamond { ((w * 2.0 + 30.0).max(130.0), (h * 2.0 + 28.0).max(74.0)) } else { ((w + 36.0).max(96.0), (h + 26.0).max(50.0)) }, rows, diamond));
     }
+    if let Some(order) = ring(many, &links) { return Ok(resize(&round(&order, &nodes, &boxes, &links), k, 0.0, 0.0)) }
     // rows: as far from the start as the longest way there, leaving out links that go back
     let (mut level, mut state, mut back) = (vec![0usize; many], vec![0u8; many], HashSet::new());
     fn visit(i: usize, links: &[(usize, usize, String)], state: &mut [u8], back: &mut HashSet<usize>) {
@@ -376,6 +377,41 @@ pub fn flow(chart: &Value, k: f64, roomy: f64, tight: bool) -> Result<Vec<Item>>
         out.push(Item { t: "arrow", bent: points.len() > 2, points, text: Some(text.clone()).filter(|t| !t.is_empty()), size: 13.0, link: Some((a, b)), seg, ..Default::default() });
     }
     Ok(resize(&out, k, 0.0, 0.0))
+}
+
+/// The nodes in their order when the links lead once around through all of them, as in plan, build, test and back to plan.
+fn ring(many: usize, links: &[(usize, usize, String)]) -> Option<Vec<usize>> {
+    if many < 3 || links.len() != many { return None }
+    let mut out = vec![0];
+    while out.len() < many {
+        let mut next = links.iter().filter(|e| e.0 == out[out.len() - 1]);
+        let (Some(e), None) = (next.next(), next.next()) else { return None };
+        if out.contains(&e.1) { return None }
+        out.push(e.1);
+    }
+    links.iter().any(|e| (e.0, e.1) == (out[many - 1], 0)).then_some(out)
+}
+/// Boxes on a circle, the first at the top, and arrows from each to the next.
+fn round(order: &[usize], nodes: &[Value], boxes: &[(Spot, Vec<String>, bool)], links: &[(usize, usize, String)]) -> Vec<Item> {
+    let half = (std::f64::consts::PI / order.len() as f64).sin() * 2.0;
+    let (wide, high) = (most(boxes.iter().map(|b| b.0.0)), most(boxes.iter().map(|b| b.0.1)));
+    let rx = (wide + 70.0) / half;
+    let ry = ((high + 70.0) / half).max(rx * 0.7);
+    let place = |i: usize| { let a = order.iter().position(|n| *n == i).unwrap_or(0) as f64 / order.len() as f64 * TAU; (rx * a.sin(), -ry * a.cos()) };
+    let mut out: Vec<Item> = boxes.iter().enumerate().map(|(i, ((w, h), rows, d))| {
+        let (x, y) = place(i);
+        let kind = nodes[i].get("shape").and_then(|s| shape(&say(s).to_lowercase()));
+        Item { t: if *d { "diamond" } else { kind.unwrap_or("rect") }, area: Some((x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0)), text: Some(rows.join("\n")), color: get(&nodes[i], "color").clone(), fill: get(&nodes[i], "fill").clone(), size: 16.0, node: Some(i), ..Default::default() }
+    }).collect();
+    for (a, b, text) in links {
+        let (p, q) = (place(*a), place(*b));
+        // where the line between the two middles leaves the first box and enters the second
+        let edge = |i: usize, (dx, dy): Spot, gap: f64| { let (w, h) = boxes[i].0; (w / 2.0 / dx.abs().max(1e-9)).min(h / 2.0 / dy.abs().max(1e-9)) + gap / dx.hypot(dy) };
+        let d = (q.0 - p.0, q.1 - p.1);
+        let (s, e) = (edge(*a, d, 3.0), 1.0 - edge(*b, d, 5.0));
+        out.push(Item { t: "arrow", points: vec![(p.0 + d.0 * s, p.1 + d.1 * s), (p.0 + d.0 * e, p.1 + d.1 * e)], text: Some(text.clone()).filter(|t| !t.is_empty()), size: 13.0, link: Some((*a, *b)), ..Default::default() });
+    }
+    out
 }
 
 /// The area all of it takes.

@@ -7,13 +7,42 @@ use dive_desk::hands::Hands as Mouse;
 use dive_desk::page::{self, Copied};
 use dive_desk::{apart, screen};
 use dive_glass::cues::Cue;
-use dive_types::{Area, Check, Eyes, Hands, Picture, Result, Value, View, failed, json, now};
+use dive_types::{Area, Brain, Check, Eyes, Hands, Picture, Result, Value, View, failed, json, now};
 use parking_lot::Mutex;
 
 use super::site::Site;
 use crate::pretend::nap;
 use crate::session::{Body, FakeEars, Scene, Setting};
 use crate::util::temp;
+
+/// Says what a file says, one reply after the other with an empty line between them, and then only done. So that a tool can be tried without a model: DIVE_SCRIPT names the file. All it is told goes to standard error.
+struct Script {
+    left: Mutex<std::collections::VecDeque<String>>,
+    now: Mutex<Option<String>>,
+}
+impl Script {
+    fn from(path: &str) -> Script {
+        let text = std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n");
+        Script { left: Mutex::new(text.split("\n\n").map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect()), now: Mutex::default() }
+    }
+}
+impl Brain for Script {
+    fn kind(&self) -> &str { "haiku" }
+    fn label(&self) -> String { "a file".into() }
+    fn model(&self) -> String { "a file".into() }
+    fn alive(&self) -> bool { true }
+    fn turns(&self) -> usize { 0 }
+    fn used(&self) -> f64 { now() }
+    fn warm(&self, _: f64) -> bool { true }
+    fn ask(&self, text: &str, pictures: &[String], _: bool, _: Check) -> Result {
+        eprintln!("--- {:.1} {} picture(s)\n{text}", now() % 1000.0, pictures.len());
+        *self.now.lock() = Some(self.left.lock().pop_front().unwrap_or("{\"a\":\"done\"}".into()) + "\n");
+        Ok(())
+    }
+    fn next(&self, _: Check) -> Result<Option<String>> { Ok(self.now.lock().take()) }
+    fn cancel(&self) -> Result { Ok(()) }
+    fn close(&self) {}
+}
 
 /// Installed here, for commands that open something.
 const APPS: [&str; 8] = ["Calculator", "File Explorer", "Notepad", "Paint", "Settings", "Spotify", "Windows Terminal", "Browser"];
@@ -178,6 +207,12 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
     let mut set = Setting::new(model);
     set.ears = Some(ears.clone());
     set.any_size = true;
+    if let Ok(path) = std::env::var("DIVE_SCRIPT") {
+        let script = Arc::new(Script::from(&path));
+        set.brains = Some(Arc::new(move |_: &str, system: &str, _| Ok(if system.starts_with("You are Dive") { script.clone() as Arc<dyn Brain> } else { Arc::new(Script::from("")) })));
+    }
+    let real = dive_core::Pc::real(Arc::new(Mouse::with(Box::new(apart::Posted::default()), vec![])));
+    (set.pc.reader, set.pc.is_window) = (real.reader, real.is_window);
     let drawn: Arc<Mutex<Vec<Cue>>> = Arc::default();
     let into = drawn.clone();
     let agent_pc = dive_agent::Pc {

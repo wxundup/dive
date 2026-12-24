@@ -197,6 +197,8 @@ pub struct State {
     pub jobs: Vec<Research>,
     pub(crate) reading: bool,
     pub kept: Option<(String, Value)>,
+    /// its words have been typed on the screen
+    pub kept_told: bool,
     pub(crate) drawn: bool,
     pub teaching: Option<Teaching>,
     pub orders: u64,
@@ -487,7 +489,7 @@ impl Core {
         let decides = Decides { now: Mutex::new(Decider::new(decider(&chosen("decider")))), instead: o.decide };
         let state = State {
             history, muted: false, mic_problem: None, limits: Value::Null, notes: Map::new(), gpts: vec![], state: json!({"type": "state", "phase": "starting", "text": "Starting", "hint": "", "running": false}), idle_at: None, steps: vec![], closed: false,
-            jobs: vec![], reading: false, kept: None, drawn: false, teaching: None, orders: 0,
+            jobs: vec![], reading: false, kept: None, kept_told: false, drawn: false, teaching: None, orders: 0,
             heard_at: 0.0, talking: false, same_thought: false, window_until: 0.0, linger: o.linger, question: false, named: false, carry: None, carry_until: 0.0, before: Default::default(), sure: true, everyday: String::new(), vouched: String::new(),
             aside: false, deciding: 0, pricked: false, told: vec![], ended_at: 0.0, call: false, called_at: 0.0, said: vec![], unnamed: Default::default(), called_off: 0.0, upto: 0, mark: 0, dropped: false, speech: String::new(), guesses: 0, early: 0,
             began: 0.0, view: None, view_at: 0.0, scout_on: false, turn: (0, 0), releases: vec![], keys: vec![], held: false, tapped: 0.0, pressed: None,
@@ -696,8 +698,11 @@ impl Core {
     pub(crate) fn show(&self, phase: &str, text: &str, hint: &str, hold: f64, more: More) {
         let now = self.now();
         let has = |k: &str| more.iter().any(|m| m.0 == k);
-        let written = phase == "say" && !text.is_empty() && !has("card") && !has("bar");
-        if written && !has("written") {
+        // an answer with a picture has its words below it, unless they are half a page
+        let short = text.chars().count() <= 420 && text.lines().count() <= 10;
+        let under = has("card") && short && self.get(|s| s.kept.as_ref().is_some_and(|k| k.0 == text));
+        let written = phase == "say" && !text.is_empty() && (!has("card") || under) && !has("bar");
+        if written && !under && !has("written") {
             self.writes(&if hint.is_empty() { text.to_string() } else { format!("{text}\n{hint}") });
         }
         let state = self.set(|s| {
@@ -715,6 +720,9 @@ impl Core {
             s.state.clone()
         });
         self.send(state);
+        if written && under && !self.set(|s| std::mem::replace(&mut s.kept_told, true)) {
+            self.writes_under(text);
+        }
     }
 
     /// Nothing to do: what is still going on or still open comes back into view.
@@ -1129,7 +1137,11 @@ impl Core {
             let title = card["title"].as_str().filter(|t| !t.is_empty()).unwrap_or(py::head(text, 80));
             format!("the answer {} with a {}", py::repr(title), card["view"]["kind"].as_str().filter(|k| !k.is_empty()).unwrap_or("text"))
         });
-        self.set(|s| s.kept = kept.map(|(text, card)| (text.into(), card)));
+        let gone = self.set(|s| {
+            s.kept_told = false;
+            std::mem::replace(&mut s.kept, kept.map(|(text, card)| (text.into(), card))).is_some()
+        });
+        if gone { self.card_gone() }
         self.agent.set_kept(&line);
         self.get(|s| s.lanes.clone()).iter().for_each(|l| l.mind.set_kept(&line));
     }

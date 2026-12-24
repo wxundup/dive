@@ -245,6 +245,20 @@ fn a_circle_is_not_drawn_flat() {
     assert_eq!((drawn(0, 60), drawn(0, 120), drawn(1, 60)), (0, 1, 1));
 }
 #[test]
+fn it_writes_on_the_screen_and_changes_what_stands_there() {
+    let world = |written: Value| json!({"front": 1, "written": written, "windows": [{"h": 1, "title": "Plan - Browser", "process": "thorium", "elements": [["button", "Save", 100, 100, 160, 130, ""]]}]});
+    let wrote = |what: &str| { let all = played(world(json!([])), json!([format!("{what}\n{{\"a\":\"done\"}}"), "{\"a\":\"done\"}"]), json!(["put my list up"]), "write"); assert!(all.len() < 2, "{all:?}"); all.first().cloned().unwrap_or_default() };
+    assert_eq!(wrote(r#"{"a":"write","text":["Today:","- Milk"],"color":"red","size":"60","at":"top right"}"#), json!(["write", null, "Today:\n- Milk", "red", 60.0, null, "Some(Side(\"top right\"))", false]));
+    assert_eq!(wrote(r#"{"a":"write","n":3,"done":[1,3]}"#), json!(["write", 3, null, null, null, [0, 2], "None", false]));
+    assert_eq!(wrote(r#"{"a":"write","n":3,"off":true,"at":0}"#), json!(["write", 3, null, null, null, null, "Some(Near((100.0, 100.0, 160.0, 130.0)))", true]));
+    assert_eq!(wrote(r#"{"a":"write","color":"red"}"#), Value::Null, "nothing to write");
+    // it reads what stands there, and hears it when that is gone
+    let told = played(world(json!(["n 3 'Milk', size 20"])), json!(["{\"a\":\"write\",\"n\":9,\"off\":true}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["take the list away"]), "ask");
+    let text = |i: usize| told[i].to_string();
+    assert!(text(0).contains("Written by you on the screen now: n 3 'Milk', size 20"), "{}", text(0));
+    assert!(told.len() == 3 && text(1).contains("nothing with n 9"), "{told:?}");
+}
+#[test]
 fn two_waits_are_no_single_one() {
     for t in ["the export has finished and a courier delivery slot is shown", "the download is done and then a table shows up", "the export has finished and a courier delivery slot appears"] { assert!(FIRST_THEN.is_match(t), "{t}") }
     for t in ["the export has finished", "a delivery slot appears", "the price goes over £150", "Mira answers and says yes", "the upload is complete"] { assert!(!FIRST_THEN.is_match(t), "{t}") }

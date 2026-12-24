@@ -63,7 +63,7 @@ pub struct Writing {
     pub italic: Option<bool>,
     pub underline: Option<bool>,
     pub place: Option<Place>,
-    /// the lines of a list that are done, counted from 0
+    /// the points of the list that are done, counted from 0 without a headline
     pub done: Option<Vec<usize>>,
     /// it goes away
     pub off: bool,

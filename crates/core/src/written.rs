@@ -4,7 +4,7 @@
 //! they want it gone. "Make it red" and "way bigger" need no model: words::writing understands them, and glass::notes types them again.
 use dive_agent::Writing;
 use dive_glass::cues::Cue;
-use dive_glass::notes::{Do, LARGEST, Note, Place, SMALLEST, Style, has_font};
+use dive_glass::notes::{Do, LARGEST, Note, Place, SMALLEST, Style, has_font, points};
 use dive_types::{Fault, Map, Result, Value, json, py, re};
 use dive_words::persona;
 use dive_words::writing::{self, Asked, Change};
@@ -37,12 +37,14 @@ pub struct One {
     pub until: f64,
     /// nothing was done in an app for it, so "it" can only mean these words
     alone: bool,
+    /// it belongs to the picture that is on show, and goes with it
+    card: bool,
 }
 impl One {
     fn lasts(&mut self, now: f64) {
         let takes = (1.5 + self.note.text.chars().count() as f64 * 0.055).clamp(2.5, 30.0);
         (self.since, self.read) = (now, now + takes);
-        self.until = match self.kind { Kind::Answer => now + (takes * 3.0).clamp(12.0, 60.0), Kind::Question => now + 60.0, Kind::Wanted => f64::INFINITY };
+        self.until = match self.kind { _ if self.card => f64::INFINITY, Kind::Answer => now + (takes * 3.0).clamp(12.0, 60.0), Kind::Question => now + 60.0, Kind::Wanted => f64::INFINITY };
     }
 }
 #[derive(Default)]
@@ -54,6 +56,8 @@ pub struct Written {
     /// how they wanted it in this conversation, and when they said so
     look: Option<(Style, f64)>,
     fonts: usize,
+    /// when they last had it changed
+    changed: f64,
     /// what Dive clicked, marked or filled in last, and when
     pub(crate) spot: Option<((f64, f64, f64, f64), f64)>,
 }
@@ -97,8 +101,10 @@ fn keeps(s: &Style, at: Option<&str>) -> Value {
     }
     if out.is_empty() { Value::Null } else { Value::Object(out) }
 }
-fn lines(text: &str) -> usize {
-    text.lines().filter(|l| l.trim_start().starts_with("- ")).count()
+/// The model counts the points of a list, the glass counts all lines.
+fn lines(text: &str, done: &[usize]) -> Vec<usize> {
+    let all = points(text);
+    done.iter().filter_map(|n| all.get(*n).copied()).collect()
 }
 /// Something small on the side, such as scrolling or the volume: they are still reading.
 fn beside(command: &str) -> bool {
@@ -126,6 +132,26 @@ impl Core {
     pub(crate) fn writes(&self, text: &str) {
         self.puts(text, false);
     }
+    /// The words that go with a picture. They stand below it as long as it is on show.
+    pub(crate) fn writes_under(&self, text: &str) {
+        let now = self.now();
+        let out = self.set(|s| {
+            let mut out = vec![];
+            s.written.drops(now, |o| o.kind != Kind::Wanted, &mut out);
+            let (style, at) = s.look(now);
+            let note = Note { text: text.trim().into(), style, place: at.map_or(Place::Under, Place::Side), ..Default::default() };
+            out.push(s.written.adds(One { note, kind: Kind::Answer, since: now, read: now, until: now, alone: true, card: true }, now));
+            out
+        });
+        self.pen(out);
+    }
+    /// The picture is gone, and with it what was written to it.
+    pub(crate) fn card_gone(&self) {
+        let now = self.now();
+        let mut out = vec![];
+        self.set(|s| s.written.drops(now, |o| o.card, &mut out));
+        self.pen(out);
+    }
     /// beside: what stands there stays, because this is about it.
     fn puts(&self, text: &str, beside: bool) {
         let (now, text) = (self.now(), text.trim());
@@ -137,12 +163,14 @@ impl Core {
             }
             let mut out = vec![];
             if !beside {
-                s.written.drops(now, |o| o.kind == Kind::Question || o.kind == Kind::Answer && now >= o.read, &mut out);
-                for o in s.written.all.iter_mut().filter(|o| o.kind == Kind::Answer) { o.until = o.until.min(o.read) }
+                s.written.drops(now, |o| o.kind == Kind::Question || o.kind == Kind::Answer && !o.card && now >= o.read, &mut out);
+                for o in s.written.all.iter_mut().filter(|o| o.kind == Kind::Answer && !o.card) { o.until = o.until.min(o.read) }
             }
             let alone = s.command.is_empty() || !s.steps.iter().any(|x| !matches!(x["kind"].as_str(), Some("you" | "say" | "aside" | "wait" | "look" | "unmark")));
             let (note, kind) = (Note { text: text.into(), style: s.look(now).0, place: s.place(now), ..Default::default() }, if persona::awaits(text) { Kind::Question } else { Kind::Answer });
-            out.push(s.written.adds(One { note, kind, since: now, read: now, until: now, alone }, now));
+            // "Want me to save it?", and "move it to the left" is about the same thing
+            let alone = alone && !(kind == Kind::Question && hit(re!(r"(?i)\b(?:it|this|that|them|those|these)\b"), text));
+            out.push(s.written.adds(One { note, kind, since: now, read: now, until: now, alone, card: false }, now));
             out
         });
         self.pen(out);
@@ -194,7 +222,8 @@ impl Core {
     /// For its messages: what stands there now.
     pub(crate) fn written_lines(&self) -> Vec<String> {
         self.get(|s| s.written.all.iter().map(|o| {
-            let done = if o.note.ticks.is_empty() { String::new() } else { format!(", done: {:?}", o.note.ticks.iter().map(|t| t + 1).collect::<Vec<_>>()) };
+            let done: Vec<usize> = points(&o.note.text).iter().enumerate().filter(|(_, line)| o.note.ticks.contains(line)).map(|(n, _)| n + 1).collect();
+            let done = if done.is_empty() { String::new() } else { format!(", done: {done:?}") };
             format!("n {} {}, size {}{done}", o.note.id, py::repr(py::head(&o.note.text, 300)), o.note.style.points().round())
         }).collect())
     }
@@ -222,15 +251,15 @@ impl Core {
                 let Some(o) = s.written.all.iter_mut().find(|o| o.note.id == n) else { return false };
                 o.note.style = styled(o.note.style.clone());
                 if let Some(t) = &w.text { o.note.text.clone_from(t) }
-                if let Some(d) = &w.done { o.note.ticks.clone_from(d) }
+                if let Some(d) = &w.done { o.note.ticks = lines(&o.note.text, d) }
                 if let Some(p) = &w.place { o.note.place = p.clone() }
                 if o.kind != Kind::Wanted { o.lasts(now) }
-                let all = lines(&o.note.text);
+                let all = points(&o.note.text).len();
                 o.until = if o.kind == Kind::Wanted && all > 0 && o.note.ticks.len() >= all { now + 15.0 } else { o.until }; // the list is done with
                 out.push(Do::Write(o.note.clone()));
             } else if let Some(text) = &w.text {
-                let note = Note { text: text.clone(), ticks: w.done.clone().unwrap_or_default(), style: styled(s.look(now).0), place: w.place.clone().unwrap_or_else(|| s.place(now)), ..Default::default() };
-                out.push(s.written.adds(One { note, kind: Kind::Wanted, since: now, read: now, until: now, alone: true }, now));
+                let note = Note { text: text.clone(), ticks: lines(text, w.done.as_deref().unwrap_or_default()), style: styled(s.look(now).0), place: w.place.clone().unwrap_or_else(|| s.place(now)), ..Default::default() };
+                out.push(s.written.adds(One { note, kind: Kind::Wanted, since: now, read: now, until: now, alone: true, card: false }, now));
             }
             if w.always { let (style, at) = s.look(now); s.written.look = None; let at = match &w.place { Some(Place::Side(name)) => Some(name.clone()), _ => at }; s.cfg.insert("writing".into(), keeps(&styled(style), at.as_deref())); }
             true
@@ -244,15 +273,18 @@ impl Core {
     /// These words are about what Dive wrote. In doubt they are not, and the model finds out what "it" is.
     pub(crate) fn about_writing(&self, text: &str) -> Option<Asked> {
         let asked = writing::read(text)?;
+        if self.quiet.on() && !asked.named { return None } // in background mode it is for the job
         let now = self.now();
         self.get(|s| {
             if s.asking { return false }
             let (w, just) = (&s.written, s.written.last.as_ref().filter(|l| now - l.1 < JUST));
             let one = w.newest().or(just.map(|l| &l.0));
             // the last thing Dive did was to write this, and nothing else can be meant
-            let it = one.is_some_and(|o| o.alone && !s.running && o.since >= s.ended_at - 1.0);
+            let mut it = one.is_some_and(|o| o.alone && !s.running && o.since >= s.ended_at - 1.0);
+            // a picture, a page and the desktop have a background too
+            if hit(re!(r"(?i)\bback(?:ground|drop)\b"), text) && !hit(re!(r"(?i)\b(?:an?|on|with)\b"), text) { it &= w.changed > 0.0 && now - w.changed < 60.0 }
             match asked.changes[..] {
-                [Change::Off] => !w.all.is_empty() && (asked.named || it && !s.drawn && s.kept.is_none()),
+                [Change::Off] => !w.all.is_empty() && (asked.named || it && !s.drawn && s.kept.is_none()), // with a picture on show, both go
                 [Change::Back] => one.is_some() && (asked.named || w.all.is_empty() || it),
                 _ => one.is_some() && (asked.named || it) || asked.always && asked.named,
             }
@@ -292,7 +324,7 @@ impl Core {
             let again = stands.is_none() || asked.changes == [Change::Back];
             if again && let Some(o) = &stands { out.push(Do::Off(o.note.id)) }
             let one = stands.or_else(|| s.written.last.take().map(|l| l.0));
-            let mut o = one.unwrap_or_else(|| One { note: Note { text: "Like this from now on".into(), style: s.look(now).0, place: s.place(now), ..Default::default() }, kind: Kind::Answer, since: now, read: now, until: now, alone: true });
+            let mut o = one.unwrap_or_else(|| One { note: Note { text: "Like this from now on".into(), style: s.look(now).0, place: s.place(now), ..Default::default() }, kind: Kind::Answer, since: now, read: now, until: now, alone: true, card: false });
             let (mut style, mut at) = (o.note.style.clone(), None);
             for c in &asked.changes {
                 match c {
@@ -315,7 +347,7 @@ impl Core {
                     Change::Off | Change::Back => {}
                 }
             }
-            s.written.look = Some((style.clone(), now));
+            (s.written.look, s.written.changed) = (Some((style.clone(), now)), now);
             if asked.always {
                 let side = if let Some(Place::Side(name)) = &at { Some(name.clone()) } else { kept(&s.cfg["writing"]).1 };
                 s.cfg.insert("writing".into(), keeps(&style, side.as_deref()));

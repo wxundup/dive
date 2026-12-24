@@ -466,7 +466,7 @@ impl Run {
             let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let clean = without(&picture, area, &marks).ok()?;
                 let (x, y) = (area.0 as f64, area.1 as f64);
-                Some((world.find)(&clean, &words).ok()?.into_iter().map(|b| (b.0 + x, b.1 + y, b.2 + x, b.3 + y)).collect())
+                Some((world.find)(&clean, &words).ok()?.into_iter().map(|b| (b.0 + x, b.1 + y, b.2 + x, b.3 + y)).filter(|b| !(world.ours)(*b)).collect())
             }));
             let _ = tell.set(read.ok().flatten());
         });

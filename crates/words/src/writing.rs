@@ -178,7 +178,7 @@ pub fn read(text: &str) -> Option<Asked> {
         if rest.len() == before { return None }
     }
     out.named = said_off;
-    let does = out.changes.iter().any(|c| *c == Change::Off);
+    let does = out.changes.contains(&Change::Off);
     (!out.changes.is_empty() && !(does && out.changes.len() > 1)).then_some(out)
 }
 fn hit(re: &Re, text: &str) -> bool {

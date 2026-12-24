@@ -66,7 +66,10 @@ impl App {
             self.kept = Some(Kept::new(&self.p, card, accent, was, self.now));
         }
         let wide = self.kept.as_ref().map_or(WIDE, |k| k.wide);
-        let (title, words) = (text(card, "title"), text(card, "text"));
+        let (title, mut words) = (text(card, "title"), text(card, "text"));
+        if self.s.written && !title.is_empty() {
+            words.clear(); // they are typed on the screen, below the card
+        }
         let (job, report) = (card.get("job").filter(|v| yes(Some(v))).cloned(), card.get("report").filter(|v| yes(Some(v))).cloned());
         let shut = self.small_button(CLOSE, "x-bold", 14.0, SOFT, "Close", |a| a.call("dismiss", Value::Null)).margin(0.0, -9.0, 0.0, 0.0);
         let head = if title.is_empty() { words.clone() } else { title.clone() };

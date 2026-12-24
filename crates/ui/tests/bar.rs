@@ -36,10 +36,38 @@ fn as_large_as_the_page_was() {
     assert_eq!(size(&s), (290.0, 94.0));
     st(&mut s, "done", "Done", json!({"hint": "2 steps in 1.1 s"}));
     s.go(900.0);
-    assert_eq!(size(&s), (117.0, 54.0));
+    assert_eq!(size(&s), (30.0, 12.0), "they saw it happen"); // the page said Done here
+    st(&mut s, "error", "Haiku did not answer in time", json!({}));
+    s.go(900.0);
+    let long = size(&s);
+    assert!(long.0 > 200.0 && long.1 >= 46.0, "{long:?}");
     st(&mut s, "idle", "", json!({}));
     s.go(900.0);
     assert_eq!(size(&s), (30.0, 12.0));
+}
+/// A task ends and the next one can come: nobody is told that something is done, and what Dive says is typed on the screen.
+#[test]
+fn after_a_task_it_goes_on_listening() {
+    let mut s = stage();
+    for (phase, text, more) in [("done", "Done", json!({"with": 40.0})), ("say", "Nine hours on Tuesday", json!({"with": 40.0, "written": true}))] {
+        st(&mut s, "working", "Open Notepad", json!({"running": true}));
+        s.go(600.0);
+        st(&mut s, phase, text, more);
+        s.go(700.0);
+        assert_eq!(all_words(&s), "Listening", "{phase}");
+        s.go(9000.0);
+        assert_eq!((all_words(&s).as_str(), s.app.waits(), s.app.s.open(s.app.now)), ("", false, true), "only Pip, with its ears up");
+        s.go(33000.0);
+        assert!(!s.app.s.open(s.app.now), "it needs its name again");
+        st(&mut s, "idle", "", json!({}));
+        s.go(900.0);
+    }
+    // the words of a picture stand on the screen, and in the card once they are gone from there
+    for (written, words) in [(true, false), (false, true)] {
+        st(&mut s, "say", "Nine hours on Tuesday.", json!({"written": written, "card": {"title": "Hours", "text": "Nine hours on Tuesday."}}));
+        s.go(900.0);
+        assert_eq!((all_words(&s).contains("Hours"), all_words(&s).contains("Nine hours")), (true, words));
+    }
 }
 #[test]
 fn which_view() {

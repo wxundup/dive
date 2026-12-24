@@ -263,7 +263,7 @@ impl State {
     }
     /// Nothing of this is for the bar to tell: it is written on the screen, or was done before their eyes.
     pub fn told(&self) -> bool {
-        self.written || self.phase == "done" && self.text == "Done"
+        self.written && self.card.is_none() || self.phase == "done" && self.text == "Done"
     }
     /// They can go on without the name, and nothing else is on show.
     pub fn open(&self, now: f64) -> bool {

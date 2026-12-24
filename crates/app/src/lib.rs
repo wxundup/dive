@@ -26,6 +26,7 @@ impl App {
                 emptied: Box::new(move || if let Some(core) = mine.upgrade().and_then(|a| a.core.get().cloned()) { core.ink(false) }),
                 closed: Box::new(move |id| if let Some(core) = by.upgrade().and_then(|a| a.core.get().cloned()) { core.unwrite(id) }),
                 clicked: Box::new(move |id| if let Some(core) = over.upgrade().and_then(|a| a.core.get().cloned()) { core.clicked_through(id) }),
+                ours: Box::new(|a| dive_desk::screen::ours("note", a)),
                 pip: Box::new(move || near.upgrade().and_then(|a| a.ui.get().and_then(|ui| ui.seen().frame)).map(|[l, t, r, b]| (l, t, r, b))),
                 ..dive_glass::glass::World::new(dive_desk::screen::grab, |picture, words| Ok(dive_desk::sight::find(&dive_desk::sight::read(picture)?, words)))
             };

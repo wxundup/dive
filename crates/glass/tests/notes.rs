@@ -47,6 +47,7 @@ struct Stage {
     notes: Notes,
     board: Board,
     back: Arc<Mutex<Picture>>,
+    pip: Arc<Mutex<Option<Area>>>,
     now: f64,
     shots: Vec<Picture>,
 }
@@ -62,10 +63,11 @@ fn part(p: &Picture, a: Area) -> Picture {
 impl Stage {
     fn new(kind: &str) -> Self {
         let back = Arc::new(Mutex::new(screen(kind)));
-        let grab = back.clone();
-        let world = World { screens: Box::new(|| vec![(0, 0, W as i32, H as i32)]), scale: Box::new(|_| 1.0), mouse: Box::new(|| (900, 650, false)), pip: Box::new(|| Some(PIP)), ..World::new(move |a| part(&grab.lock(), a), |_, _| Ok(vec![])) };
+        let (grab, pip) = (back.clone(), Arc::new(Mutex::new(Some(PIP))));
+        let at = pip.clone();
+        let world = World { screens: Box::new(|| vec![(0, 0, W as i32, H as i32)]), scale: Box::new(|_| 1.0), mouse: Box::new(|| (900, 650, false)), pip: Box::new(move || *at.lock()), ..World::new(move |a| part(&grab.lock(), a), |_, _| Ok(vec![])) };
         let (notes, board) = Board::unseen(world);
-        Self { notes, board, back, now: 100.0, shots: vec![] }
+        Self { notes, board, back, pip, now: 100.0, shots: vec![] }
     }
     fn write(&self, note: Note) { self.notes.tell(Do::Write(note)) }
     fn run(&mut self, seconds: f64) {
@@ -189,6 +191,24 @@ fn bare_words_get_a_plate_when_the_page_changes_behind_them() {
     *s.back.lock() = photo;
     s.run(2.5);
     assert!(dark(&s) > 0.6, "a plate on a photo: {}", dark(&s));
+}
+
+/// An answer with a picture: the card opens first, and its words come where it leaves room.
+#[test]
+fn words_wait_for_the_card_they_belong_to() {
+    let mut s = Stage::new("dark");
+    let high = |s: &Stage, h: i32| s.pip.lock().replace((480, 12, 800, h));
+    s.write(Note { place: Place::Under, ..note(1, "Tuesday was the longest") });
+    for h in [70, 90, 150, 230, 300, 340, 352, 356] { high(&s, h); s.run(0.04); }
+    assert!(s.notes.stand().is_empty(), "the card still grows");
+    s.run(0.6);
+    let a = s.area();
+    assert!(!hit(a, (480.0, 12.0, 800.0, 356.0)) && a.1 < 480.0, "close to it, and not on it: {a:?}");
+    s.write(Note { place: Place::Under, ..note(2, "Gone before it came") });
+    s.run(0.05);
+    s.notes.tell(Do::Off(2));
+    s.run(2.0);
+    assert_eq!(s.notes.stand().len(), 1);
 }
 
 #[test]

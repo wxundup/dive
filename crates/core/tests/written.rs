@@ -55,7 +55,7 @@ fn last_state(s: &Stage) -> Value {
 }
 /// Peru, then Chile, then a question, a thing done in an app, and something small.
 fn talk() -> Value {
-    json!({"ears": true, "plans": [["peru", [["end", "Lima"]]], ["chile", [["end", "Santiago"]]], ["mail", [["end", "Send it to Ann?"]]], ["title", [["do", 0.3, "Type “Plan”", "type"], ["end", "The title is in."]]], ["scroll", [["do", 0.2, "Scroll", "scroll"], ["end", "Done"]]], ["open", [["do", 0.2, "Open Notepad", "open"], ["end", "Done"]]]],
+    json!({"ears": true, "plans": [["hours", [["card", "Tuesday was the longest.", {"title": "Hours", "text": "Tuesday was the longest.", "view": {"kind": "bars"}}]]], ["report", [["card", "a ".repeat(300), {"title": "Long"}]]], ["peru", [["end", "Lima"]]], ["chile", [["end", "Santiago"]]], ["mail", [["end", "Send it to Ann?"]]], ["title", [["do", 0.3, "Type “Plan”", "type"], ["end", "The title is in."]]], ["scroll", [["do", 0.2, "Scroll", "scroll"], ["end", "Done"]]], ["open", [["do", 0.2, "Open Notepad", "open"], ["end", "Done"]]]],
         "plan": [["end", "Done"]], "judge": [["", "dive"]]})
 }
 
@@ -86,6 +86,29 @@ fn what_has_not_been_read_stays_a_moment_longer() {
         assert_eq!(texts(screen), ["Lima", "Santiago"]);
         wait(s, 3.0);
         assert_eq!(texts(screen), ["Santiago"]);
+    });
+}
+#[test]
+fn the_words_of_a_picture_stand_below_it_as_long_as_it_is_on_show() {
+    with(talk(), 0.0, |s, screen| {
+        s.core.submit("show my hours");
+        wait(s, 0.5);
+        let n = only(screen);
+        assert_eq!((n.text.as_str(), n.place, &last_state(s)["written"]), ("Tuesday was the longest.", Place::Under, &json!(true)));
+        s.say("make it bigger", false);
+        wait(s, 120.0);
+        assert!(only(screen).style.points() > 25.0, "{:?}", last_state(s));
+        assert_eq!(last_state(s)["card"]["title"], "Hours");
+        s.core.dismiss();
+        assert!(screen.lock().is_empty());
+        s.core.submit("show my hours");
+        wait(s, 5.0);
+        s.core.submit("open notepad");
+        wait(s, 1.0);
+        assert!(screen.lock().is_empty(), "they have moved on");
+        s.core.submit("give me the report");
+        wait(s, 1.0);
+        assert!(screen.lock().is_empty() && last_state(s)["written"].is_null(), "half a page is read in the card");
     });
 }
 #[test]
@@ -122,6 +145,8 @@ fn it_changes_as_they_say_without_a_model() {
         say("and in handwriting on a white background");
         let n = only(screen);
         assert_eq!((n.style.font.as_deref(), n.style.paper.as_deref(), n.style.color.as_deref(), n.id), (Some("handwriting"), Some("white"), Some("red"), id), "one thing after the other");
+        say("make the background black");
+        assert_eq!(only(screen).style.paper.as_deref(), Some("black"), "after all that it can only mean these words");
         say("put it at the top left");
         assert_eq!(only(screen).place, Place::Side("top left".into()));
         say("move it down a bit");
@@ -170,6 +195,14 @@ fn it_may_mean_something_else() {
         s.say("make it bigger", false);
         wait(s, 0.5);
         assert_eq!(runs(s), asked + 1);
+        for (first, then) in [("answer that mail", "move it to the left"), ("what is the capital of peru", "make the background blue")] {
+            s.core.submit(first);
+            wait(s, 1.0);
+            let asked = runs(s);
+            s.say(then, false);
+            wait(s, 0.5);
+            assert_eq!(runs(s), asked + 1, "{then}");
+        }
         s.core.submit("what is the capital of peru");
         wait(s, 1.0);
         let asked = runs(s);
@@ -211,7 +244,7 @@ fn a_font_that_is_not_there() {
 #[test]
 fn a_list_stays_and_is_ticked_off() {
     with(talk(), 0.0, |s, screen| {
-        s.core.write(Writing { text: Some("- Book the room\n- Mail Ann".into()), ..Default::default() }).unwrap();
+        s.core.write(Writing { text: Some("Before Friday:\n- Book the room\n- Mail Ann".into()), ..Default::default() }).unwrap();
         let id = only(screen).id;
         assert_eq!(s.core.get(|s| s.written.all.len()), 1);
         for what in ["what is the capital of peru", "open notepad"] {
@@ -221,11 +254,11 @@ fn a_list_stays_and_is_ticked_off() {
         assert_eq!(only(screen).id, id, "it stays as long as they need it");
         s.core.clicked_through(id);
         s.core.write(Writing { n: Some(id), done: Some(vec![0]), ..Default::default() }).unwrap();
-        assert_eq!(only(screen).ticks, [0]);
+        assert_eq!(only(screen).ticks, [1], "the headline is no point of the list");
         wait(s, 60.0);
         s.core.write(Writing { n: Some(id), done: Some(vec![0, 1]), ..Default::default() }).unwrap();
         wait(s, 5.0);
-        assert_eq!(only(screen).ticks, [0, 1], "they see that all of it is done");
+        assert_eq!(only(screen).ticks, [1, 2], "they see that all of it is done");
         wait(s, 15.0);
         assert!(screen.lock().is_empty(), "and then it goes");
         assert!(s.core.write(Writing { n: Some(id), color: Some("red".into()), ..Default::default() }).unwrap_err().to_string().contains("nothing with n"));

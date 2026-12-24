@@ -1,4 +1,4 @@
-//! Draws Dive in the states of tests/shots.py into pictures, without a window: shots <folder> <states | cards | research | look | behind | code | ask | accounts | morph>
+//! Draws Dive in the states of tests/shots.py into pictures, without a window: shots <folder> <states | cards | research | look | behind | code | ask | accounts | morph | written>
 use dive_types::{Value, json};
 use dive_ui::stage::Stage;
 use std::path::PathBuf;
@@ -200,6 +200,29 @@ fn main() {
             x.go(900.0);
             x.snap(230.0);
             x.st("say", "x", "", mix(under("Type “Rotterdam”", "type"), json!({"card": sample()[0].clone()})));
+            x.go(1300.0);
+            x.snap(0.0);
+        }
+        "written" => {
+            // what Dive says is typed on the screen, so the bar only shows that it listens
+            let on_screen = |more: Value| mix(json!({"written": true, "with": 40.0}), more);
+            x.st("working", "Open Notepad", "", on("open"));
+            x.go(600.0);
+            x.st("done", "Done", "", json!({"with": 40.0}));
+            for ms in [120.0, 700.0, 9000.0] {
+                x.go(ms);
+                x.snap(230.0);
+            }
+            x.st("say", DANA, "", on_screen(json!({})));
+            x.go(700.0);
+            x.snap(230.0);
+            x.st("say", DANA, "", on_screen(json!({"running": true, "under": {"text": "Type “14 Harbour Road”", "kind": "type"}})));
+            x.go(900.0);
+            x.snap(230.0);
+            x.st("say", "x", "", on_screen(json!({"card": sample()[0].clone()})));
+            x.go(1300.0);
+            x.snap(0.0);
+            x.st("say", "x", "", on_screen(json!({"card": {"title": "The cheaper printer wins", "text": "x", "view": null, "job": "1", "files": 1}})));
             x.go(1300.0);
             x.snap(0.0);
         }

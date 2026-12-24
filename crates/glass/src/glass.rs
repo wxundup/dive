@@ -410,6 +410,8 @@ pub struct World {
     pub touched: Box<dyn Fn() -> u32 + Send + Sync>,
     /// where the character is, with its bar
     pub pip: Box<dyn Fn() -> Option<Pixels> + Send + Sync>,
+    /// whether this place is on words that Dive has written there itself
+    pub ours: Box<dyn Fn(Area) -> bool + Send + Sync>,
     /// they closed the note with this number
     pub closed: Box<dyn Fn(u64) + Send + Sync>,
     /// they clicked on what is below that note
@@ -419,7 +421,7 @@ impl World {
     pub fn new(grab: impl Fn(Pixels) -> Picture + Send + Sync + 'static, find: impl Fn(&Picture, &str) -> dive_types::Result<Vec<Area>> + Send + Sync + 'static) -> Self {
         Self {
             screens: Box::new(surface::screens), scale: Box::new(surface::scale), grab: Box::new(grab), find: Box::new(find), own: Box::new(|_, _| {}), emptied: Box::new(|| {}),
-            owner: Box::new(owner), frame: Box::new(frame), mouse: Box::new(surface::mouse), touched: Box::new(surface::touched), pip: Box::new(|| None), closed: Box::new(|_| {}), clicked: Box::new(|_| {}),
+            owner: Box::new(owner), frame: Box::new(frame), mouse: Box::new(surface::mouse), touched: Box::new(surface::touched), pip: Box::new(|| None), ours: Box::new(|_| false), closed: Box::new(|_| {}), clicked: Box::new(|_| {}),
         }
     }
 }

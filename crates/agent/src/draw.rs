@@ -215,11 +215,12 @@ To run exactly the same code again, now or when they ask later: {{\"a\":\"reflex
         let boxes: Vec<Box4> = if let Some(find) = full(a, "find") {
             let said = strip(&str_(find)).to_string();
             let there = (area.0 as i32, area.1 as i32, area.2 as i32, area.3 as i32);
-            let found = sight::find(&(self.pc.read_words)(&self.eyes.grab(there))?, &said);
+            // what Dive has written on the screen itself is not what they mean
+            let found: Vec<Box4> = sight::find(&(self.pc.read_words)(&self.eyes.grab(there))?, &said).into_iter().map(|b| (b.0 + area.0, b.1 + area.1, b.2 + area.0, b.3 + area.1)).filter(|b| !dive_desk::screen::ours("note", *b)).collect();
             let named = py::repr(&said);
             if found.is_empty() { return run(format!("{named} is not to be seen as words in this window. Use the exact words on the screen, an id, or look and give x, y, w, h")) }
             (about, words) = (format!("{} on {named}", found.len()), Some(said));
-            found.iter().take(MOST).map(|b| (b.0 + area.0, b.1 + area.1, b.2 + area.0, b.3 + area.1)).collect()
+            found.into_iter().take(MOST).collect()
         } else if let Some(points) = full(a, "points") {
             let points = list(points, 400)?.iter().map(|p| place(p).and_then(|(x, y)| self.spot(&view, x, y))).collect::<R<Vec<_>>>()?;
             if points.len() < 2 { return val("points needs two places") }

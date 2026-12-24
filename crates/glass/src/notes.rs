@@ -2,7 +2,7 @@
 //!
 //! A dot appears first, a plate opens around it and grows with the words, and the dot runs ahead of the last letter. Over something calm there is no plate.
 //! Another color is typed again, another size grows, another line is corrected where it differs, and what is over is wiped away.
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 use std::sync::Arc;
 
 use dive_types::{Area as Pixels, Picture};
@@ -61,6 +61,8 @@ pub enum Place {
     #[default]
     Free,
     Near(Area),
+    /// free room near the character, once the card that it opens has its size
+    Under,
     /// "top left", "right", "middle" and so on, on the screen they are on or would be on
     Side(String),
     /// their top left corner
@@ -154,6 +156,10 @@ fn items(text: &str) -> Vec<(String, bool)> {
         ["- ", "• ", "* "].iter().find_map(|m| l.strip_prefix(m)).map_or_else(|| (l.to_string(), false), |rest| (rest.trim().to_string(), true))
     }).filter(|l| !l.0.is_empty()).take(24).collect();
     if all.is_empty() { vec![(" ".into(), false)] } else { all }
+}
+/// Which lines are points of a list, counted as `ticks` are.
+pub fn points(text: &str) -> Vec<usize> {
+    items(text).iter().enumerate().filter(|(_, i)| i.1).map(|(n, _)| n).collect()
 }
 /// Breaks an item into rows no wider than this, and so that the last one is not much shorter than the others.
 fn broken(steps: &[(usize, f64)], text: &[char], most: f64) -> Vec<(usize, usize)> {
@@ -302,7 +308,7 @@ impl Map {
         let sum: [f64; 5] = std::array::from_fn(|j| (p[j] - q[j] - s[j] + u[j]) / n);
         // half on a window and half beside it is not calm either, though each half is
         let spread = (sum[4] - ((sum[1] + sum[2] + sum[3]) / 3.0).powi(2)).max(0.0).sqrt();
-        (sum[0] + (spread / 220.0).min(0.25), Ground { calm: sum[0] < 0.0008 && spread < 7.0, color: Color(sum[1] as u8, sum[2] as u8, sum[3] as u8, 255) })
+        (sum[0] + (spread / 130.0).min(0.3), Ground { calm: sum[0] < 0.0008 && spread < 3.5, color: Color(sum[1] as u8, sum[2] as u8, sum[3] as u8, 255) })
     }
 }
 fn meet(a: Area, b: Area) -> bool {
@@ -732,12 +738,14 @@ impl Notes {
 pub struct Board {
     inner: Arc<Inner>,
     all: Vec<Shown>,
+    /// those that wait for a card to open: since when, where the character was, and since when it holds still
+    later: Vec<(Note, f64, Option<Pixels>, f64)>,
     last: f64,
     resting: bool,
 }
 impl Board {
     fn new(inner: Arc<Inner>) -> Self {
-        Self { inner, all: vec![], last: 0.0, resting: true }
+        Self { inner, all: vec![], later: vec![], last: 0.0, resting: true }
     }
     /// For tests: whoever holds it lets the time pass.
     pub fn unseen(world: World) -> (Notes, Self) {
@@ -748,7 +756,7 @@ impl Board {
     /// Takes what came and lets the time pass. The numbers of those that have to be drawn again.
     pub fn step(&mut self, now: f64) -> Result<Vec<u64>> {
         let todo = std::mem::take(&mut *self.inner.inbox.lock());
-        if self.all.is_empty() && todo.is_empty() { return Ok(vec![]) }
+        if self.all.is_empty() && self.later.is_empty() && todo.is_empty() { return Ok(vec![]) }
         let (passed, tools) = (if self.resting { surface::FRAME } else { (now - self.last).clamp(0.0, 0.1) }, surface::tools()?);
         self.last = now;
         let still = surface::calm();
@@ -757,14 +765,28 @@ impl Board {
                 Do::Write(note) => {
                     if let Some(s) = self.all.iter_mut().find(|s| s.note.id == note.id) {
                         s.change(&tools, note, now)?;
+                    } else if let Some(l) = self.later.iter_mut().find(|l| l.0.id == note.id) {
+                        l.0 = note;
+                    } else if note.place == Place::Under {
+                        self.later.push((note, now, (self.inner.world.pip)(), now));
                     } else {
-                        let others: Vec<Area> = self.all.iter().filter(|s| s.gone.is_none()).map(|s| s.area(f64::MAX)).collect();
-                        self.all.push(Shown::new(&self.inner.world, &tools, note, &others, now, still)?);
+                        self.puts(&tools, note, now, still)?;
                     }
                 }
-                Do::Off(id) => self.all.iter_mut().filter(|s| s.note.id == id).for_each(|s| { s.gone.get_or_insert(now); }),
-                Do::Clear => self.all.iter_mut().for_each(|s| { s.gone.get_or_insert(now); }),
+                Do::Off(id) => {
+                    self.later.retain(|l| l.0.id != id);
+                    self.all.iter_mut().filter(|s| s.note.id == id).for_each(|s| { s.gone.get_or_insert(now); });
+                }
+                Do::Clear => {
+                    self.later.clear();
+                    self.all.iter_mut().for_each(|s| { s.gone.get_or_insert(now); });
+                }
             }
+        }
+        if !self.later.is_empty() {
+            let pip = (self.inner.world.pip)();
+            for l in self.later.iter_mut().filter(|l| l.2 != pip) { (l.2, l.3) = (pip, now) }
+            for l in self.later.extract_if(.., |l| now - l.1 > 0.2 && now - l.3 > 0.1 || now - l.1 > 1.2).collect::<Vec<_>>() { self.puts(&tools, l.0, now, still)? }
         }
         self.all.retain(|s| s.gone.is_none_or(|t| now - t < WIPES));
         let mut out = vec![];
@@ -778,8 +800,13 @@ impl Board {
             }
             *self.inner.seen.lock() = stand;
         }
-        self.resting = out.is_empty() && !self.all.iter().any(|s| s.moves(now));
+        self.resting = out.is_empty() && self.later.is_empty() && !self.all.iter().any(|s| s.moves(now));
         Ok(out)
+    }
+    fn puts(&mut self, tools: &Tools, note: Note, now: f64, still: bool) -> Result<()> {
+        let others: Vec<Area> = self.all.iter().filter(|s| s.gone.is_none()).map(|s| s.area(f64::MAX)).collect();
+        self.all.push(Shown::new(&self.inner.world, tools, note, &others, now, still)?);
+        Ok(())
     }
     /// The one the mouse has been on for a moment gets a close button. Its place, when it has one.
     fn hover(&mut self, now: f64) -> Option<(u64, Pixels)> {
@@ -864,12 +891,12 @@ impl Act for Panes {
         let again = self.board.step(now)?;
         if self.board.all.is_empty() {
             (self.button, _) = (None, self.panes.clear());
-            return Ok(Next::Nothing);
+            return Ok(if self.board.later.is_empty() { Next::Nothing } else { Next::Frame });
         }
         let dev = on.device()?;
         for s in &self.board.all {
             let screen = whole(s.screen);
-            if !self.panes.contains_key(&screen) { self.panes.insert(screen, Pane { sheet: Sheet::new(&dev, screen)?, layers: HashMap::new() }); }
+            if let Entry::Vacant(e) = self.panes.entry(screen) { e.insert(Pane { sheet: Sheet::new(&dev, screen)?, layers: HashMap::new() }); }
             let Some(pane) = self.panes.get_mut(&screen) else { continue };
             // room for the frame, the pen behind the last letter and the close button, at the largest it is on its way
             let (g, e) = (s.grown(now).max(1.0).max(s.size.from / s.size.to), 26.0 * s.k + s.dot() * 3.0);

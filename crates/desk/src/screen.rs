@@ -37,6 +37,12 @@ pub fn own(name: &str, area: Option<Area>) {
     if let Some(a) = area { all.push((name.into(), a)) }
 }
 
+/// Whether something of Dive's whose name starts with this covers the middle of a place.
+pub fn ours(name: &str, (l, t, r, b): (f64, f64, f64, f64)) -> bool {
+    let (x, y) = (((l + r) / 2.0) as i32, ((t + b) / 2.0) as i32);
+    OWN.lock().iter().any(|(n, a)| n.starts_with(name) && a.0 <= x && x < a.2 && a.1 <= y && y < a.3)
+}
+
 /// Where Dive's bar is, asked anew at every look because it moves by itself.
 static SHAPE: std::sync::OnceLock<Box<dyn Fn() -> Option<Area> + Send + Sync>> = std::sync::OnceLock::new();
 pub fn shape(at: impl Fn() -> Option<Area> + Send + Sync + 'static) {

@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use dive_glass::cues::Cue;
 use dive_glass::numbers::{ninth, order, place};
 use dive_types::{Element, Fault, Result, View, failed, json};
-use dive_words::access::{Around, At, By, Do, Edit, Frame, Part, Reading, Way, Where, at_once, quiet, titled, understand};
+use dive_words::access::{Around, At, By, Do, Edit, Frame, Part, Reading, Way, Where, at_once, begins, completed, quiet, titled, understand};
 use dive_words::intent::{hailed, silence_needed};
 use dive_words::plain::plain;
 use dive_words::wake::like;
@@ -29,12 +29,16 @@ pub const HOLDS: f64 = 30.0;
 const GOES: f64 = 90.0;
 /// seconds of quiet that end a part of a dictation
 const SPOKEN: f64 = 0.55;
+/// and between letters, because several of them together are heard much better than one
+const LETTERS: f64 = 0.9;
 /// seconds in which "a bit more" still means the last move
 const MOVED: f64 = 20.0;
 /// how often it is looked whether another window came to the front while numbers are on show
 const LOOKS: f64 = 0.4;
 /// the smallest part of the grid, in pixels
 const SMALLEST: f64 = 9.0;
+/// after so many seconds without a new word the next one begins a new sentence
+const STILL: f64 = 3.0;
 /// How patient Dive is with pauses.
 pub const PATIENCE: [&str; 3] = ["quick", "normal", "more"];
 
@@ -55,6 +59,8 @@ pub(crate) enum Said {
 enum Job {
     Acts(Vec<Do>),
     Words { said: String, pauses: Vec<usize>, other: String },
+    /// what is left of a command that they completed after it was begun: where the mouse was before, and all they meant
+    Rest { left: Vec<Do>, from: (i32, i32), whole: Vec<Do> },
     /// the numbers do not fit what is in front any more
     Renew,
 }
@@ -76,7 +82,9 @@ pub(crate) struct Here {
     pub dictating: bool,
     /// letter by letter. true: only until they say something else
     pub spelling: Option<bool>,
-    spelled: bool,
+    pub spelled: bool,
+    /// after "spell it: k o" more letters may come until then, without the mode being on
+    pub letters_until: Option<f64>,
     /// what the numbers on show stand for, and what found no room
     tags: Vec<(u32, Element)>,
     rest: Vec<Element>,
@@ -102,6 +110,12 @@ pub(crate) struct Here {
     open_until: f64,
     /// the beginning of a command, and how long it waits for the rest
     carry: Option<(String, f64)>,
+    /// a command that was done and can still go on, where the mouse was before it, and how long it can
+    tail: Option<(String, Vec<Do>, (i32, i32), f64)>,
+    /// words that were typed and may turn out to be the beginning of a command: "insert after", and a long pause
+    written: Option<(String, f64)>,
+    /// where the mouse was after the last thing done here
+    pointer: Option<(i32, i32)>,
     /// done before the sentence was over, and what was on show then
     early: Option<(Vec<Do>, Around)>,
     pauses: Vec<usize>,
@@ -114,6 +128,10 @@ pub(crate) struct Here {
     done_at: f64,
     off: bool,
     expecting: bool,
+    /// the streamed words before the careful models hear them again
+    streamed: String,
+    /// when the first and the last words of the sentence came that is being said
+    began: Option<(f64, f64)>,
     pub text: Text,
 }
 impl Here {
@@ -137,8 +155,23 @@ struct Heard {
     r: Reading,
     a: Around,
     mode: bool,
+    /// it completes what was done a moment ago: what is left to do, and where the mouse was before
+    left: Option<(Vec<Do>, (i32, i32))>,
 }
 
+/// One or two words are easily misheard. What the other model heard may be the command, and "eight" becomes "okay" for one of them and "hey" for the
+/// other, while both agree when somebody says "okay".
+fn second(text: &str, other: &str, a: &Around) -> Option<Vec<Do>> {
+    if text.split_whitespace().count() > 3 {
+        return None;
+    }
+    let like_eight = |s: &str| ["okay", "yeah", "hey", "a", "ay", "eh", "aye", "yay", "ate", "eighth", "day"].contains(&plain(s).as_str());
+    if (a.numbers > 7 || a.grid) && like_eight(text) && like_eight(other) && plain(text) != plain(other) {
+        return Some(vec![Do::Pick(8)]);
+    }
+    let r = understand(other, a);
+    (!r.acts.is_empty() && !r.acts.iter().any(has_name)).then_some(r.acts)
+}
 /// Only what is on show or goes on, so it needs no name.
 fn belongs(d: &Do, a: &Around) -> bool {
     let shown = a.numbers > 0 || a.grid;
@@ -281,6 +314,10 @@ impl Core {
     pub fn asleep(&self) -> bool {
         self.here(|h| h.asleep)
     }
+    /// "Dictation" or "Spelling", for tests.
+    pub fn mode(&self) -> Option<String> {
+        self.mode_line().map(|m| m.0)
+    }
     /// What the numbers on show stand for, for tests.
     pub fn numbers(&self) -> Vec<(u32, String)> {
         self.here(|h| h.tags.iter().map(|t| (t.0, t.1.name.clone())).collect())
@@ -288,6 +325,10 @@ impl Core {
     /// For tests: every sentence goes the way it went before there were these commands.
     pub fn without_access(&self) {
         self.here(|h| h.off = true);
+    }
+    /// The part of the screen the grid is on, for tests.
+    pub fn grid(&self) -> Option<(f64, f64, f64, f64)> {
+        self.here(|h| h.grid.last().copied())
     }
     /// What Dive takes to stand in the field, for tests: the text, and how many bytes are before the cursor.
     pub fn typed(&self) -> (String, usize) {
@@ -299,7 +340,7 @@ impl Core {
     pub(crate) fn mode_line(&self) -> Option<(String, String)> {
         self.here(|h| if h.asleep {
             None
-        } else if let Some(once) = h.spelling {
+        } else if let Some(once) = h.spelling.filter(|_| h.letters_until.is_none()) {
             Some(("Spelling".into(), if once { "Say the letters" } else { "Say the letters, or “stop spelling”" }.into()))
         } else if h.dictating {
             Some(("Dictation".into(), "Say “stop dictation” to end".into()))
@@ -332,7 +373,9 @@ impl Core {
             self.here(|h| h.windows = (now, titles));
         }
         let names = view.iter().flat_map(|v| &v.elements).filter(|e| e.role != "document").map(|e| plain(&e.name)).filter(|n| !n.is_empty()).collect();
+        let mouse = self.hands.cursor();
         self.here(|h| Around {
+            pointing: h.pointer.is_some_and(|p| p != mouse) || h.moved.as_ref().is_some_and(|m| now - m.1 < MOVED && matches!(m.0, Do::Move(..) | Do::Moving(_))),
             numbers: if h.choices.is_empty() { h.tags.last().map_or(0, |t| t.0) } else { h.choices.len() as u32 },
             grid: !h.grid.is_empty(), going: h.goes(), held: h.holds(), moved: h.moved.as_ref().is_some_and(|m| now - m.1 < MOVED), dictating: h.dictating, spelling: h.spelling.is_some(), asleep: h.asleep, typed: h.text.all.clone(), names, windows: h.windows.1.clone(),
         })
@@ -343,7 +386,12 @@ impl Core {
     }
     /// The sentence, if it belongs here. None: it goes the way of any other. so_far: they are still talking.
     fn hears(&self, text: &str, forced: bool, so_far: bool) -> Option<Heard> {
-        let (now, hands_free) = (self.now(), self.hands_free());
+        // who began in time may speak as slowly as they like
+        let now = self.now();
+        let (now, hands_free) = (self.here(|h| h.began.filter(|b| now - b.1 < STILL).map_or(now, |b| b.0)), self.hands_free());
+        if self.here(|h| h.letters_until.is_some_and(|t| now > t || !so_far && dive_words::dictate::letters(text).is_none())) {
+            self.here(|h| (h.spelling, h.spelled, h.letters_until) = (None, false, None));
+        }
         let free = forced || hands_free;
         let (mode, shown, open, carry) = self.here(|h| (h.mode(), h.shown() || h.goes() || h.holds(), now < h.open_until, h.carry.clone().filter(|c| now < c.1)));
         let (asking, running, begun) = self.get(|s| (s.asking, s.running, s.upto > 0));
@@ -370,6 +418,20 @@ impl Core {
         if running && !r.acts.iter().all(|d| matches!(d, Do::Stop | Do::Hide | Do::Sleep | Do::HandsFree(_))) || running && r.acts.is_empty() {
             return None; // the agent has the mouse now
         }
+        // "double click", and now "seven"
+        if let Some((before, done, from, _)) = self.here(|h| h.tail.clone().filter(|t| now < t.3))
+            && let Some((whole, left)) = completed(&before, &done, &rest, &a)
+            // "save" alone would be ctrl+s, but after "click" it is the button
+            && match &whole.acts[..] {
+                [Do::Click { at: At::Number(_), .. }] => true,
+                // "scroll down", and then "in twelve", heard as "and twelve"
+                [Do::Scroll { at: At::Number(_), .. } | Do::Scrolling { at: At::Number(_), .. }] if matches!(r.acts[..], [Do::Pick(_)]) => true,
+                [Do::Click { at: At::Named(n), .. }] => a.names.contains(&plain(n)) || a.names.is_empty() && r.acts.is_empty() && !r.more,
+                _ => r.acts.is_empty(),
+            }
+        {
+            return Some(Heard { rest: format!("{before} {rest}"), r: whole, a, mode, left: Some((left, from)) });
+        }
         if !mode && self.meant_for_the_agent(&r.acts) {
             return None;
         }
@@ -378,7 +440,7 @@ impl Core {
         }
         if mode {
             // called by name, and no command here: a sentence for Dive
-            return (named < 2 || !r.acts.is_empty()).then_some(Heard { rest, r, a, mode });
+            return (named < 2 || !r.acts.is_empty()).then_some(Heard { rest, r, a, mode, left: None });
         }
         if r.acts.is_empty() && !r.more || so_far && !hands_free && !(ours && !r.acts.is_empty()) {
             return None;
@@ -388,7 +450,7 @@ impl Core {
         if !hands_free && !(ours && !r.acts.is_empty()) && if r.acts.is_empty() { !BEGINS.is_match(&rest).unwrap_or(false) } else { self.agents(&rest) } {
             return None;
         }
-        Some(Heard { rest, r, a, mode })
+        Some(Heard { rest, r, a, mode, left: None })
     }
     /// Only this part knows how to do these words, so the agent must not begin with them while the sentence goes on.
     pub(crate) fn ours(&self, part: &str) -> bool {
@@ -409,6 +471,8 @@ impl Core {
 
     /// These take a callback of the ears when the words belong here, and say so.
     pub(crate) fn access_partial(&self, text: &str, forced: bool) -> bool {
+        let now = self.now();
+        self.here(|h| h.began = Some((h.began.filter(|b| now - b.1 < STILL).map_or(now, |b| b.0), now)));
         if self.deaf(text, forced) {
             return true;
         }
@@ -430,7 +494,22 @@ impl Core {
         self.show("listening", &rest, &hint, 0.0, &[]);
         true
     }
+    /// Whether the names on the screen help to hear this. For a short word such as "thirty two" they are so strong that it becomes "Zoom in", and
+    /// what is dictated is seldom what stands on a button.
+    pub(crate) fn wants_names(&self) -> bool {
+        let (mode, shown, said) = self.here(|h| (h.mode(), !h.tags.is_empty() || !h.grid.is_empty(), h.streamed.clone()));
+        if mode || !shown && !self.hands_free() {
+            return !mode;
+        }
+        if said.trim().is_empty() {
+            return false; // it may be no voice at all, and then a hint alone becomes a word
+        }
+        let r = understand(&hailed(&said).1, &self.around_now());
+        let named = |d: &Do| has_name(d) || matches!(d, Do::Switch(_) | Do::Window(_, Some(_)));
+        if r.acts.is_empty() { !shown || r.more || said.split_whitespace().count() > 2 } else { r.acts.iter().any(named) }
+    }
     pub(crate) fn access_early(&self, text: &str, forced: bool) -> bool {
+        self.here(|h| h.streamed = text.into());
         self.deaf(text, forced) || self.hears(text, forced, false).is_some()
     }
     pub(crate) fn access_worth(&self, text: &str, forced: bool) -> bool {
@@ -449,7 +528,7 @@ impl Core {
                     x.pauses.push(words);
                     x.early.is_some()
                 });
-                let wait = if early { 0.0 } else { quiet(&h.r).map_or(SPOKEN, |q| if h.mode { q.min(1.0) } else { q }) };
+                let wait = if early { 0.0 } else { quiet(&h.r, &h.a).unwrap_or(if h.a.spelling { LETTERS } else { SPOKEN }) };
                 return Some(patient(&patience, wait, h.mode && h.r.acts.is_empty()));
             }
         }
@@ -461,12 +540,18 @@ impl Core {
         Some(patient(&patience, wait.unwrap_or_else(|| silence_needed(text, self.ears().map(|e| e.done()))), false))
     }
     pub(crate) fn access_heard(&self, text: &str, forced: bool) -> bool {
-        let (early, pauses, asleep) = self.here(|h| (h.early.take(), std::mem::take(&mut h.pauses), h.asleep));
+        let ours = self.takes(text, forced);
+        self.here(|h| h.began = None);
+        ours
+    }
+    fn takes(&self, text: &str, forced: bool) -> bool {
+        let (early, pauses, asleep, streamed) = self.here(|h| (h.early.take(), std::mem::take(&mut h.pauses), h.asleep, std::mem::take(&mut h.streamed)));
         if asleep {
             let (named, rest) = hailed(text);
             let woken = understand(if named > 0 { &rest } else { text }, &Around { asleep: true, ..Default::default() }).acts == [Do::Wake];
             if !forced && named < 2 && !woken {
                 self.set(State::begin_anew);
+                self.agent.speaking(false);
                 return true;
             }
             self.wake_up();
@@ -485,34 +570,70 @@ impl Core {
             return true;
         }
         let other = || self.ears().map(|e| e.other()).unwrap_or_default();
-        let Some(mut h) = self.hears(text, forced, false) else { return self.other_way(text, &other()) };
-        if text.trim().is_empty() {
+        let Some(mut h) = self.hears(text, forced, false) else { return self.streamed_better(text, &streamed, forced) || self.other_way(text, &other()) };
+        // the careful models write such a word for a breath or a chair, and the streaming one nothing
+        let nothing = || h.r.acts.is_empty() && ["yeah", "okay", "oh", "so", "you"].contains(&plain(text).as_str()) && plain(&streamed).is_empty();
+        if text.trim().is_empty() || h.mode && (dive_words::dictate::sounds(text) || nothing()) {
             if h.mode {
+                self.over();
                 self.idle();
             }
             return h.mode;
         }
-        // a lone "eight" is easily heard as "okay": the other hearing may have the number
-        if h.r.acts.is_empty() && (h.a.numbers > 0 || h.a.grid) && text.split_whitespace().count() < 3 {
-            let again = understand(&other(), &h.a);
-            if matches!(again.acts[..], [Do::Pick(_) | Do::Click { .. }]) {
-                h.r = again;
+        if h.r.acts.iter().any(has_name) && plain(&streamed).is_empty() && plain(&other()).is_empty() {
+            self.over(); // one model of three heard it, so it was a noise
+            self.idle();
+            return true;
+        }
+        if h.r.acts.is_empty() && !h.r.more && !h.mode && let Some(acts) = second(text, &other(), &h.a) {
+            h.r.acts = acts;
+        }
+        let (now, patience) = (self.now(), self.patience());
+        if h.r.acts.is_empty() && let Some((before, _)) = self.here(|x| x.written.take().filter(|w| now < w.1)) {
+            let whole = understand(&format!("{} {}", before.trim_end_matches(['.', ',', ' ', '…']), h.rest), &h.a).acts;
+            if let [Do::Edit(_)] = whole[..] {
+                h.r.acts = [vec![Do::Edit(Edit::Scratch(Part::That))], whole].concat();
             }
         }
-        if !h.r.acts.is_empty() {
+        if let Some((left, from)) = h.left {
             self.over();
+            self.queue(Job::Rest { left, from, whole: h.r.acts });
+        } else if !h.r.acts.is_empty() {
+            self.over();
+            if h.r.more && h.r.acts.len() == 1 {
+                let (until, mouse) = (now + patient(&patience, CARRY, false), self.hands.cursor());
+                self.here(|x| x.tail = Some((h.rest, h.r.acts.clone(), mouse, until)));
+            }
             self.orders(h.r.acts);
         } else if h.mode {
             self.over();
+            if h.a.dictating && h.rest.split_whitespace().count() <= 5 {
+                self.here(|x| x.written = Some((h.rest.clone(), now + patient(&patience, 2.0 * CARRY, false))));
+            }
             self.queue(Job::Words { said: h.rest, pauses, other: hailed(&other()).1 });
         } else {
-            // "drag 3", and the rest is still to come
-            let wait = patient(&self.patience(), CARRY, false);
-            self.over();
-            self.show("listening", &format!("{} …", h.rest.trim_end_matches(['.', ',', ' '])), "", wait, &[]);
-            let until = self.now() + wait;
-            self.here(|x| x.carry = Some((h.rest, until)));
+            self.waits_for_more(h.rest);
         }
+        true
+    }
+    /// "Drag 3", and the rest is still to come.
+    fn waits_for_more(&self, said: String) {
+        let wait = patient(&self.patience(), CARRY, false);
+        self.over();
+        self.show("listening", &format!("{} …", said.trim_end_matches(['.', ',', ' '])), "", wait, &[]);
+        let until = self.now() + wait;
+        self.here(|x| x.carry = Some((said, until)));
+    }
+    /// The careful models can miss the name or a word that the streaming one got: "He died of stark dictation" for "Hey Dive, start dictation".
+    fn streamed_better(&self, text: &str, streamed: &str, forced: bool) -> bool {
+        let count = |s: &str| s.split_whitespace().count();
+        let close = (1..=7).contains(&count(streamed)) && count(text).abs_diff(count(streamed)) < 2 && like(&plain(text), &plain(streamed)) > 0.8;
+        if !close || hailed(text).0 > 0 || hailed(streamed).0 < 2 && !self.hands_free() {
+            return false;
+        }
+        let Some(h) = self.hears(streamed, forced, false).filter(|h| !h.r.acts.is_empty() && !h.mode) else { return false };
+        self.over();
+        self.orders(h.r.acts);
         true
     }
     /// In hands-free mode what the agent understands by itself needs no name either: "open Spotify".
@@ -520,15 +641,18 @@ impl Core {
         if self.get(|s| s.running || s.asking) || self.here(|h| h.asleep || h.off) {
             return false;
         }
-        // the number for "eight", see above, when it was not even like a command
         let a = self.around_now();
-        if (a.numbers > 0 || a.grid) && text.split_whitespace().count() < 3 && let acts @ [Do::Pick(_) | Do::Click { .. }] = &understand(other, &a).acts[..] {
+        if let Some(acts) = second(text, other, &a).filter(|acts| self.hands_free() || acts.iter().all(|d| belongs(d, &a))) {
             self.over();
-            self.orders(acts.to_vec());
+            self.orders(acts);
             return true;
         }
-        if !self.hands_free() || hailed(text).0 > 0 || !self.agents(text) && !self.meant_for_the_agent(&understand(text, &a).acts) {
+        if !self.hands_free() || hailed(text).0 > 0 {
             return false;
+        }
+        if !self.agents(text) && !self.meant_for_the_agent(&understand(text, &a).acts) {
+            // "fold", and then "shift"
+            return begins(text, &a).map(|meant| self.waits_for_more(meant)).is_some();
         }
         self.over();
         self.agent.set_named(true);
@@ -545,7 +669,8 @@ impl Core {
             s.begin_anew();
             s.scout_on = false;
         });
-        self.here(|h| (h.carry, h.open_until) = (None, now + AFTER_TASK));
+        self.agent.speaking(false); // the first words may have sounded like some for a task, and that waits for the end of them
+        self.here(|h| (h.carry, h.tail, h.open_until) = (None, None, now + AFTER_TASK));
     }
 
     // --- one thing after the other ------------------------------------------------------------------------------------------------------
@@ -589,8 +714,18 @@ impl Core {
                     }
                     done
                 }
+                Job::Rest { left, from, whole } => {
+                    let back = if matches!(left[..], [Do::Move(..)]) { self.hands.glide(f64::from(from.0), f64::from(from.1)) } else { Ok(()) };
+                    let done = back.and_then(|()| self.carry_out(left));
+                    if matches!(whole[..], [Do::Press(..)]) {
+                        self.here(|h| h.last = whole); // "again" means all three times
+                    }
+                    done
+                }
                 Job::Renew => self.renew(false),
             };
+            let mouse = self.hands.cursor();
+            self.here(|h| h.pointer = Some(mouse));
             match wrong {
                 Err(Fault::Stopped) => self.idle(),
                 Err(e) => self.show("say", &e.to_string(), "", 3.5, &[]),
@@ -889,7 +1024,7 @@ impl Core {
             }
             Do::Undo(n) => self.undo(*n)?,
             Do::Dictate(on) => {
-                self.here(|h| (h.dictating, h.spelling) = (*on, None));
+                self.here(|h| (h.dictating, h.spelling, h.letters_until) = (*on, None, None));
                 if *on {
                     self.no_grid();
                     let there = self.text_now();
@@ -902,14 +1037,18 @@ impl Core {
             }
             Do::Type(text) => self.dictated(text, &[], "")?,
             Do::Spelling(on) => {
-                self.here(|h| (h.spelling, h.spelled) = (on.then_some(false), false));
+                self.here(|h| (h.spelling, h.spelled, h.letters_until) = (on.then_some(false), false, None));
                 if *on {
                     return Ok(Said::Tells("Say the letters, or “stop spelling” to end".into()));
                 }
                 if self.mode_line().is_some() { self.idle() } else { self.show("done", "Spelling ended", "", 1.5, &[]) }
             }
             Do::SpellThat => return self.spell_that(),
-            Do::Spell(letters) => self.spelled(letters, false)?,
+            Do::Spell(letters) => {
+                self.spelled(letters, false)?;
+                let until = self.now() + patient(&self.patience(), CARRY, false);
+                self.here(|h| if h.spelling != Some(false) { (h.spelling, h.spelled, h.letters_until) = (Some(true), true, Some(until)) });
+            }
             Do::Edit(e) => return self.edit(e),
         }
         Ok(Said::Done)
@@ -921,13 +1060,14 @@ impl Core {
         if let Some(once) = spelling {
             // the other hearing may have the letters where this one made a word of them
             if let Some(letters) = dive_words::dictate::letters(said).or_else(|| dive_words::dictate::letters(other)) {
-                self.here(|h| h.spelled = true);
+                let until = self.now() + patient(&self.patience(), CARRY, false);
+                self.here(|h| (h.spelled, h.letters_until) = (true, h.letters_until.map(|_| until)));
                 return self.spelled(&letters, more);
             }
             if !once {
                 return failed("I heard no letters. Say “stop spelling” to go back to words");
             }
-            self.here(|h| (h.spelling, h.spelled) = (None, false));
+            self.here(|h| (h.spelling, h.spelled, h.letters_until) = (None, false, None));
         }
         let now = self.now();
         self.here(|h| h.done_at = now);

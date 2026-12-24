@@ -24,6 +24,7 @@ fn main() {
         "reflexes" if args.0.first().is_some_and(|a| a == "own") => dive_live::reflexes::run_own(&args),
         "reflexes" if args.0.first().is_some_and(|a| a == "agent") => dive_live::reflexes::run_agent(&args),
         "reflexes" if args.0.first().is_none_or(|a| a == "haiku") => dive_live::reflexes::run_model(&args),
+        "access" => dive_live::access::run(&args),
         "listening" => dive_live::listening::run(&args),
         "remembering" => dive_live::remembering::run(&args),
         "background_real" => dive_live::background_real::run(&args),

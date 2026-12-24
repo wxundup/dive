@@ -423,7 +423,7 @@ impl Core {
         }
         self.here(|h| {
             h.choices.clear();
-            h.spelling = Some(true);
+            (h.spelling, h.spelled, h.letters_until) = (Some(true), false, None);
         });
         self.expects();
         Ok(Said::Asks("Say the letters".into(), "For example “b as in bravo”, “capital a”, “double t”".into()))

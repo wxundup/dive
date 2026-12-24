@@ -362,6 +362,9 @@ impl Core {
     pub fn names(&self) -> Vec<String> {
         let (view, now) = (self.get(|s| s.view.clone()), self.now());
         let mut out = wake::hints();
+        if !self.wants_names() {
+            return out;
+        }
         for (_, title) in self.hands.windows() {
             let mut at = 0;
             for m in re!(r"\s[-|–—:•·]\s").find_iter(&title).flatten() {

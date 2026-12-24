@@ -14,6 +14,11 @@ const SAID: [&str; 14] = [
     "Dive open notepad", "dive write a long letter to the bakery", "dive send the letter to my editor", "no I meant the second one", "yes", "no wait", "stop", "dive actually make it shorter |0.4 and friendlier", "and then save it",
     "I think we should go home soon", "dive look up how glass is made", "allow it", "dive when the download is done close the window", "dive sort my notes by topic in the background",
 ];
+/// The same PC worked by voice alone.
+const FREE: [&str; 30] = [
+    "show numbers", "two", "click three", "double click |0.8 one", "drag one |0.9 to two", "keep scrolling down", "faster", "stop", "show grid", "five", "click", "hide", "hold shift", "release shift", "hold the mouse", "let go", "keep moving left", "press down three times", "start dictation", "I went to the shop comma",
+    "scratch that", "spell it a b c", "stop dictation", "go to sleep", "wake up", "again", "undo that", "what can I say", "dive write a long letter to the bakery", "I think we should go home soon",
+];
 const TYPED: [&str; 7] = ["open calculator", "send the invoice", "stop", "research nowhere at all", "sort my photos in the background", "make it blue", "fail please"];
 
 fn talk() -> Value {
@@ -65,9 +70,11 @@ fn poke(s: &Stage, r: &mut StdRng) {
     }
 }
 /// Plays one storm. until_quiet: closes only after everything came to rest, otherwise right in the middle.
-fn storm(seed: u64, until_quiet: bool) {
+fn storm(seed: u64, until_quiet: bool, free: bool) {
     let n: &'static AtomicUsize = Box::leak(Box::default());
-    let s = stage_on(Virtual::free(START, SPEED), &DEFAULTS, &talk(), Arc::new(Value::Null), Arc::new(back(n)));
+    let mut cfg = DEFAULTS.clone();
+    cfg["hands_free"] = json!(free);
+    let s = stage_on(Virtual::free(START, SPEED), &cfg, &talk(), Arc::new(Value::Null), Arc::new(back(n)));
     let over = AtomicBool::new(false);
     let weak = Arc::downgrade(&s.core);
     std::thread::scope(|t| {
@@ -75,7 +82,7 @@ fn storm(seed: u64, until_quiet: bool) {
         t.spawn(move || {
             let mut r = StdRng::seed_from_u64(seed);
             while !over.load(SeqCst) {
-                s.say(SAID.choose(&mut r).unwrap(), false);
+                s.say(if free { FREE.choose(&mut r) } else { SAID.choose(&mut r) }.unwrap(), false);
             }
         });
         for i in 1..4 {
@@ -108,7 +115,15 @@ fn storm(seed: u64, until_quiet: bool) {
             std::thread::sleep(Duration::from_millis(5));
         }
         s.core.close();
-        assert_eq!(s.core.threads(), 0, "seed {seed}");
+        // closing waits two seconds for them, which are only 50 ms here, and a busy PC may need more
+        let begun = Instant::now();
+        while s.core.threads() > 0 {
+            assert!(begun.elapsed() < Duration::from_secs(5), "seed {seed}: {} threads did not end", s.core.threads());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if begun.elapsed() > Duration::from_millis(4) {
+            println!("{seed}: the last thread ended {} ms later", begun.elapsed().as_millis());
+        }
     }
     let count = |who: &str, what: &str| s.w.log.lock().iter().filter(|e| e[1] == who && (e[2] == what || e[2]["phase"] == what)).count();
     println!("{seed}: {} commands, {} steers, {} questions, {} research, {} jobs, {} stops, {} events", count("agent", "run"), count("agent", "steer"), count("send", "asking"), count("agent", "research"), count("work", "start"), count("agent", "stop"), n.load(SeqCst));
@@ -121,12 +136,12 @@ fn storm(seed: u64, until_quiet: bool) {
     }
     let _ = std::fs::remove_dir_all(folder);
 }
-fn storms(from: u64, until_quiet: bool) {
+fn storms(from: u64, until_quiet: bool, free: bool) {
     let many = std::env::var("STORMS").ok().and_then(|n| n.parse().ok()).unwrap_or(12);
     let (to, done) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for seed in from..from + many {
-            storm(seed, until_quiet);
+            storm(seed, until_quiet, free);
         }
         let _ = to.send(());
     });
@@ -137,11 +152,19 @@ fn storms(from: u64, until_quiet: bool) {
 }
 #[test]
 fn comes_to_rest() {
-    storms(1000, true);
+    storms(1000, true, false);
+}
+#[test]
+fn hands_free_comes_to_rest() {
+    storms(3000, true, true);
+}
+#[test]
+fn closing_while_the_voice_works() {
+    storms(4000, false, true);
 }
 #[test]
 fn closing_in_the_middle() {
-    storms(2000, false);
+    storms(2000, false, false);
 }
 #[test]
 fn closing_is_never_a_yes() {

@@ -158,6 +158,8 @@ pub struct Around {
     pub held: bool,
     /// they moved the mouse or scrolled a moment ago, so "a bit more" means that
     pub moved: bool,
+    /// the mouse was put where it is on purpose, by voice or by hand, so "click" alone is all they mean
+    pub pointing: bool,
     pub dictating: bool,
     pub spelling: bool,
     pub asleep: bool,
@@ -303,7 +305,7 @@ const LINES: &[Line] = &[
     (SHOWN, true, "mark [number] <pick>", |g| Some(Do::Mark(g.at(0)))),
     (GRID, true, "(back|go back|zoom out|step back|undo [that]|one back)", |_| Some(Do::Back)),
     // scrolling
-    (0, false, "scroll", |_| scroll(DOWN, By::Step, At::Here)),
+
     (0, false, "(scroll|go|page|move) (up|down) (a page|one page)", |g| key(if g.said("up") { "pageup" } else { "pagedown" })),
     (0, false, "page (up|down) [<times>]", |g| Some(Do::Press(if g.said("up") { "pageup" } else { "pagedown" }.into(), g.times()))),
     (0, false, "scroll (up|down) <num> (page|pages|screens)", |g| Some(Do::Press(if g.said("up") { "pageup" } else { "pagedown" }.into(), g.num(0)))),
@@ -314,7 +316,8 @@ const LINES: &[Line] = &[
     (0, false, "scroll <by> [to] <side way>", |g| scroll(g.way(), g.by(), At::Here)),
     (0, false, "scroll [to] <side way> [<by>] (in|inside|on|over|at) [number] <pick>", |g| scroll(g.way(), g.by(), g.at(0))),
     (0, false, "scroll (in|inside) [number] <pick> [to] <side way> [<by>]", |g| scroll(g.way(), g.by(), g.at(0))),
-    (0, false, "(start|keep|keep on|begin) scrolling [to] [<side way>] [slowly]", |g| Some(Do::Scrolling { way: g.way_or(DOWN), at: At::Here })),
+    (0, false, "(start|keep|keep on|begin) scrolling [to] <side way> [slowly]", |g| Some(Do::Scrolling { way: g.way(), at: At::Here })),
+    (MOVED | GOING, false, "(keep|keep on) scrolling", |_| Some(Do::KeepGoing)),
     (0, false, "(start|keep|keep on|begin) scrolling [to] <side way> (in|inside|on) [number] <pick>", |g| Some(Do::Scrolling { way: g.way(), at: g.at(0) })),
     (0, false, "(scroll|auto scroll) [to] <side way> (until i say stop|until i stop you|slowly|and keep going|non stop)", |g| Some(Do::Scrolling { way: g.way(), at: At::Here })),
     (0, false, "auto scroll [<side way>]", |g| Some(Do::Scrolling { way: g.way_or(DOWN), at: At::Here })),
@@ -378,6 +381,7 @@ const LINES: &[Line] = &[
     (0, false, "(reset zoom|normal zoom|actual size)", |_| key("ctrl+0")),
     (0, true, "(copy (that|it|this)|copy selection)", |_| key("ctrl+c")),
     (0, false, "copy", |_| key("ctrl+c")),
+    (0, false, "select (all|everything)", |_| key("ctrl+a")),
     (0, true, "(cut (that|it|this)|cut selection)", |_| key("ctrl+x")),
     (0, false, "cut", |_| key("ctrl+x")),
     (0, true, "(paste (that|it|this|here))", |_| key("ctrl+v")),
@@ -468,8 +472,8 @@ fn typed(text: &str) -> Option<Do> {
 /// Words the speech models write for one of ours. Those that only look alike are found by near().
 const MISHEARD: &[(&str, &[&str])] = &[
     ("right", &["write", "rite", "wright", "ride"]), ("click", &["quick", "clip", "lick", "cluck", "clicked", "clicks", "flick", "klick", "cleek", "clic"]), ("hide", &["high", "hyde", "height", "hi", "heid"]), ("show", &["so", "shoe", "sho", "shows", "showed", "shown", "chew"]),
-    ("scroll", &["school", "stroll", "scrolled", "scrawl", "scrolls", "skull", "scowl"]), ("mark", &["marc", "marque", "marked"]), ("grid", &["great", "greed", "grit", "grids", "crit"]), ("mouse", &["mouth", "mice", "mouths"]), ("to", &["two", "too", "2", "tu"]),
-    ("drag", &["track", "drags", "dragged", "drug", "drake"]), ("press", &["pressed", "breast", "price", "presses", "pres"]), ("hold", &["whole", "old", "holds", "hole", "holt"]), ("page", &["paige", "pages"]), ("down", &["dawn", "town", "done"]), ("up", &["op", "app"]),
+    ("scroll", &["school", "stroll", "scrolled", "scrawl", "scrolls", "skull", "scowl"]), ("mark", &["marc", "marque", "marked"]), ("grid", &["great", "greed", "grit", "grids", "crit"]), ("mouse", &["mouth", "mice", "mouths"]), ("to", &["two", "too", "2", "tu", "do"]),
+    ("drag", &["track", "drags", "dragged", "drug", "drake", "shrag", "dreg"]), ("press", &["pressed", "breast", "price", "presses", "pres"]), ("hold", &["whole", "old", "holds", "hole", "holt", "cold", "fold"]), ("page", &["paige", "pages"]), ("down", &["dawn", "town", "done"]), ("up", &["op", "app"]),
     ("stop", &["top", "stopped", "stops", "stock", "step", "shop", "stopp", "stub", "stob"]), ("faster", &["fester", "pastor", "foster"]), ("slower", &["lower", "sliver"]), ("select", &["selects", "selected", "elect"]), ("spell", &["spells", "spelled", "smell"]),
     ("snap", &["nap", "snapped", "snaps"]), ("undo", &["and do", "undue", "undoes"]), ("numbers", &["number", "members", "lumbers", "numbness"]), ("double", &["dabble", "devil"]), ("caps", &["cabs", "cups"]), ("again", &["a gain"]), ("here", &["hear"]),
     ("desktop", &["desk top"]), ("dictation", &["dedication", "the dictation", "this dictation", "deck station"]), ("scratch", &["scratched", "crash"]), ("that", &["dad"]), ("hover", &["over", "hoover", "however"]), ("tab", &["tap", "tabs"]), ("back", &["bag", "beck"]),
@@ -481,7 +485,7 @@ const LIKE_NUMBERS: [(&str, u32); 30] = [
 ];
 /// How letters sound, and the words people spell with.
 pub(crate) const LETTERS: [(char, &str, &str); 26] = [
-    ('a', "ay eh", "alpha alfa"), ('b', "be bee", "bravo"), ('c', "see sea cee", "charlie"), ('d', "dee", "delta"), ('e', "ee", "echo"), ('f', "eff ef", "foxtrot"), ('g', "gee jee", "golf"), ('h', "aitch haitch age", "hotel"), ('i', "eye aye", "india"),
+    ('a', "ay eh hey", "alpha alfa"), ('b', "be bee", "bravo"), ('c', "see sea cee", "charlie"), ('d', "dee", "delta"), ('e', "ee", "echo"), ('f', "eff ef", "foxtrot"), ('g', "gee jee", "golf"), ('h', "aitch haitch age", "hotel"), ('i', "eye aye", "india"),
     ('j', "jay", "juliet juliett"), ('k', "kay okay", "kilo"), ('l', "el ell", "lima"), ('m', "em", "mike"), ('n', "en", "november"), ('o', "oh owe", "oscar"), ('p', "pee pea", "papa"), ('q', "queue cue kew", "quebec"), ('r', "are ar", "romeo"),
     ('s', "ess es", "sierra"), ('t', "tee tea", "tango"), ('u', "you ewe", "uniform"), ('v', "vee", "victor"), ('w', "", "whiskey whisky"), ('x', "ex", "xray"), ('y', "why wye", "yankee"), ('z', "zee zed", "zulu"),
 ];
@@ -760,6 +764,8 @@ impl Look<'_> {
                     self.more |= g.at > 0;
                     return;
                 }
+                // "delete the last ... three words"
+                self.more |= *kind == "part" && ["last", "previous", "next"].contains(&self.low(g.at)) && (g.at + 1..self.w.len()).all(|i| !self.numbers(i, 200, false).is_empty() || self.low(i) == "few");
                 for (what, used, cost) in self.fill(kind, g.at) {
                     let mut g = g.clone();
                     (g.at, g.cost) = (g.at + used, g.cost + cost);
@@ -878,7 +884,7 @@ impl Look<'_> {
             return vec![(G::Part(Part::That), n, 0)];
         }
         let which = self.low(i);
-        let which = if self.loose && which == "lost" { "last" } else { which };
+        let which = if self.loose && ["lost", "list"].contains(&which) { "last" } else { which };
         if ["last", "previous", "next"].contains(&which) {
             i += 1;
             let (n, used, cost) = self.numbers(i, 200, false).into_iter().find(|n| unit(self.low(i + n.1)).is_some()).unwrap_or((1, 0, 0));
@@ -899,7 +905,13 @@ impl Look<'_> {
     fn name(&self, i: usize, n: usize) -> Option<Fill> {
         let said: Vec<&str> = (i..i + n).map(|k| self.low(k)).collect();
         let name = self.slice(i, i + n);
-        let there = self.a.names.contains(&crate::plain::plain(&name));
+        // "a dress book" is there when an address book is
+        let tight: String = said.concat();
+        let there = self.a.names.contains(&crate::plain::plain(&name)) || n > 1 && self.a.names.iter().any(|m| m.contains(' ') && m.as_bytes()[0] == tight.as_bytes()[0] && m.len().abs_diff(tight.len()) < 4 && like(&m.replace(' ', ""), &tight) >= 0.9);
+        // the field "To" of a letter has a number of its own while numbers are on show
+        if n == 1 && self.a.numbers > 0 && ["to", "too", "for"].contains(&said[0]) {
+            return None;
+        }
         const NEVER: [&str; 50] = ["here", "there", "it", "that", "this", "i", "he", "she", "they", "we", "you", "me", "him", "them", "us", "said", "says", "say", "because", "if", "when", "but", "which", "who", "what", "then", "was", "were", "is", "are", "am", "will", "would", "could", "should", "have", "has", "had",
             "their", "her", "his", "your", "our", "where", "while", "until", "whether", "ever", "bait", "please"];
         const EMPTY: [&str; 22] = ["to", "too", "for", "on", "in", "of", "at", "with", "from", "a", "an", "and", "or", "by", "up", "down", "again", "twice", "number", "off", "as", "about"];
@@ -916,7 +928,7 @@ impl Look<'_> {
     }
     /// Every number that can begin here: (number, words, how far off). spelled: "one two" may be 12, and "ate" 8.
     fn numbers(&self, i: usize, most: u32, spelled: bool) -> Vec<(u32, usize, u32)> {
-        if i >= self.w.len() {
+        if i >= self.w.len() || self.low(i) == "and" {
             return vec![];
         }
         let left = self.w.len().min(i + 6) - i;
@@ -972,7 +984,8 @@ impl Look<'_> {
     fn keys(&self, from: usize, bare: bool) -> Vec<(String, usize, u32)> {
         let (mut i, mut held) = (from, vec![]);
         let then = |i: usize| usize::from(["and", "plus"].contains(&self.low(i)) && i + 1 < self.w.len());
-        while let Some((said, k)) = MODIFIERS.iter().find(|m| m.0 == self.low(i)) {
+        let shift = |w: &str| self.loose && ["shipped", "ship", "chipped", "shifts", "shifted", "shaft", "sheft"].contains(&w);
+        while let Some((said, k)) = MODIFIERS.iter().find(|m| m.0 == self.low(i) || m.0 == "shift" && shift(self.low(i))) {
             if held.contains(k) || bare && *said == "option" {
                 break;
             }
@@ -1197,8 +1210,35 @@ pub fn at_once(text: &str, a: &Around) -> bool {
     let r = understand(text, a);
     r.acts == [Do::Stop] && shut(&Do::Stop, a)
 }
-/// Seconds of quiet after which these words are over. None: no command so far.
-pub fn quiet(r: &Reading) -> Option<f64> {
+/// One to three words that sound like the beginning of a command: "fold", and then perhaps "shift". Not enough to do anything, but worth remembering.
+/// Gives what was meant.
+pub fn begins(text: &str, a: &Around) -> Option<String> {
+    let ours = |w: &str| MISHEARD.iter().find(|m| ["drag", "hold", "press", "scroll", "to"].contains(&m.0) && m.1.contains(&w)).map(|m| m.0);
+    let said = words(text);
+    let meant = said.iter().map(|w| ours(&w.low).unwrap_or(&w.low)).collect::<Vec<_>>().join(" ");
+    ((1..=3).contains(&said.len()) && !text.contains('?') && said.iter().any(|w| ours(&w.low).is_some()) && understand(&meant, a).more).then_some(meant)
+}
+/// What was done already, and then the sentence went on: "press down ... three times". Gives all that was meant, and what is left to do of it.
+pub fn completed(before: &str, done: &[Do], said: &str, a: &Around) -> Option<(Reading, Vec<Do>)> {
+    // "in twelve" is easily heard as "and twelve"
+    let said = match said.split_once(' ') {
+        Some((w, rest)) if w.eq_ignore_ascii_case("and") && matches!(done, [Do::Scroll { .. } | Do::Scrolling { .. }]) => format!("in {rest}"),
+        _ => said.into(),
+    };
+    let whole = understand(&format!("{} {said}", before.trim_end_matches(['.', ',', ' ', '\u{2026}'])), a);
+    let ([was], [now]) = (done, &whole.acts[..]) else { return None };
+    // "thank you" adds nothing
+    if was == now || std::mem::discriminant(was) != std::mem::discriminant(now) {
+        return None;
+    }
+    let left = match (was, now) {
+        (Do::Press(k, n), Do::Press(l, m)) if k == l && m > n => vec![Do::Press(l.clone(), m - n)],
+        _ => vec![now.clone()],
+    };
+    Some((whole, left))
+}
+/// Seconds of quiet after which these words are over. None: no command so far. What does no harm is done soon, because completed() can still add to it.
+pub fn quiet(r: &Reading, a: &Around) -> Option<f64> {
     match r.acts.last() {
         None => r.more.then_some(1.6),
         // "close the window ... about cats" must not close this one
@@ -1208,8 +1248,10 @@ pub fn quiet(r: &Reading) -> Option<f64> {
         Some(Do::Press(k, _)) if r.more && k.split('+').all(|k| MODIFIERS.iter().any(|m| m.1 == k)) => Some(1.2),
         // "twenty ... one"
         Some(Do::Pick(_) | Do::Click { at: At::Number(_), .. }) if r.more => Some(0.5),
-        // "click ... 12"
-        Some(Do::Click { at: At::Here, .. } | Do::Grid(None)) if r.more => Some(0.6),
+        // "click ... 12", but whoever points at something wants to click right there
+        Some(Do::Click { at: At::Here, .. }) if r.more => Some(if a.grid { 0.3 } else if a.numbers > 0 { 1.3 } else if a.pointing { 0.4 } else { 1.0 }),
+        // "spell it: k ... o"
+        Some(Do::Spell(_)) => Some(1.0),
         Some(_) => Some(if r.more { 0.3 } else { 0.0 }),
     }
 }

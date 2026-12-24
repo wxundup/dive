@@ -1,5 +1,7 @@
 //! A made-up clock and stand-ins for everything around the core, the same as in tests/golden/core.py and core_clock.py.
 #![allow(dead_code)]
+pub mod desk;
+
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -9,7 +11,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use dive_background::{Job, Setup, Step, name_of};
 use dive_core::clock::Guest;
 use dive_core::{Clock, Core, Hearing, Mind, Options, Pc, Work};
-use dive_glass::cues::Cue;
+use dive_core::Cue;
 use dive_types::{Area, Check, Element, Eyes, Fault, Hands, Map, Picture, Result, Value, View, failed, json};
 use parking_lot::{Condvar, Mutex};
 
@@ -661,7 +663,7 @@ pub fn event(m: Value) -> Value {
 }
 
 pub static DEFAULTS: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
-    let all: Value = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/talks.json")).unwrap()).unwrap();
+    let all: Value = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../core/tests/golden/talks.json")).unwrap()).unwrap();
     all["defaults"].clone()
 });
 pub struct Stage {
@@ -774,7 +776,7 @@ const EARLY: f64 = 0.163;
 const PAUSE: f64 = 0.312;
 const SURE: f64 = 0.9;
 impl Stage {
-    fn hear(&self, words: &str) {
+    pub fn hear(&self, words: &str) {
         if let Some(e) = &self.ears {
             *e.other.lock() = self.w.at("other")[words].as_str().unwrap_or(words).into();
         }

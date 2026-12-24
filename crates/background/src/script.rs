@@ -19,7 +19,7 @@ pub(crate) const NO_WINDOW: u32 = 0x0800_0000;
 
 // --- the reader -----------------------------------------------------------------
 const PATIENCE: Duration = Duration::from_secs(20); // for one script
-const WAKING: Duration = Duration::from_secs(90); // for PowerShell itself to start. On a PC that is busy or has just been started that alone can take half a minute
+const WAKING: Duration = Duration::from_secs(150); // for PowerShell to start and to read something for the first time. On a PC that is busy or has just been started that can take a minute
 const IDLE: Duration = Duration::from_secs(60); // how long the reader stays when nobody asks. It holds about 70 MB
 
 /// One PowerShell that only ever parses. Each script comes in as data and is taken apart in a function of its own, so nothing of one is left for the next.

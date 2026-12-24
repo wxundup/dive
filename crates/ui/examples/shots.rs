@@ -303,6 +303,26 @@ fn main() {
                 x.snap(if code.is_empty() { 230.0 } else { 0.0 });
             }
         }
+        // working by voice alone: the settings for it, the modes, and what it says there
+        "access" => {
+            x.s.send(json!({"type": "settings", "settings": {"hands_free": true}}));
+            x.open();
+            x.go(900.0);
+            x.settings();
+            x.go(600.0);
+            x.snap(0.0);
+            x.press("When I pause");
+            x.go(600.0);
+            x.snap(0.0);
+            x.close();
+            x.go(500.0);
+            for (phase, text, hint) in [("listening", "Dictation", "Say “stop dictation” to end"), ("listening", "Spelling", "Say the letters, or “stop spelling”"), ("say", "There are several. Say the number", ""), ("say", "Holding. Say “let go” to end", ""), ("say", "I can’t see “banana” here. Say “show numbers”", ""),
+                ("say", "1  whether\n2  Weather\n3  weathers\n4  wether", "Say a number, say it again, or “spell that”"), ("say", "Say “show numbers”, “click save”, “show grid”, “scroll down”, “press enter”, “switch to mail”, “start dictation”, “again”, “undo that”, “go to sleep”", ""), ("say", "Sleeping", "Say “wake up” to go on")] {
+                x.st(phase, text, hint, json!({}));
+                x.go(900.0);
+                x.snap(230.0);
+            }
+        }
         "accounts" => {
             let no = json!({"on": false, "busy": false, "email": "", "models": []});
             let me = json!({"on": true, "busy": false, "email": "someone@example.com", "models": [["a", "GPT-6.3 Astra"], ["b", "GPT-6 Luna"]], "model": "b"});

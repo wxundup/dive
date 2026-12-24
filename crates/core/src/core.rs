@@ -20,6 +20,7 @@ use dive_words::judge::{self, Judge};
 use dive_words::wake;
 use parking_lot::Mutex;
 
+use crate::access::{Here, PATIENCE};
 use crate::clock::{Clock, Guest, Real};
 use crate::files::{read_json, write_json};
 use crate::keys::Keys;
@@ -30,7 +31,7 @@ use crate::quiet::Quiet;
 pub const KEY_CODES: [(&str, u16); 7] = [("right ctrl", 0xA3), ("right alt", 0xA5), ("right shift", 0xA1), ("caps lock", 0x14), ("f8", 0x77), ("f9", 0x78), ("f10", 0x79)];
 const ESCAPE: u16 = 0x1B;
 pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| match json!({"mode": "wake", "wake": &*wake::DEFAULT, "talk_key": "right ctrl", "microphone": null, "idle_mark": false, "model": "haiku", "chatgpt_model": null, "fast": false,
-    "background_model": "opus", "decider": "free", "memory": true, "look": {"coat": "apricot", "ears": "paddle", "wear": "none"}}) {
+    "background_model": "opus", "decider": "free", "memory": true, "look": {"coat": "apricot", "ears": "paddle", "wear": "none"}, "hands_free": false, "patience": "normal"}) {
     Value::Object(o) => o,
     _ => Map::new(),
 });
@@ -284,11 +285,11 @@ impl State {
     pub(crate) fn cfg(&self, name: &str) -> &str {
         self.cfg.get(name).and_then(Value::as_str).unwrap_or("")
     }
-    fn on(&self, name: &str) -> bool {
+    pub(crate) fn on(&self, name: &str) -> bool {
         self.cfg.get(name).and_then(Value::as_bool).unwrap_or(false)
     }
     pub fn listening(&self) -> bool {
-        (self.cfg("mode") != "key" || self.asking) && !self.muted // a question can always be answered out loud
+        (self.cfg("mode") != "key" || self.asking || self.on("hands_free")) && !self.muted // a question can always be answered out loud
     }
     pub(crate) fn talk_key(&self) -> String {
         dive_title(self.cfg("talk_key"))
@@ -316,7 +317,7 @@ pub struct Core {
     me: Weak<Core>,
     pub clock: Arc<dyn Clock>,
     send: Send_,
-    on_cue: OnCue,
+    pub(crate) on_cue: OnCue,
     config_path: PathBuf,
     pub history_path: PathBuf,
     reports: PathBuf,
@@ -334,6 +335,8 @@ pub struct Core {
     pub(crate) readings: Judge<Reading, Asking<(Value, &'static Value)>>,
     pub(crate) replies: Judge<(String, String), Asking<String>>,
     pub quiet: Quiet,
+    /// what goes on when they work the PC by voice alone, see access.rs
+    pub(crate) access: Mutex<Here>,
     ears: Mutex<Option<Arc<dyn Hearing>>>,
     s: Mutex<State>,
     pub(crate) level_at: Mutex<f64>,
@@ -489,7 +492,7 @@ impl Core {
             let folder = |name: &str| o.folder.join("data").join(name);
             Core {
                 me: me.clone(), clock: clock.clone(), send: o.send, on_cue: o.on_cue, config_path: o.folder.join("config.json"), history_path: folder("history.json"), reports: folder("research"), hands, eyes, pc, agent, dive, memory, account,
-                decider: decides, judge, readings, replies, quiet, ears: Mutex::new(o.ears), s: Mutex::new(state), level_at: Mutex::new(0.0), keys: Mutex::new(None), threads: AtomicUsize::new(0),
+                decider: decides, judge, readings, replies, quiet, access: Mutex::default(), ears: Mutex::new(o.ears), s: Mutex::new(state), level_at: Mutex::new(0.0), keys: Mutex::new(None), threads: AtomicUsize::new(0),
             }
         });
         let me = core.me.clone();
@@ -507,6 +510,7 @@ impl Core {
                 Ok(ears) => {
                     ears.listen(core.get(State::listening));
                     *core.ears.lock() = Some(ears);
+                    core.expects();
                 }
                 Err(e) => wrong = Some(e.to_string()),
             }
@@ -626,6 +630,10 @@ impl Core {
 
     /// Nothing to do: what is still going on or still open comes back into view.
     pub(crate) fn idle(&self) {
+        if let Some((text, hint)) = self.mode_line() {
+            return self.show("listening", &text, &hint, 0.0, &[]);
+        }
+        let stays = self.asleep(); // it is seen that Dive sleeps
         enum Open { Reads(String, String, Value, f64), Answer(String, Value), Nothing(bool) }
         match self.get(|s| match (s.jobs.first(), &s.kept) {
             (Some(j), _) => {
@@ -634,7 +642,7 @@ impl Core {
                 Open::Reads(text, j.question.clone(), kind, j.at)
             }
             (_, Some(k)) => Open::Answer(k.0.clone(), k.1.clone()),
-            _ => Open::Nothing(truthy(&s.cfg["idle_mark"])),
+            _ => Open::Nothing(truthy(&s.cfg["idle_mark"]) || s.on("hands_free") || stays),
         }) {
             Open::Reads(text, question, kind, at) => self.show("research", &text, &question, 0.0, &[("kind", kind), ("began", json!(at))]),
             Open::Answer(text, card) => self.show("say", &text, "", 0.0, &[("card", card)]),
@@ -670,7 +678,14 @@ impl Core {
     }
 
     pub(crate) fn listening_event(&self) -> Value {
-        self.get(|s| json!({"type": "listening", "on": s.listening() && s.mic_problem.is_none(), "problem": s.mic_problem}))
+        let asleep = self.asleep();
+        self.get(|s| {
+            let mut e = json!({"type": "listening", "on": s.listening() && !asleep && s.mic_problem.is_none(), "problem": s.mic_problem});
+            if asleep {
+                e["asleep"] = json!(true);
+            }
+            e
+        })
     }
 
     pub fn on_limits(&self, windows: Value) {
@@ -745,7 +760,7 @@ impl Core {
         let model = |v: &Value| one_of(v, &CLAUDES) || one_of(v, &["chatgpt", "nemotron"]) || v.as_str().is_some_and(|v| cloud::about(v).is_some());
         let look = |v: &Value| v.is_null() || v.as_object().is_some_and(|o| o.values().all(|v| v.as_str().is_some_and(|v| v.chars().count() < 20)));
         if !(fits("mode", &|v| one_of(v, &["wake", "open", "key"])) && fits("talk_key", &|v| one_of(v, &KEY_CODES.map(|k| k.0))) && fits("model", &model) && fits("background_model", &|v| one_of(v, &BEHIND))
-            && fits("decider", &|v| one_of(v, &DECIDERS.map(|d| d.0))) && ["fast", "memory", "idle_mark"].iter().all(|k| fits(k, &Value::is_boolean)) && fits("chatgpt_model", &|v| v.is_null() || v.is_string()) && fits("look", &look))
+            && fits("decider", &|v| one_of(v, &DECIDERS.map(|d| d.0))) && fits("patience", &|v| one_of(v, &PATIENCE)) && ["fast", "memory", "idle_mark", "hands_free"].iter().all(|k| fits(k, &Value::is_boolean)) && fits("chatgpt_model", &|v| v.is_null() || v.is_string()) && fits("look", &look))
         {
             return;
         }
@@ -767,6 +782,7 @@ impl Core {
             ears.set_mic(cfg["microphone"].as_str().map(Into::into));
         }
         self.listen(!self.get(|s| s.muted));
+        self.expects();
         self.send(self.settings_event());
     }
     fn write_config(&self) {
@@ -884,6 +900,9 @@ impl Core {
     }
 
     pub fn listen(&self, on: bool) {
+        if on {
+            self.wake_up();
+        }
         self.set(|s| (s.muted, s.mic_problem) = (!on, None));
         if let Some(ears) = self.ears() {
             ears.listen(self.get(State::listening));
@@ -1182,6 +1201,7 @@ impl Core {
         self.account.cancel();
         self.stop_research();
         self.set(|s| s.closed = true);
+        self.halt();
         *self.keys.lock() = None;
         let ears = self.ears.lock().take();
         if let Some(ears) = ears {

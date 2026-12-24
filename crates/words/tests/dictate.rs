@@ -97,6 +97,23 @@ fn spaces_and_capitals() {
     assert_eq!(write("Ball.", &[], &Before { text: "foot".into(), glued: true, ..Default::default() }).text, "Ball.");
 }
 #[test]
+fn as_the_voices_were_heard() {
+    check(&[
+        (&["Dear anacoma new paragraph thank you for the photos full stop."], "Dear Ana,\n\nThank you for the photos."), (&["hello there comma how are you question mark"], "Hello there, how are you?"), (&["He was in a coma for a week."], "He was in a coma for a week."), (&["She has glaucoma."], "She has glaucoma."),
+        (&["Is this seat taken question mark no comma please sit down full stop."], "Is this seat taken? No, please sit down."), (&["No comma thank you period"], "No, thank you."), (&["There is no comma in it."], "There is no comma in it."),
+        (&["Please call me tomorrow.", "before you leave the house."], "Please call me tomorrow before you leave the house."), (&["Please call me tomorrow.", "Before you leave the house."], "Please call me tomorrow before you leave the house."),
+        (&["The train was late.", "If it rains, we stay at home."], "The train was late. If it rains, we stay at home."), (&["We stay at home.", "If it rains."], "We stay at home if it rains."),
+        (&["The meeting is on the 3 March at 10 o'clock."], "The meeting is on the 3rd of March at 10 o'clock."),
+        (&["Bullet point apples new line bullet point pears."], "\u{2022} Apples\n\u{2022} Pears"),
+    ]);
+}
+#[test]
+fn sounds_are_not_typed() {
+    for (said, only) in [("Mm-hmm.", true), ("Uh.", true), ("Um, uh.", true), ("Hmm.", true), ("Uh-huh", true), ("Um, hello.", false), ("Ah, yes.", false), ("", false), (".", false)] {
+        assert_eq!(sounds(said), only, "{said}");
+    }
+}
+#[test]
 fn spelling() {
     for (said, want) in [
         ("A B C", "abc"), ("alpha bravo charlie", "abc"), ("Alpha, Bravo, Charlie.", "abc"), ("bee see dee", "bcd"), ("be are you", "bru"), ("capital a double t e", "Atte"), ("Capital A double T E", "Atte"), ("capital oscar sierra lima oscar", "Oslo"), ("b as in bravo", "b"), ("Be as in Bravo.", "b"), ("B is in Bravo.", "b"), ("m for mike", "m"),
@@ -104,6 +121,8 @@ fn spelling() {
     ] {
         assert_eq!(letters(said).as_deref().unwrap_or("?"), want, "{said}");
     }
+    assert_eq!(letters("double t dot com").as_deref(), Some("tt.com"));
+    assert_eq!(letters("j o e at gmail dot com").as_deref(), Some("joe@gmail.com"));
 }
 #[test]
 fn finding_and_changing() {
@@ -129,5 +148,6 @@ fn finding_and_changing() {
     assert_eq!(cased("the lord of the rings", Case::Capital), "The Lord of the Rings");
     assert!(alternatives("weather", "").contains(&"whether".to_string()));
     assert_eq!(alternatives("Smith", "I met Smyth there")[0], "Smyth");
+    assert_eq!(alternatives("weather", "I know weather it rains")[0], "whether", "the other hearing has the same word");
     assert!(alternatives("their", "").starts_with(&["there".into(), "they're".into()]));
 }

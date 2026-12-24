@@ -74,7 +74,7 @@ const PERIODS: &[&str] = &[
     "important", "interesting", "strange", "dark", "golden", "blue", "romantic", "tudor", "bronze", "warranty", "payment", "rest", "settling", "study", "exam", "menstrual", "heavy", "current", "previous", "next", "initial", "formative", "two-week", "in", "on", "during", "per",
 ];
 /// Words that go on with "period" or "dash" and make a word of it: "a period of rain", "dash to the shop".
-fn goes_on(name: &str, next: &str) -> bool {
+fn part_of(name: &str, next: &str) -> bool {
     match name {
         "period" => ["of", "when", "where", "between", "during", "from", "drama", "dramas", "costume", "costumes", "piece", "pains", "pain", "features", "that", "which", "since", "before", "after", "is", "was", "ended", "began", "lasted", "will", "has"].contains(&next),
         "colon" => ["cancer", "cleanse", "infection", "surgery", "polyps", "screening", "problems", "is"].contains(&next),
@@ -98,6 +98,13 @@ struct Raw {
     pause: bool,
 }
 fn split(text: &str) -> Vec<Raw> {
+    // "Dear anacoma": the sign became a part of the name
+    let glued = |w: &str| {
+        let low = w.to_lowercase();
+        let name = low.strip_suffix("comma").or_else(|| low.strip_suffix("coma")).filter(|n| n.len() > 2 && !["glau", "sar", "ta", "leu"].iter().any(|g| n.ends_with(g)));
+        name.map_or(w.to_string(), |n| format!("{} comma", &w[..n.len()]))
+    };
+    let text = text.split_whitespace().map(glued).collect::<Vec<_>>().join(" ");
     text.split_whitespace().filter_map(|t| {
         let pause = t.contains(PAUSE);
         let t = t.replace(PAUSE, "");
@@ -127,7 +134,10 @@ fn sign(w: &[Raw], i: usize) -> Option<(&'static (&'static str, &'static str, Gl
         return Some((found, n));
     }
     let name = found.0;
-    if !apart && NAMING.contains(&before.as_str()) && !(ends && ALONE.contains(&before.as_str()) && ["period", "full stop", "question mark", "exclamation mark", "exclamation point", "comma"].contains(&name)) || !ends && goes_on(name, &next) && (apart || ["dash", "slash", "quote", "colon", "comma", "new line", "newline"].contains(&name) || i > 1 && NAMING.contains(&low(i - 2).as_str())) {
+    if name == "comma" && before == "no" && (i == 1 || sign(w, i - 2).is_some_and(|s| i - 2 + s.1 == i - 1) || i > 2 && sign(w, i - 3).is_some_and(|s| s.1 == 2)) {
+        return Some((found, n)); // "No, please sit down", where "there is no comma" has words before it
+    }
+    if !apart && NAMING.contains(&before.as_str()) && !(ends && ALONE.contains(&before.as_str()) && ["period", "full stop", "question mark", "exclamation mark", "exclamation point", "comma"].contains(&name)) || !ends && part_of(name, &next) && (apart || ["dash", "slash", "quote", "colon", "comma", "new line", "newline"].contains(&name) || i > 1 && NAMING.contains(&low(i - 2).as_str())) {
         return None;
     }
     if name == "period" && !apart && PERIODS.contains(&before.as_str()) {
@@ -178,6 +188,9 @@ fn pieces(text: &str, signs: bool) -> Vec<Piece> {
         if let Some((s, n)) = sign(&w, i) {
             // the sign that the speech model set before it goes, and so does the one after it
             let greets = run.first().is_some_and(|w| ["dear", "hi", "hello", "hey"].contains(&w.to_lowercase().trim_end_matches(',')));
+            if greets && run.len() == 2 && s.1 == "," && !["all", "both", "there", "everyone", "everybody", "friends", "sir", "madam", "again", "you"].contains(&run[1].as_str()) {
+                run[1] = capital(&run[1]);
+            }
             if let Some(last) = run.last_mut() {
                 // a new line ends no sentence, so what the model put before it stays
                 let gone: &[char] = if !s.1.starts_with('\n') { &[',', '.', ';', ':', '?', '!', '-'] } else if greets { &[] } else { &[',', ';', '-'] };
@@ -215,6 +228,7 @@ pats! {
     SITE = format!(r"(?i)\b(?:(https?){S}colon{S}(?:forward )?slash{S}(?:forward )?slash{S})?((?:(?:www|w{S}w{S}w)(?:{S}dot{S}|\.))?(?:[a-z0-9-]+{S}dot{S})+(?:{ENDS})(?:{S}dot{S}(?:{ENDS}))?|(?:www|w{S}w{S}w){S}dot{S}[a-z0-9-]+\.(?:{ENDS})|[a-z0-9-]+\.(?:{ENDS})(?={S}(?:forward{S})?slash\b))((?:{S}(?:forward{S})?slash{S}[a-z0-9-]+)*)(?=\W|$)");
     MONTH_DAY = format!(r"(?i)\b({MONTHS}) (?:the )?({o}|\d{{1,2}}(?:st|nd|rd|th)?)(?:,? ((?:(?:nineteen|twenty|two thousand)(?: and)?)(?: (?:oh )?(?:{ONES}|{TENS})){{1,2}}|two thousand|\d{{4}}))?\b", o = days());
     DAY_MONTH = format!(r"(?i)\b({o}|\d{{1,2}}(?:st|nd|rd|th)?) of ({MONTHS})\b", o = days());
+    THE_DAY = format!(r"\bthe (\d{{1,2}}) ({MONTHS})\b");
     CLOCK = format!(r"(?i)\b({ONES}|\d{{1,2}})(?:[ :.]((?:oh )?(?:{ONES}|(?:{TENS})(?:[ -](?:{ONES}))?)|\d{{2}}))? ?([ap])\.? ?m\b(\.(?= [a-z0-9]))?");
     AT_TIME = format!(r"(?i)\b(at|by|until|till|around|before|after|from) (one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) (oh (?:{ONES})|ten|fifteen|(?:twenty|thirty|forty|fifty)(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?)(?= (?:and|on|in|at|to|tomorrow|today|tonight|this|next|for|with|sharp|or|every)\b|[.,?!]|$)");
     OCLOCK = format!(r"(?i)\b({ONES}) (o'?clock)\b");
@@ -292,6 +306,7 @@ fn tidy(text: &str) -> String {
         })
     });
     let t = swap(&DAY_MONTH, &t, |c| day(&c[1]).map(|d| format!("{} of {}", nth(d), capital(&c[2]))));
+    let t = swap(&THE_DAY, &t, |c| day(&c[1]).map(|d| format!("the {} of {}", nth(d), &c[2])));
     let minutes = |m: &str| number(m).filter(|m| (0..60).contains(m));
     let t = swap(&CLOCK, &t, |c| {
         let h = number(&c[1]).filter(|h| (1..=12).contains(h))?;
@@ -368,12 +383,22 @@ fn fresh(before: &str) -> bool {
 fn goes_on_with(first: &str) -> bool {
     ["and", "or", "but", "because", "which", "who", "that", "than", "to", "of", "with", "for", "from", "in", "on", "at", "by", "as", "until", "while", "though", "although", "so", "into", "about", "without", "is", "are", "was", "were", "nor", "if", "when", "where", "whose", "like"].contains(&first)
 }
+/// "Before you leave the house." goes on with what was said before the pause. "Before you leave, lock the door." is a sentence of its own.
+fn goes_on(first: &str, said: &str) -> bool {
+    let own = ["if", "when", "because", "although", "though", "while", "as", "until", "since", "before", "after"].contains(&first);
+    if own { !said.contains(',') || said.starts_with(char::is_lowercase) } else { goes_on_with(first) }
+}
 /// Words after which a sentence cannot be over.
 fn hangs(last: &str) -> bool {
     ["a", "an", "the", "and", "or", "but", "of", "to", "with", "for", "from", "in", "on", "at", "by", "my", "your", "his", "her", "our", "their", "is", "are", "was", "were", "be", "very", "because", "if", "that", "which", "as", "than", "into", "about", "would", "will", "could", "should", "can", "i", "we", "they", "he", "she"]
         .contains(&last)
 }
 
+/// Only sounds that are no words: a breath, a cough and a fan are easily written as "Mm-hmm."
+pub fn sounds(said: &str) -> bool {
+    let w = words(said);
+    !w.is_empty() && w.iter().all(|w| ["mm", "mmm", "hmm", "hm", "mhm", "uh", "um", "uhm", "erm", "er", "huh", "ah", "mm-hmm", "uh-huh"].contains(&w.low.as_str()))
+}
 /// What to type for what was said. pauses: how many words came before each pause.
 pub fn write(said: &str, pauses: &[usize], before: &Before) -> Typing {
     let marked: Vec<String> = said.split_whitespace().enumerate().map(|(i, w)| if pauses.contains(&(i + 1)) { format!("{w}{PAUSE}") } else { w.into() }).collect();
@@ -396,7 +421,7 @@ pub fn write(said: &str, pauses: &[usize], before: &Before) -> Typing {
             // they only stopped to think, or say the sign themselves
             let first = words(&text).first().map_or(String::new(), |w| w.low.clone());
             let last = words(&left).last().map_or(String::new(), |w| w.low.clone());
-            if p.said && matches!(p.glue, Left) && !["\"", ")", "]"].contains(&text.as_str()) || !p.said && (goes_on_with(&first) || hangs(&last)) {
+            if p.said && matches!(p.glue, Left) && !["\"", ")", "]"].contains(&text.as_str()) || !p.said && (goes_on(&first, &text) || hangs(&last)) {
                 left.pop();
                 back = 1;
                 if !p.said && ["but", "which", "so", "although", "though"].contains(&first.as_str()) && !hangs(&last) {
@@ -407,6 +432,12 @@ pub fn write(said: &str, pauses: &[usize], before: &Before) -> Typing {
         }
         if p.said && p.text == "." && out.is_empty() && left.ends_with('.') && !guessed {
             continue; // it is there
+        }
+        if !p.said && n + 1 == all.len() {
+            // a list has no full stops
+            if left.rsplit('\n').next().is_some_and(|l| l.starts_with('\u{2022}')) && text.split_whitespace().count() < 7 {
+                text = text.trim_end_matches('.').into();
+            }
         }
         guessed = !p.said && text.ends_with(['.', '?', '!']);
         if !p.said {
@@ -420,7 +451,7 @@ pub fn write(said: &str, pauses: &[usize], before: &Before) -> Typing {
             close = true;
         }
         let opens = left.ends_with(['(', '[', '{', '\n', ' ']) || left.ends_with('"') && left.matches('"').count() % 2 == 1 || left.ends_with('\'') && left.trim_end_matches('\'').ends_with([' ', '(']);
-        if !left.is_empty() && !close && !opens && !glued || bullet && false {
+        if !left.is_empty() && !close && !opens && !glued {
             out.push(' ');
             left.push(' ');
         }
@@ -447,6 +478,10 @@ fn capital_first(s: &str) -> String {
 
 // --- spelling ----------------------------------------------------------------------------------------------------------------------
 
+/// What nobody spells in an address: "dot com", "at gmail".
+fn in_address(before: &str, word: &str) -> bool {
+    word == "www" || before.ends_with('.') && ["com", "net", "org", "edu", "gov", "info", "co"].contains(&word) || before.ends_with('@') && ["gmail", "outlook", "hotmail", "yahoo", "icloud", "proton"].contains(&word)
+}
 /// "Capital a, double t, e" as "Atte": letters as they sound, the words of the alphabet, digits and signs. None when a word is none of these.
 pub fn letters(said: &str) -> Option<String> {
     let w = words(said);
@@ -487,7 +522,7 @@ pub fn letters(said: &str) -> Option<String> {
             (c.to_string(), more)
         } else if let Some(n) = (1..=3).rev().find_map(|n| (i + n <= w.len()).then(|| whole(&(i..i + n).map(low).collect::<Vec<_>>()).map(|v| (v, n)))?) {
             (n.0.to_string(), n.1)
-        } else if raw(i).len() <= 12 && raw(i).chars().all(|c| c.is_ascii_uppercase()) {
+        } else if raw(i).len() <= 12 && raw(i).chars().all(|c| c.is_ascii_uppercase()) || in_address(&out, low(i)) {
             (low(i).to_string(), 1) // "ABC" in one piece
         } else {
             return None;
@@ -549,7 +584,9 @@ pub fn range(text: &str, at: usize, last: (usize, usize), part: &Part) -> Option
         Part::Next(n, Unit::Letter) => (at, text[at..].char_indices().nth(*n as usize).map_or(text.len(), |c| at + c.0)),
         Part::This(Unit::Letter) => return None,
         Part::Last(n, Unit::Word) => {
-            let w = words(before);
+            let mut w = words(before);
+            // "anna@example.com" and "3:30" are one word
+            w.dedup_by(|b, a| !text[a.to..b.from].contains(char::is_whitespace) && { a.to = b.to; true });
             (w.get(w.len().saturating_sub(*n as usize))?.from, at)
         }
         Part::This(Unit::Word) => {
@@ -622,7 +659,9 @@ pub fn alternatives(words_: &str, other: &str) -> Vec<String> {
     let (n, o) = (words(words_).len().max(1), words(other));
     let runs = (0..o.len()).flat_map(|i| (n.saturating_sub(1).max(1)..=n + 1).map(move |k| (i, i + k))).filter(|r| r.1 <= o.len());
     let near = runs.map(|(i, k)| &other[o[i].from..o[k - 1].to]).map(|s| (like(s, words_), s)).filter(|x| x.0 > 0.6 && !x.1.eq_ignore_ascii_case(words_)).max_by(|a, b| a.0.total_cmp(&b.0));
-    if let Some((_, s)) = near {
+    // when it has these very words, too, the ones beside them are no other hearing
+    let same = format!(" {} ", other.to_lowercase()).contains(&format!(" {} ", words_.to_lowercase()));
+    if let Some((_, s)) = near.filter(|_| !same) {
         add(shape(s));
     }
     let low = words_.to_lowercase();

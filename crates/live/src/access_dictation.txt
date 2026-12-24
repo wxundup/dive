@@ -1,0 +1,45 @@
+# What is dictated, and what should stand there then. "|" is a pause in the middle of it. Said with the signs, or left to the speech models.
+Dear Anna comma new paragraph thank you for the photos full stop => Dear Anna,\n\nThank you for the photos.
+We arrive on Friday at three thirty p m period => We arrive on Friday at 3:30 pm.
+Can you bring the blue folder question mark => Can you bring the blue folder?
+The meeting is on the third of March at ten o'clock. => The meeting is on the 3rd of March at 10 o'clock.
+It costs twenty five dollars and fifty cents. => It costs $25.50.
+About forty percent of the people said yes. => About 40% of the people said yes.
+My address is anna at example dot com. => My address is anna@example.com
+That was a difficult period of history, and nobody talks about it. => That was a difficult period of history, and nobody talks about it.
+The colon is a part of the body. => The colon is a part of the body.
+She put a comma in the wrong place. => She put a comma in the wrong place.
+We need milk comma bread comma and eggs full stop => We need milk, bread, and eggs.
+I went to the market this morning | and bought some apples. => I went to the market this morning and bought some apples.
+The train was late. | We waited for an hour. => The train was late. We waited for an hour.
+Please call me tomorrow | before you leave the house. => Please call me tomorrow before you leave the house.
+First point colon we are on time full stop new line second point colon we have enough money full stop => First point: we are on time.\nSecond point: we have enough money.
+He said open quote I am coming home close quote and smiled full stop => He said "I am coming home" and smiled.
+The house has three bedrooms and a small garden. => The house has three bedrooms and a small garden.
+There were two hundred and fifty people at the concert. => There were 250 people at the concert.
+The doctor told me to rest for a few days. => The doctor told me to rest for a few days.
+What a lovely surprise exclamation mark => What a lovely surprise!
+I can not use a mouse, so I talk to my computer. => I cannot use a mouse, so I talk to my computer.
+Write the word comma after each name. => Write the word comma after each name.
+Bullet point apples new line bullet point pears => • Apples\n• Pears
+The letter is on the table next to the window. => The letter is on the table next to the window.
+My sister lives in Norway | and she works at a school. => My sister lives in Norway and she works at a school.
+Thank you for your message. I will answer by the end of the week. => Thank you for your message. I will answer by the end of the week.
+The temperature will drop to five degrees tonight. => The temperature will drop to 5 degrees tonight.
+He was born in nineteen eighty four. => He was born in 1984.
+We should talk about the budget semicolon it is too high period => We should talk about the budget; it is too high.
+Is this seat taken question mark no comma please sit down full stop => Is this seat taken? No, please sit down.
+
+# written after the work was done, to see how it does with what it was not tuned on
+Good morning comma I would like to book a table for four people at half past seven full stop => Good morning, I would like to book a table for four people at half past seven.
+My phone number is five five five one two three four. => My phone number is 5551234.
+The parcel arrives between two and four in the afternoon. => The parcel arrives between two and four in the afternoon.
+Please send the invoice to office at example dot org. => Please send the invoice to office@example.org
+The period after the war was hard for everyone. => The period after the war was hard for everyone.
+Did you sleep well question mark new line I did not full stop => Did you sleep well?\nI did not.
+We drove for three hours | because the road was closed. => We drove for three hours because the road was closed.
+Shopping list colon rice comma beans comma and tomatoes full stop => Shopping list: rice, beans, and tomatoes.
+The new line of shoes is very popular. => The new line of shoes is very popular.
+He turned eighty five on the second of April. => He turned 85 on the 2nd of April.
+Can you help me with this | or should I ask my brother? => Can you help me with this or should I ask my brother?
+The price went up by twelve percent last year. => The price went up by 12% last year.

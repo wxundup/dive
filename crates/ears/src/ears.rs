@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use dive_types::{Fault, Result, failed, now, re};
 use dive_words::intent::{OVER, silence_needed};
+use dive_words::wake::like;
 use parking_lot::{Condvar, Mutex};
 use sherpa_onnx::{OfflineRecognizer, OnlineRecognizer, OnlineStream, SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
 
@@ -120,6 +121,20 @@ pub fn settle(first: String, second: String) -> (String, String) {
     if (words(&first) as f64) < 0.85 * words(&second) as f64 { (second, first) } else { (first, second) }
 }
 
+/// After a long pause in the middle the careful models sometimes stop, while the streaming one has the rest: "Insert after ... the word house".
+pub fn stopped_early(better: &str, streamed: &str) -> bool {
+    let bare = |s: &str| s.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).filter(|w| !w.is_empty()).collect::<Vec<_>>();
+    let (b, s) = (bare(better), bare(streamed));
+    !b.is_empty() && s.len() > b.len() + 1 && s.starts_with(&b)
+}
+/// Hints can be so strong that a short sentence becomes names nobody said: "Spotify Spotify" for "show grid". streamed: what the model without
+/// hints made of it.
+pub fn swamped(better: &str, streamed: &str) -> bool {
+    let w: Vec<String> = better.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).collect();
+    let twice = |n: usize| w.windows(2 * n).any(|w| w[..n] == w[n..] && w[..n].concat().len() > 3);
+    twice(1) || twice(2) || twice(3) || (1..=6).contains(&words(streamed)) && like(streamed, better) < 0.5
+}
+
 /// Names as the model takes them: separated by slashes, letters only, at most four words each. Everyday words need no hint.
 pub fn spell<S: AsRef<str>>(names: &[S], known: &HashSet<String>) -> String {
     let (mut seen, mut out) = (HashSet::new(), Vec::new());
@@ -179,6 +194,20 @@ struct Shared {
     expecting: AtomicBool,
     done: AtomicU64,
     other: Mutex<String>,
+}
+
+/// What the core reads and sets while a Listener plays a recording to it, see Listener::side.
+pub struct Side(Arc<Shared>);
+impl Side {
+    pub fn other(&self) -> String {
+        self.0.other.lock().clone()
+    }
+    pub fn done(&self) -> f64 {
+        f64::from_bits(self.0.done.load(Relaxed))
+    }
+    pub fn expect(&self, on: bool) {
+        self.0.expecting.store(on, Relaxed);
+    }
 }
 
 /// The models and what the last words were: everything but the microphone. Recordings can be played to it.
@@ -332,6 +361,9 @@ impl Listener {
     }
 
     // --- what others read ----------------------------------------------------
+    pub fn side(&self) -> Side {
+        Side(self.shared.clone())
+    }
     /// How the last words sounded the second time, for the model to compare. Where the two differ, one of them may make more sense.
     pub fn other(&self) -> String {
         self.shared.other.lock().clone()
@@ -417,7 +449,11 @@ impl Listener {
                 (self.calls.on_early)(&self.words(), self.forced);
             }
             let sound = self.since.concat();
-            let (better, other) = self.hear_again(&sound);
+            let (mut better, other) = self.hear_again(&sound);
+            // unless the rest came after the pause and is kept for the next sentence
+            if self.after.is_empty() && stopped_early(&better, &self.raw) {
+                better.clone_from(&self.raw);
+            }
             if !better.is_empty() { // an empty answer means it only heard noise; the streamed words stay
                 let other = if other.is_empty() { &self.raw } else { &other };
                 *self.shared.other.lock() = format!("{} {other}", self.settled).trim().to_string();
@@ -434,10 +470,18 @@ impl Listener {
     /// (words, other hearing)
     pub fn hear_again(&self, sound: &[f32]) -> (String, String) {
         let names = spell(&(self.calls.hints)(), &self.known);
+        let got = self.both(sound, &names);
+        if names.is_empty() || !swamped(&got.0, &self.raw) {
+            return got;
+        }
+        let without = self.both(sound, "");
+        if !self.raw.is_empty() && like(&self.raw, &without.0) < like(&self.raw, &got.0) { got } else { without }
+    }
+    fn both(&self, sound: &[f32], names: &str) -> (String, String) {
         let [first, second] = &self.careful;
         let (first, second) = thread::scope(|s| {
-            let other = s.spawn(|| hear(second, sound, &names));
-            (hear(first, sound, &names), other.join().unwrap_or_default())
+            let other = s.spawn(|| hear(second, sound, names));
+            (hear(first, sound, names), other.join().unwrap_or_default())
         });
         settle(first, second)
     }
@@ -465,7 +509,19 @@ impl Listener {
             self.feed(&silence(FLUSH));
             text = self.improve();
         }
+        // a short word that came after the pause, such as the "T" of "press control ... T", is over by now, and no voice would bring it back
+        let short = self.shared.expecting.load(Relaxed) && !forced && {
+            let word: Vec<f64> = keep.iter().map(|b: &Block| b.1).collect();
+            voiced(&word) >= 3 && word.last().is_some_and(|b| b.is_nan()) && level(last(&self.loud, 160)) - level(&word) < 16.0
+        };
         self.reset(keep);
+        if short {
+            self.begin();
+            let blocks: Vec<Block> = self.ring.drain(..).collect();
+            self.stretch(&blocks);
+            self.since.extend(blocks.iter().map(|b| b.0.clone()));
+            self.feed(&blocks.iter().flat_map(|b| b.0.iter().copied()).collect::<Vec<_>>());
+        }
         if !text.is_empty() {
             self.ended = self.now;
         }

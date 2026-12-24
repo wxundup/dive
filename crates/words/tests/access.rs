@@ -85,7 +85,7 @@ fn numbers_on_show() {
         ("scroll down in twelve / scroll down inside 12 / scroll 12 down", Do::Scroll { way: DOWN, by: By::Step, at: n(12) }), ("keep scrolling down in 12", Do::Scrolling { way: DOWN, at: n(12) }),
     ]);
     // no larger number than there is
-    assert_eq!(understand("57", &numbers(30)).acts, []);
+    assert_eq!(understand("57", &numbers(20)).acts, [Do::Pick(57)], "it is told that this is not there");
     assert_eq!(understand("one two", &numbers(9)).acts, []);
 }
 #[test]
@@ -130,8 +130,8 @@ fn the_mouse() {
 fn scrolling() {
     let s = |way, by| Do::Scroll { way, by, at: At::Here };
     check(&plain(), vec![
-        ("scroll down / Scroll down. / scroll dawn / school down / scroll downwards / scroll / stroll down / please scroll down", s(DOWN, By::Step)), ("scroll up a bit / scroll up a little / scroll a bit up", s(UP, By::Bit)), ("scroll down a lot", s(DOWN, By::Lot)), ("scroll right", s(RIGHT, By::Step)), ("scroll left a little / Scroll to the left a little.", s(LEFT, By::Bit)), ("scroll down 5 times / scroll down five", s(DOWN, By::Exactly(5))),
-        ("keep scrolling down / start scrolling down / start scrolling / scroll down slowly / scroll down until I say stop / auto scroll", Do::Scrolling { way: DOWN, at: At::Here }), ("start scrolling up", Do::Scrolling { way: UP, at: At::Here }),
+        ("scroll down / Scroll down. / scroll dawn / school down / scroll downwards / stroll down / please scroll down", s(DOWN, By::Step)), ("scroll up a bit / scroll up a little / scroll a bit up", s(UP, By::Bit)), ("scroll down a lot", s(DOWN, By::Lot)), ("scroll right", s(RIGHT, By::Step)), ("scroll left a little / Scroll to the left a little.", s(LEFT, By::Bit)), ("scroll down 5 times", s(DOWN, By::Exactly(15))), ("scroll down five / scroll down 5 lines", s(DOWN, By::Exactly(5))),
+        ("keep scrolling down / start scrolling down / scroll down slowly / scroll down until I say stop / auto scroll", Do::Scrolling { way: DOWN, at: At::Here }), ("start scrolling up", Do::Scrolling { way: UP, at: At::Here }),
         ("scroll to the top / go to the top of the page / scroll all the way up / scroll back to the top", Do::ScrollTo(UP, At::Here)), ("scroll to the bottom / scroll to the very bottom", Do::ScrollTo(DOWN, At::Here)), ("page down / next page", press("pagedown")), ("page up three times / scroll up three pages", Do::Press("pageup".into(), 3)), ("stop scrolling", Do::Stop),
     ]);
 }
@@ -178,23 +178,90 @@ fn editing() {
     }
 }
 #[test]
+fn going_on_after_a_pause() {
+    assert!(understand("scroll", &plain()).begun() && understand("keep scrolling", &plain()).begun(), "which way?");
+    assert_eq!(understand("keep scrolling", &Around { moved: true, ..plain() }).acts, [Do::KeepGoing]);
+    let a = Around { typed: "The cat sat in the garden.".into(), dictating: true, ..numbers(120) };
+    for (half, rest) in [("Delete the last", "three words"), ("select the next", "few words"), ("Replace cat.", "with dog"), ("insert after", "the word cat"), ("select", "the last two words")] {
+        assert!(understand(half, &a).begun(), "{half}");
+        assert_eq!(understand(&format!("{} {rest}", half.trim_end_matches('.')), &a).acts.len(), 1, "{half} {rest}");
+    }
+    let a = Around { names: vec!["address book".into()], ..numbers(120) };
+    let click = |at: At, button: &'static str, times: u32| Do::Click { at, button, times, with: None };
+    for (before, said, left) in [
+        ("Press down.", "Three times.", vec![Do::Press("down".into(), 2)]), ("Double click.", "seven", vec![click(n(7), "left", 2)]), ("Right click.", "Number four.", vec![click(n(4), "right", 1)]), ("Click.", "Address book", vec![click(At::Named("Address book".into()), "left", 1)]),
+        ("Move the mouse down.", "50 pixels.", vec![Do::Move(DOWN, By::Exactly(50))]), ("Move the mouse, left.", "A bit.", vec![Do::Move(LEFT, By::Bit)]), ("Show grid.", "On screen two.", vec![Do::Grid(Some(2))]), ("Scroll down.", "And twelve.", vec![Do::Scroll { way: DOWN, by: By::Step, at: n(12) }]),
+    ] {
+        let first = understand(before, &a);
+        assert!(first.more && first.acts.len() == 1, "{before}: {first:?}");
+        assert_eq!(completed(before, &first.acts, said, &a).map(|c| c.1), Some(left), "{before} {said}");
+    }
+    for (before, said) in [("Scroll down.", "What a day."), ("Press enter.", "I told her so."), ("Click.", "Thank you."), ("Show numbers.", "Okay.")] {
+        assert_eq!(completed(before, &understand(before, &a).acts, said, &a), None, "{before} {said}");
+    }
+    let q = |s: &str, a: &Around| quiet(&understand(s, a), a).unwrap();
+    assert!(q("click", &a) > 1.2 && q("click", &plain()) > 0.9 && q("click", &grid()) < 0.35 && q("click", &Around { pointing: true, ..plain() }) < 0.5);
+}
+#[test]
+fn beginnings_that_only_sound_right() {
+    for (s, meant) in [("Fold.", "hold"), ("Track three", "drag three"), ("Go do.", "go to"), ("Shrag.", "drag")] {
+        assert_eq!(begins(s, &numbers(20)).as_deref(), Some(meant));
+    }
+    for s in ["Yeah.", "No.", "Right.", "What?", "Quick question", "Too late", "Thank you.", "Lunch.", "What a lovely day it is", ""] {
+        assert_eq!(begins(s, &numbers(20)), None, "{s}");
+    }
+    assert_eq!(understand("Fold shift", &plain()).acts, [Do::HoldKeys("shift".into())]);
+    assert_eq!(understand("Hold shipped.", &plain()).acts, [Do::HoldKeys("shift".into())]);
+    assert_eq!(understand("press control ship t", &plain()).acts, understand("press control shift t", &plain()).acts);
+    assert_eq!(understand("go do sleep", &plain()).acts, [Do::Sleep]);
+    assert_eq!(understand("Shrag three to nine", &numbers(20)).acts, [Do::Drag { from: n(3), to: n(9) }]);
+    assert_eq!(understand("Delete the list three words", &typed("The cat sat in the garden.")).acts, [edit(Edit::Scratch(Part::Last(3, Unit::Word)))]);
+}
+#[test]
+fn said_in_other_ways() {
+    let t = typed("The cat sat in the garden.");
+    assert_eq!(understand("make garden all caps", &t).acts, [edit(Edit::Case(Case::Upper, Part::Words("garden".into())))]);
+    assert_eq!(understand("make Garden lower case", &t).acts, [edit(Edit::Case(Case::Lower, Part::Words("Garden".into())))]);
+    assert_eq!(understand("make garden bold", &t).acts, [edit(Edit::Mark("ctrl+b", Part::Words("garden".into())))]);
+    assert_eq!(understand("It enter.", &plain()).acts, [Do::Press("enter".into(), 1)]);
+    for s in ["It is late.", "It hurts.", "It works again", "It snows"] {
+        assert!(understand(s, &plain()).acts.is_empty(), "{s}");
+    }
+    assert_eq!(understand("scroll down three times", &plain()).acts, [Do::Scroll { way: (0, 1), by: By::Exactly(9), at: At::Here }]);
+}
+#[test]
+fn as_the_models_write_it() {
+    let a = Around { names: vec!["to".into(), "address book".into(), "trash".into(), "tree".into()], ..numbers(20) };
+    let named = |s: &str| At::Named(s.into());
+    let click = |at: At| Do::Click { at, button: "left", times: 1, with: None };
+    assert_eq!(understand("Click to", &a).acts, [click(At::Number(2))], "though there is a field called To");
+    assert_eq!(understand("click tree", &a).acts, [click(named("tree"))]);
+    assert_eq!(understand("Drag a dress book to trash.", &a).acts, [Do::Drag { from: named("a dress book"), to: named("trash") }]);
+    assert_eq!(understand("Click a dress", &a).acts, []);
+    assert_eq!(understand("Cold shift.", &a).acts, [Do::HoldKeys("shift".into())]);
+    assert_eq!(understand("select all", &a).acts, [press("ctrl+a")]);
+}
+#[test]
 fn what_goes_on() {
     let a = numbers(40);
-    for (said, over) in [("stop", false), ("12", true), ("twelve", true), ("click 12", true), ("two", true), ("four", false), ("4", false), ("20", false), ("twenty one", true), ("click 20", false), ("40", true), ("seven", false), ("scroll down", false), ("drag 3", false), ("one", true), ("31", true), ("hide", false)] {
-        assert_eq!(at_once(said, &a), over, "{said}");
+    for (said, over) in [("12", true), ("twelve", true), ("click 12", true), ("two", true), ("four", false), ("4", false), ("20", false), ("twenty one", true), ("click 20", false), ("40", true), ("seven", false), ("scroll down", false), ("drag 3", false), ("one", true), ("31", true), ("hide", true)] {
+        assert_eq!(quiet(&understand(said, &a), &a) == Some(0.0), over, "{said}");
+        assert!(!at_once(said, &a), "{said}: a sentence may begin like this");
     }
-    assert!(!at_once("one", &numbers(120)), "one hundred may follow");
-    assert!(at_once("4", &grid()) && at_once("5 3", &grid()));
+    let over = |s: &str, a: &Around| quiet(&understand(s, a), a) == Some(0.0);
+    assert!(!over("one", &numbers(120)), "one hundred may follow");
+    assert!(over("4", &grid()) && over("5 3", &grid()));
+    assert_eq!(understand("fifty", &a).acts, [Do::Pick(50)], "it is told that there is none");
     let going = Around { going: true, ..plain() };
     assert!(at_once("stop", &going) && at_once("Stop.", &going));
     for begun in ["drag 3", "drag 3 to", "Drag three", "press", "press control", "move the mouse", "show", "double", "scroll down in", "hover", "right"] {
         let r = understand(begun, &a);
-        assert!(r.begun() || quiet(&r).is_some_and(|q| q > 1.0), "{begun}: {r:?}");
-        assert!(quiet(&r).unwrap() > 1.0, "{begun}");
+        assert!(r.begun() || quiet(&r, &a).is_some_and(|q| q > 1.0), "{begun}: {r:?}");
+        assert!(quiet(&r, &a).unwrap() > 1.0, "{begun}");
     }
-    assert_eq!(quiet(&understand("12", &a)), Some(0.0));
-    assert_eq!(quiet(&understand("scroll down", &a)), Some(0.3));
-    assert_eq!(quiet(&understand("what a lovely day it is", &a)), None);
+    assert_eq!(quiet(&understand("12", &a), &a), Some(0.0));
+    assert_eq!(quiet(&understand("scroll down", &a), &a), Some(0.3));
+    assert_eq!(quiet(&understand("what a lovely day it is", &a), &a), None);
 }
 
 /// Things people say near an open microphone. None of them works the PC, whatever is on show.

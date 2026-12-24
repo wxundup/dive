@@ -119,6 +119,11 @@ fn talks() {
             eprintln!("{name}");
         }
         let s = stage(&all["defaults"], talk, fast.clone());
+        // these need no model any more, see access.rs. The recorded talks still tell how everything else goes
+        let steps = talk["steps"].to_string().to_lowercase();
+        if ["press seven", "do that again", "undo that", "close the window", "delete the last line", "take a screenshot"].iter().any(|p| steps.contains(p)) {
+            s.core.without_access();
+        }
         s.w.clock.sleep(1.0);
         s.play(&talk["steps"]);
         s.w.clock.sleep(talk["rest"].as_f64().unwrap_or(12.0));
@@ -130,7 +135,7 @@ fn talks() {
         events += log.len();
         let mut wrong = compare(x["log"].as_array().unwrap(), &log);
         for (file, python) in x["files"].as_object().unwrap() {
-            let rust = std::fs::read_to_string(s.folder.join(file)).map(|t| dated(&t).replace(r#""idle_mark":true,"#, "")).unwrap_or_default(); // staying on show was the default then, so the stage asks for it
+            let rust = std::fs::read_to_string(s.folder.join(file)).map(|t| dated(&t).replace(r#""idle_mark":true,"#, "").replace("\r\n", "\n").replace(",\n \"hands_free\": false,\n \"patience\": \"normal\"", "").replace("\n", if python.as_str().unwrap().contains("\r\n") { "\r\n" } else { "\n" })).unwrap_or_default(); // staying on show was the default then, so the stage asks for it
             let written = |t: &str| (re!(r"\d+(?:\.\d+)?(?:e-?\d+)?").replace_all(t, "#").into_owned(), serde_json::from_str::<Value>(t).unwrap_or_default());
             let ((p, pv), (r, rv)) = (written(python.as_str().unwrap()), written(&rust));
             now["talks"][at]["files"][file] = json!(rust);

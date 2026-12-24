@@ -90,7 +90,7 @@ impl State {
         self.history.first().is_some_and(|h| h["status"] == "done") && !matches!(self.result(), Some("" | "Done"))
     }
     /// This sentence is over.
-    fn begin_anew(&mut self) {
+    pub(crate) fn begin_anew(&mut self) {
         (self.talking, self.dropped, self.upto, self.mark, self.guesses, self.early) = (false, false, 0, 0, 0, 0);
     }
     /// What Dive said last, when these words may be the answer to it.
@@ -355,13 +355,16 @@ impl Core {
 
     /// Is this worth hearing twice? Anything for Dive, or that starts like its name.
     pub fn worth(&self, text: &str, forced: bool) -> bool {
-        forced || self.get(|s| s.asking || s.teaching.is_some() || s.upto > 0) || self.decide(&self.whole(text), forced).0 != "ignore" || wake::maybe(text)
+        forced || self.access_worth(text, forced) || self.get(|s| s.asking || s.teaching.is_some() || s.upto > 0) || self.decide(&self.whole(text), forced).0 != "ignore" || wake::maybe(text)
     }
 
     /// What is on the screen now, so names are heard as they are written there. Window titles first, then controls, then apps.
     pub fn names(&self) -> Vec<String> {
         let (view, now) = (self.get(|s| s.view.clone()), self.now());
         let mut out = wake::hints();
+        if !self.wants_names() {
+            return out;
+        }
         for (_, title) in self.hands.windows() {
             let mut at = 0;
             for m in re!(r"\s[-|–—:•·]\s").find_iter(&title).flatten() {
@@ -380,7 +383,7 @@ impl Core {
     }
 
     pub fn on_partial(&self, text: &str, forced: bool) {
-        if self.get(|s| s.teaching.is_some()) {
+        if self.get(|s| s.teaching.is_some()) || self.access_partial(text, forced) {
             return;
         }
         let (kind, words) = self.words(text, forced);
@@ -408,7 +411,7 @@ impl Core {
             self.agent.speaking(true);
             // work for the background goes there in one piece
             let end = if self.quiet.on() || MAYBE.is_match(&join(from(&words, upto))) { 0 } else { step_end(&words, upto, mark) };
-            if end > 0 {
+            if end > 0 && !self.ours(&join(words.get(upto..end).unwrap_or(&[]))) {
                 self.take(&words, end);
             }
         }
@@ -435,7 +438,7 @@ impl Core {
 
     /// Haiku can start on the streamed words. If the careful ones differ, on_pause asks again; if not, that time is won.
     pub fn on_early(&self, text: &str, forced: bool) {
-        if self.get(|s| s.teaching.is_some()) {
+        if self.get(|s| s.teaching.is_some()) || self.access_early(text, forced) {
             return;
         }
         let (kind, words) = self.words(text, forced);
@@ -496,7 +499,7 @@ impl Core {
 
     /// A short pause. The sentence may be over, so get ahead: Haiku starts now, and its actions wait until it is certain.
     /// Returns the seconds of quiet that end the sentence, or None to leave that to the ears.
-    pub fn on_pause(&self, text: &str, forced: bool) -> Option<f64> {
+    pub(crate) fn paused(&self, text: &str, forced: bool) -> Option<f64> {
         if self.get(|s| s.teaching.is_some()) {
             return Some(0.5);
         }
@@ -586,6 +589,9 @@ impl Core {
     pub fn on_heard(&self, text: &str, forced: bool) {
         if self.get(|s| s.teaching.is_some()) {
             return if text.trim().is_empty() { } else { self.taught(text) };
+        }
+        if self.access_heard(text, forced) {
+            return;
         }
         self.set(|s| s.scout_on = false);
         let (mut kind, words) = self.words(text, forced);

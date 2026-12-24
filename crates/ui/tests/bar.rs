@@ -55,7 +55,14 @@ fn which_view() {
     s.send(json!({"type": "listening", "on": false, "problem": null}));
     s.go(50.0);
     assert_eq!(all_words(&s), "Not listening");
-    s.send(settings(json!({"settings": {"mode": "key"}})));
+    s.send(json!({"type": "listening", "on": false, "problem": null, "asleep": true}));
+    s.go(50.0);
+    assert_eq!(all_words(&s), "Say “wake up”");
+    s.send(json!({"type": "listening", "on": true, "problem": null}));
+    s.send(settings(json!({"settings": {"hands_free": true}})));
+    s.go(50.0);
+    assert_eq!(all_words(&s), "Say “what can I say”");
+    s.send(settings(json!({"settings": {"mode": "key", "hands_free": false}})));
     s.go(50.0);
     assert_eq!(all_words(&s), "Hold Right Ctrl and talk");
     // what they cannot see, it does not know
@@ -175,8 +182,13 @@ fn at_rest_nothing_is_drawn() {
     s.send(json!({"type": "close"}));
     st(&mut s, "listening", "Write", json!({}));
     s.go(2000.0);
-    let f = s.app.frame(s.now + 8.0);
-    assert!(f.damage.w * f.damage.h < 6000.0, "{:?}", f.damage);
+    // one of these pictures may have a blink in it, which comes at random
+    let least = (0..3).map(|_| {
+        s.go(500.0);
+        let f = s.app.frame(s.now + 8.0);
+        f.damage.w * f.damage.h
+    }).fold(f32::MAX, f32::min);
+    assert!(least < 6000.0, "{least}");
 }
 #[test]
 fn without_movement() {

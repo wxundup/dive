@@ -1,0 +1,232 @@
+# What one can say to work the PC by voice, and what was said before it: "before ; before => command". A line that begins with "-" is said with
+# hands-free mode off. "|" is a pause in the middle, and only the part [slow] has those.
+[commands]
+hands free off
+go to sleep
+stop listening
+go to sleep => wake up
+show numbers
+show the numbers on the taskbar
+show numbers => hide numbers
+show numbers => twelve
+show numbers => two
+show numbers => four
+show numbers => eight
+show numbers => seventeen
+show numbers => thirty two
+show numbers => one hundred and five
+show numbers => click twelve
+show numbers => double click seven
+show numbers => right click four
+show numbers => hover eight
+show numbers => middle click three
+show numbers => triple click two
+show numbers => drag three to nine
+show numbers => drag thirty to four
+show numbers => drag two to twenty two
+show numbers => scroll down in twelve
+click save
+click address book
+double click the build log
+right click address book
+click open => two
+drag address book to trash
+show grid
+show grid on screen two
+show grid => five
+show grid => one
+show grid => nine
+show grid ; five => back
+show grid ; three => double click
+show grid ; seven => mark
+show grid ; seven ; mark ; two => drag here
+show grid => hide grid
+click
+double click
+right click
+triple click
+move the mouse left
+move the mouse up a bit
+move the mouse right a lot
+move the mouse down fifty pixels
+move the mouse left one hundred pixels
+start moving right
+keep moving down
+keep moving right => faster
+keep moving right => slower
+keep moving right => stop
+hold the mouse
+hold the mouse => let go
+scroll down
+scroll up a bit
+scroll down a lot
+keep scrolling down
+start scrolling up
+keep scrolling down => stop
+keep scrolling down => faster
+scroll to the top
+scroll to the bottom
+page down
+page up three times
+scroll right
+scroll left a little
+press enter
+press control shift t
+press down three times
+press tab twice
+hold shift
+hold shift => release shift
+press function five
+press f eleven
+press alt f four
+press backspace five times
+press windows r
+press the letter b
+press control c
+press page down
+press comma
+press escape
+switch to photos
+switch to mail
+next window
+previous window
+minimise
+minimise the window
+maximise
+restore the window
+close the window
+snap left
+snap the window to the right
+show the desktop
+task view
+volume up
+mute
+pause the music
+next track
+press down => again
+press down => do that three times
+click save => do it again
+click save => undo that
+what can I say
+start dictation
+take dictation
+start dictation => stop dictation
+start dictation ; The cat sat in Paris. => scratch that
+start dictation ; The cat sat in the garden. => delete the last three words
+start dictation ; The cat sat. It was raining. => delete that sentence
+start dictation ; The cat sat in the garden. => select that
+start dictation ; The cat sat in the garden. => select the last two words
+start dictation ; We went to paris. => capitalise paris
+start dictation ; We went to paris. => go to the start
+start dictation ; The cat sat in the garden. => go before the word garden
+start dictation ; The house is old. => insert after the word house
+start dictation ; The cat sat in the garden. => replace cat with dog
+start dictation ; I know weather it rains. => correct weather
+start dictation ; I met Smyth. => spell that
+start dictation ; I met => spell it alpha bravo charlie
+start spelling => b as in bravo
+start spelling => capital a double t e
+start dictation ; Dear Anna. => new paragraph
+new tab
+copy that
+paste
+select all
+click save and then press enter
+- hey dive show numbers
+- hey dive click address book
+- hey dive hands free on
+- hey dive start dictation
+- hey dive press enter
+- hey dive show numbers => seven
+- hey dive show grid => five
+[slow]
+show numbers => drag three | to nine
+show numbers => drag | three | to nine
+show numbers => double click | seven
+show numbers => right click | number four
+show numbers => scroll down | in twelve
+click | address book
+switch to | photos
+press control | shift | t
+press | enter
+press down | three times
+move the mouse | left | a bit
+move the mouse down | fifty pixels
+hold | shift
+show | numbers
+show grid | on screen two
+scroll | down
+keep scrolling | down
+start | dictation
+go to | sleep
+start dictation ; The cat sat in the garden. => replace cat | with dog
+start dictation ; The cat sat in the garden. => delete the last | three words
+start dictation ; The cat sat in the garden. => select | the last two words
+start dictation ; I met => spell it | capital k | o | v | a | c
+start dictation ; The house is old. => insert after | the word house
+what can | I say
+
+# written after the work was done, to see how it does with what it was not tuned on
+[fresh]
+turn on hands free => hands free off
+don't listen
+show me the numbers please
+number everything
+show numbers => sixty six
+show numbers => number twenty one
+show numbers => click on eleven
+show numbers => right click nineteen
+show numbers => hover over fifty
+show numbers => drag from six to fourteen
+show numbers => pick forty
+show numbers => scroll up in thirty three
+click on settings
+click the calendar button
+double click invoice
+right click on shopping list
+tap reply
+hover over pictures
+drag invoice to archive
+bring up the grid
+show grid => number four
+show grid ; two => right click
+show grid ; six => zoom out
+double click here
+nudge the mouse up
+move the pointer right thirty pixels
+start moving left
+keep moving up => go faster
+press and hold the mouse
+scroll down three times
+scroll to the bottom of the page
+auto scroll
+go to the top of the page
+page up
+hit enter
+press shift tab
+press alt tab
+press up five times
+press control z
+press delete
+hold control
+hold control => let go
+press home
+press question mark
+go to mail
+go back to the last window
+minimise everything
+maximise this window
+close this window
+snap this window to the left
+turn the volume down
+unmute
+previous song
+do that again
+start dictation ; The cat sat in the garden. => delete the last word
+start dictation ; The cat sat in the garden. => select garden
+start dictation ; The cat sat in the garden. => change garden to kitchen
+start dictation ; The cat sat in the garden. => make garden all caps
+start dictation ; The cat sat in the garden. => put cursor before cat
+start spelling => november oscar
+start spelling => two seven at
+undo

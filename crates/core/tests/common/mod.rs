@@ -1,5 +1,7 @@
 //! A made-up clock and stand-ins for everything around the core, the same as in tests/golden/core.py and core_clock.py.
 #![allow(dead_code)]
+pub mod desk;
+
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -9,7 +11,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use dive_background::{Job, Setup, Step, name_of};
 use dive_core::clock::Guest;
 use dive_core::{Clock, Core, Hearing, Mind, Options, Pc, Work};
-use dive_glass::cues::Cue;
+use dive_core::Cue;
 use dive_types::{Area, Check, Element, Eyes, Fault, Hands, Map, Picture, Result, Value, View, failed, json};
 use parking_lot::{Condvar, Mutex};
 
@@ -61,7 +63,7 @@ impl Virtual {
     }
     fn mine(&self, s: &mut parking_lot::MutexGuard<Sched>, id: u64) {
         while s.me != id {
-            assert!(!self.turn.wait_for(s, std::time::Duration::from_secs(20)).timed_out(), "everybody waits for something that never comes");
+            assert!(!self.turn.wait_for(s, std::time::Duration::from_secs(20)).timed_out(), "everybody waits for something that never comes: {} is on", s.me);
         }
     }
     pub fn sleep(&self, secs: f64) {
@@ -647,6 +649,9 @@ pub fn event(m: Value) -> Value {
             for k in ["settings", "memory", "notes", "claude", "cloud", "fast_problem", "decider_problem"] {
                 out[k] = m[k].clone();
             }
+            if let Some(s) = out["settings"].as_object_mut() {
+                s.retain(|k, v| !(k == "hands_free" && *v == false || k == "patience" && *v == "normal")); // Python never had these
+            }
             out
         }
         Some("history") => {
@@ -658,7 +663,7 @@ pub fn event(m: Value) -> Value {
 }
 
 pub static DEFAULTS: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
-    let all: Value = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/talks.json")).unwrap()).unwrap();
+    let all: Value = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../core/tests/golden/talks.json")).unwrap()).unwrap();
     all["defaults"].clone()
 });
 pub struct Stage {
@@ -678,6 +683,10 @@ pub fn stage(defaults: &Value, talk: &Value, fast: Arc<Value>) -> Stage {
 }
 /// also: hears every event after it was written down.
 pub fn stage_on(clock: Arc<Virtual>, defaults: &Value, talk: &Value, fast: Arc<Value>, also: Arc<dyn Fn(&World, &Value) + Send + Sync>) -> Stage {
+    stage_with(clock, defaults, talk, fast, also, |_, _| ())
+}
+/// change: puts other stand-ins in place.
+pub fn stage_with(clock: Arc<Virtual>, defaults: &Value, talk: &Value, fast: Arc<Value>, also: Arc<dyn Fn(&World, &Value) + Send + Sync>, change: impl FnOnce(&Arc<World>, &mut Options)) -> Stage {
     let mut now = defaults.clone();
     for (k, v) in talk.as_object().unwrap() {
         if k != "name" && k != "steps" {
@@ -709,7 +718,7 @@ pub fn stage_on(clock: Arc<Virtual>, defaults: &Value, talk: &Value, fast: Arc<V
     let made = Arc::new(OnceLock::<Arc<FakeJobs>>::new());
     let ears = has_ears.then(|| Arc::new(FakeEars { w: w.clone(), other: Mutex::default() }));
     let (a, b, c, d, e, f, g, h, i, j, k) = (w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), made.clone());
-    let core = Core::new(Options {
+    let mut options = Options {
         send: Arc::new(move |m| {
             a.note("send", &[event(m.clone())]);
             also(&a, &m);
@@ -754,7 +763,9 @@ pub fn stage_on(clock: Arc<Virtual>, defaults: &Value, talk: &Value, fast: Arc<V
             }
         })),
         ..Default::default()
-    });
+    };
+    change(&w, &mut options);
+    let core = Core::new(options);
     w.core.set(Arc::downgrade(&core)).unwrap();
     let jobs = made.get().unwrap().clone();
     Stage { w, core, mind, jobs, ears, folder }
@@ -765,7 +776,7 @@ const EARLY: f64 = 0.163;
 const PAUSE: f64 = 0.312;
 const SURE: f64 = 0.9;
 impl Stage {
-    fn hear(&self, words: &str) {
+    pub fn hear(&self, words: &str) {
         if let Some(e) = &self.ears {
             *e.other.lock() = self.w.at("other")[words].as_str().unwrap_or(words).into();
         }

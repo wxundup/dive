@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
 
 use dive_glass::cues::{Cue, Cues};
+use dive_glass::numbers::Tag;
 use dive_glass::glass::{Mark, Show, World, bounds, owner};
 use dive_glass::sketch::Area;
 use dive_glass::surface::{clock, real_pixels};
@@ -175,5 +176,22 @@ fn on_real_windows() {
     assert!(count(&trail, accent) > 300);
     hand.lock().2 = false;
     until("let go", || sheets().is_empty());
+
+    // --- numbers and the grid: one sheet on each screen that has any, which lets the mouse through ---
+    let tag = |n: u32, x: f64| Tag { n, area: (x, 3500.0, x + 20.0, 3517.0) };
+    cues.show(Cue { k: "numbers".into(), tags: vec![tag(1, -20600.0), tag(2, -20500.0), tag(3, -18500.0)], ..Default::default() });
+    until("numbers on both screens", || sheets().len() == 2);
+    wait(120);
+    let mut two = sheets();
+    two.sort_by_key(|h| rect(*h).0);
+    assert_eq!(rect(two[0]), (-20604, 3496, -20476, 3521));
+    save("real-numbers", &photo(two[0]));
+    assert_eq!(owner(-20590.0, 3508.0), page, "the mouse goes through");
+    cues.show(Cue { k: "grid".into(), area: Some((-20600.0, 3400.0, -20300.0, 3700.0)), came: Some((-20700.0, 3500.0)), ..Default::default() });
+    until("the grid in their place", || sheets().len() == 1);
+    wait(120);
+    save("real-grid", &photo(sheets()[0]));
+    cues.show(Cue { k: "hide".into(), ..Default::default() });
+    until("taken away", || sheets().is_empty());
     assert!(!sheets().iter().any(|h| h.0 as isize == front()));
 }

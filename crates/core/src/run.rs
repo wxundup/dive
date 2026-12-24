@@ -118,6 +118,11 @@ impl Core {
     }
 
     fn run(&self, text: String, view: Option<View>) {
+        self.labels(false);
+        self.runs(text, view);
+        self.labels(true);
+    }
+    fn runs(&self, text: String, view: Option<View>) {
         if self.agent.talking() {
             self.show("listening", &self.get(|s| s.speech.clone()), "", 0.0, &[]);
         } else {

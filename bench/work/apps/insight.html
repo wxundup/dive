@@ -215,7 +215,9 @@ function view(){
 <div class="tool"><label class="row">From <input type="date" id="from" value="${V.from}" data-change="setFilter" data-k="from"></label><label class="row">to <input type="date" id="to" value="${V.to}" data-change="setFilter" data-k="to"></label>${opts('region','Region')}${opts('channel','Channel')}${opts('product','Product')}<button data-act="resetFilters">Reset filters</button><span class="sp"></span>${ib('undo','undo','Undo')}<button class="pri" data-act="exportDlg">${ic('download')}Export</button></div>${body}<div class="status"><span>${l.length} of ${ORDERS.length} orders</span><span class="sp"></span><span>Data to 31 December 2025</span></div><div id="tip" role="tooltip"></div>`;
 }
 function tab(t){V.tab=t;render();}
-function setFilter(v,e,el){const k=el.dataset.k;if((k==='from'||k==='to')&&!v)return render();V[k]=v;V.page=0;render();}
+let DATES,typed={}; // a date is complete a moment after its last part, or as soon as something else is used
+function setDates(){clearTimeout(DATES);for(const [k,v] of Object.entries(typed))if(v)V[k]=v;typed={};V.page=0;render();}
+function setFilter(v,e,el){const k=el.dataset.k;if(k==='from'||k==='to'){typed[k]=v;clearTimeout(DATES);DATES=setTimeout(setDates,700);return;}V[k]=v;setDates();}
 function resetFilters(){Object.assign(V,{from:'2025-01-01',to:'2025-12-31',region:'',channel:'',product:'',page:0});render();}
 function sortBy(k){V.sort=[k,V.sort[0]===k?-V.sort[1]:1];V.page=0;render();}
 function page(n){V.page+=+n;render();}

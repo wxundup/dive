@@ -18,10 +18,11 @@ use windows::core::{BSTR, Interface};
 
 pub use dive_types::View;
 
-pub const MAX_ELEMENTS: usize = 160;
-pub const ROLES: [(i32, &str); 16] = [(50000, "button"), (50002, "checkbox"), (50003, "combobox"), (50004, "edit"), (50005, "link"), (50007, "item"),
+/// More than fits on a screen full of table. What the model reads of it is decided in View::listing.
+pub const MAX_ELEMENTS: usize = 900;
+pub const ROLES: [(i32, &str); 18] = [(50000, "button"), (50002, "checkbox"), (50003, "combobox"), (50004, "edit"), (50005, "link"), (50007, "item"),
     (50011, "menuitem"), (50013, "radio"), (50015, "slider"), (50016, "number"), (50019, "tab"), (50024, "treeitem"), (50029, "cell"),
-    (50030, "document"), (50031, "splitbutton"), (50020, "text")];
+    (50030, "document"), (50031, "splitbutton"), (50020, "text"), (50034, "column"), (50035, "column")];
 
 // --- what Dive itself shows ----------------------------------------------------
 
@@ -195,7 +196,7 @@ impl Worker {
 
 struct Uia {
     auto: IUIAutomation2,
-    /// The whole answer about a window in one request: only what is in view and of use, picked out by the app itself, with every property that is needed.
+    /// The whole answer about a window in one request: only what is in view, picked out by the app itself, with every property that is needed.
     /// The filter makes Windows hand over the finished tree at once. Searching for the same controls takes three to five times as long.
     tree: IUIAutomationCacheRequest,
     chosen: IUIAutomationCacheRequest,
@@ -214,12 +215,12 @@ pub(crate) fn create() -> windows::core::Result<IUIAutomation2> {
         Ok(auto)
     }
 }
-/// Everything the request brought along, in the order of the window. Stops when the visitor says so.
-pub(crate) fn walk(root: IUIAutomationElement, visit: &mut dyn FnMut(&IUIAutomationElement) -> bool) {
+/// Everything the request brought along, in the order of the window, with how deep it lies. Stops when the visitor says so.
+pub(crate) fn walk(root: IUIAutomationElement, visit: &mut dyn FnMut(&IUIAutomationElement, usize) -> bool) {
     let mut open: Vec<(IUIAutomationElementArray, i32, i32)> = vec![];
     let mut next = Some(root);
     while let Some(e) = next.take() {
-        if !visit(&e) { return }
+        if !visit(&e, open.len()) { return }
         if let Ok(kids) = unsafe { e.GetCachedChildren() } {
             let n = unsafe { kids.Length() }.unwrap_or(0);
             open.push((kids, 0, n));
@@ -253,14 +254,14 @@ impl Uia {
         unsafe {
             let auto = create()?;
             auto.SetConnectionTimeout(700)?;
-            auto.SetTransactionTimeout(700)?;
+            auto.SetTransactionTimeout(1500)?; // a large table on a busy PC takes that long
             let tree = auto.CreateCacheRequest()?;
             for p in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsOffscreenPropertyId, UIA_ValueValuePropertyId, UIA_ToggleToggleStatePropertyId,
-                UIA_SelectionItemIsSelectedPropertyId, UIA_HasKeyboardFocusPropertyId, UIA_IsPasswordPropertyId, UIA_IsEnabledPropertyId] {
+                UIA_SelectionItemIsSelectedPropertyId, UIA_HasKeyboardFocusPropertyId, UIA_IsPasswordPropertyId, UIA_IsEnabledPropertyId, UIA_IsDialogPropertyId, UIA_WindowIsModalPropertyId, UIA_IsControlElementPropertyId] {
                 tree.AddProperty(p)?;
             }
             let seen = auto.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))?;
-            tree.SetTreeFilter(&auto.CreateAndCondition(&condition(&auto, ROLES.iter().map(|r| r.0))?, &seen)?)?;
+            tree.SetTreeFilter(&seen)?; // which kinds are of use is decided in once(): twenty conditions for each part double the time
             tree.SetTreeScope(TreeScope_Subtree)?;
             tree.SetAutomationElementMode(AutomationElementMode_None)?; // nobody asks these again, so there is no need for a link to each
             let chosen = auto.CreateCacheRequest()?;
@@ -286,28 +287,63 @@ impl Uia {
         out.join(" ")
     }
 
+    /// A browser only starts to describe its page when it is asked for the first time, and until then shows its own buttons alone.
     fn controls(&self, hwnd: isize, on: Area) -> Vec<Element> {
+        static BARE: Mutex<Vec<isize>> = Mutex::new(Vec::new()); // windows of this kind that have no page
+        let page = |found: &[Element]| found.iter().any(|e| e.role == "document");
+        let mut found = self.once(hwnd, on);
+        if !page(&found) && win::class(hwnd).starts_with("Chrome_WidgetWin") && !BARE.lock().contains(&hwnd) {
+            for _ in 0..8 {
+                std::thread::sleep(Duration::from_millis(70));
+                found = self.once(hwnd, on);
+                if page(&found) { return found }
+            }
+            BARE.lock().push(hwnd);
+        }
+        found
+    }
+    fn once(&self, hwnd: isize, on: Area) -> Vec<Element> {
         let Ok(root) = (unsafe { self.auto.ElementFromHandleBuildCache(h(hwnd), &self.tree) }) else { return vec![] }; // no readable controls: the screenshot still works
-        let (mut out, mut words) = (Vec::with_capacity(MAX_ELEMENTS), 0);
-        walk(root, &mut |e| {
-            let kind = unsafe { e.CachedControlType() }.map(|k| k.0).unwrap_or(0);
-            let Some((_, role)) = ROLES.iter().find(|r| r.0 == kind) else { return true };
-            if unsafe { e.CachedIsOffscreen() }.is_ok_and(|b| b.as_bool()) { return true }
+        let mut out = Vec::with_capacity(200);
+        // where a dialog begins in the list, how deep it lies, and whether it keeps them from everything behind it
+        let mut dialog: Option<(usize, usize, bool)> = None;
+        let mut over: Option<(std::ops::Range<usize>, bool)> = None;
+        walk(root, &mut |e, deep| {
+            if let Some((from, _, modal)) = dialog.filter(|d| deep <= d.1) { (dialog, over) = (None, Some((from..out.len(), modal))) }
+            if unsafe { e.CachedIsOffscreen() }.is_ok_and(|b| b.as_bool()) || !unsafe { e.CachedIsControlElement() }.is_ok_and(|b| b.as_bool()) { return true }
             let Ok(r) = (unsafe { e.CachedBoundingRectangle() }) else { return true };
             let (cx, cy) = ((r.left + r.right) as f64 / 2.0, (r.top + r.bottom) as f64 / 2.0);
             if r.right - r.left < 3 || r.bottom - r.top < 3 || !(on.0 as f64 <= cx && cx < on.2 as f64 && on.1 as f64 <= cy && cy < on.3 as f64) { return true }
+            let kind = unsafe { e.CachedControlType() }.map(|k| k.0).unwrap_or(0);
+            let role = if deep > 0 && cached_yes(e, UIA_IsDialogPropertyId) { // the last one lies on top
+                dialog = Some((out.len(), deep, cached_yes(e, UIA_WindowIsModalPropertyId)));
+                "dialog"
+            } else if let Some((_, role)) = ROLES.iter().find(|r| r.0 == kind) { role } else { return true };
             let full = one_line(&name(unsafe { e.CachedName() }));
-            let name = py::head(&full, 60);
-            if !name.is_empty() || matches!(*role, "edit" | "number") {
-                words += (*role == "text") as usize;
-                out.push(Element::new(role, name, win::area(r), &Self::state(e, role)));
-            }
-            // enough: whatever still comes would be left out below
-            !(out.len() > MAX_ELEMENTS && out.len() - words >= MAX_ELEMENTS)
+            let name = py::head(&full, if matches!(role, "text" | "item" | "treeitem" | "cell" | "column") { 240 } else { 80 });
+            if !name.is_empty() || matches!(role, "edit" | "number" | "dialog") { out.push(Element::new(role, name, win::area(r), &Self::state(e, role))) }
+            out.len() < MAX_ELEMENTS
         });
-        if out.len() > MAX_ELEMENTS { out.retain(|e| e.role != "text") } // plain text is in the screenshot already
-        out.truncate(MAX_ELEMENTS);
+        if let Some((from, _, modal)) = dialog { over = Some((from..out.len(), modal)) }
+        if let Some((part, modal)) = over.filter(|(part, _)| part.len() > 1) { // what lies on top comes first
+            if modal || self.covered(&out, &part) { out = out.drain(part).collect() } else { out[..part.end].rotate_right(part.len()) }
+        }
         out
+    }
+
+    /// Whether what lies behind a dialog cannot be reached. A browser does not say so: a box to confirm something and the window for a new mail look the same to Windows.
+    /// So it asks what is under the mouse at three controls of the page.
+    fn covered(&self, all: &[Element], part: &std::ops::Range<usize>) -> bool {
+        let top = &all[part.start];
+        let inside = |e: &Element, b: &Element| { let (x, y) = e.center(); b.l as f64 <= x && x <= b.r as f64 && b.t as f64 <= y && y <= b.b as f64 };
+        let page = all.iter().find(|e| e.role == "document" && inside(top, e));
+        let behind: Vec<&Element> = all.iter().enumerate().filter(|(i, e)| !part.contains(i) && matches!(e.role.as_str(), "button" | "link" | "checkbox" | "edit" | "combobox" | "tab") && !e.name.is_empty() && !inside(e, top) && page.is_none_or(|p| inside(e, p))).map(|x| x.1).collect();
+        if behind.is_empty() { return false }
+        [0, behind.len() / 2, behind.len() - 1].iter().all(|i| {
+            let (e, (x, y)) = (behind[*i], behind[*i].center());
+            let there = unsafe { self.auto.ElementFromPoint(POINT { x: x as i32, y: y as i32 }).and_then(|e| e.CurrentName()) };
+            there.is_ok() && { let there = one_line(&name(there)); there.is_empty() || !e.name.contains(&there) && !there.contains(&e.name) }
+        })
     }
 
     /// The words they selected. Most controls have none.
@@ -327,6 +363,20 @@ impl Uia {
         unsafe {
             let up = self.auto.ControlViewWalker().map_err(no)?;
             let mut e = self.auto.ElementFromPoint(POINT { x, y }).map_err(no)?;
+            if dive_types::re!(r"\A\d{4}-\d\d-\d\d\z").is_match(value).unwrap_or(false) { // the date a field holds, whichever of its parts the point is on
+                for _ in 0..4 {
+                    if let Ok(p) = e.GetCurrentPattern(UIA_ValuePatternId).and_then(|p| p.cast::<IUIAutomationValuePattern>())
+                        && e.CurrentControlType().is_ok_and(|k| k != UIA_SpinnerControlTypeId && k != UIA_DocumentControlTypeId)
+                        && p.CurrentIsReadOnly().is_ok_and(|b| !b.as_bool()) && p.SetValue(&BSTR::from(value)).is_ok()
+                    {
+                        std::thread::sleep(Duration::from_millis(60));
+                        let now = name(p.CurrentValue());
+                        if value.split('-').all(|part| now.contains(part.trim_start_matches('0'))) { return Ok(now) }
+                    }
+                    match up.GetParentElement(&e) { Ok(p) => e = p, Err(_) => break }
+                }
+                return failed("this date field takes its parts one by one");
+            }
             for _ in 0..4 { // the point may be on a part of it, such as the knob
                 if e.CurrentControlType().is_ok_and(|k| k == UIA_ComboBoxControlTypeId) { return self.choose(&e, value) }
                 if let Ok(p) = e.GetCurrentPattern(UIA_RangeValuePatternId).and_then(|p| p.cast::<IUIAutomationRangeValuePattern>()) {
@@ -389,13 +439,15 @@ pub fn taken(want: f64, now: f64, low: f64, high: f64, step: f64) -> Result<Stri
 pub struct Eyes {
     controls: Worker,
     points: Worker,
+    /// windows, and how often in a row they did not answer. 0: read before
+    met: Mutex<Vec<(isize, u32)>>,
 }
 impl Default for Eyes {
     fn default() -> Self { Self::new() }
 }
 impl Eyes {
     pub fn new() -> Self {
-        Self { controls: Worker::new("controls"), points: Worker::new("points") }
+        Self { controls: Worker::new("controls"), points: Worker::new("points"), met: Mutex::new(vec![]) }
     }
     /// The controls of a window as far as they are in this area. None when it took longer than that many seconds.
     pub fn read(&self, hwnd: isize, on: Area, wait: f64) -> Option<Vec<Element>> {
@@ -421,6 +473,8 @@ impl Eyes {
             windows.iter().map(|w| w.0).find(|w| !unsafe { IsIconic(h(*w)) }.as_bool() && screen_of(*w) == screen).unwrap_or(0)
         };
         let (started, clock) = (now(), Instant::now());
+        // the first answer of a large page takes a second or more, because the browser only now begins to describe it
+        let wait = if hwnd == 0 || self.met.lock().iter().any(|m| m.0 == hwnd && (m.1 == 0 || m.1 > 2)) { wait } else { wait.max(1.6) };
         // no third in line behind an app that does not answer: this look goes without controls
         let controls = (hwnd != 0 && !self.controls.busy()).then(|| self.controls.ask(move |u| u.controls(hwnd, mon)));
         let chosen = (hwnd != 0 && hwnd == active && !self.points.busy()).then(|| self.points.ask(|u| u.selected().unwrap_or_default()));
@@ -428,6 +482,12 @@ impl Eyes {
         let scale = (WIDTH as f64 / shot.w as f64).min(1568.0 / shot.h as f64).min(1.0);
         let left = || Duration::from_secs_f64((wait - clock.elapsed().as_secs_f64()).max(0.01));
         let elements = controls.and_then(|c| c.recv_timeout(left()).ok()).unwrap_or_default();
+        {
+            let mut met = self.met.lock();
+            let failed = met.iter().position(|m| m.0 == hwnd).map_or(0, |i| met.remove(i).1);
+            if hwnd != 0 { met.push((hwnd, if elements.is_empty() { failed + 1 } else { 0 })) }
+            if met.len() > 200 { met.remove(0); }
+        }
         let selected = chosen.and_then(|c| c.recv_timeout(left()).ok()).map(|s| one_line(&s)).unwrap_or_default();
         View {
             jpeg: String::new(),

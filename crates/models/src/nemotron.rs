@@ -52,7 +52,7 @@ pub fn listing(view: &View) -> String {
         format!("- {} ({}{}{state})", e.name, role(&e.role), if state.is_empty() { "" } else { ", " })
     }).collect();
     let mut seen = HashSet::new();
-    rows.iter().map(String::as_str).filter(|r| seen.insert(*r)).collect::<Vec<_>>().join("\n")
+    rows.iter().map(String::as_str).filter(|r| seen.insert(*r)).take(160).collect::<Vec<_>>().join("\n")
 }
 
 /// Why a step cannot be done. `missing`: there is no such control, which is Python's Missing.
@@ -83,6 +83,12 @@ pub fn plain(text: &str) -> String {
 
 /// The number of the control the model means. Refuses when that is not certain enough to act on.
 pub fn find(name: &str, view: &View, roles: &[&str]) -> std::result::Result<usize, Refusal> {
+    let whole = name.trim().to_lowercase();
+    let exact = |e: &Element| e.name.trim().to_lowercase() == whole && !whole.is_empty();
+    for cells in [false, true] { // "Catalogue (Search)" and "Catalogue (Social)" are two things
+        let mut same = view.elements.iter().enumerate().filter(|(_, e)| exact(e) && e.role != "text" && (cells || !["cell", "column", "document"].contains(&e.role.as_str())));
+        if let Some((i, _)) = same.clone().find(|(_, e)| roles.contains(&e.role.as_str())).or_else(|| same.next()) { return Ok(i) }
+    }
     let name = plain(&re!(r" \((?:[^()]*)\)(?=\n?\z)").replace_all(name, ""));
     let named: Vec<(usize, String)> = view.elements.iter().enumerate().filter(|(_, e)| !e.name.is_empty()).map(|(i, e)| (i, plain(&e.name))).collect();
     let is = |i: usize, roles: &[&str]| roles.contains(&view.elements[i].role.as_str());

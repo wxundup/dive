@@ -13,6 +13,7 @@ use dive_words::persona::plainer;
 use crate::Agent;
 use crate::patterns::*;
 use crate::pc::Watch;
+use crate::run::GLANCE;
 use crate::pure::{RICH, describe, element, only_message, pat, same, with};
 use crate::py::{E, R, dumps, full, int, items, kind_of, list, need, num, one_line, or_empty, place, repr, round2, run, some, split, str_, strip, text, val, valued, word};
 
@@ -124,14 +125,14 @@ impl Agent {
     /// In a chat, words without a place go to the message field. Some apps put the cursor there by themselves, some do not.
     fn message_field(&self) -> Option<(f64, f64)> {
         if !self.messaging() { return None }
-        let elements = self.eyes.look(0.35, None, &[]).elements;
+        let elements = self.eyes.look(GLANCE, None, &[]).elements;
         let mut fields = elements.iter().filter(|e| e.role == "edit" && pat!(r"(?i)^(?:message|type a message|reply|write a message)\b").is_match(&e.name));
         let (Some(only), None) = (fields.next(), fields.next()) else { return None };
         (!elements.iter().any(|e| e.state.contains("focused") && ["edit", "document", "combobox"].contains(&e.role.as_str()))).then(|| spot(only))
     }
     /// The cursor is where nothing is sent from: a search, or who a message is for and what it is about.
     fn in_a_small_field(&self) -> bool {
-        self.eyes.look(0.35, None, &[]).elements.iter().find(|e| e.state.contains("focused") && ["edit", "combobox"].contains(&e.role.as_str()))
+        self.eyes.look(GLANCE, None, &[]).elements.iter().find(|e| e.state.contains("focused") && ["edit", "combobox"].contains(&e.role.as_str()))
             .is_some_and(|e| pat!(r"(?i)\b(?:search|find|filter|look up|jump|go to|to|cc|bcc|recipients?|subject|title|name|people|address|quick switch\w*)\b").is_match(&e.name) && !pat!(r"(?i)^(?:message|reply|write|comment|chat|type)\b").is_match(&e.name))
     }
     /// Whether the window in front is one where messages are written.
@@ -155,6 +156,22 @@ impl Agent {
             Ok(())
         };
         let number = pat!(r"\A-?[\d.,]+\s*%?\z").is_match(value.trim());
+        if role != "edit" && pat!(r"\A\d{4}-\d\d-\d\d\z").is_match(value) {
+            if self.eyes.set_value(x as i32, y as i32, value).is_ok() { return Ok(()) }
+            // month, day and year each have a place of their own, in the order of their country
+            let view = self.view()?;
+            let near = |e: &Element| { let c = e.center(); (c.1 - y).abs() < 12.0 && (c.0 - x).abs() < 200.0 };
+            let mut parts: Vec<(f64, &str)> = ["year", "month", "day"].iter().zip(value.split('-')).filter_map(|(kind, digits)| {
+                view.elements.iter().filter(|e| e.role == "number" && near(e) && e.name.to_lowercase().starts_with(kind)).map(|e| e.center().0).min_by(|a, b| (a - x).abs().total_cmp(&(b - x).abs())).map(|at| (at, digits))
+            }).collect();
+            if parts.len() != 3 { return val("this is no date field. Type the date the way the field shows it") }
+            parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for (at, digits) in parts {
+                h.click(at, y, "left", 1, None)?;
+                h.type_text(digits)?;
+            }
+            return Ok(h.keys("tab")?);
+        }
         if role == "edit" && !number { return write("") } // some models use it for words as well
         let no = match self.eyes.set_value(x as i32, y as i32, value) { Ok(_) => return Ok(()), Err(e) => e };
         match role {
@@ -163,6 +180,34 @@ impl Agent {
             "edit" | "number" if number => write("tab"), // leaving the field is what makes it count
             _ => Err(no.into()),
         }
+    }
+
+    /// Fills a spreadsheet from one cell on: a tab goes to the next cell, a new line to the next row. By the field for the address, which every spreadsheet has.
+    fn cells(&self, cell: &str, text: &str) -> R {
+        let Some(at) = pat!(r"(?i)\A\$?([a-z]{1,3})\$?(\d{1,7})\z").captures(cell.trim()) else { return val("cell is one address, such as B2") };
+        let (column, row) = (at[1].to_uppercase(), at[2].parse::<usize>().unwrap_or(1));
+        let field = |v: &dive_types::View| v.elements.iter().find(|e| ["edit", "combobox"].contains(&e.role.as_str()) && pat!(r"(?i)^(?:name ?box|cell (?:address|reference|name))\b").is_match(&e.name)).map(Element::center);
+        let view = self.view()?;
+        let Some((x, y)) = field(&view).or_else(|| field(&self.look())) else { return val("there is no field for the address of a cell here. Click the cell, then type") };
+        let h = &*self.hands;
+        let go = |row: usize| -> R {
+            h.click(x, y, "left", 1, None)?;
+            h.pause(0.03)?;
+            h.keys("ctrl+a")?;
+            h.type_text(&format!("{column}{row}\n"))?;
+            Ok(h.pause(0.05)?)
+        };
+        let text = text.replace('\r', "");
+        let text = text.trim_end_matches('\n');
+        if !text.contains('\t') {
+            go(row)?;
+            return Ok(h.type_text(&format!("{text}\n"))?);
+        }
+        for (n, line) in text.split('\n').enumerate() { // Enter does not go back to the first column everywhere
+            go(row + n)?;
+            h.type_text(&format!("{line}\n"))?;
+        }
+        Ok(())
     }
 
     fn script(&self, name: Option<&str>, script: &str, given: &Map<String, Value>, about: &str) -> R {
@@ -335,6 +380,12 @@ impl Agent {
                 self.show("click", point);
                 h.click(x, y, button(a), often(a, "count")?.clamp(1, 3) as u32, hold(a)?)?;
             }
+            "type" if full(a, "cell").is_some() => {
+                let (cell, text) = (str_(need(a, "cell")?), str_(need(a, "text")?));
+                self.show("type", None);
+                self.cells(&cell, &text)?;
+                self.st(|s| (s.clicked, s.typed) = (None, (text, s.t0)));
+            }
             "type" => {
                 point = point.or_else(|| self.message_field());
                 self.show("type", point);
@@ -342,7 +393,9 @@ impl Agent {
                     h.click(x, y, "left", 1, None)?;
                     h.pause(0.02)?;
                 }
-                if full(a, "clear").is_some() || self.corrects(a, point)? || self.replaces(a)? { h.keys("ctrl+a")? }
+                // in a table that would select every cell, and typing replaces the one that is chosen anyway
+                let table = point.is_some_and(|p| self.st(|s| s.view.clone()).is_some_and(|v| v.elements.iter().filter(|e| e.role != "text" && holds(e, p)).min_by_key(|e| space(e)).is_some_and(|e| e.role == "cell")));
+                if !table && (full(a, "clear").is_some() || self.corrects(a, point)? || self.replaces(a)?) { h.keys("ctrl+a")? }
                 self.st(|s| s.clicked = None);
                 let text = str_(need(a, "text")?);
                 h.type_text(&text)?;
@@ -541,7 +594,7 @@ impl Agent {
     }
     /// Whether the window that was already open holds text that new typing could spoil. A calculator or a player does not.
     fn has_work(&self) -> bool {
-        self.eyes.look(0.35, None, &[]).elements.iter().any(|e| e.role == "document" || e.role == "edit" && filled(e))
+        self.eyes.look(GLANCE, None, &[]).elements.iter().any(|e| e.role == "document" || e.role == "edit" && filled(e))
     }
 
     // --- waiting for windows -------------------------------------------------
@@ -564,7 +617,7 @@ impl Agent {
         let Some(hwnd) = self.st(|s| s.opening.take()).filter(|h| *h != 0) else { return Ok(()) };
         let (begun, watch) = (self.now(), self.watch());
         while self.now() < begun + 5.0 && self.eyes.front() == hwnd {
-            let view = self.eyes.look(0.35, None, &[]);
+            let view = self.eyes.look(GLANCE, None, &[]);
             if view.elements.iter().any(|e| e.state.contains("focused")) || view.controls() >= RICH || view.controls() > 0 && self.now() - begun > 0.8 { break }
             self.until(&watch, 0.03)?;
         }

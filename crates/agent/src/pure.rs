@@ -117,6 +117,10 @@ pub fn fast_actions(command: &str, hands: &dyn Hands, view: Option<&View>) -> Op
     plain::steps(command, hands, view)
 }
 
+/// A name as it fits into Dive's own bar
+fn short(name: &str) -> String {
+    if name.chars().count() > 60 { format!("{}…", py::head(name, 59).trim_end()) } else { name.into() }
+}
 /// view.elements[int(a["id"])] as Python finds it: from the end when the number is negative.
 pub fn element<'a>(view: &'a View, id: &Value) -> crate::py::R<&'a dive_types::Element> {
     let (i, n) = (int(id)?, view.elements.len() as i64);
@@ -128,7 +132,7 @@ pub fn describe(a: &Value, view: Option<&View>) -> String {
     let kind = a.get("a").map(str_).unwrap_or_default();
     let dot = |k: &str| a.get(k).map(str_).unwrap_or_default();
     let has = |k: &str| full(a, k).is_some();
-    let named = || view.zip(a.get("id")).and_then(|(v, id)| element(v, id).ok()).map(|e| e.name.clone()).unwrap_or_default();
+    let named = || view.zip(a.get("id")).and_then(|(v, id)| element(v, id).ok()).map(|e| short(&e.name)).unwrap_or_default();
     if let Some(on) = some(a, "on")
         && let Some(does) = match kind.as_str() { "click" => Some("Click"), "hover" => Some("Point at"), "set" => Some("Set"), "drag" => Some("Drag"), _ => None }
     {
@@ -136,7 +140,7 @@ pub fn describe(a: &Value, view: Option<&View>) -> String {
     }
     match kind.as_str() {
         "click" => {
-            let at = || { let v = view?; let (x, y) = v.to_screen(num(a.get("x")?).ok()?, num(a.get("y")?).ok()?); Some(v.label_at(x, y).to_string()) };
+            let at = || { let v = view?; let (x, y) = v.to_screen(num(a.get("x")?).ok()?, num(a.get("y")?).ok()?); Some(short(v.label_at(x, y))) };
             let name = if some(a, "id").is_some() { named() } else { at().unwrap_or_default() };
             if name.is_empty() { "Click".into() } else { format!("Click {name}") }
         }

@@ -234,6 +234,9 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
     // the page says where it is on the screen as soon as the mouse passes over it
     for p in [(900.0, 700.0), (905.0, 705.0)] { let _ = fingers.mouse.move_to(p.0, p.1); nap(0.03); }
     scene.warm_to_listen(30.0);
+    // their browser runs all day and has described itself to Dive before. Only the first answer after its start is slow
+    let eyes = screen::Eyes::new();
+    for _ in 0..5 { if !eyes.look(2.0, None, &[]).elements.is_empty() { break } }
 
     let words: Vec<&str> = std::iter::once(&task["say"]).chain(task["then"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect();
     let limit = if task["kind"] == "realtime" { 170.0 } else { 120.0 };

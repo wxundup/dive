@@ -219,7 +219,7 @@ impl Core {
             self.set(|s| (s.call, s.called_at) = (call, now));
         }
         let a = self.around(now);
-        let names: Vec<String> = a.view.iter().flat_map(|v| &v.elements).filter(|e| !e.name.is_empty()).take(24).map(|e| e.name.clone()).collect();
+        let names = judge::telling(rest, a.view.iter().flat_map(|v| &v.elements).map(|e| e.name.as_str()));
         let called = wake::called();
         let context = Context {
             told: &a.told, running: a.running, asked: &a.asked, window: a.view.as_ref().map_or("", |v| &v.title), names: &names, aside: a.aside, call: a.call, since: a.since, called: called.as_deref(), everyday: !a.everyday.is_empty(),

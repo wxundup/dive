@@ -61,6 +61,15 @@ fn list(items: &[String]) -> String {
     format!("[{}]", items.iter().map(|s| repr(s)).collect::<Vec<_>>().join(", "))
 }
 
+/// The names on the screen worth telling it about: those that share a word with what was said come first, because they show that it was meant for this window.
+pub fn telling<'a>(words: &str, names: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let of = |text: &str| text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() > 3).map(String::from).collect::<Vec<_>>();
+    let said = of(words);
+    let (mut named, others): (Vec<&str>, Vec<&str>) = names.filter(|n| !n.is_empty()).partition(|n| of(n).iter().any(|w| said.contains(w)));
+    named.extend(others);
+    named.into_iter().take(24).map(String::from).collect()
+}
+
 /// Everything that helps to tell, as text.
 pub fn question(words: &str, c: Context) -> String {
     let mut out = vec![if c.told.is_empty() { "Nothing was told to Dive yet.".to_string() } else { format!("Last told to Dive: {}", list(&c.told[c.told.len().saturating_sub(3)..])) }];

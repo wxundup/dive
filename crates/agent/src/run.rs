@@ -232,7 +232,7 @@ impl Agent {
     // --- looking ---
     /// The screen as it is now.
     pub(crate) fn look(&self) -> Arc<View> {
-        self.show_view(self.eyes.look(0.35, None, &[]))
+        self.show_view(self.eyes.look(GLANCE, None, &[]))
     }
     fn show_view(&self, view: View) -> Arc<View> {
         let view = Arc::new(view);
@@ -501,7 +501,7 @@ impl Agent {
                 Err(e) => self.hands_over(&mut t, e)?,
             }
             let place = t.place.take().filter(|p| truthy(Some(p))).map(|p| str_(&p)).filter(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
-            let view = place.map(|n| Arc::new(self.eyes.look(0.35, n.parse().ok(), &self.hands.windows())));
+            let view = place.map(|n| Arc::new(self.eyes.look(GLANCE, n.parse().ok(), &self.hands.windows())));
             self.st(|s| (s.went, s.view) = (false, view));
             t.replies = false;
         }
@@ -846,12 +846,14 @@ impl Agent {
             t.look = true; // its numbers and places belong to the window that was in front before
             return Ok(Next::Break);
         }
-        if let Some(text) = says.filter(|s| t.blind.is_empty() && !t.broad && CANNOT_SEE.is_match(s))
+        if let Some(text) = says.clone().filter(|s| t.blind.is_empty() && !t.broad && (starts || ELSEWHERE.is_match(&t.command)) && CANNOT_SEE.is_match(s))
             && let Some(other) = self.other_screen()?
         {
             (t.blind, t.look, t.place) = (text, true, Some(json!(other))); // it has not looked everywhere yet
             return Ok(Next::Break);
         }
+        if says.is_some_and(|s| !t.nudged && !t.broad && t.kind != "check" && !pat!(r"(?i)\b(?:passwords?|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|captcha|verif\w+)\b").is_match(&s)
+            && { let told = dive_words::intent::instructs(&t.command); told && DEFERS.is_match(&s) || (told || asks(&t.command)) && NOT_THERE.is_match(&s) }) { return wrong(t, YOURS.into()) }
         if some(&action, "x").is_some() && !acted.is_empty() && !self.facing()? {
             t.look = true; // it went to a window on a screen it has no picture of
             return Ok(Next::Break);
@@ -898,7 +900,7 @@ impl Agent {
         let n = (1..=self.eyes.screens().len()).find(|i| *i != view.screen)?;
         let windows = self.hands.windows();
         let there = windows.iter().filter(|w| self.eyes.screen_of(w.0) == n).map(|w| w.1.as_str()).collect::<Vec<_>>().join(" ").to_lowercase();
-        (telling(command).iter().any(|w| there.contains(w)) || ELSEWHERE.is_match(command)).then(|| self.eyes.look(0.35, Some(n), &windows))
+        (telling(command).iter().any(|w| there.contains(w)) || ELSEWHERE.is_match(command)).then(|| self.eyes.look(GLANCE, Some(n), &windows))
     }
     /// After a switch to a window on another screen, places belong to the picture of that screen. False when there is none.
     fn facing(&self) -> R<bool> {
@@ -913,7 +915,8 @@ impl Agent {
     /// The number of a screen that is not in the current picture, or None with one screen.
     fn other_screen(&self) -> R<Option<usize>> {
         let view = self.view()?;
-        Ok((1..=self.eyes.screens().len()).find(|i| *i != view.screen))
+        let windows = self.hands.windows(); // an empty screen shows nothing new
+        Ok((1..=self.eyes.screens().len()).find(|i| *i != view.screen && windows.iter().any(|w| self.eyes.screen_of(w.0) == *i)))
     }
     /// The screen the model decided on is no longer in front. Acting now would hit the wrong window.
     fn moved(&self, a: &Value) -> bool {
@@ -947,6 +950,8 @@ enum Next {
     Finished,
     Out(Out),
 }
+/// How long a look waits for the list of controls, in seconds. A small window answers in 0.05, a table with 400 cells in 0.3 to 0.5. Without the list the model has to guess from the picture.
+pub(crate) const GLANCE: f64 = 0.8;
 /// Steps that only come out right at the right place or value.
 const PRECISE: [&str; 5] = ["drag", "set", "board", "draw", "each"];
 /// It works in the app in front.

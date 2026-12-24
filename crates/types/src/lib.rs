@@ -158,14 +158,65 @@ impl View {
         self.elements.iter().filter(|e| e.l as f64 <= x && x <= e.r as f64 && e.t as f64 <= y && y <= e.b as f64)
             .min_by_key(|e| (e.r - e.l) as i64 * (e.b - e.t) as i64).map_or("", |e| &e.name)
     }
+    /// The controls as the model reads them. A row of a table is one line, so that it reads like a table. Words that a control says already are left out.
+    /// On a full screen the plain text goes first, because the picture shows it, and then the end of the list.
     pub fn listing(&self) -> String {
-        let row = |(i, e): (usize, &Element)| {
-            let (x, y) = e.center();
-            let (x, y) = ((x - self.origin.0 as f64) * self.scale, (y - self.origin.1 as f64) * self.scale);
-            format!("{i} {} {} {},{}{}", e.role, py::repr(&e.name), py::fixed0(x), py::fixed0(y), if e.state.is_empty() { String::new() } else { format!(" {}", e.state) })
-        };
-        self.elements.iter().enumerate().map(row).collect::<Vec<_>>().join("\n")
+        let all = &self.elements;
+        let within = |a: &Element, b: &Element| { let (x, y) = a.center(); b.l as f64 <= x && x <= b.r as f64 && b.t as f64 <= y && y <= b.b as f64 };
+        let place = |e: &Element| { let (x, y) = e.center(); ((x - self.origin.0 as f64) * self.scale, (y - self.origin.1 as f64) * self.scale) };
+        let state = |e: &Element| if e.state.is_empty() { String::new() } else { format!(" {}", e.state) };
+        let cell = |e: &Element| e.role == "cell" || e.role == "column";
+        let mut lines: Vec<(bool, String)> = vec![]; // (plain text, line)
+        let mut i = 0;
+        while i < all.len() {
+            let e = &all[i];
+            if cell(e) {
+                // everything that follows on the same height belongs to this row
+                let mut end = i + 1;
+                let mut last = e;
+                while let Some(next) = all.get(end) {
+                    let level = cell(next) && { let y = next.center().1; e.t as f64 <= y && y <= e.b as f64 } && next.l >= last.l;
+                    if !level && (cell(next) || !within(next, last)) { break }
+                    if level { last = next }
+                    end += 1;
+                }
+                let row = &all[i..end];
+                if row.iter().filter(|e| cell(e)).count() > 1 {
+                    let heads = row.iter().filter(|e| cell(e)).all(|e| e.role == "column");
+                    let mut parts = vec![];
+                    for (n, e) in row.iter().enumerate() {
+                        let inside = || row[n + 1..].iter().take_while(|k| !cell(k));
+                        let holder = row[..n].iter().rfind(|k| cell(k));
+                        let said = if cell(e) { inside().any(|k| k.role != "text") } else { e.role == "text" && holder.is_some_and(|h| h.name.contains(&e.name)) };
+                        if said { continue }
+                        parts.push(if cell(e) { format!("{} {}{}{}", i + n, e.name, if heads { format!(" x{}", py::fixed0(place(e).0)) } else { String::new() }, state(e)) } else { format!("{} {} {}{}", i + n, e.role, py::repr(&e.name), state(e)) });
+                    }
+                    lines.push((false, format!("{} at y {}: {}", if heads { "columns" } else { "row" }, py::fixed0(place(e).1), parts.join(" | "))));
+                    i = end;
+                    continue;
+                }
+            }
+            if e.role == "column" { i += 1; continue } // the number of an empty row
+            let plain = e.role == "text";
+            let named = |k: &Element| !matches!(k.role.as_str(), "text" | "document" | "dialog");
+            let said = plain && (all[..i].iter().rev().take(4).any(|k| named(k) && k.name.contains(&e.name) && within(e, k)) || all[i + 1..].iter().take(3).any(|k| named(k) && k.name == e.name)); // the label of the field that follows
+            if !said {
+                let (x, y) = place(e);
+                lines.push((plain, format!("{i} {} {} {},{}{}", e.role, py::repr(&e.name), py::fixed0(x), py::fixed0(y), state(e))));
+            }
+            i += 1;
+        }
+        let size = |lines: &[(bool, String)]| lines.iter().map(|l| l.1.chars().count() + 1).sum::<usize>();
+        if size(&lines) > Self::LISTED { lines.retain(|l| !l.0) }
+        let (mut room, n) = (Self::LISTED, lines.len());
+        lines.retain(|l| { let long = l.1.chars().count() + 1; let fits = long <= room; room = if fits { room - long } else { 0 }; fits });
+        let left = n - lines.len();
+        let mut out: Vec<String> = lines.into_iter().map(|l| l.1).collect();
+        if left > 0 { out.push(format!("({left} more lines do not fit here: look, scroll or search for them)")) }
+        out.join("\n")
     }
+    /// Characters of the list that a model gets, about 6,000 tokens
+    pub const LISTED: usize = 18_000;
 }
 
 /// The mouse, the keyboard, apps and windows. The real one is dive_desk::hands, tests bring their own.

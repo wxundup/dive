@@ -127,7 +127,7 @@ impl Controls {
     /// Everything in the window, in its order.
     pub fn all(&self, hwnd: isize) -> windows::core::Result<Vec<Control>> {
         let (mut out, mut labels) = (vec![], Labels::default());
-        walk(unsafe { self.auto.ElementFromHandleBuildCache(h(hwnd), &self.tree)? }, &mut |e| {
+        walk(unsafe { self.auto.ElementFromHandleBuildCache(h(hwnd), &self.tree)? }, &mut |e, _| {
             let kind = unsafe { e.CachedControlType() }.map(|k| k.0).unwrap_or(0);
             if let Some((_, role)) = ROLES.iter().find(|r| r.0 == kind) && let Some(label) = labels.label(role, &name(unsafe { e.CachedName() })) {
                 out.push(Control { label, role, e: e.clone() });

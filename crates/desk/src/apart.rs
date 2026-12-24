@@ -7,7 +7,7 @@ use crate::screen::Canvas;
 use crate::win::{self, h};
 use dive_types::{Area, Picture};
 use parking_lot::Mutex;
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
@@ -198,8 +198,6 @@ struct Pointer {
     last: Option<(Instant, (i32, i32), u32, u32)>,
     /// keys that are down now
     down: Vec<u16>,
-    /// messages sent since the program was last waited for
-    sent: usize,
 }
 /// A mouse and a keyboard for this desktop.
 #[derive(Default)]
@@ -209,11 +207,17 @@ fn place(x: i32, y: i32) -> LPARAM {
     LPARAM((((y as u16 as u32) << 16) | x as u16 as u32) as i32 as isize)
 }
 fn post(hwnd: isize, message: u32, w: usize, l: LPARAM) -> bool {
+    let mut waiting = WAITING.lock();
+    *waiting = (if waiting.1.elapsed() > Duration::from_millis(500) { 1 } else { waiting.0 + 1 }, Instant::now()); // whatever is older has been read
+    drop(waiting);
     unsafe { PostMessageW(Some(h(hwnd)), message, WPARAM(w), l) }.is_ok()
 }
-/// Waits until a window has dealt with that many messages. A program answers this question each time it goes for its next message, so the answers count them.
+/// How many messages went out since the last time everything was read, and when the last one did.
+static WAITING: LazyLock<Mutex<(usize, Instant)>> = LazyLock::new(|| Mutex::new((0, Instant::now())));
+/// Waits until a window has dealt with all of them. A program answers this question each time it goes for its next message, so the answers count them.
 /// Without it a letter that follows Tab or Enter would overtake it: Windows makes those letters only when the program reads the key.
-fn drained(hwnd: isize, messages: usize) {
+fn drained(hwnd: isize) {
+    let messages = std::mem::take(&mut WAITING.lock().0);
     for _ in 0..messages.min(400) + 2 {
         let mut answer = 0;
         if unsafe { SendMessageTimeoutW(h(hwnd), WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 250, Some(&mut answer)) }.0 == 0 { return }
@@ -321,7 +325,6 @@ impl Posted {
         p.down.retain(|k| *k != vk);
         if !up { p.down.push(vk) }
         let down = p.down.clone();
-        let sent = std::mem::take(&mut p.sent);
         drop(p);
         let w = focused();
         if w == 0 { return }
@@ -331,7 +334,7 @@ impl Posted {
         let message = match (alt, up) { (true, false) => WM_SYSKEYDOWN, (true, true) => WM_SYSKEYUP, (_, false) => WM_KEYDOWN, _ => WM_KEYUP };
         with_state(w, &down, || {
             post(w, message, vk as usize, LPARAM(l as i32 as isize));
-            if !up && !matches!(vk, 0x10..=0x12) || !down.is_empty() { drained(w, sent + 1) }
+            if !up && !matches!(vk, 0x10..=0x12) || !down.is_empty() { drained(w) }
         });
     }
 }
@@ -383,7 +386,6 @@ impl Device for Posted {
                         // a letter, whatever the keyboard has
                         if k.dwFlags.0 & 2 == 0 {
                             post(focused(), WM_CHAR, k.wScan as usize, LPARAM(1));
-                            self.0.lock().sent += 1;
                         }
                     } else {
                         self.key(k.wVk.0, k.dwFlags.0 & 2 != 0, k.dwFlags.0 & 1 != 0);

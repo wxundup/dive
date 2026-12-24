@@ -89,6 +89,33 @@ pub fn typed(text: &str) -> Vec<INPUT> {
     }
     out
 }
+/// The first letter of a text as the key that has it. A browser calls a letter without a key "Unidentified", and a table on a page starts to edit a cell only at a key it knows.
+/// None when their keyboard makes this letter in another way, or puts letters together first.
+fn as_key(ch: char, layout: HKL, caps: bool) -> Option<Vec<INPUT>> {
+    if !ch.is_ascii_graphic() || caps && ch.is_ascii_alphabetic() || matches!(layout.0 as usize & 0x3FF, 0x04 | 0x11 | 0x12) { return None } // Chinese, Japanese, Korean
+    let at = unsafe { VkKeyScanExW(ch as u16, layout) } as u16;
+    let (vk, shift) = (at & 0xFF, at >> 8);
+    let dead = unsafe { MapVirtualKeyExW(vk as u32, MAPVK_VK_TO_CHAR, Some(layout)) } & 0x8000_0000 != 0;
+    if at == u16::MAX || shift > 1 || dead { return None }
+    let press = [key(vk, false), key(vk, true)];
+    Some(if shift == 0 { press.into() } else { [key(0x10, false)].into_iter().chain(press).chain([key(0x10, true)]).collect() })
+}
+/// The same for a whole text: also the first letter after each Enter and Tab, which goes into the next cell or field.
+fn typed_with_keys(text: &str, first: bool) -> Vec<INPUT> {
+    let front = crate::screen::front();
+    let layout = unsafe { GetKeyboardLayout(GetWindowThreadProcessId(HWND(front as *mut _), None)) };
+    let caps = unsafe { GetKeyState(0x14) } & 1 != 0;
+    let (mut out, mut starts) = (vec![], first);
+    for part in text.split_inclusive(['\n', '\t']) {
+        let first = part.chars().next().filter(|_| starts).and_then(|c| Some((c, as_key(c, layout, caps)?)));
+        match first {
+            Some((c, keys)) => { out.extend(keys); out.extend(typed(&part[c.len_utf8()..])) }
+            None => out.extend(typed(part)),
+        }
+        starts = part.ends_with(['\n', '\t']);
+    }
+    out
+}
 /// Where an absolute mouse event points to. screen: left, top, width and height of all screens together.
 pub fn absolute(x: f64, y: f64, screen: (i32, i32, i32, i32)) -> (i32, i32) {
     (((x - screen.0 as f64) * 65536.0 / screen.2 as f64) as i32 + 1, ((y - screen.1 as f64) * 65536.0 / screen.3 as f64) as i32 + 1)
@@ -269,12 +296,13 @@ impl Hands {
     }
     /// Forty letters at a time, so that it stops within a word or two when they say so.
     pub fn type_text(&self, text: &str) -> Result {
-        let mut rest = text;
+        let (mut rest, mut starts) = (text, true);
         while !rest.is_empty() {
             self.check()?;
             let part = py::head(rest, 40);
             rest = &rest[part.len()..];
-            self.send(&typed(part))?;
+            self.send(&typed_with_keys(part, starts))?;
+            starts = part.ends_with(['\n', '\t']);
             self.nap(0.004, false);
         }
         Ok(())

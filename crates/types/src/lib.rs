@@ -242,6 +242,16 @@ pub trait Hands: Send + Sync {
     fn shoved(&self) -> i32 { 0 }
     /// When Dive itself last pressed Escape, in seconds since 1970.
     fn own_escape(&self) -> f64 { 0.0 }
+    /// A command begins: with the mouse, in the window in front.
+    fn starts(&self) {}
+    /// The command is over.
+    fn ends(&self) {}
+    /// They pressed a key themselves.
+    fn touched(&self) {}
+    /// From here on without the mouse and the keyboard, in the window it works in, so that they have both to themselves. False: that cannot be done here.
+    fn step_aside(&self) -> bool { false }
+    /// The window it works in like that, or 0 while it uses the mouse and the keyboard.
+    fn aside(&self) -> isize { 0 }
     fn drag(&self, points: &[(f64, f64)], button: &str, hold: Option<&str>) -> Result;
     fn scroll(&self, x: f64, y: f64, amount: i32) -> Result;
     fn find_app(&self, name: &str, strict: bool) -> Option<String>;

@@ -1,0 +1,53 @@
+//! What they say while a task runs: does it belong to that task, or is it something of its own that is done beside it?
+//!
+//! Decided here at once and without a model. Where the words leave it open, they go beside: the conversation there knows about the task and can hand
+//! them on to it, and a question that is put into the task by mistake would be lost.
+use crate::intent::{ASKS, QUESTION, STOP, interrupts};
+
+pats! {
+    /// said before the thing itself, and says nothing about whose it is
+    LEAD = concat!(r"(?i)^(?:(?:oh|uh|um|hey|okay|ok|so|well|and|also|but|wait|hold on|actually|sorry|please|now|real quick|quick(?:ly)?|quick question|one (?:quick )?(?:question|thing|more thing)|by the way|btw|",
+        r"(?:while|when) (?:you're|you are|it's|it is|that's|that is) (?:at it|doing (?:that|this|it)|working(?: on (?:that|this|it))?|running)|in the mean ?time|meanwhile|on the side|at the same time|dive)\b[,.:!]*\s+)+");
+    /// "and then tell me the total", "after that close it": the next step, whatever it is
+    AFTER = r"(?i)^(?:(?:and|so|but|okay|ok|oh)[, ]+)*(?:then|after (?:that|this|it)|afterwards|next|finally|lastly|(?:when|once|as soon as) (?:you(?:'re| are|'ve| have)?|it(?:'s| is)?|that(?:'s| is)?|this(?: is)?) (?:done|finished|ready|there|through|over)|at the end|in the end|before (?:you|that))\b";
+    ADDS_ON = r"(?i)^(?:(?:oh|uh|um|okay|ok|so|well|please)[, ]+)*(?:and|also|plus|but|or|with|without|instead|except|on (?:the|a)|in (?:the|a)|to (?:the|a)|for (?:the|a)|under|below|above|next to)\b";
+    /// a thing to look at on their screen
+    SHOWS = concat!(r"(?i)^(?:(?:can|could|would|will) you |please |just |go ahead and )*(?:draw|circle|highlight|underline|annotate|sketch|outline|mark(?! (?:it|this|that|them|all|everything) (?:as|done|read|unread|complete))|point (?:to|at|out)|show me|",
+        r"put (?:a|an|some) (?:circles?|arrows?|box|boxes|frame|marks?)\b)");
+    /// "can you", "could you": asked like a question and meant as an order
+    ORDERS = r"(?i)^(?:(?:can|could|would|will) you(?: (?:please|also|just|quickly))*|i (?:want|need|would like|'d like) you to|i'd like you to|please|just|go ahead and|let's) (?=\w)";
+    TELLS = r"(?i)^(?:tell me|explain|describe|summari[sz]e|define|translate|calculate|work out|do you|are you|have you|were you|can you (?:see|hear|tell)|how|what|who|why|when|where|which|whose|is|are|was|were|does|do (?:i|we|they|these|those|the|my|people)|did|has|have|should|would it|could it|any idea)\b";
+    /// they carry their own subject, and have nothing to do with the window the task works in
+    APART = concat!(r"(?i)^(?:open|launch|start|play|pause|resume|skip|mute|unmute|next (?:song|track)|previous (?:song|track)|turn (?:it |the |my |that )?(?:\w+ )?(?:up|down|on|off)|(?:volume|sound|music|brightness)|louder|quieter|search|google|look up|look (?:at|for|into)|research|find out|",
+        r"remind|set (?:a|an|the|my) (?:timer|alarm|reminder|volume|brightness)|wake me|time|check|read|clear (?:the |your |my |that |those |these )?(?:drawings?|marks?|circles?|arrows?|screen)|take (?:the |your |that |those |these )?(?:drawings?|marks?|circles?|arrows?) (?:away|off|down)|erase|wipe|remember|forget|switch to|go to|bring up|text|message|email|call)\b");
+    /// "make it blue", "the second one", "in red": says nothing without the task
+    LEANS = concat!(r"(?i)^(?:make (?:it|them|that|this|the)\b|use\b|try\b|call it\b|name it\b|(?:the|that|this) (?:other|first|second|third|last|next|left|right|top|bottom|one|\w+ one)\b|(?:a (?:bit|little) )?(?:bigger|smaller|larger|more|less|higher|lower|longer|shorter|faster|slower)\b|",
+        r"(?:do|put|add|move|remove|leave|keep|change|replace|rename|include|skip|swap) (?:it|them|that|this|those|these|all|one|another|two|three|the|a|an|some|my)\b|again\b|once more\b|same\b|the same\b|continue\b|carry on\b|keep going\b|go on\b|go ahead\b|yes\b|yeah\b|yep\b|no\b|only\b|just the\b|both\b|all of (?:them|it)\b)(?!.*\b(?:songs?|tracks?|music|ads?|volume)\b)");
+    /// done in the window in front, so while the task has that one it is about the task
+    IN_FRONT = r"(?i)^(?:click|double click|right click|tap|type|write|enter|fill|scroll|press|hit|select|copy|cut|paste|undo|redo|save|submit|send|close|go (?:back|forward|up|down)|delete|zoom|drag|hover|refresh|reload|tick|untick|check the|uncheck|sort|filter|pick|choose|set (?:it|the))\b";
+    DRAWS = r"(?i)\b(?:draw|sketch|diagram|flow ?chart|paint|whiteboard|excalidraw|tldraw|canvas)\b";
+    /// how it is going, not how the thing they ask about is
+    THE_TASK = r"(?i)\b(?:what are you doing|how(?:'s| is) (?:it|that) going|how far|are you (?:still|done|finished|stuck|there)|still (?:doing|working|on)|how (?:long|much longer)|what(?:'s| is) (?:taking|left)|did (?:it|that) work)\b";
+}
+
+/// While a task runs: whether these words are for it. command: all they asked it for so far. in_front: it works in the window in front of them.
+/// straight_on: they were said right after the last ones, in the same breath.
+pub fn belongs(text: &str, command: &str, in_front: bool, straight_on: bool) -> bool {
+    let text = text.trim();
+    if STOP.is_match(text) { return true }
+    if AFTER.is_match(text) { return true }
+    let bare = LEAD.replace(text, "").into_owned();
+    let bare = bare.trim_matches(|c: char| c.is_whitespace() || ",.!".contains(c));
+    if bare.is_empty() { return true }
+    let order = ORDERS.replace(bare, "").into_owned();
+    let asks = order == bare && !LEANS.is_match(bare) && (bare.ends_with('?') || TELLS.is_match(bare) || ASKS.is_match(bare) || QUESTION.is_match(bare));
+    if asks || THE_TASK.is_match(bare) { return false } // also "wait, what does that button do"
+    if !in_front && IN_FRONT.is_match(&order) { return false } // "undo", in the window they are in themselves
+    if interrupts(text, command) { return true }
+    if SHOWS.is_match(bare) { return DRAWS.is_match(command) }
+    if TELLS.is_match(&order) { return false }
+    if straight_on && ADDS_ON.is_match(text) { return true }
+    if LEANS.is_match(&order) { return true }
+    if APART.is_match(&order) { return false }
+    IN_FRONT.is_match(&order) || ADDS_ON.is_match(text) || p!(r"(?i)\b(?:also|too|as well)\b").is_match(text)
+}

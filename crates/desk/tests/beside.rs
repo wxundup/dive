@@ -1,0 +1,323 @@
+//! Dive goes on in its own window while they use the PC: on a desktop nobody sees, with a pretend mouse in place of theirs. The user's windows, mouse and keyboard are out of reach from it.
+use dive_desk::hands::{Device, Hands};
+use dive_desk::screen::Eyes;
+use dive_desk::win::{self, h};
+use dive_desk::{apart, beside, browser};
+use dive_types::{Element, Eyes as _, Fault, Hands as _};
+use parking_lot::Mutex;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicUsize, Ordering::SeqCst};
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::Threading::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::INPUT;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{HSTRING, w};
+
+/// This same test, started again on a desktop of its own.
+fn there(test: &str, work: fn()) {
+    if apart::here() {
+        let out = std::env::args().find_map(|a| a.strip_prefix("out=").map(String::from)).unwrap();
+        let to = out.clone();
+        std::panic::set_hook(Box::new(move |p| { let _ = std::fs::write(&to, p.to_string()); }));
+        dive_desk::dpi_aware();
+        work();
+        return std::fs::write(out, "right").unwrap();
+    }
+    let desk = apart::Desk::open(&format!("{}-{test}-{}", apart::NAME, std::process::id())).expect("a desktop");
+    let out = std::env::temp_dir().join(format!("dive_{test}_{}.txt", std::process::id()));
+    let line = format!("\"{}\" --exact {test} --nocapture \"out={}\"", std::env::current_exe().unwrap().display(), out.display());
+    let (child, _) = desk.start(&line, None, |_| (), false).expect("a program there");
+    unsafe { if WaitForSingleObject(child.0, 90_000) != WAIT_OBJECT_0 { let _ = TerminateProcess(child.0, 9); } }
+    let told = std::fs::read_to_string(&out).unwrap_or_else(|e| format!("it told nothing ({e})"));
+    let _ = std::fs::remove_file(out);
+    assert!(told == "right", "\n{told}");
+}
+fn nap(ms: u64) { std::thread::sleep(Duration::from_millis(ms)) }
+#[track_caller]
+fn soon(what: &str, mut f: impl FnMut() -> bool) {
+    let t = Instant::now();
+    while !f() { assert!(t.elapsed() < Duration::from_secs(4), "not in time: {what}"); nap(20) }
+}
+
+fn bring(w: isize) {
+    let t = Instant::now();
+    while { apart::activate(w); apart::front() != w } {
+        assert!(t.elapsed() < Duration::from_secs(3), "{} is not in front: foreground {}, order {:?}", win::title(w), win::title(unsafe { GetForegroundWindow() }.0 as isize), apart::shown().iter().map(|w| win::title(*w)).collect::<Vec<_>>());
+        nap(20);
+    }
+}
+
+/// Their mouse and keyboard.
+#[derive(Default)]
+struct Mouse { x: AtomicI32, y: AtomicI32, pressed: AtomicBool, clicked: AtomicBool, sent: AtomicUsize, up: Mutex<Vec<u32>> }
+struct Theirs(Arc<Mouse>);
+impl Device for Theirs {
+    fn cursor(&self) -> (i32, i32) { (self.0.x.load(SeqCst), self.0.y.load(SeqCst)) }
+    fn set_cursor(&self, x: i32, y: i32) { self.0.x.store(x, SeqCst); self.0.y.store(y, SeqCst) }
+    fn down(&self, _: i32) -> bool { self.0.pressed.load(SeqCst) }
+    fn clicked(&self) -> bool { self.0.clicked.swap(false, SeqCst) || self.0.pressed.load(SeqCst) }
+    fn desktop(&self) -> (i32, i32, i32, i32) { (0, 0, 65536, 65536) }
+    fn send(&self, items: &[INPUT]) -> bool {
+        self.0.sent.fetch_add(items.len(), SeqCst);
+        for i in items { unsafe {
+            if i.r#type.0 == 0 {
+                let m = i.Anonymous.mi;
+                if m.dwFlags.0 & 0x8000 != 0 { self.set_cursor(m.dx - 1, m.dy - 1) } else { self.0.up.lock().push(m.dwFlags.0) }
+            } else { self.0.up.lock().push(1000 + i.Anonymous.ki.wVk.0 as u32) }
+        } }
+        true
+    }
+}
+impl Mouse {
+    /// They move it for this long.
+    fn moves(self: &Arc<Self>, ms: u64) -> std::thread::JoinHandle<()> {
+        let m = self.clone();
+        std::thread::spawn(move || { let t = Instant::now(); while t.elapsed().as_millis() < ms as u128 { m.x.fetch_add(5, SeqCst); nap(8) } })
+    }
+}
+fn pair(always: bool) -> (Arc<Mouse>, Arc<Hands>, Arc<Eyes>, Arc<beside::Beside>) {
+    let m = Arc::<Mouse>::default();
+    let (h, e, b) = beside::with(always, Box::new(Theirs(m.clone())));
+    h.starts();
+    h.begin();
+    (m, h, e, b)
+}
+fn look(eyes: &Eyes) -> dive_types::View { eyes.look(3.0, None, &[]) }
+#[track_caller]
+fn at(all: &[Element], name: &str) -> (f64, f64) {
+    all.iter().find(|e| e.name == name && e.role != "text").unwrap_or_else(|| panic!("no {name} in {:?}", all.iter().map(|e| (&e.role, &e.name)).collect::<Vec<_>>())).center()
+}
+
+// --- windows of the usual kind --------------------------------------------------
+
+static PRESSED: AtomicIsize = AtomicIsize::new(0);
+unsafe extern "system" fn proc(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESULT {
+    unsafe {
+        if m == WM_COMMAND && a.0 & 0xFFFF == 1 { PRESSED.store(h.0 as isize, SeqCst); }
+        DefWindowProcW(h, m, a, b)
+    }
+}
+/// A window with a button and a field, on a thread of its own.
+fn window(title: &str, at: (i32, i32, i32, i32)) -> isize {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let title = HSTRING::from(title);
+    std::thread::spawn(move || unsafe {
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), lpszClassName: w!("DiveBeside"), hbrBackground: HBRUSH((COLOR_WINDOW.0 + 1) as isize as _), ..Default::default() });
+        let top = CreateWindowExW(Default::default(), w!("DiveBeside"), &title, WS_OVERLAPPEDWINDOW, at.0, at.1, at.2, at.3, None, None, None, None).unwrap();
+        let add = |class, text, id: isize, y| CreateWindowExW(Default::default(), class, text, WS_CHILD | WS_VISIBLE | WS_TABSTOP, 20, y, 200, 40, Some(top), Some(HMENU(id as _)), None, None).unwrap();
+        add(w!("BUTTON"), w!("Save"), 1, 20);
+        add(w!("EDIT"), w!(""), 2, 80);
+        let _ = ShowWindow(top, SW_SHOW);
+        let _ = tx.send(top.0 as isize);
+        let mut m = MSG::default();
+        while GetMessageW(&mut m, None, 0, 0).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); }
+    });
+    rx.recv().unwrap()
+}
+fn field(w: isize) -> String { win::held(unsafe { GetDlgItem(Some(h(w)), 2) }.unwrap().0 as isize) }
+
+#[test]
+fn it_goes_on_in_its_own_window() { there("it_goes_on_in_its_own_window", own_window) }
+fn own_window() {
+    let one = window("One", (60, 60, 500, 400));
+    bring(one);
+    let (m, h, eyes, b) = pair(false);
+    let told = Arc::new(AtomicIsize::new(0));
+    let t = told.clone();
+    b.on_change(move |w| t.store(w, SeqCst));
+    let v = look(&eyes);
+    let (save, words) = (at(&v.elements, "Save"), v.elements.iter().find(|e| e.role == "edit").unwrap().center());
+    // with the mouse, as long as nobody else wants it
+    h.click(save.0, save.1, "left", 1, None).unwrap();
+    assert_eq!((m.sent.load(SeqCst), h.aside(), PRESSED.load(SeqCst)), (2, 0, 0));
+    // a bump
+    let t = m.moves(120);
+    nap(60);
+    assert_eq!(h.check(), Ok(()));
+    t.join().unwrap();
+    assert_eq!(h.aside(), 0, "a bump does not take the mouse from it");
+    // they want the mouse
+    let t = m.moves(900);
+    nap(60);
+    let began = Instant::now();
+    assert_eq!(h.check(), Ok(()));
+    assert!(began.elapsed() < Duration::from_millis(500), "{:?}", began.elapsed());
+    assert_eq!((h.aside(), told.load(SeqCst)), (one, one));
+    // and go to another window, which covers this one
+    let two = window("Two", (40, 40, 700, 600));
+    m.clicked.store(true, SeqCst);
+    bring(two);
+    let sent = m.sent.load(SeqCst);
+    let v = look(&eyes);
+    assert_eq!((v.title.as_str(), v.hwnd), ("One", one));
+    assert!(v.elements.iter().any(|e| e.name == "Save"), "{:?}", v.elements);
+    assert_eq!(eyes.name_at(save.0 as i32, save.1 as i32).as_deref(), Some("Save"));
+    h.click(save.0, save.1, "left", 1, None).unwrap();
+    soon("the button in the covered window", || PRESSED.load(SeqCst) == one);
+    h.click(words.0, words.1, "left", 1, None).unwrap();
+    h.type_text("Written beside").unwrap();
+    soon("the field in the covered window", || field(one) == "Written beside");
+    h.keys("home").unwrap();
+    h.keys("shift+end").unwrap();
+    h.type_text("New").unwrap();
+    nap(500);
+    assert_eq!(field(one), "New");
+    t.join().unwrap();
+    assert_eq!((m.sent.load(SeqCst), field(two).as_str(), apart::front()), (sent, "", two), "nothing went to them");
+    // a window it asks for stays behind theirs
+    let three = window("Three", (100, 100, 400, 300));
+    bring(two);
+    h.focus(three).unwrap();
+    assert_eq!((h.aside(), eyes.front(), apart::front()), (three, three, two));
+    // the next command begins with the mouse again
+    h.ends();
+    assert_eq!(h.aside(), 0);
+    h.starts();
+    assert_eq!((h.aside(), eyes.front()), (0, two));
+}
+
+#[test]
+fn whose_window_it_is() { there("whose_window_it_is", whose) }
+fn whose() {
+    let (one, two) = (window("One", (60, 60, 500, 400)), window("Two", (600, 60, 500, 400)));
+    bring(one);
+    let (m, h, eyes, b) = pair(false);
+    let save = at(&look(&eyes).elements, "Save");
+    // they go to another window with the keyboard
+    h.click(save.0, save.1, "left", 1, None).unwrap();
+    nap(20);
+    h.touched();
+    bring(two);
+    assert_eq!(h.check(), Ok(()));
+    assert_eq!((h.aside(), b.window()), (one, one));
+    // a click in their own window is none of its business
+    m.set(700, 300);
+    m.clicked.store(true, SeqCst);
+    assert_eq!(h.check(), Ok(()));
+    // the first click brings its window to the front, to look at it. The next one takes over
+    m.set(200, 300);
+    m.clicked.store(true, SeqCst);
+    bring(one);
+    assert_eq!(h.check(), Ok(()));
+    m.clicked.store(true, SeqCst);
+    assert_eq!(h.check(), Err(Fault::Stopped));
+    h.ends();
+
+    // while one works in a window, what is done beside it keeps out of there
+    bring(one);
+    let (_, h, eyes, _) = pair(false);
+    h.click(save.0, save.1, "left", 1, None).unwrap();
+    let (_, side, seen, _) = pair(true);
+    assert_eq!((seen.front(), side.aside()), (one, one));
+    assert!(matches!(side.keys("a"), Err(Fault::Failed(e)) if e.contains("other task")));
+    side.focus(two).unwrap();
+    assert_eq!((h.aside(), eyes.front(), apart::front()), (one, one, two), "the task stays in its window when another comes to the front");
+    side.click(700.0, 300.0, "left", 1, None).unwrap();
+    // and a drag that they interrupt is called off, and done again without the mouse
+    side.ends();
+    h.ends();
+    bring(one);
+    let (m, h, ..) = pair(false);
+    let t = { let m = m.clone(); std::thread::spawn(move || { nap(150); m.moves(500).join().unwrap() }) };
+    h.drag(&[(200.0, 300.0), (400.0, 350.0)], "left", None).unwrap();
+    t.join().unwrap();
+    assert_eq!((h.aside(), &m.up.lock()[..]), (one, &[2, 1027, 1027, 4][..]));
+}
+impl Mouse { fn set(&self, x: i32, y: i32) { self.x.store(x, SeqCst); self.y.store(y, SeqCst) } }
+
+// --- a browser -----------------------------------------------------------------
+
+#[test]
+fn a_page_behind_another_window() {
+    if browser::program().is_some() { there("a_page_behind_another_window", page) }
+}
+struct Browser(std::process::Child, std::path::PathBuf);
+impl Drop for Browser {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("taskkill").args(["/T", "/F", "/PID", &self.0.id().to_string()]).output();
+        for _ in 0..30 { if std::fs::remove_dir_all(&self.1).is_ok() { break } nap(100) }
+    }
+}
+fn open(page: &str, title: &str, at: &str, size: &str, profile: &str) -> (Browser, isize) {
+    let folder = std::env::temp_dir().join(format!("dive-beside-{profile}-{}", std::process::id()));
+    let url = format!("file:///{}/tests/pages/{page}", env!("CARGO_MANIFEST_DIR").replace('\\', "/"));
+    let b = std::process::Command::new(browser::program().unwrap()).args([format!("--user-data-dir={}", folder.display()), "--no-first-run".into(), "--no-default-browser-check".into(), "--disable-sync".into(), "--disable-popup-blocking".into(), format!("--window-position={at}"), format!("--window-size={size}"), "--new-window".into(), url]).spawn().unwrap();
+    let find = || win::all().into_iter().find(|w| win::title(*w).starts_with(title)).unwrap_or(0);
+    let t = Instant::now();
+    while find() == 0 { assert!(t.elapsed() < Duration::from_secs(20), "no window {title}"); nap(50) }
+    (Browser(b, folder), find())
+}
+fn page() {
+    let (_one, a) = open("beside.html", "A {", "100,100", "1000,860", "a");
+    let (_same, b) = open("over.html", "B {", "60,60", "1200,960", "a"); // of the same browser, which is the harder case
+    let says = |w: isize, what: &str| { let t = Instant::now(); while !win::title(w).contains(what) { assert!(t.elapsed() < Duration::from_secs(4), "no {what} in {}\ntheirs: {}", win::title(w), win::title(b)); nap(20) } };
+    bring(a);
+    let (m, h, eyes, _) = pair(false);
+    look(&eyes);
+    h.touched();
+    bring(b);
+    nap(1500); // long enough for the browser to let the covered page sleep
+    h.touched();
+    assert_eq!(h.check(), Ok(()));
+    assert_eq!(h.aside(), a);
+    let v = look(&eyes);
+    let p = |n: &str| at(&v.elements, n);
+    let click = |n: &str| {
+        h.click(p(n).0, p(n).1, "left", 1, None).unwrap();
+        assert!(apart::focus_of(b) == b, "what they type goes to {}", win::title(apart::focus_of(b)));
+    };
+    click("Press");
+    says(a, "\"p\":1");
+    click("Name");
+    h.type_text("Anna Lee").unwrap();
+    says(a, "Anna Lee");
+    assert_eq!(eyes.name_at(p("Press").0 as i32, p("Press").1 as i32).as_deref(), Some("Press"));
+    assert_eq!(eyes.text_in(Some((p("Name").0 as i32, p("Name").1 as i32))).as_deref(), Some("Anna Lee"));
+    assert_eq!(eyes.cursor_at(p("Name").0 as i32, p("Name").1 as i32), Some(true));
+    assert_eq!(eyes.cursor_at(p("Notes").0 as i32, p("Notes").1 as i32), Some(false));
+    h.keys("ctrl+a").unwrap();
+    h.type_text("Bob").unwrap();
+    says(a, "\"i\":\"Bob\"");
+    click("Tick");
+    says(a, "\"c\":true");
+    click("Notes");
+    h.type_text("line\nnext").unwrap();
+    says(a, "line\\nnext");
+    click("Letter");
+    h.type_text("Dear you").unwrap();
+    says(a, "Dear you");
+    assert_eq!(eyes.set_value(p("Volume").0 as i32, p("Volume").1 as i32, "40").as_deref(), Ok("40"));
+    says(a, "\"r\":\"40\"");
+    assert_eq!(eyes.set_value(p("Pick").0 as i32, p("Pick").1 as i32, "three").as_deref(), Ok("three"));
+    says(a, "\"s\":\"three\"");
+    h.keys("tab").unwrap();
+    says(a, "Tab");
+    // the canvas and the row below it have no names: they lie under the letter
+    let (x, y) = p("Letter");
+    let stroke: Vec<_> = (0..12).map(|i| (x - 100.0 + i as f64 * 12.0, y + 60.0 + (i % 3) as f64 * 15.0)).collect();
+    h.drag(&stroke, "left", None).unwrap();
+    soon("a stroke", || !win::title(a).contains("\"stroke\":0"));
+    let row = v.elements.iter().find(|e| e.name.starts_with("row")).map(|e| (e.l as f64 + 80.0, e.center().1)).unwrap();
+    h.click(row.0, row.1, "left", 1, None).unwrap();
+    says(a, "\"hov\":1");
+    h.scroll(x, y, -4).unwrap();
+    soon("the wheel", || !win::title(a).contains("\"y\":0,"));
+    h.scroll(x, y, 30).unwrap();
+    says(a, "\"y\":0,");
+    // a page it opens is where it goes on, and theirs stays in front
+    click("New window");
+    soon("the new window", || win::title(eyes.front()).starts_with("Second"));
+    for _ in 0..20 { eyes.front(); nap(30) }
+    assert!(apart::front() == b, "in front: {}, order {:?}", win::title(apart::front()), apart::shown().iter().map(|w| win::title(*w)).collect::<Vec<_>>());
+    h.focus(a).unwrap();
+    assert_eq!((eyes.front(), apart::front()), (a, b));
+    // a thing that would be carried by Windows itself stays where it is, and never lands on theirs
+    let card = v.elements.iter().find(|e| e.name == "Card").unwrap().center();
+    h.drag(&[card, p("Letter")], "left", None).unwrap();
+    nap(300);
+    let theirs = win::title(b);
+    assert!(theirs.contains("\"i\":\"\"") && theirs.contains("\"wheel\":0") && theirs.contains("\"drops\":0"), "{theirs}");
+    assert_eq!((m.sent.load(SeqCst), apart::front()), (0, b), "nothing went to them");
+}

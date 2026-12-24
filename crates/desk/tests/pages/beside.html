@@ -1,0 +1,21 @@
+<!doctype html><meta charset=utf-8><title>A</title>
+<style>body{font:18px sans-serif;margin:20px}canvas{border:1px solid}#hov .b{visibility:hidden}#hov:hover .b{visibility:visible}#d{display:inline-block;padding:8px;background:#9cf}</style>
+<p><input id=i aria-label="Name"> <button id=b>Press</button> <label><input type=checkbox id=c> Tick</label> <input type=range id=r aria-label="Volume" min=0 max=100 value=10></p>
+<p><textarea id=t rows=2 cols=40 aria-label="Notes"></textarea> <button id=w>New window</button></p>
+<p><select id=s aria-label="Pick"><option>one<option>two<option>three</select> <span id=d draggable=true>Card</span></p>
+<div id=e contenteditable role=textbox aria-label="Letter" style="border:1px solid;height:40px;width:400px"></div>
+<canvas id=k width=400 height=120></canvas>
+<p id=hov>row <button class=b id=h>Hidden button</button></p>
+<div style="height:2000px">tall</div>
+<script>
+const st={p:0,keys:'',stroke:0,hov:0,drag:'',ctx:0};
+const show=()=>{document.title='A '+JSON.stringify({i:i.value,t:t.value,e:e.textContent,c:c.checked,s:s.value,r:r.value,y:Math.round(scrollY),...st})};
+b.onclick=()=>{st.p++;show()};h.onclick=()=>{st.hov++;show()};
+w.onclick=()=>open('second.html','_blank','width=500,height=400');
+for(const x of [i,t,e,s,c,r])x.addEventListener('input',show);
+addEventListener('keydown',ev=>{if(ev.key.length>1||ev.ctrlKey)st.keys+=ev.key+' ';show()});
+let down=0;k.onpointerdown=()=>{down=1};k.onpointermove=ev=>{if(down){st.stroke++;k.getContext('2d').fillRect(ev.offsetX,ev.offsetY,4,4);show()}};k.onpointerup=()=>{down=0};
+d.ondragstart=ev=>{ev.dataTransfer.setData('text/plain','card');st.drag+='start ';show()};d.ondragend=ev=>{st.drag+='end '+ev.dataTransfer.dropEffect+' ';show()};
+e.ondragover=ev=>ev.preventDefault();e.ondrop=ev=>{ev.preventDefault();st.drag+='drop ';show()};
+addEventListener('scroll',show);show();
+</script>

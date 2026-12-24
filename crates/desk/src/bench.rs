@@ -249,7 +249,7 @@ impl Bench {
         let (begun, mut last, mut still) = (Instant::now(), vec![], 0);
         while begun.elapsed().as_secs_f64() < longest && still < 3 {
             std::thread::sleep(Duration::from_millis(60));
-            let now = apart::edge(hwnd).map(|e| apart::small(e, 48, 32)).unwrap_or_default();
+            let now = apart::edge(hwnd).map(|e| apart::small(&apart::grab(e), 48, 32)).unwrap_or_default();
             if now == last { still += 1 } else { still = 0 }
             last = now;
         }
@@ -416,7 +416,7 @@ impl Bench {
         let w = self.window(title)?;
         let open = || windows().into_iter().map(|w| w.0).collect::<Vec<_>>();
         let before = open();
-        let seen = |hwnd| apart::edge(hwnd).map(|e| apart::small(e, 96, 64)).unwrap_or_default();
+        let seen = |hwnd| apart::edge(hwnd).map(|e| apart::small(&apart::grab(e), 96, 64)).unwrap_or_default();
         let shown = seen(w.0);
         let (mut done, mut trouble): (Vec<String>, Option<String>) = (vec![], None);
         for (i, s) in steps.iter().enumerate() {

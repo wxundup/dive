@@ -1,5 +1,6 @@
 //! What the model sees: a screenshot of one screen plus the controls in the window in front there.
 use crate::apart;
+use crate::beside::Beside;
 use crate::text::{self, one_line, quoted};
 use crate::win::{self, h};
 use dive_types::{Area, Check, Element, Fault, Picture, Result, WIDTH, failed, now, py};
@@ -288,21 +289,22 @@ impl Uia {
     }
 
     /// A browser only starts to describe its page when it is asked for the first time, and until then shows its own buttons alone.
-    fn controls(&self, hwnd: isize, on: Area) -> Vec<Element> {
+    /// behind: other windows lie over this one.
+    fn controls(&self, hwnd: isize, on: Area, behind: bool) -> Vec<Element> {
         static BARE: Mutex<Vec<isize>> = Mutex::new(Vec::new()); // windows of this kind that have no page
         let page = |found: &[Element]| found.iter().any(|e| e.role == "document");
-        let mut found = self.once(hwnd, on);
+        let mut found = self.once(hwnd, on, behind);
         if !page(&found) && win::class(hwnd).starts_with("Chrome_WidgetWin") && !BARE.lock().contains(&hwnd) {
             for _ in 0..8 {
                 std::thread::sleep(Duration::from_millis(70));
-                found = self.once(hwnd, on);
+                found = self.once(hwnd, on, behind);
                 if page(&found) { return found }
             }
             BARE.lock().push(hwnd);
         }
         found
     }
-    fn once(&self, hwnd: isize, on: Area) -> Vec<Element> {
+    fn once(&self, hwnd: isize, on: Area, behind: bool) -> Vec<Element> {
         let Ok(root) = (unsafe { self.auto.ElementFromHandleBuildCache(h(hwnd), &self.tree) }) else { return vec![] }; // no readable controls: the screenshot still works
         let mut out = Vec::with_capacity(200);
         // where a dialog begins in the list, how deep it lies, and whether it keeps them from everything behind it
@@ -326,7 +328,7 @@ impl Uia {
         });
         if let Some((from, _, modal)) = dialog { over = Some((from..out.len(), modal)) }
         if let Some((part, modal)) = over.filter(|(part, _)| part.len() > 1) { // what lies on top comes first
-            if modal || self.covered(&out, &part) { out = out.drain(part).collect() } else { out[..part.end].rotate_right(part.len()) }
+            if modal || !behind && self.covered(&out, &part) { out = out.drain(part).collect() } else { out[..part.end].rotate_right(part.len()) }
         }
         out
     }
@@ -357,22 +359,67 @@ impl Uia {
         }
     }
 
-    fn text_in(&self, at: Option<(i32, i32)>) -> windows::core::Result<String> {
+    /// What is at a point, or with the keyboard. of: the windows to look in, front first, where others lie over them.
+    fn part(&self, at: Option<(i32, i32)>, of: &[isize]) -> windows::core::Result<IUIAutomationElement> {
         unsafe {
-            let e = match at { Some((x, y)) => self.auto.ElementFromPoint(POINT { x, y })?, None => self.auto.GetFocusedElement()? };
+            if of.is_empty() { return match at { Some((x, y)) => self.auto.ElementFromPoint(POINT { x, y }), None => self.auto.GetFocusedElement() } }
+            let all = self.tree.Clone()?;
+            all.SetAutomationElementMode(AutomationElementMode_Full)?;
+            let on = |r: RECT, x: i32, y: i32| r.left <= x && x < r.right && r.top <= y && y < r.bottom;
+            for &w in of {
+                if at.is_some_and(|(x, y)| !frame(w).is_some_and(|f| on(RECT { left: f.0, top: f.1, right: f.2, bottom: f.3 }, x, y))) { continue }
+                let (mut best, mut size) = (None, i64::MAX);
+                walk(self.auto.ElementFromHandleBuildCache(h(w), &all)?, &mut |e, _| {
+                    let Ok(r) = e.CachedBoundingRectangle() else { return true };
+                    let fits = match at { Some((x, y)) => on(r, x, y), None => e.CachedHasKeyboardFocus().is_ok_and(|b| b.as_bool()) };
+                    let area = (r.right - r.left) as i64 * (r.bottom - r.top) as i64;
+                    if fits && area <= size { (best, size) = (Some(e.clone()), area) } // the innermost, and of two that lie on each other the later one
+                    true
+                });
+                if let Some(e) = best { return Ok(e) }
+            }
+            Err(E_FAIL.into())
+        }
+    }
+    /// Presses a control by asking its app for it.
+    fn press(&self, x: i32, y: i32, of: &[isize]) -> windows::core::Result<()> {
+        unsafe {
+            let (mut e, up) = (self.part(Some((x, y)), of)?, self.auto.ControlViewWalker()?);
+            for _ in 0..4 { // the point may be on the words of a button
+                if let Ok(p) = e.GetCurrentPattern(UIA_InvokePatternId).and_then(|p| p.cast::<IUIAutomationInvokePattern>()) { return p.Invoke() }
+                if let Ok(p) = e.GetCurrentPattern(UIA_TogglePatternId).and_then(|p| p.cast::<IUIAutomationTogglePattern>()) { return p.Toggle() }
+                if let Ok(p) = e.GetCurrentPattern(UIA_SelectionItemPatternId).and_then(|p| p.cast::<IUIAutomationSelectionItemPattern>()) { return p.Select() }
+                if let Ok(p) = e.GetCurrentPattern(UIA_ExpandCollapsePatternId).and_then(|p| p.cast::<IUIAutomationExpandCollapsePattern>()) { return p.Expand() }
+                if e.CurrentIsKeyboardFocusable()?.as_bool() { return e.SetFocus() }
+                e = up.GetParentElement(&e)?;
+            }
+            Err(E_FAIL.into())
+        }
+    }
+    /// Adds words to the field that has the keyboard.
+    fn fill(&self, words: &str, of: &[isize]) -> windows::core::Result<()> {
+        unsafe {
+            let p = self.part(None, of)?.GetCurrentPattern(UIA_ValuePatternId)?.cast::<IUIAutomationValuePattern>()?;
+            p.SetValue(&BSTR::from(format!("{}{words}", name(p.CurrentValue()))))
+        }
+    }
+
+    fn text_in(&self, at: Option<(i32, i32)>, of: &[isize]) -> windows::core::Result<String> {
+        unsafe {
+            let e = self.part(at, of)?;
             if e.CurrentIsPassword()?.as_bool() { return Err(windows::Win32::Foundation::E_ACCESSDENIED.into()) }
             Ok(String::from_utf16_lossy(&e.GetCurrentPattern(UIA_ValuePatternId)?.cast::<IUIAutomationValuePattern>()?.CurrentValue()?))
         }
     }
 
     /// Whether the cursor is in the field at this place. An error where no field can be read.
-    fn cursor_at(&self, x: i32, y: i32) -> windows::core::Result<bool> {
+    fn cursor_at(&self, x: i32, y: i32, of: &[isize]) -> windows::core::Result<bool> {
         unsafe {
-            let field = self.auto.ElementFromPoint(POINT { x, y })?;
+            let field = self.part(Some((x, y)), of)?;
             let kind = field.CurrentControlType()?;
             if kind != UIA_EditControlTypeId && kind != UIA_SpinnerControlTypeId { return Err(windows::Win32::Foundation::E_FAIL.into()) }
             if field.CurrentHasKeyboardFocus().is_ok_and(|b| b.as_bool()) { return Ok(true) }
-            let Ok(focus) = self.auto.GetFocusedElement() else { return Ok(false) };
+            let Ok(focus) = self.part(None, of) else { return Ok(false) };
             let up = self.auto.ControlViewWalker()?;
             for (from, to) in [(&field, &focus), (&focus, &field)] {
                 let mut e = from.clone();
@@ -387,12 +434,12 @@ impl Uia {
         }
     }
 
-    fn put_value(&self, x: i32, y: i32, value: &str) -> Result<String> {
+    fn put_value(&self, x: i32, y: i32, value: &str, of: &[isize]) -> Result<String> {
         const NO: &str = "this control does not take a value directly";
         let no = |_| Fault::Failed(NO.into());
         unsafe {
             let up = self.auto.ControlViewWalker().map_err(no)?;
-            let mut e = self.auto.ElementFromPoint(POINT { x, y }).map_err(no)?;
+            let mut e = self.part(Some((x, y)), of).map_err(no)?;
             if dive_types::re!(r"\A\d{4}-\d\d-\d\d\z").is_match(value).unwrap_or(false) { // the date a field holds, whichever of its parts the point is on
                 for _ in 0..4 {
                     if let Ok(p) = e.GetCurrentPattern(UIA_ValuePatternId).and_then(|p| p.cast::<IUIAutomationValuePattern>())
@@ -430,14 +477,32 @@ impl Uia {
         const NO: &str = "this dropdown does not tell what is in it. Click it and look";
         let no = |_| Fault::Failed(NO.into());
         unsafe {
-            let kind = |k: UIA_CONTROLTYPE_ID| self.auto.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(k.0));
-            let all = list.FindAll(TreeScope_Descendants, &kind(UIA_ListItemControlTypeId).map_err(no)?).map_err(no)?;
-            let found: Vec<(String, IUIAutomationElement)> = (0..all.Length().map_err(no)?.min(400)).filter_map(|i| all.GetElement(i).ok()).map(|e| (one_line(&name(e.CurrentName())), e)).filter(|e| !e.0.is_empty()).collect();
+            let items = self.auto.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_ListItemControlTypeId.0)).map_err(no)?;
+            let read = |from: &IUIAutomationElement| -> Vec<(String, IUIAutomationElement)> {
+                let Ok(all) = from.FindAll(TreeScope_Descendants, &items) else { return vec![] };
+                (0..all.Length().unwrap_or(0).min(400)).filter_map(|i| all.GetElement(i).ok()).map(|e| (one_line(&name(e.CurrentName())), e)).filter(|e| !e.0.is_empty()).collect()
+            };
+            let mut found = read(list);
+            // some browsers tell what is in it only while it is open
+            let shut = list.GetCurrentPattern(UIA_ExpandCollapsePatternId).and_then(|p| p.cast::<IUIAutomationExpandCollapsePattern>()).ok().filter(|p| found.is_empty() && p.Expand().is_ok());
+            for _ in 0..if shut.is_some() { 12 } else { 0 } {
+                std::thread::sleep(Duration::from_millis(40));
+                found = read(list);
+                if !found.is_empty() { break }
+            }
+            struct Shut(Option<IUIAutomationExpandCollapsePattern>);
+            impl Drop for Shut { fn drop(&mut self) { if let Some(p) = &self.0 { unsafe { let _ = p.Collapse(); } } } }
+            let shut = Shut(shut);
             let names: Vec<&str> = found.iter().map(|f| f.0.as_str()).collect();
             if names.is_empty() { return failed(NO) }
             let Some(i) = choice(value, &names) else {
                 return failed(format!("{} is not in this dropdown. Its choices: {}", quoted(value), names.iter().take(40).map(|n| quoted(n)).collect::<Vec<_>>().join(", ")));
             };
+            if shut.0.is_some() && let Ok(p) = found[i].1.GetCurrentPattern(UIA_InvokePatternId).and_then(|p| p.cast::<IUIAutomationInvokePattern>()) { // it counts once the list is shut again
+                p.Invoke().map_err(no)?;
+                std::thread::sleep(Duration::from_millis(80));
+                return Ok(found[i].0.clone());
+            }
             found[i].1.GetCurrentPattern(UIA_SelectionItemPatternId).and_then(|p| p.cast::<IUIAutomationSelectionItemPattern>()).and_then(|p| p.Select()).map_err(no)?;
             Ok(found[i].0.clone())
         }
@@ -473,52 +538,89 @@ pub struct Eyes {
     met: Mutex<Vec<(isize, u32)>>,
     /// the last look: window, its controls, a coarse copy of the picture, and how often in a row only the picture had changed
     last: Mutex<(isize, u64, Vec<u8>, u32)>,
+    /// the window these eyes belong to. None: they see what is on the screen
+    beside: Option<Arc<Beside>>,
 }
 impl Default for Eyes {
     fn default() -> Self { Self::new() }
 }
 impl Eyes {
     pub fn new() -> Self {
-        Self { controls: Worker::new("controls"), points: Worker::new("points"), met: Mutex::new(vec![]), last: Mutex::default() }
+        Self { controls: Worker::new("controls"), points: Worker::new("points"), met: Mutex::new(vec![]), last: Mutex::default(), beside: None }
+    }
+    /// The eyes of a pair that works in one window (see beside.rs).
+    pub(crate) fn beside(b: Arc<Beside>) -> Self { Self { beside: Some(b), ..Self::new() } }
+    /// The window these eyes belong to, while others lie over it.
+    fn behind(&self) -> Option<&Beside> { self.beside.as_deref().filter(|b| b.behind()) }
+    /// The window that is in front for these eyes.
+    fn front(&self) -> isize { self.beside.as_ref().map_or_else(front, |b| b.front()) }
+    /// Where to look for a control, and how long: a covered window has to be searched for it.
+    fn places(&self, wait: u64) -> (Vec<isize>, Duration) {
+        self.behind().map_or((vec![], Duration::from_millis(wait)), |b| (b.layers(), Duration::from_millis(wait.max(1200))))
     }
     /// The controls of a window as far as they are in this area. None when it took longer than that many seconds.
     pub fn read(&self, hwnd: isize, on: Area, wait: f64) -> Option<Vec<Element>> {
-        self.controls.ask(move |u| u.controls(hwnd, on)).recv_timeout(Duration::from_secs_f64(wait)).ok()
+        self.controls.ask(move |u| u.controls(hwnd, on, false)).recv_timeout(Duration::from_secs_f64(wait)).ok()
     }
     /// Live name of whatever is under a point now, menus and popups included. None if unreadable.
     pub fn name_at(&self, x: i32, y: i32) -> Option<String> {
-        self.points.ask(move |u| unsafe { u.auto.ElementFromPoint(POINT { x, y })?.CurrentName() }.map(|b| String::from_utf16_lossy(&b)))
-            .recv_timeout(Duration::from_millis(250)).ok()?.ok()
+        let (of, wait) = self.places(250);
+        self.points.ask(move |u| unsafe { u.part(Some((x, y)), &of)?.CurrentName() }.map(|b| String::from_utf16_lossy(&b))).recv_timeout(wait).ok()?.ok()
     }
     /// Puts a slider or number at a value without the mouse. Returns what it is now. An error if it cannot.
     pub fn set_value(&self, x: i32, y: i32, value: &str) -> Result<String> {
-        let value = value.to_string();
-        self.points.ask(move |u| u.put_value(x, y, &value)).recv_timeout(Duration::from_secs(2)).unwrap_or_else(|_| failed("this control did not answer"))
+        let ((of, _), value) = (self.places(0), value.to_string());
+        let mut answer = self.ask_app(move |u| u.put_value(x, y, &value, &of));
+        // a browser answers two seconds after it moved the slider of a page
+        answer(4.0).unwrap_or_else(|| failed("this control did not answer"))
     }
     pub fn text_in(&self, at: Option<(i32, i32)>) -> Option<String> {
-        self.points.ask(move |u| u.text_in(at)).recv_timeout(Duration::from_millis(400)).ok()?.ok()
+        let (of, wait) = self.places(400);
+        self.points.ask(move |u| u.text_in(at, &of)).recv_timeout(wait).ok()?.ok()
     }
     pub fn cursor_at(&self, x: i32, y: i32) -> Option<bool> {
-        self.points.ask(move |u| u.cursor_at(x, y)).recv_timeout(Duration::from_millis(400)).ok()?.ok()
+        let (of, wait) = self.places(400);
+        self.points.ask(move |u| u.cursor_at(x, y, &of)).recv_timeout(wait).ok()?.ok()
+    }
+    /// Has an app do something to a control. Hands out what waits for the answer that many seconds.
+    fn ask_app<T: Send + 'static>(&self, f: impl FnOnce(&Uia) -> T + Send + 'static) -> impl FnMut(f64) -> Option<T> {
+        let mut first = None;
+        let ask = || { let r = self.points.ask(f); first = r.recv_timeout(Duration::from_millis(800)).ok(); r };
+        let answer = match &self.beside { Some(b) if b.on() => b.borrow(ask), _ => ask() };
+        move |wait| first.take().or_else(|| answer.recv_timeout(Duration::from_secs_f64(wait)).ok())
+    }
+    /// Presses a control without the mouse.
+    pub(crate) fn press(&self, x: i32, y: i32) -> Result {
+        let of = self.beside.as_ref().map(|b| b.layers()).unwrap_or_default();
+        self.ask_app(move |u| u.press(x, y, &of))(3.0).and_then(|r| r.ok()).ok_or_else(|| Fault::Failed("this part of the app takes clicks only from the real mouse, which they are using now. Try the keyboard, or say what is left to do".into()))
+    }
+    /// Adds words to the field that has the keyboard, without the keyboard.
+    pub(crate) fn fill(&self, words: &str) -> Result {
+        let (of, words) = (self.beside.as_ref().map(|b| b.layers()).unwrap_or_default(), words.to_string());
+        self.ask_app(move |u| u.fill(&words, &of))(3.0).and_then(|r| r.ok()).ok_or_else(|| Fault::Failed("this app takes letters only from the real keyboard, which they are using now. Say what is left to do".into()))
     }
     /// The screen with the active window, or another one with the window in front there. windows: (hwnd, title), front first.
     pub fn look(&self, wait: f64, screen: Option<usize>, windows: &[(isize, String)]) -> View {
-        let (active, all) = (front(), screens());
+        let (active, all) = (self.front(), screens());
+        let behind = self.behind();
         let mine = screen_of(active);
         let screen = screen.filter(|s| (1..=all.len()).contains(s)).unwrap_or(mine).min(all.len());
         let mon = all[screen - 1];
         let hwnd = if screen == mine { active } else {
             windows.iter().map(|w| w.0).find(|w| !unsafe { IsIconic(h(*w)) }.as_bool() && screen_of(*w) == screen).unwrap_or(0)
         };
+        let covered = behind.filter(|_| hwnd == active && hwnd != 0);
+        let over = covered.is_some();
+        if let Some(b) = covered { b.keep_awake() }
         let (started, clock) = (now(), Instant::now());
         // a busy app or a large page takes a second or more. A look without controls costs far more than that, so only an app that never answers gets less time
         let failed = self.met.lock().iter().find(|m| m.0 == hwnd).map(|m| m.1);
         let wait = match failed { _ if hwnd == 0 => wait, Some(0) => wait.max(3.0), None | Some(1..=2) => wait.max(1.6), _ => wait };
         while hwnd != 0 && self.controls.busy() && clock.elapsed().as_secs_f64() < wait { std::thread::sleep(Duration::from_millis(5)) }
         // no third in line behind an app that does not answer: this look goes without controls
-        let controls = (hwnd != 0 && !self.controls.busy()).then(|| self.controls.ask(move |u| u.controls(hwnd, mon)));
-        let chosen = (hwnd != 0 && hwnd == active && !self.points.busy()).then(|| self.points.ask(|u| u.selected().unwrap_or_default()));
-        let shot = grab(mon);
+        let controls = (hwnd != 0 && !self.controls.busy()).then(|| self.controls.ask(move |u| u.controls(hwnd, mon, over)));
+        let chosen = (hwnd != 0 && hwnd == active && !over && !self.points.busy()).then(|| self.points.ask(|u| u.selected().unwrap_or_default()));
+        let shot = covered.map_or_else(|| grab(mon), |b| b.picture(mon));
         let scale = (WIDTH as f64 / shot.w as f64).min(1568.0 / shot.h as f64).min(1.0);
         let left = || Duration::from_secs_f64((wait - clock.elapsed().as_secs_f64()).max(0.01));
         let mut elements = controls.and_then(|c| c.recv_timeout(left()).ok()).unwrap_or_default();
@@ -530,7 +632,7 @@ impl Eyes {
             let late = before.0 == hwnd && before.1 == now && before.3 < 3 && changed(&coarse, &before.2); // a film changes all the time and brings no controls
             for _ in 0..if late { 3 } else { 0 } {
                 std::thread::sleep(Duration::from_millis(80));
-                let again = self.controls.ask(move |u| u.controls(hwnd, mon)).recv_timeout(Duration::from_secs_f64(wait)).unwrap_or_default();
+                let again = self.controls.ask(move |u| u.controls(hwnd, mon, over)).recv_timeout(Duration::from_secs_f64(wait)).unwrap_or_default();
                 if again.is_empty() || of(&again) == now { continue }
                 (now, elements) = (of(&again), again);
                 break;
@@ -548,22 +650,24 @@ impl Eyes {
             jpeg: String::new(),
             size: (py::round(shot.w as f64 * scale) as usize, py::round(shot.h as f64 * scale) as usize),
             origin: (mon.0, mon.1), scale, title: if hwnd != 0 { win::title(hwnd) } else { String::new() }, hwnd: active, elements,
-            shot: Some(Arc::new(shot)), at: started, screen, mouse: Some(win::cursor()), selected,
+            shot: Some(Arc::new(shot)), at: started, screen, mouse: Some(self.beside.as_ref().filter(|b| b.on()).map_or_else(win::cursor, |b| b.posted.at())), selected,
         }
     }
     /// Wait until the screen stops changing, so the next look is not mid-animation.
     pub fn settle(&self, check: Check, longest: f64) -> Result {
         let mut small = Small::new();
-        settle_with(&mut || small.take(active_screen()), check, longest)
+        settle_with(&mut || self.small(&mut small), check, longest)
     }
     /// A wait that ends early: once something has changed and the screen has then been still for a moment.
     pub fn wait_ready(&self, check: Check, longest: f64) -> Result {
         let mut small = Small::new();
-        ready_with(&mut || small.take(active_screen()), check, longest)
+        ready_with(&mut || self.small(&mut small), check, longest)
     }
-}
-fn active_screen() -> Area {
-    monitor(front()).unwrap_or_else(|| screens()[0])
+    /// A tiny copy of the screen the window in front is on.
+    fn small(&self, from: &mut Small) -> Vec<u8> {
+        let mon = monitor(self.front()).unwrap_or_else(|| screens()[0]);
+        match self.behind() { Some(b) => apart::small(&b.picture(mon), 160, 90), None => from.take(mon) }
+    }
 }
 /// Whether enough differs between two tiny copies of the screen to call it a change. A blinking cursor or a clock is not.
 pub fn changed(a: &[u8], b: &[u8]) -> bool {
@@ -606,10 +710,10 @@ impl dive_types::Eyes for Eyes {
     fn set_value(&self, x: i32, y: i32, value: &str) -> Result<String> { self.set_value(x, y, value) }
     fn text_in(&self, at: Option<(i32, i32)>) -> Option<String> { self.text_in(at) }
     fn cursor_at(&self, x: i32, y: i32) -> Option<bool> { self.cursor_at(x, y) }
-    fn grab(&self, area: Area) -> Picture { grab(area) }
+    fn grab(&self, area: Area) -> Picture { self.behind().map_or_else(|| grab(area), |b| b.picture(area)) }
     fn screens(&self) -> Vec<Area> { screens() }
     fn screen_of(&self, hwnd: isize) -> usize { screen_of(hwnd) }
-    fn front(&self) -> isize { front() }
+    fn front(&self) -> isize { self.front() }
     fn title(&self, hwnd: isize) -> String { win::title(hwnd) }
     fn frame(&self, hwnd: isize) -> Option<Area> { frame(hwnd) }
     fn process(&self, hwnd: isize) -> String { crate::hands::process_name(hwnd) }
@@ -683,7 +787,7 @@ impl Small {
         Self { screen: ScreenDc::new(), into: Canvas::new(160, 90) }
     }
     fn take(&mut self, mon: Area) -> Vec<u8> {
-        if apart::here() { return apart::small(mon, 160, 90) }
+        if apart::here() { return apart::small(&apart::grab(mon), 160, 90) }
         let Some(c) = &self.into else { return vec![] };
         let mut px = small_from(self.screen.0, c, mon);
         without_us(&mut px, (160, 90), 1, mon, "");

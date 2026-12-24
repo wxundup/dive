@@ -1,0 +1,3 @@
+<!doctype html><meta charset=utf-8><title>B</title><body style="background:#246;color:#fff;margin:0"><textarea id=i autofocus aria-label="Theirs" style="width:100%;height:95vh"></textarea><script>
+i.focus();let blurs=0,wheel=0,drops=0;const show=()=>{document.title='B '+JSON.stringify({i:i.value,blurs,wheel,drops})};
+addEventListener('blur',()=>{blurs++;show()});addEventListener('wheel',()=>{wheel++;show()});addEventListener('drop',()=>{drops++;show()});i.oninput=show;show();</script>

@@ -2,6 +2,7 @@
 //! whiteboards, and the commands Dive makes for itself.
 pub mod apart;
 pub mod bench;
+pub mod beside;
 pub mod browser;
 pub mod canvas;
 pub mod commands;

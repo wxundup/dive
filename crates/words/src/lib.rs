@@ -7,6 +7,7 @@ pub mod asked;
 pub mod dictate;
 pub mod intent;
 pub mod judge;
+pub mod lanes;
 pub mod persona;
 pub mod plain;
 pub mod repair;

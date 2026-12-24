@@ -1,5 +1,6 @@
 //! Mouse, keyboard, windows and app launching. Nothing here decides anything.
-use crate::screen::front;
+use crate::beside::{self, Beside};
+use crate::screen::{self, Eyes, front};
 use crate::text::{self, split};
 use crate::win::{self, Held, h};
 use dive_types::{Area, Fault, Result, difflib, failed, now, py, re};
@@ -29,6 +30,8 @@ pub const KEYS: [(&str, u16); 46] = [
 const EXTENDED: [u16; 12] = [0x2E, 0x2D, 0x24, 0x23, 0x21, 0x22, 0x26, 0x28, 0x25, 0x27, 0x5B, 0x5D];
 /// Seconds of moving the mouse that mean they want it back.
 pub const TAKES_OVER: f64 = 1.5;
+/// The same for hands that can go on without it.
+pub const WANTS_IT: f64 = 0.25;
 
 /// "ctrl+shift+t" as virtual key codes. An error on an unknown name.
 pub fn parse_keys(combo: &str) -> Result<Vec<u16>> {
@@ -65,7 +68,7 @@ pub fn key(vk: u16, up: bool) -> INPUT {
 fn letter(unit: u16, up: bool) -> INPUT {
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: unit, dwFlags: KEYBD_EVENT_FLAGS(if up { 6 } else { 4 }), time: 0, dwExtraInfo: 0 } } }
 }
-fn mouse(flags: u32, data: i32, dx: i32, dy: i32) -> INPUT {
+pub(crate) fn mouse(flags: u32, data: i32, dx: i32, dy: i32) -> INPUT {
     INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, mouseData: data as u32, dwFlags: MOUSE_EVENT_FLAGS(flags), time: 0, dwExtraInfo: 0 } } }
 }
 fn buttons(button: &str) -> (u32, u32) {
@@ -101,8 +104,7 @@ fn as_key(ch: char, layout: HKL, caps: bool) -> Option<Vec<INPUT>> {
     Some(if shift == 0 { press.into() } else { [key(0x10, false)].into_iter().chain(press).chain([key(0x10, true)]).collect() })
 }
 /// The same for a whole text: also the first letter after each Enter and Tab, which goes into the next cell or field.
-fn typed_with_keys(text: &str, first: bool, caps: bool) -> Vec<INPUT> {
-    let front = crate::screen::front();
+fn typed_with_keys(text: &str, first: bool, caps: bool, front: isize) -> Vec<INPUT> {
     let layout = unsafe { GetKeyboardLayout(GetWindowThreadProcessId(HWND(front as *mut _), None)) };
     let (mut out, mut starts) = (vec![], first);
     for part in text.split_inclusive(['\n', '\t']) {
@@ -125,6 +127,8 @@ pub trait Device: Send + Sync {
     fn cursor(&self) -> (i32, i32);
     fn set_cursor(&self, x: i32, y: i32);
     fn down(&self, vk: i32) -> bool;
+    /// Whether a button of the mouse is down, or was since the last time this was asked.
+    fn clicked(&self) -> bool { false }
     fn caps(&self) -> bool { false }
     /// Whether Windows took all of them.
     fn send(&self, items: &[INPUT]) -> bool;
@@ -136,6 +140,7 @@ impl Device for Real {
     fn cursor(&self) -> (i32, i32) { win::cursor() }
     fn set_cursor(&self, x: i32, y: i32) { unsafe { let _ = SetCursorPos(x, y); } }
     fn down(&self, vk: i32) -> bool { unsafe { GetAsyncKeyState(vk) as u16 & 0x8000 != 0 } }
+    fn clicked(&self) -> bool { [1, 2, 4].map(|b| unsafe { GetAsyncKeyState(b) } != 0).contains(&true) }
     fn caps(&self) -> bool { unsafe { GetKeyState(0x14) & 1 != 0 } }
     fn send(&self, items: &[INPUT]) -> bool { unsafe { SendInput(items, size_of::<INPUT>() as i32) as usize == items.len() } }
     fn desktop(&self) -> (i32, i32, i32, i32) {
@@ -158,6 +163,8 @@ pub struct Hands {
     expected: Mutex<Option<(i32, i32)>>,
     /// name in small letters: what Windows calls it
     apps: Arc<RwLock<Vec<(String, String)>>>,
+    /// the window these hands belong to, and the eyes for it. None: all goes to the device as it is
+    beside: Option<(Arc<Beside>, Arc<Eyes>)>,
 }
 /// Keys such as ctrl or shift stay down meanwhile, and always come up again.
 struct Holding<'a>(&'a Hands, Vec<INPUT>);
@@ -172,18 +179,24 @@ impl Default for Hands {
 
 impl Hands {
     pub fn new() -> Self {
-        let me = Self::with(Box::new(Real), vec![]);
-        let apps = me.apps.clone();
+        Self::with(Box::new(Real), vec![]).listed()
+    }
+    /// The hands of a pair that works in one window (see beside.rs).
+    pub(crate) fn beside(device: Box<dyn Device>, b: Arc<Beside>, eyes: Arc<Eyes>) -> Self {
+        Self { beside: Some((b, eyes)), ..Self::with(device, vec![]) }.listed()
+    }
+    fn listed(self) -> Self {
+        let apps = self.apps.clone();
         let _ = std::thread::Builder::new().name("apps".into()).spawn(move || match installed() {
             Ok(all) => *apps.write() = all,
             Err(e) => eprintln!("could not list installed apps: {e}"),
         });
-        me
+        self
     }
     /// With another mouse and keyboard, and these apps.
     pub fn with(device: Box<dyn Device>, apps: Vec<(String, String)>) -> Self {
         let event = |manual| Held(unsafe { CreateEventW(None, manual, false, None) }.expect("Windows has an event left"));
-        Self { device, stop: AtomicBool::new(false), stopped: event(true), changed: event(false), held_until: AtomicU64::new(0), own_escape: AtomicU64::new(0), expected: Mutex::new(None), apps: Arc::new(RwLock::new(apps)) }
+        Self { device, stop: AtomicBool::new(false), stopped: event(true), changed: event(false), held_until: AtomicU64::new(0), own_escape: AtomicU64::new(0), expected: Mutex::new(None), apps: Arc::new(RwLock::new(apps)), beside: None }
     }
 
     // --- safety -----------------------------------------------------------
@@ -249,21 +262,35 @@ impl Hands {
         *expected = Some((x, y));
         far
     }
+    fn mode(&self) -> Option<&Beside> { self.beside.as_ref().map(|b| &*b.0) }
+    /// These hands, while they work without the mouse.
+    fn aside(&self) -> Option<&Beside> { self.mode().filter(|b| b.on()) }
+    /// The window that is in front for these hands.
+    fn front(&self) -> isize { self.mode().map_or_else(front, |b| b.front()) }
     /// An error once they stopped it. Waits while they talk or move the mouse.
     pub fn check(&self) -> Result {
         self.wait_while_held();
-        if let (Some((ex, ey)), false) = (self.expected(), self.stopped()) {
+        if let (Some((ex, ey)), false, None) = (self.expected(), self.stopped(), self.aside()) {
             let (x, y) = self.device.cursor();
             if (x - ex).abs() + (y - ey).abs() > 40 { self.give_way() }
         }
+        if let Some(b) = self.mode() {
+            b.watch();
+            if b.on() && b.taken_over() { self.stop() }
+        }
         if self.stopped() { Err(Fault::Stopped) } else { Ok(()) }
     }
-    /// They moved the mouse. A bump, or a hand that settles on it, only holds things up for a moment. A click or going on moving means they take over.
+    /// They moved the mouse. A bump, or a hand that settles on it, only holds things up for a moment. A click or going on moving means they want it for themselves: then the
+    /// work goes on without it, or ends when that is not possible or the click was in the very window it works in.
     fn give_way(&self) {
         let begun = Instant::now();
         let (mut rested, mut at) = (begun, self.device.cursor());
         while !self.stopped() {
             let now = self.device.cursor();
+            if let Some(b) = self.mode() {
+                let pressed = [1, 2].iter().any(|k| self.device.down(*k));
+                if !(pressed && b.under_mouse()) && (pressed || begun.elapsed().as_secs_f64() > WANTS_IT && rested.elapsed().as_secs_f64() < 0.1) && b.step_aside() { return self.expect(None) }
+            }
             if [1, 2].iter().any(|b| self.device.down(*b)) || begun.elapsed().as_secs_f64() > TAKES_OVER {
                 self.stop();
             } else if now != at {
@@ -289,9 +316,15 @@ impl Hands {
     fn send(&self, items: &[INPUT]) -> Result {
         if self.device.send(items) { Ok(()) } else { failed("Windows blocked the input") }
     }
-    pub fn keys(&self, combo: &str) -> Result {
+    /// Before each own step.
+    fn step(&self) -> Result {
         self.check()?;
+        self.mode().map_or(Ok(()), |b| b.steps())
+    }
+    pub fn keys(&self, combo: &str) -> Result {
+        self.step()?;
         let codes = parse_keys(combo)?;
+        if codes.iter().any(|c| matches!(c, 0x5B | 0x5C)) && self.aside().is_some_and(|b| b.stays()) { return failed("they are using the keyboard, so the Windows key is not yours now. Use open or focus instead") }
         if codes.contains(&0x1B) { self.escaped() }
         self.send(&down(&codes).chain(up(&codes)).collect::<Vec<_>>())
     }
@@ -299,10 +332,11 @@ impl Hands {
     pub fn type_text(&self, text: &str) -> Result {
         let (mut rest, mut starts) = (text, true);
         while !rest.is_empty() {
-            self.check()?;
+            self.step()?;
             let part = py::head(rest, 40);
             rest = &rest[part.len()..];
-            self.send(&typed_with_keys(part, starts, self.device.caps()))?;
+            if let Some((b, eyes)) = self.beside.as_ref().filter(|b| b.0.on()) && beside::needs_asking(b.focused()) { eyes.fill(part)?; continue }
+            self.send(&typed_with_keys(part, starts, self.device.caps(), self.front()))?;
             starts = part.ends_with(['\n', '\t']);
             self.nap(0.004, false);
         }
@@ -310,7 +344,7 @@ impl Hands {
     }
     /// Python: move()
     pub fn move_to(&self, x: f64, y: f64) -> Result {
-        self.check()?;
+        self.step()?;
         self.put(x as i32, y as i32);
         Ok(())
     }
@@ -335,6 +369,7 @@ impl Hands {
     /// The keys, the presses and the keys coming up again go to Windows as one batch, so nothing can get in between.
     pub fn click(&self, x: f64, y: f64, button: &str, count: u32, hold: Option<&str>) -> Result {
         self.move_to(x, y)?;
+        if let Some((b, eyes)) = self.beside.as_ref().filter(|b| b.0.on()) && button == "left" && b.posted.part(x as i32, y as i32).is_some_and(beside::needs_asking) { return eyes.press(x as i32, y as i32) }
         self.nap(0.004, false); // lets hover state register before the press
         let codes = held_keys(hold)?;
         let (press, release) = buttons(button);
@@ -361,6 +396,15 @@ impl Hands {
     }
     /// Two points: pick up, carry, drop. More points: one stroke through all of them, for drawing.
     pub fn drag(&self, points: &[(f64, f64)], button: &str, hold: Option<&str>) -> Result {
+        let Some(b) = self.mode() else { return self.dragged(points, button, hold) };
+        let aside = b.on();
+        b.carries.store(points.len() == 2, Ordering::SeqCst);
+        let mut done = self.dragged(points, button, hold);
+        b.carries.store(false, Ordering::SeqCst);
+        if done.is_ok() && b.on() != aside { done = self.dragged(points, button, hold) } // they took the mouse in the middle of it: once more, without
+        done
+    }
+    fn dragged(&self, points: &[(f64, f64)], button: &str, hold: Option<&str>) -> Result {
         let (Some(&(x, y)), (press, release)) = (points.first(), buttons(button)) else { return failed("a drag needs two points") };
         let drop = points.len() == 2;
         self.move_to(x, y)?;
@@ -440,20 +484,29 @@ impl Hands {
             self.focus(hwnd)?;
             return Ok(true);
         }
-        start(&format!("shell:AppsFolder\\{}", self.app_to_open(name)?))?;
+        let app = format!("shell:AppsFolder\\{}", self.app_to_open(name)?);
+        if let Some(b) = self.mode() { b.others_aside(); b.stays(); b.opening() }
+        start(&app)?;
         Ok(false)
     }
     pub fn open_url(&self, url: &str) -> Result {
         self.check()?;
-        start(&web_address(url)?)
+        let url = web_address(url)?;
+        if let Some(b) = self.mode() {
+            b.others_aside();
+            // a new tab would come up in the window they are reading in, or another task works in
+            let apart = b.stays() || b.on();
+            b.opening();
+            if apart && let Some(exe) = browser().filter(|b| takes_windows(b)) { return run(&exe, &["--new-window", &url]) }
+        }
+        start(&url)
     }
     /// Opens a page that Dive made, in the browser. Whatever else is set up to open such files, an editor for example, is passed over.
     pub fn show_file(&self, path: &str) -> Result {
         match browser() {
             Some(exe) => {
-                use std::os::windows::process::CommandExt;
                 let full = std::path::absolute(path).map(|p| p.to_string_lossy().into_owned()).unwrap_or(path.into());
-                std::process::Command::new(exe).arg(format!("file:///{}", text::quote(&full.replace('\\', "/")))).creation_flags(0x08000000).spawn().map(drop).map_err(|e| Fault::Failed(e.to_string()))
+                run(&exe, &[&format!("file:///{}", text::quote(&full.replace('\\', "/")))])
             }
             None => start(path),
         }
@@ -491,17 +544,37 @@ impl Hands {
     }
     pub fn focus(&self, hwnd: isize) -> Result {
         self.check()?;
-        unsafe {
-            if IsIconic(h(hwnd)).as_bool() { let _ = ShowWindow(h(hwnd), SW_RESTORE); }
-            // Windows only lets the foreground thread hand focus over, so join it briefly.
-            let (mine, other) = (GetCurrentThreadId(), GetWindowThreadProcessId(h(front()), None));
-            let _ = AttachThreadInput(mine, other, true);
-            let _ = BringWindowToTop(h(hwnd));
-            let _ = SetForegroundWindow(h(hwnd));
-            let _ = AttachThreadInput(mine, other, false);
+        if let Some(b) = self.mode() {
+            if b.stays() { b.bind(hwnd); return Ok(()) } // they are busy in another window, so it is worked in where it lies
+            b.others_aside();
+            to_front(hwnd);
+            b.bind(hwnd);
+        } else {
+            to_front(hwnd);
         }
         Ok(())
     }
+}
+pub(crate) fn to_front(hwnd: isize) {
+    if crate::apart::here() { return crate::apart::activate(hwnd) }
+    unsafe {
+        if IsIconic(h(hwnd)).as_bool() { let _ = ShowWindow(h(hwnd), SW_RESTORE); }
+        // Windows only lets the foreground thread hand focus over, so join it briefly.
+        let (mine, other) = (GetCurrentThreadId(), GetWindowThreadProcessId(h(screen::front()), None));
+        let _ = AttachThreadInput(mine, other, true);
+        let _ = BringWindowToTop(h(hwnd));
+        let _ = SetForegroundWindow(h(hwnd));
+        let _ = AttachThreadInput(mine, other, false);
+    }
+}
+/// Starts a program without a window of its own for its output.
+fn run(exe: &str, args: &[&str]) -> Result {
+    use std::os::windows::process::CommandExt;
+    std::process::Command::new(exe).args(args).creation_flags(0x08000000).spawn().map(drop).map_err(|e| Fault::Failed(e.to_string()))
+}
+/// Whether this browser can be told to open a page in a window of its own.
+fn takes_windows(exe: &str) -> bool {
+    ["chrome", "msedge", "brave", "vivaldi", "opera", "thorium", "chromium", "firefox", "librewolf", "waterfox", "zen"].iter().any(|b| win::stem(exe).contains(b))
 }
 
 fn held_keys(combo: Option<&str>) -> Result<Vec<u16>> {
@@ -633,6 +706,11 @@ pub fn is_elevated(hwnd: isize) -> bool {
 
 impl dive_types::Hands for Hands {
     fn begin(&self) { self.begin() }
+    fn starts(&self) { if let Some(b) = self.mode() { b.starts() } }
+    fn ends(&self) { if let Some(b) = self.mode() { b.ends() } }
+    fn touched(&self) { if let Some(b) = self.mode() { b.touch() } }
+    fn step_aside(&self) -> bool { self.mode().is_some_and(|b| b.step_aside()) }
+    fn aside(&self) -> isize { self.aside().map_or(0, |b| b.window()) }
     fn check(&self) -> Result { self.check() }
     fn stop(&self) { self.stop() }
     fn stopped(&self) -> bool { self.stopped() }

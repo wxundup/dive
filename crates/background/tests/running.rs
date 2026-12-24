@@ -228,8 +228,8 @@ fn open(door: &Door) {
     *door.0.lock().unwrap() = true;
     door.1.notify_all();
 }
-/// How long nothing may be heard in these tests. A program that has just been started needs more than a second for its first word on a busy PC.
-const BRIEF: f64 = 4.0;
+/// How long nothing may be heard in these tests. A program that has just been started needs some seconds for its first word on a busy PC.
+const BRIEF: f64 = 9.0;
 fn question(yes: bool, silent: f64) {
     let door = Door::default();
     let c = Case::with(behind(&door, yes), silent);

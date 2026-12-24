@@ -64,13 +64,14 @@ pub fn run_on(name: &str, skip: usize) -> i32 {
         for (i, c) in rest.char_indices() { if c == '"' { quoted = !quoted } else if c == ' ' && !quoted { end = i; break } }
         rest = rest[end..].trim_start();
     }
-    let Ok(desk) = Desk::open(name) else { return 3 };
+    let no = |e: &dyn std::fmt::Display| { eprintln!("No desktop of its own: {e}"); 3 }; // whoever started this reads it
+    let desk = match Desk::open(name) { Ok(d) => d, Err(e) => return no(&e) };
     let started = desk.start(rest, None, |s| unsafe {
         s.dwFlags = STARTF_USESTDHANDLES;
         [s.hStdInput, s.hStdOutput, s.hStdError] = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|h| GetStdHandle(h).unwrap_or_default());
         for h in [s.hStdInput, s.hStdOutput, s.hStdError] { let _ = SetHandleInformation(h, HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT); }
     }, true);
-    let Ok((child, _)) = started else { return 3 };
+    let child = match started { Ok((child, _)) => child, Err(e) => return no(&e) };
     let mut code = 1;
     unsafe {
         WaitForSingleObject(child.0, INFINITE);

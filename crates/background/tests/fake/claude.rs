@@ -67,7 +67,7 @@ impl Fake {
         }
     }
     fn answer(&self, id: &str) -> Option<Value> {
-        let end = Instant::now() + Duration::from_secs(30);
+        let end = Instant::now() + Duration::from_secs(200); // the real one waits as long as it takes
         while Instant::now() < end {
             match self.news.recv_timeout(Duration::from_secs(1)) {
                 Ok(News::Answer(a)) if a["request_id"] == id => return Some(a),

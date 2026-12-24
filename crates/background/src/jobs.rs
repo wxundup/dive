@@ -29,6 +29,7 @@ use crate::web::urlsplit;
 pub const TIERS: [(&str, &str); 3] = [("opus", "claude-opus-5-6"), ("sonnet", "claude-sonnet-5-6"), ("haiku", "claude-haiku-5-5")];
 pub const AT_ONCE: usize = 4;
 pub const SILENT: f64 = 240.0; // seconds without any sign of life, or without a connection, until a job counts as stuck
+const JUDGING: f64 = 400.0; // as much more while it waits for Dive to judge a step. On a busy PC PowerShell alone can need a minute to start, and that is not the silence of the job
 pub const THINKS: f64 = 180.0; // seconds of thinking in one go, without doing anything, until a job is ended
 pub const OFTEN: f64 = 0.3; // seconds between two calls of on_change for one job
 const SYSTEM: &str = include_str!("system.txt");
@@ -271,9 +272,6 @@ impl Jobs {
                 w.cleared.1.wait_for(&mut cleared, Duration::from_secs(2)); // they clear away their scratch folders
             }
         }
-        if self.0.all.lock().iter().any(|w| w.running.load(SeqCst)) {
-            crate::script::end_reader();
-        }
         self.0.set.web.close();
     }
 }
@@ -387,6 +385,8 @@ struct Talk {
     unread: Vec<String>,
     acked: bool,
     waiting: usize,
+    /// steps it wants to do and has no answer about yet
+    owed: usize,
     /// what it was told when it wanted to end too early. Each once
     pushed: Vec<&'static str>,
     heard: f64,
@@ -720,7 +720,7 @@ impl Work {
                     if talk.thinks > 0.0 && now() - talk.thinks > self.office.set.thinks {
                         return failed("It only thought for 3 minutes and did nothing, so I stopped it");
                     }
-                    let quiet = talk.heard.max(talk.busy) + self.office.set.silent - now();
+                    let quiet = talk.heard.max(talk.busy) + self.office.set.silent + if talk.owed > 0 { JUDGING } else { 0.0 } - now();
                     if talk.thinks > 0.0 { quiet.min((talk.thinks + self.office.set.thinks - now()).max(0.0)) } else { quiet }
                 }
             };
@@ -731,7 +731,13 @@ impl Work {
                 Ok(News::Line(line)) => line,
                 Ok(News::Look) | Err(RecvTimeoutError::Timeout) => continue,
                 Ok(News::End) | Err(RecvTimeoutError::Disconnected) => {
-                    return if self.over() { Ok(None) } else { failed(format!("Claude Code stopped in the middle of it. {}", py::head(&last, 200))) };
+                    if self.over() { return Ok(None) }
+                    if last.is_empty() {
+                        // it said nothing, so the number is all there is to find out why
+                        let code = self.program.lock().1.as_mut().and_then(|c| c.wait().ok()).and_then(|s| s.code());
+                        last = code.map_or(String::new(), |c| format!("Its exit code was {c:#x}"));
+                    }
+                    return failed(format!("Claude Code stopped in the middle of it. {}", py::head(&last, 200)));
                 }
             };
             let line = String::from_utf8_lossy(&line);
@@ -757,7 +763,18 @@ impl Work {
             match kind {
                 "control_request" => {
                     let (me, id, request) = (self.clone(), d["request_id"].clone(), d["request"].clone());
-                    std::thread::spawn(move || me.answer(id, &request));
+                    // a tool of Dive itself says how long it may take
+                    let judged = request["subtype"] != "mcp_message";
+                    self.talk.lock().owed += judged as usize;
+                    std::thread::spawn(move || {
+                        me.answer(id, &request);
+                        if judged {
+                            let mut talk = me.talk.lock();
+                            (talk.owed, talk.heard) = (talk.owed - 1, now());
+                            drop(talk);
+                            let _ = me.news.0.send(News::Look);
+                        }
+                    });
                 }
                 "command_lifecycle" => {
                     let mut talk = self.talk.lock();

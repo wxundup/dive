@@ -18,6 +18,8 @@ use crate::mind::Mind;
 pub const MOST: usize = 2;
 /// seconds without words until such a conversation is closed
 const KEPT: f64 = 120.0;
+/// seconds after which an answer nobody could read is not shown any more
+const STALE: f64 = 20.0;
 /// seconds in which "no, the other one" is about what was done beside the task
 const FOLLOWS: f64 = 15.0;
 
@@ -435,11 +437,14 @@ The new words are most likely something else: answer them in one short say, or d
     /// Puts something in front of the running task. hold: seconds, 0 for as long as nothing else comes.
     pub(crate) fn show_over(&self, lane: u64, phase: &str, text: &str, hint: &str, hold: f64, more: More) {
         let now = self.now();
-        let over = Over {
+        let mut over = Over {
             lane, phase: phase.into(), text: text.into(), hint: hint.into(), more: more.iter().map(|(k, v)| ((*k).into(), v.clone())).collect(),
             until: if hold > 0.0 { now + hold } else { EVER }, least: if hold > 0.0 { now + reading(text).min(hold) } else { now },
         };
         self.set(|s| {
+            // two answers at the same moment: this one is on show until it has been read, and then the other one again
+            if hold > 0.0 && let Some(old) = s.over.take().filter(|o| ["say", "error"].contains(&&*o.phase) && o.until != EVER && now < o.least && o.text != text) { s.unread.push(old) }
+            if !s.unread.is_empty() && hold > 0.0 { over.until = over.least }
             s.read_until = over.least;
             s.over = Some(over);
         });
@@ -476,6 +481,17 @@ The new words are most likely something else: answer them in one short say, or d
     }
     /// What belongs on show when something in front of it is over: what is done beside the task, the task, or nothing.
     pub(crate) fn front(&self) {
+        let now = self.now();
+        self.set(|s| {
+            s.unread.retain(|o| now - o.least < STALE);
+            if s.over.is_none() && !s.unread.is_empty() {
+                let mut o = s.unread.remove(0);
+                o.least = now + reading(&o.text);
+                o.until = if s.unread.is_empty() { o.least + 1.0 } else { o.least };
+                s.read_until = o.least;
+                s.over = Some(o);
+            }
+        });
         if self.get(|s| s.asking && s.job.is_none()) {
             // the question stays, without what was no part of it
             return if self.set(|s| s.over.is_none() && std::mem::take(&mut s.noted)) { self.ask_view("", Some("")) };

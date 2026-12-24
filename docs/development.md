@@ -31,7 +31,7 @@ cargo test --workspace
 
 These tests need no model, microphone or account, and run on GitHub for every change. They use windows of their own, far off the screen, and pretend servers on this PC. With the speech models in place, the tests of `ears` also hear recordings. Without the font, the tests of `ui` that measure text pass without looking.
 
-`cargo test` leaves out the tests marked `ignored`. They measure speed or need a quiet PC. To run those of one crate: `cargo test --release -p dive-core -- --ignored --nocapture`.
+`cargo test` leaves out the tests marked `ignored`. They measure speed or need a quiet PC. To run those of one crate: `cargo test --release -p dive-core -- --ignored --nocapture`. One of them, `loan`, sends a key that no program knows to the PC in front, to see that a key pressed during a step of Dive waits and arrives once.
 
 ### Compare with the Python version
 
@@ -59,7 +59,7 @@ cargo run --release -p dive-live -- coherence haiku
 | `work front [ids] [model=haiku]` | 135 practice tasks in `bench/work` with mail, sheets, accounts, drawing, video, design and games, done in a window as if on your screen. `model=` also takes `sonnet`, `opus` and `nemotron`; `part=1/3` does every third task |
 | `work back [ids] [jobs=4]` | The same tasks as background jobs, several at once. It also watches your desktop and counts windows, consoles and mouse moves that are not yours |
 | `work aside [ids] [jobs=4]` | The same tasks while somebody else uses the PC: after the first step they go to a window of their own, write a letter in it, and ask Dive for something else and which model it is. The letter must hold exactly what was typed, and nothing may come in front of it |
-| `answers [times]` | What the model makes of 34 replies to "may I do this?". Fails at a single yes that was none |
+| `answers [times]` | What the model makes of 44 replies to "may I do this?", and of 20 windows in which something they wait for has happened or not. Fails at a single yes that was none |
 | `work own "a task"` | One task of your own as a background job, on real websites and files |
 | `quiz haiku` | A background job of about 45 steps in a window on a desktop of its own |
 | `reflexes own`, `reflexes haiku`, `reflexes agent haiku snake` | Practice games that move on while Dive looks at them |

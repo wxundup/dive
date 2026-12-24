@@ -107,6 +107,8 @@ struct State {
 
     // --- what is on show ---
     ink: Vec<String>,
+    /// some of it was drawn by another conversation
+    theirs: bool,
     /// whether this command drew
     drew: bool,
     /// what is to be done once something has come true, and the words of the user it comes from
@@ -370,7 +372,7 @@ impl Agent {
     pub fn recent(&self) -> Vec<String> { self.st(|s| s.recent.clone()) }
     pub fn set_recent(&self, lines: Vec<String>) { self.st(|s| s.recent = lines) }
     pub fn ink(&self) -> Vec<String> { self.st(|s| s.ink.clone()) }
-    pub fn set_ink(&self, lines: Vec<String>) { self.st(|s| s.ink = lines) }
+    pub fn set_ink(&self, lines: Vec<String>) { self.st(|s| if s.ink != lines { (s.theirs, s.ink) = (!lines.is_empty(), lines) }) }
     /// How far a long task is, as the model noted it last.
     pub fn progress(&self) -> String { self.st(|s| s.progress.clone()) }
     /// These words come while another task runs: what that is.

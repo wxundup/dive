@@ -178,13 +178,14 @@ To run exactly the same code again, now or when they ask later: {{\"a\":\"reflex
     fn paint(&self, a: &Value, marks: Vec<Mark>, hwnd: Option<isize>, about: String, words: Option<String>) -> R {
         let keep = full(a, "keep").is_some();
         let replaces = self.st(|s| {
-            let replaces = !s.drew && !s.ink.is_empty() && !keep;
+            // what is asked for beside a task leaves the marks of the task alone
+            let replaces = !s.drew && !s.ink.is_empty() && !keep && !(s.theirs && !s.brief.is_empty());
             if replaces { s.ink.clear() }
             replaces
         });
         if replaces { (self.on_cue)(Cue { k: "unmark".into(), ink: true, ..Default::default() }) }
         self.st(|s| {
-            s.drew = true;
+            (s.drew, s.theirs) = (true, false);
             s.kept_for = s.asked.clone();
             s.ink.push(about);
             s.ink.drain(..s.ink.len().saturating_sub(40));

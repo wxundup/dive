@@ -91,6 +91,23 @@ fn it_knows_what_goes_on_and_hands_words_over() {
         assert_eq!((b.run("what's the capital of Peru").as_deref(), b.agent.passed()), (Some("Lima"), None), "an old one does not count again");
     }
 }
+/// The task has put a box around something. A circle they ask for beside it does not take that away, and their next circle does take the last one away.
+#[test]
+fn a_drawing_beside_leaves_the_marks_of_the_task() {
+    const MARK: &str = "{\"a\":\"mark\",\"id\":2,\"shape\":\"circle\"}\n{\"a\":\"done\"}\n";
+    for (brief, first) in [("You are doing two things at once.", vec!["mark"]), ("", vec!["unmark", "mark"])] {
+        let cues = Arc::new(Mutex::new(vec![]));
+        let to = cues.clone();
+        let b = bench(vec![(MARK, None), (MARK, None)], |s| (s.single, s.on_cue) = (true, Arc::new(move |c: dive_glass::cues::Cue| if c.k.ends_with("mark") { to.lock().push(c.k) })));
+        b.agent.set_brief(brief);
+        b.agent.set_ink(vec!["box Duplicate".into()]);
+        b.run("circle button 2");
+        assert_eq!(std::mem::take(&mut *cues.lock()), first);
+        b.agent.set_ink(b.agent.ink());
+        b.run("circle button 2");
+        assert_eq!(*cues.lock(), ["unmark", "mark"]);
+    }
+}
 #[test]
 fn the_task_itself_cannot_hand_its_words_to_nobody() {
     let b = bench(vec![("{\"a\":\"pass\"}\n", None), ("{\"a\":\"say\",\"text\":\"All right\"}\n{\"a\":\"done\"}\n", None)], |_| {});

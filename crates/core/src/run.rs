@@ -133,6 +133,7 @@ impl Core {
                 (s.running, s.command, s.started) = (true, text.clone(), now);
                 s.steps.clear();
                 (s.stepped_aside, s.over) = (false, None);
+                s.unread.clear();
                 s.was_open = (open_until, s.question);
             }
             true

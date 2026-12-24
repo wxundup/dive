@@ -84,6 +84,8 @@ pub struct Beside {
     switched: Time,
     /// counts the commands
     turn: AtomicU64,
+    /// held while the guard looks, so that it changes nothing after the command
+    guarding: Mutex<()>,
     me: Weak<Beside>,
     /// all windows at its last step, and when that was
     known: Mutex<(Vec<isize>, f64)>,
@@ -107,7 +109,7 @@ impl Beside {
     fn new(always: bool, real: Box<dyn Device>) -> Arc<Self> {
         let me = Arc::new_cyclic(|me: &Weak<Beside>| Self {
             on: always.into(), always, busy: Default::default(), window: Default::default(), mine: Default::default(), focus: Default::default(), theirs: Default::default(), over: Default::default(), next: Mutex::default(), left: Mutex::default(), back: Default::default(), ahead: Default::default(), carries: Default::default(),
-            began: Time::default(), acted: Time::default(), typed: Time::default(), clicked: Time::default(), opens: Time::default(), switched: Time::default(), turn: Default::default(), me: me.clone(), known: Mutex::default(), looked: Mutex::default(), told: Mutex::default(), held: Mutex::default(),
+            began: Time::default(), acted: Time::default(), typed: Time::default(), clicked: Time::default(), opens: Time::default(), switched: Time::default(), turn: Default::default(), guarding: Mutex::default(), me: me.clone(), known: Mutex::default(), looked: Mutex::default(), told: Mutex::default(), held: Mutex::default(),
             posted: Posted::within(me.clone()), real, lent: Mutex::default(), keeps: Default::default(), kept: Mutex::default(), awake: Mutex::default(), on_change: Mutex::default(),
         });
         let mut all = ALL.lock();
@@ -176,7 +178,9 @@ impl Beside {
             let mut was = root(screen::front());
             loop {
                 std::thread::sleep(Duration::from_millis(20));
-                let Some(b) = me.upgrade().filter(|b| b.busy.load(SeqCst) && b.turn.load(SeqCst) == turn) else { return };
+                let Some(b) = me.upgrade() else { return };
+                let _one = b.guarding.lock();
+                if !b.busy.load(SeqCst) || b.turn.load(SeqCst) != turn { return }
                 b.guards(&mut was);
             }
         });
@@ -184,7 +188,10 @@ impl Beside {
     fn guards(&self, was: &mut isize) {
         // what it holds down itself does not count
         if (self.on() || self.held.lock().is_empty()) && [1, 2, 0x12, 0x5B, 0x5C].iter().any(|k| self.real.down(*k)) { self.switched.set(now()) }
-        if self.on() { return self.returns() }
+        if self.on() {
+            self.returns();
+            return self.tucks(self.lent.lock().as_ref().map_or_else(|| root(screen::front()), |l| l.theirs));
+        }
         let (front, mine) = (root(screen::front()), self.window());
         if front == 0 || std::mem::replace(was, front) == front { return }
         let by_hand = self.switched.since() < SWITCHES || self.typed.since() < SWITCHES && self.typed.at() > self.acted.at().max(self.began.at());
@@ -201,7 +208,25 @@ impl Beside {
         if self.switched.at() > self.acted.at() - 0.3 || !alive(theirs) { return self.over.store(0, SeqCst) }
         hands::to_front(theirs);
     }
+    /// A list or another small window of its own that came up over theirs goes behind it, and stays above its own.
+    fn tucks(&self, theirs: isize) {
+        let mine = root(self.window());
+        if mine == 0 || theirs == 0 || theirs == mine || is_shell(theirs) { return }
+        let (mut all, mut at) = (vec![], unsafe { GetTopWindow(None) });
+        while let Ok(w) = at && !w.is_invalid() {
+            let id = w.0 as isize;
+            if id == theirs || unsafe { IsWindowVisible(w) }.as_bool() && root(id) == mine { all.push(id) }
+            at = unsafe { GetWindow(w, GW_HWNDNEXT) };
+        }
+        if all.first() == Some(&theirs) && all.last() == Some(&mine) || !all.contains(&theirs) { return }
+        let over = all.iter().take_while(|w| **w != theirs).any(|w| *w == mine);
+        all.retain(|w| *w != theirs && *w != mine);
+        for w in over.then_some(mine).into_iter().chain(all.into_iter().rev()) {
+            unsafe { let _ = SetWindowPos(h(w), Some(h(theirs)), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS); }
+        }
+    }
     pub(crate) fn ends(&self) {
+        let _done = self.guarding.try_lock_for(Duration::from_millis(200));
         let (w, front) = (self.window(), root(screen::front()));
         if self.back.swap(false, SeqCst) && self.on() {
             hands::to_front(w); // to go there was all they asked for
@@ -450,6 +475,7 @@ impl Beside {
             std::thread::sleep(Duration::from_millis(3));
         }
         drop(above);
+        self.tucks(theirs);
         drop(keys); // last, when what they typed can only go to their window
     }
     /// What they type in this window of theirs goes to its own one of the same program instead, or to one that its step has just opened.
@@ -468,7 +494,7 @@ impl Beside {
         apart::grab_of(mon, &self.layers())
     }
     /// Its window and the menus and dialogs of it, front first.
-    pub(crate) fn layers(&self) -> Vec<isize> {
+    pub fn layers(&self) -> Vec<isize> {
         let w = self.window();
         let mut out: Vec<isize> = apart::shown().into_iter().filter(|x| *x == w || belongs(*x, w)).collect();
         if !out.contains(&w) { out.push(w) }
@@ -480,7 +506,7 @@ fn activation(w: isize, how: u32) {
     unsafe { SendMessageTimeoutW(h(w), WM_ACTIVATE, WPARAM(how as usize), LPARAM(0), SMTO_ABORTIFHUNG, 200, None); }
 }
 /// The whole window a part or a dialog belongs to.
-fn root(hwnd: isize) -> isize {
+pub fn root(hwnd: isize) -> isize {
     if hwnd == 0 { return 0 }
     unsafe {
         let mut w = match GetAncestor(h(hwnd), GA_ROOT).0 as isize { 0 => hwnd, r => r };

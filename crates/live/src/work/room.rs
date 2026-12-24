@@ -236,7 +236,10 @@ pub fn serve(site: Arc<Site>, tasks: &[Value], model: &str, out: PathBuf, aside:
     let browser = match Browser::start(&apart::name(), &folder.join("profile"), &[]) { Ok(b) => b, Err(e) => { eprintln!("{e}"); return false } };
     let _ = browser.as_usual(); // it stands for the user's own
     let rack = Arc::new(Rack { browser, open: Mutex::default(), copied: Mutex::default() });
-    let _ = rack.browser.ask("", "Browser.setDownloadBehavior", json!({"behavior": "allow", "downloadPath": folder.join("got")}));
+    if let Err(e) = rack.browser.ask("", "Browser.setDownloadBehavior", json!({"behavior": "allow", "downloadPath": folder.join("got")})) {
+        eprintln!("downloads would go to their own folder: {e}");
+        return false;
+    }
     // the window it starts with is not part of the scene
     if let Ok(all) = rack.browser.ask("", "Target.getTargets", json!({})) {
         for i in all["targetInfos"].as_array().into_iter().flatten().filter(|i| i["type"] == "page") {
@@ -424,7 +427,8 @@ impl Own {
                 let front = apart::front();
                 if front == hwnd { had = now() }
                 // a window over theirs counts from the first moment. The keyboard is away for each step in the same browser, and what they type then waits for it
-                let over = apart::shown().into_iter().find(|w| !dive_desk::win::title(*w).is_empty()).filter(|w| *w != hwnd).or_else(|| (now() - had > 1.0).then_some(front));
+                // a note of the browser itself, such as the one about a download, comes up in the window of it that was used last, and is a part of that
+                let over = apart::shown().into_iter().find(|w| !dive_desk::win::title(*w).is_empty()).filter(|w| *w != hwnd && beside::root(*w) != hwnd).or_else(|| (now() - had > 1.0).then_some(front));
                 if let Some(over) = over { *seen.lock().lost.entry(dive_desk::win::title(over)).or_default() += 0.02 }
                 if now() >= next && let Some(c) = letters.next() {
                     hands.touched();

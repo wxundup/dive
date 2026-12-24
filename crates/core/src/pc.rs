@@ -157,10 +157,15 @@ fn read_window(ui: &mut Option<Controls>, hwnd: isize) -> String {
     let all = ui.as_ref().and_then(|ui| ui.read(hwnd, "", "").ok()).unwrap_or_default();
     format!("Title: {}\n{}", String::from_utf16_lossy(&title[..long]), only_labels(&all))
 }
-/// The rows of Controls::read, without its first lines, the long texts after them, and what stands in fields.
+/// The rows of Controls::read, without its first lines and what stands in fields. The long texts after them stay out too, because a page says there what was typed into it.
+/// Only a window that has no other words, such as a terminal, is known by its text.
 pub fn only_labels(all: &str) -> String {
-    let rows = all.split_once("Window:  ()\n").map_or("", |x| x.1);
-    let rows = rows.split("\n\nText in ").next().unwrap_or("").trim_end_matches("\n(cut off here)");
+    let all = all.split_once("Window:  ()\n").map_or("", |x| x.1).trim_end_matches("\n(cut off here)");
+    let (rows, texts) = all.split_once("\nText in ").unwrap_or((all, ""));
+    let rows = rows.trim_end_matches('\n');
+    if texts.starts_with("document") && !rows.lines().any(|l| l.starts_with("text \"")) {
+        return format!("{rows}\n{}", texts.split_once(":\n").map_or("", |t| t.1.split("\nText in ").next().unwrap_or("")));
+    }
     if rows == "This window does not describe what is in it" {
         return String::new();
     }

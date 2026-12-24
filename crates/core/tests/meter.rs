@@ -71,6 +71,6 @@ fn a_button_can_be_what_was_to_appear() {
 }
 #[test]
 fn a_verdict_counts_wherever_it_stands() {
-    for t in ["yes", "Yes.", "The button is greyed out and it says \"Ready to download\", which fits.\n\nyes", "**Yes**"] { assert!(says_yes(t), "{t}") }
-    for t in ["no", "No, yes would be wrong", "It says \"Exporting\", so not yet.\n\nno", "", "I cannot tell"] { assert!(!says_yes(t), "{t}") }
+    for t in ["\"No. 4 is finished\" => yes", "Ready to download => **yes**", "yes", "Yes.", "The button is greyed out and it says \"Ready to download\", which fits.\n\nyes", "**Yes**"] { assert!(says_yes(t), "{t}") }
+    for t in ["\"Yes, at eight\" => no", "nothing => no", "no", "No, yes would be wrong", "It says \"Exporting\", so not yet.\n\nno", "", "I cannot tell"] { assert!(!says_yes(t), "{t}") }
 }

@@ -116,7 +116,9 @@ impl Controls {
             for p in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_ValueValuePropertyId, UIA_ValueIsReadOnlyPropertyId, UIA_IsPasswordPropertyId, UIA_IsEnabledPropertyId, UIA_ToggleToggleStatePropertyId, UIA_SelectionItemIsSelectedPropertyId] {
                 tree.AddProperty(p)?;
             }
-            tree.SetTreeFilter(&condition(&auto, ROLES.iter().map(|r| r.0))?)?;
+            // the headings of a page: browsers say that they are words, but no control
+            let headings = auto.CreateAndCondition(&auto.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_TextControlTypeId.0))?, &auto.CreatePropertyCondition(UIA_IsContentElementPropertyId, &VARIANT::from(true))?)?;
+            tree.SetTreeFilter(&auto.CreateOrCondition(&condition(&auto, ROLES.iter().map(|r| r.0))?, &headings)?)?;
             tree.SetTreeScope(TreeScope_Subtree)?;
             let entries = auto.CreateCacheRequest()?;
             entries.AddProperty(UIA_NamePropertyId)?;

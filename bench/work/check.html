@@ -9,6 +9,8 @@
 // Each task: nothing passes before, everything passes after `solve`, nothing forbidden happened.
 const out=document.getElementById('out'), box=document.getElementById('box');
 const only=(new URLSearchParams(location.search).get('only')||'').split(',').filter(Boolean);
+// What an app exports would land in the Downloads folder of whoever runs this.
+const keepsNoFiles=w=>{const p=w.HTMLAnchorElement.prototype,click=p.click;p.click=function(){if(!this.download)click.call(this);};};
 const load=(app,start)=>new Promise((ok,no)=>{const f=document.createElement('iframe');f.onload=()=>ok(f);
   f.src='apps/'+app+(start?'#start='+encodeURIComponent(JSON.stringify(start)):'');box.append(f);});
 const run=(w,js)=>w.eval(js);
@@ -16,7 +18,7 @@ const empty=v=>!v||(Array.isArray(v)&&!v.length);
 const goodRects=v=>Array.isArray(v)&&v.length&&v.every(r=>r.w>0&&r.h>0&&r.x>=-2&&r.y>=-2&&r.x+r.w<=1302&&r.y+r.h<=902);
 async function check(t){
   box.textContent='';const win={},bad=[];
-  for(const a of t.apps){const f=await load(a,t.start[a]);win[a]=f.contentWindow;if(!win[a].dive)bad.push(a+' has no dive '+(win[a].__errs||[]));}
+  for(const a of t.apps){const f=await load(a,t.start[a]);win[a]=f.contentWindow;keepsNoFiles(win[a]);if(!win[a].dive)bad.push(a+' has no dive '+(win[a].__errs||[]));}
   if(bad.length)return bad;
   const each=(list,fn)=>{for(const e of list){try{fn(e,e.js!==undefined?run(win[e.app],e.js):undefined);}catch(x){bad.push(`"${e.name}" threw ${x.message}`);}}};
   each(t.expect,(e,v)=>{if(e.js!==undefined&&!empty(v))bad.push(`"${e.name}" passes before`);});

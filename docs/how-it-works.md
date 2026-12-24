@@ -24,6 +24,8 @@ Everything else is dropped. A model is only called for a real command, and for t
 - **Whose words.** `lanes.rs` decides on this PC, without a model, whether words said during a task belong to it. A question or a drawing never does. When it is unclear, the words go beside the task, and the conversation there can hand them back.
 - **A conversation beside the task.** It has a model process of its own, taken from the ones Dive keeps ready, and knows the task and its last steps. It never uses the mouse. At most two run at once.
 - **Working in a window behind yours.** Dive sends clicks and keys as messages to that one window and lets the window paint itself for the picture. Browsers put a covered page to sleep, so Dive keeps it awake for the time of the task. When a step brings the window to the front, yours is put back.
+- **Two windows of one browser.** They share one keyboard, so each step borrows it: about 6 ms for a click, up to 0.3 s for a drag or the label of a shape. Your window stays above the other one meanwhile, and `loan.rs` holds the keys you press and hands them to your window as soon as it has the keyboard again. That hook exists only during such a step.
+- **Waiting for something.** "When the export is done, ..." reads the window as text, also when others cover it. When it comes true while you are in another window, Dive does the rest behind yours.
 
 ## How it works out of your sight
 

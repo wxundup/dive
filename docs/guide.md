@@ -49,7 +49,8 @@ Two such things run at once beside the task. More wait their turn, and each gets
 What to know about that:
 
 - Programs that read the mouse directly, such as games and some drawing programs, take nothing from a window behind. Apps from the Microsoft Store take only presses of buttons and words in fields.
-- When you type in another window of the same browser, Dive waits for a short pause in your typing before each step, because the two windows share the keyboard.
+- Give yourself a window of your own, not a tab in the window where Dive works. A click there stops it.
+- Two windows of the same browser share the keyboard. When you type in the other one, Dive waits for a pause of half a second before each step. A key you press during a step reaches your window right after it. A field that closes when you leave it, such as the label of a shape on a board, can close in your window at such a step. When Dive saves a file, the browser shows its small note about the download in the window you used last, which can be yours.
 - Dragging inside some web pages needs the real mouse.
 - For something long, say "in the background". See [Work in the background](#work-in-the-background).
 

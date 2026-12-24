@@ -181,6 +181,9 @@ fn listening_to_the_keyboard_ends_at_once() {
 fn what_stands_in_fields_does_not_go_to_a_model() {
     let all = "What the window shows\nWindow:  ()\nbutton \"Save\"\nedit \"Name\" #2 = Ysolde\ncheckbox \"Keep\" (on)\ncombobox \"Size\" = Large\n\nText in edit \"Name\":\nmy private words";
     assert_eq!(pc::only_labels(all), "button \"Save\"\nedit \"Name\" #2\ncheckbox \"Keep\" (on)\ncombobox \"Size\"");
+    // the way it comes from a page, and from a terminal, where the text is all there is
+    assert_eq!(pc::only_labels("Window:  ()\ndocument \"Mail\"\ntext \"Inbox\"\nedit \"Message\"\nText in document \"Mail\":\nInbox my private words"), "document \"Mail\"\ntext \"Inbox\"\nedit \"Message\"");
+    assert_eq!(pc::only_labels("Window:  ()\ndocument \"PowerShell\"\nText in document \"PowerShell\":\nBuild succeeded in 12 s\n(cut off here)"), "document \"PowerShell\"\nBuild succeeded in 12 s");
     assert_eq!(pc::only_labels("Window:  ()\nThis window does not describe what is in it"), "");
     assert_eq!(pc::only_labels("Window:  ()\nbutton \"A\"\n(cut off here)"), "button \"A\"");
 }

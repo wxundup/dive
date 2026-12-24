@@ -267,6 +267,8 @@ pub struct State {
     /// what stands in front of the task, and until when the last thing they were told is being read
     pub over: Option<Over>,
     pub(crate) read_until: f64,
+    /// answers that another one took the place of before they could be read
+    pub(crate) unread: Vec<Over>,
     /// results that wait to be shown, in this order
     pub(crate) turns: Vec<u64>,
     /// the words being said now are not for the task; who asks now, 0 for the task; when they last pressed Escape
@@ -479,7 +481,7 @@ impl Core {
             heard_at: 0.0, talking: false, same_thought: false, window_until: 0.0, question: false, named: false, carry: None, carry_until: 0.0, before: Default::default(), sure: true, everyday: String::new(), vouched: String::new(),
             aside: false, deciding: 0, pricked: false, told: vec![], ended_at: 0.0, call: false, called_at: 0.0, said: vec![], unnamed: Default::default(), called_off: 0.0, upto: 0, mark: 0, dropped: false, speech: String::new(), guesses: 0, early: 0,
             began: 0.0, view: None, view_at: 0.0, scout_on: false, turn: (0, 0), releases: vec![], keys: vec![], held: false, tapped: 0.0, pressed: None,
-            running: false, handing: 0, ending: false, command: String::new(), started: 0.0, was_open: (0.0, false), task_at: 0.0, stepped_aside: false, lanes: vec![], lane_ids: 0, over: None, read_until: 0.0, turns: vec![], set_apart: false, asker: 0, escaped: 0.0, lead: String::new(), turned_down: HashSet::new(),
+            running: false, handing: 0, ending: false, command: String::new(), started: 0.0, was_open: (0.0, false), task_at: 0.0, stepped_aside: false, lanes: vec![], lane_ids: 0, over: None, read_until: 0.0, unread: vec![], turns: vec![], set_apart: false, asker: 0, escaped: 0.0, lead: String::new(), turned_down: HashSet::new(),
             asking: false, answered: None, one_question: false, about: Default::default(), about_id: 0, ask_until: 0.0, asked_at: 0.0, note: String::new(), noted: false, weighing: 0, weighed: Map::new(), job: None, cfg,
         };
         let core = Arc::new_cyclic(|me: &Weak<Core>| {
@@ -1112,7 +1114,7 @@ impl Core {
     /// Closes an answer that stayed open.
     pub fn dismiss(&self) {
         self.keep(None);
-        if self.set(|s| s.over.take_if(|o| o.until != EVER)).is_some() {
+        if self.set(|s| { s.unread.clear(); s.over.take_if(|o| o.until != EVER) }).is_some() {
             return self.front();
         }
         if self.get(|s| s.phase_is(&["say"]) && !s.running) {

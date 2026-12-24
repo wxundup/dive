@@ -116,6 +116,20 @@ fn window(title: &str, at: (i32, i32, i32, i32)) -> isize {
     });
     rx.recv().unwrap()
 }
+/// Two small ones that belong to it, shown over everything without taking the keyboard, as a browser does with a list or a note about a download. The second lies on the first.
+fn notes(of: isize) -> [isize; 2] {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || unsafe {
+        for (name, over) in [(w!("First"), WS_EX_TOOLWINDOW), (w!("Second"), WS_EX_TOPMOST | WS_EX_NOACTIVATE)] {
+            let n = CreateWindowExW(over, w!("DiveBeside"), name, WS_POPUP, 120, 120, 200, 100, Some(h(of)), None, None, None).unwrap();
+            let _ = SetWindowPos(n, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            let _ = tx.send(n.0 as isize);
+        }
+        let mut m = MSG::default();
+        while GetMessageW(&mut m, None, 0, 0).as_bool() { DispatchMessageW(&m); }
+    });
+    [rx.recv().unwrap(), rx.recv().unwrap()]
+}
 fn field(w: isize) -> String { win::held(unsafe { GetDlgItem(Some(h(w)), 2) }.unwrap().0 as isize) }
 
 #[test]
@@ -231,7 +245,7 @@ fn their_window_stays_in_front() { there("their_window_stays_in_front", in_front
 fn in_front() {
     let (one, two) = (window("One", (60, 60, 500, 400)), window("Two", (100, 100, 700, 600)));
     bring(one);
-    let (m, h, eyes, _) = pair(false);
+    let (m, h, eyes, b) = pair(false);
     let save = at(&look(&eyes).elements, "Save");
     h.click(save.0, save.1, "left", 1, None).unwrap();
     // they switch in the middle of a step, and nobody asks for it
@@ -250,6 +264,14 @@ fn in_front() {
         nap(120);
         assert_eq!((apart::front(), h.aside()), (two, one));
     }
+    // what pops up from its window does not cover theirs, and it still sees it
+    let [first, second] = notes(one);
+    let order = || apart::shown().into_iter().filter(|w| [one, two, first, second].contains(w)).collect::<Vec<_>>();
+    let t = Instant::now();
+    while order() != [two, second, first, one] { assert!(t.elapsed() < Duration::from_secs(4), "{:?} over theirs, in front {:?}", order().iter().map(|w| win::title(*w)).collect::<Vec<_>>(), win::title(apart::front())); nap(20) }
+    assert_eq!((apart::front(), h.aside()), (two, one));
+    assert_eq!(b.layers(), [second, first, one]);
+    for n in [first, second] { unsafe { let _ = PostMessageW(Some(win::h(n)), WM_CLOSE, WPARAM(0), LPARAM(0)); } }
     // they go there themselves, to look at it
     m.pressed.store(true, SeqCst);
     nap(60);

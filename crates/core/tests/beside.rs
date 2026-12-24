@@ -125,6 +125,25 @@ fn which_model_is_said_at_once_and_by_nobody_else() {
         assert!(s.core.get(|s| s.running));
     });
 }
+/// Which model it is needs nobody, so that line may come in the same moment as another answer. Neither takes the other's place for good.
+#[test]
+fn two_answers_at_the_same_moment_are_both_read() {
+    let alone = undisturbed();
+    with(talk(), |s, _| {
+        s.core.submit(TASK);
+        wait(s, 3.0);
+        s.core.submit("what's the capital of Peru");
+        while shown(s, "say", "Lima").is_empty() { wait(s, 0.02) }
+        s.core.submit("what model are you");
+        wait(s, 8.0);
+        let mut said: Vec<(f64, String)> = states(s).into_iter().filter(|(_, m)| m["phase"] == "say").map(|(at, m)| (at, m["text"].as_str().unwrap().to_string())).collect();
+        said.dedup_by(|a, b| a.1 == b.1);
+        assert_eq!(said.iter().map(|x| x.1.as_str()).collect::<Vec<_>>(), ["Lima", &s.core.which_model(), "Lima"]);
+        assert!(said[2].0 - said[1].0 > 1.4, "{said:?}");
+        wait(s, 8.0);
+        assert_eq!(steps(s), alone, "the task noticed nothing");
+    });
+}
 #[test]
 fn a_drawing_comes_while_the_task_goes_on() {
     let alone = undisturbed();

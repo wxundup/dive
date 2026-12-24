@@ -82,13 +82,16 @@ pub struct Seen {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Is { Rests, Sleeps, Hears, Thinks, Works, Writes(u64), Asks, Line, Shows, Marks, Pens, Acts, Types, Drags, Checks, Fails, Held, Hid }
-enum Scene { Write(Note), Show(String, Vec<Value>, f64), Marks(Vec<u64>, bool), Done, Wrong }
+/// Marks: their numbers, whether it draws them as a pen, and whether it has pointed there before
+enum Scene { Write(Note), Show(String, Vec<Value>, f64), Marks(Vec<u64>, bool, bool), Ask(Box<Cue>), Done, Wrong }
 struct Shown {
     title: String,
     left: VecDeque<Value>,
     /// the one on show, its middle, and when the line begins to become it
     now: Option<(Picture, Spot, f64)>,
+    /// a unit of what is on show, and what it would be without its zoom
     u: f64,
+    base: f64,
     room: Area,
     ground: Ground,
     /// the words that go with it
@@ -100,7 +103,8 @@ struct Shown {
     n: usize,
     drawn: bool,
 }
-struct Heard { words: Vec<(String, f64)>, over: Option<f64>, screen: Area, u: f64, ground: Ground, drawn: bool }
+/// left, up: where the first of its lines begins, and how far it is above the foot. It moves there while more words come
+struct Heard { words: Vec<(String, f64)>, over: Option<f64>, screen: Area, u: f64, ground: Ground, drawn: bool, left: Way, up: Way, foot: f64 }
 
 pub struct Actor {
     world: Arc<World>,
@@ -143,9 +147,13 @@ pub struct Actor {
     /// where the last thing was that it did
     ask: Option<Area>,
     begun: bool,
+    /// since when it works, and how much it did
+    work: (f64, u32),
 }
 /// How large the dot is when nothing goes on, compared with the film: there the screen is empty, here people work on it.
-const SMALL: f64 = 0.42;
+const SMALL: f64 = 0.38;
+/// How large it is while it hears somebody: as in the film, whose camera is close to it then.
+const HEARS: f64 = 1.29;
 const ASK: u64 = u64::MAX;
 /// How long nobody has to touch anything until it holds still, in seconds.
 const NOBODY: f64 = 90.0;
@@ -155,7 +163,7 @@ impl Actor {
     pub(crate) fn new(world: Arc<World>, shared: Arc<Shared>, inbox: Arc<Mutex<Vec<Say>>>, seen: Arc<Mutex<Seen>>) -> Result<Self> {
         let mut me = Self {
             world, shared, inbox, seen, tools: surface::tools()?, morph: Morph { from: Look::Line { at: (0.0, 0.0), half: 0.0, k: 0.0 }, to: Look::Line { at: (0.0, 0.0), half: 0.0, k: 0.0 }, s: 0.0, d: 0.0 }, is: Is::Rests, since: 0.0, busy: 0.0, mood: Mood::Rest, mooded: 0.0, voice: 0.0, level: 0.0, last: 0.0,
-            scenes: VecDeque::new(), acts: VecDeque::new(), words: vec![], shown: None, marks: vec![], heard: None, captions: true, home: (0.0, 0.0), wish: None, screen: (0.0, 0.0, 1.0, 1.0), k: 1.0, u: 1.0, still: false, edge: Way::still(0.0), rim: INK, looked: 0.0, touched: (0, 0.0), filled: (false, 0.0), held: None, told: Seen::default(), ask: None, begun: false,
+            scenes: VecDeque::new(), acts: VecDeque::new(), words: vec![], shown: None, marks: vec![], heard: None, captions: true, home: (0.0, 0.0), wish: None, screen: (0.0, 0.0, 1.0, 1.0), k: 1.0, u: 1.0, still: false, edge: Way::still(0.0), rim: INK, looked: 0.0, touched: (0, 0.0), filled: (false, 0.0), held: None, told: Seen::default(), ask: None, begun: false, work: (0.0, 0),
         };
         me.settle();
         Ok(me)
@@ -229,6 +237,8 @@ impl Actor {
                 if m == self.mood { return Ok(()) }
                 let was = std::mem::replace(&mut self.mood, m);
                 self.mooded = now;
+                if m == Mood::Works && !matches!(was, Mood::Works | Mood::Asks) { self.work = (now, 0) }
+                if m == Mood::Asks { self.work.1 += 9 }
                 match m {
                     Mood::Done if matches!(was, Mood::Works | Mood::Thinks | Mood::Asks) => self.scenes.push_back(Scene::Done),
                     Mood::Wrong => self.scenes.push_back(Scene::Wrong),
@@ -251,7 +261,7 @@ impl Actor {
                 self.scenes.retain(|s| !matches!(s, Scene::Show(..)));
                 self.scenes.push_back(Scene::Show(title, views, now));
             }
-            Say::Marks(ids, pens) => self.scenes.push_back(Scene::Marks(ids, pens)),
+            Say::Marks(ids, pens) => self.scenes.push_back(Scene::Marks(ids, pens, false)),
             Say::Home(at) => {
                 self.wish = at;
                 self.settle();
@@ -272,7 +282,10 @@ impl Actor {
             let (screen, k) = self.on(self.middle(now));
             let foot = (screen.0 + (screen.2 - screen.0) * 0.25, screen.3 - 150.0 * k, screen.2 - (screen.2 - screen.0) * 0.25, screen.3 - 40.0 * k);
             let ground = Map::new(&(self.world.grab)(whole(foot)), foot, 12.0 * k).ground(foot).1;
-            self.heard = Some(Heard { words: vec![], over: None, screen, u: k, ground, drawn: false });
+            self.heard = Some(Heard { words: vec![], over: None, screen, u: k, ground, drawn: false, left: Way::still(f64::NAN), up: Way::still(0.0), foot: 0.0 });
+            // as far up as in the film, or right above the taskbar
+            let work = (self.world.screens)().into_iter().find(|s| wide(*s) == screen).map_or(screen, |s| wide((self.world.work)(s)));
+            if let Some(h) = &mut self.heard { let px = Self::caption(h).0; h.foot = (screen.3 - (px * 1.5).max((screen.3 - screen.1) * 0.055)).min(work.3 - px * 0.9) }
         }
         let Some(h) = &mut self.heard else { return };
         let mut born = h.words.last().map_or(now, |w| w.1.max(now));
@@ -282,6 +295,14 @@ impl Actor {
         }
         (h.words, h.drawn) = (words, false);
         if over { h.over = Some(now) }
+        // the lines stay in the middle while they get longer
+        if let Ok((_, rows)) = Self::lines_of(&self.tools, h) {
+            let (left, up) = (rows.last().map_or(0.0, |r| r.1) / 2.0, rows.len() as f64 - 1.0);
+            if h.left.to.is_nan() { (h.left, h.up) = (Way::still(left), Way::still(up)) }
+            let takes = if self.still { 0.0 } else { 0.3 };
+            h.left.go(left, now, takes);
+            h.up.go(up, now, takes);
+        }
     }
     fn note(&mut self, d: Do, now: f64) -> Result<()> {
         match d {
@@ -309,13 +330,39 @@ impl Actor {
     }
     fn answered(&mut self, now: f64) {
         self.ask = None;
-        for w in self.words.iter_mut().filter(|w| w.note.id == ASK) { w.gone.get_or_insert(now); }
+        self.scenes.retain(|s| !matches!(s, Scene::Ask(_)));
+        for w in self.words.iter_mut().filter(|w| w.note.id == ASK) { w.gone.get_or_insert(now + 0.1); }
         if self.is == Is::Asks { self.busy = now }
     }
     fn cue(&mut self, c: Cue, now: f64) -> Result<()> {
         match c.k.as_str() {
             "ask" => {
                 self.acts.clear();
+                self.scenes.retain(|s| !matches!(s, Scene::Ask(_)));
+                let Some(b) = c.area.filter(|_| !self.still) else { return self.asks(&c, now) };
+                // it flies to the button, points at it and turns yellow. Then it asks
+                let (screen, k) = self.on(((b.0 + b.2) / 2.0, (b.1 + b.3) / 2.0));
+                let u = unit(screen, k);
+                let (to, aim) = if b.0 - 90.0 * u > screen.0 { ((b.0 - 34.0 * u, (b.1 + b.3) / 2.0), 0.0) } else { ((b.2 + 34.0 * u, (b.1 + b.3) / 2.0), std::f64::consts::PI) };
+                self.rims(to, now);
+                let t = self.triangle(u, false, now);
+                t.k = u;
+                t.go(now, now, 0.6, to, aim);
+                t.c = Hue { first: t.c.at(now), then: Some((now + 0.55, 0.25, YELLOW)) };
+                self.go(Is::Acts, now);
+                self.busy = now + 0.8;
+                self.scenes.push_front(Scene::Ask(Box::new(c)));
+            }
+            "clear" => self.answered(now),
+            _ => {
+                // what cannot be shown in time any more is left out: the clicks do not wait
+                if self.acts.len() > 2 { self.acts.pop_front(); }
+                self.acts.push_back(c);
+            }
+        }
+        Ok(())
+    }
+    fn asks(&mut self, c: &Cue, now: f64) -> Result<()> {
                 self.words.retain(|w| w.note.id != ASK);
                 let note = Note { id: ASK, text: c.words.clone().unwrap_or_default(), style: Style::default(), place: c.area.map_or(Place::Free, Place::Near), ..Default::default() };
                 let others = self.others(ASK);
@@ -327,23 +374,19 @@ impl Actor {
                 let pace = w.pace();
                 self.words.push(w);
                 self.go(Is::Asks, now);
-                self.dot(At::Hops(Arc::new(pen), pace.end() + 0.4, self.u), r.0, 0.0, 0.0, YELLOW, lead, now);
+                let pen = At::Hops(Arc::new(pen), pace.end() + 0.4, self.u);
+                let (pen, d) = if self.still { (pen, 0.0) } else { (self.first_here(pen, now), 0.3) };
+                self.dot(pen, r.0, 0.0, 0.0, YELLOW, d, now);
                 self.shrinks(r, pace);
                 self.busy = pace.end();
-            }
-            "clear" => self.answered(now),
-            _ => {
-                // what cannot be shown in time any more is left out: the clicks do not wait
-                if self.acts.len() > 2 { self.acts.pop_front(); }
-                self.acts.push_back(c);
-            }
-        }
-        Ok(())
+                Ok(())
     }
     /// The dot becomes as small as the period just before it gets there.
     fn shrinks(&mut self, r: (f64, f64), pace: Pace) {
         if let Look::Dot(d) = &mut self.morph.to { d.r.then.push((pace.end() - 0.3, 0.3, r.1)) }
     }
+    /// From a triangle the dot forms where that is, and only then goes to where it writes.
+    fn first_here(&self, pen: At, now: f64) -> At { if self.morph.to.kind() == Kind::Tri { At::Blend(Arc::new(At::Still(self.middle(now))), Arc::new(pen), now + 0.15, 0.4) } else { pen } }
     /// The dot goes into these words and writes them.
     fn writes(&mut self, id: u64, now: f64, lead: f64) {
         let Some(w) = self.words.iter_mut().find(|w| w.note.id == id) else { return };
@@ -352,27 +395,29 @@ impl Actor {
         let from = self.morph.to.kind();
         self.go(Is::Writes(id), now);
         // on the way it is there a moment after the first letter begins, as in the film
-        self.dot(pen, r.0, 0.0, 0.0, ORANGE, if from == Kind::Dot { lead } else { lead.max(takes(from, Kind::Dot)) }, now);
+        let pen = if self.still { pen } else { self.first_here(pen, now) };
+        self.dot(pen, r.0, 0.0, 0.0, ORANGE, match from { Kind::Dot => lead, Kind::Tri => 0.3, _ => lead.max(takes(from, Kind::Dot)) }, now);
         self.shrinks(r, pace);
         self.busy = pace.end().max(now + lead);
     }
 
     // --- acting ---------------------------------------------------------------------
-    /// The triangle, from whatever there is.
-    fn triangle(&mut self, k: f64, now: f64) -> &mut Tri {
+    /// The triangle, from whatever there is. quick: something is clicked right now.
+    fn triangle(&mut self, k: f64, quick: bool, now: f64) -> &mut Tri {
         if !matches!(self.morph.to, Look::Tri(_)) {
             let at = self.middle(now);
             let hue = if let Look::Dot(d) = &self.morph.to { d.c.at(now) } else { ORANGE };
             let c = if hue == ORANGE { Hue::still(ORANGE) } else { Hue { first: hue, then: Some((now + 0.1, 0.3, ORANGE)) } };
             let from = self.morph.to.kind();
-            let tri = Tri { way: vec![crate::form::Leg { s: f64::MIN / 4.0, d: 0.0, x: at.0, y: at.1, aim: POINTER }], press: vec![], nudge: vec![], k, c, turns: None };
-            self.turn(Look::Tri(tri), if from == Kind::Picture { 0.5 } else { takes(from, Kind::Tri) }, now);
+            let tri = Tri { way: vec![crate::form::Leg { s: f64::MIN / 4.0, d: 0.0, x: at.0, y: at.1, aim: if from == Kind::Picture { DOWN } else { POINTER } }], press: vec![], nudge: vec![], k, c, turns: None };
+            self.turn(Look::Tri(tri), takes(from, Kind::Tri).min(if quick { 0.4 } else { 1.0 }), now);
         }
         let Look::Tri(t) = &mut self.morph.to else { unreachable!("it has just become one") };
         t.turns = None;
         t
     }
     fn act(&mut self, c: Cue, now: f64) -> Result<()> {
+        self.work.1 += 1;
         let target = c.area.unwrap_or((c.x, c.y, c.x, c.y));
         let mid = if c.x != 0.0 || c.y != 0.0 { (c.x, c.y) } else { ((target.0 + target.2) / 2.0, (target.1 + target.3) / 2.0) };
         let (screen, k) = self.on(mid);
@@ -388,7 +433,7 @@ impl Actor {
             "type" => return self.types(&c, target, u, now),
             "drag" => {
                 let start = c.points.first().copied().unwrap_or(mid);
-                let t = self.triangle(size, now);
+                let t = self.triangle(size, true, now);
                 t.go(now, now, fly(false), start, POINTER);
                 self.go(Is::Drags, now);
                 self.busy = now + 0.3;
@@ -396,7 +441,7 @@ impl Actor {
             "scroll" => {
                 let aim = if c.dy > 0.0 { -DOWN } else { DOWN };
                 let d = if near { 0.12 } else { fly(false) };
-                let t = self.triangle(size.max(0.8 * u), now);
+                let t = self.triangle(size.max(0.8 * u), true, now);
                 t.go(now, now, d, mid, aim);
                 t.nudge = (0..3).map(|i| now + d + i as f64 * 0.2).collect();
                 self.go(Is::Acts, now);
@@ -407,7 +452,7 @@ impl Actor {
                 let calm = matches!(k, "aim" | "hover" | "point");
                 let d = if near { 0.0 } else { fly(calm) };
                 let first = !matches!(self.morph.to, Look::Tri(_));
-                let t = self.triangle(size, now);
+                let t = self.triangle(size, !calm, now);
                 t.k = size;
                 if !near { t.go(now, now + if first && calm { 0.1 } else { 0.0 }, d, tip, POINTER) }
                 let there = t.way.last().map_or(now, |l| l.s + l.d).max(now);
@@ -482,10 +527,10 @@ impl Actor {
         let u = unit(screen, k);
         let map = Map::new(&(self.world.grab)(whole(screen)), screen, 12.0 * k);
         let not = taken(&self.world, &self.others(0), k);
-        let all = made.iter().map(|p| p.area).fold((0.0f64, 0.0f64), |s, a| (s.0.max(a.2 - a.0), s.1.max(a.3 - a.1)));
+        let all = made.iter().map(|p| (p.area, p.zoom)).fold((0.0f64, 0.0f64), |s, (a, z)| (s.0.max((a.2 - a.0) * z), s.1.max((a.3 - a.1) * z)));
         // a short sentence before pictures that follow each other is written large and makes room for them, as in the film. Any other stays below
         let headline = under.as_ref().is_some_and(|n| views.len() > 1 && n.text.chars().count() <= 34 && !n.text.contains('\n'));
-        let mid = ((screen.0 + screen.2) / 2.0, (screen.1 + screen.3) / 2.0 - 10.0 * u);
+        let mid = ((screen.0 + screen.2) / 2.0, (screen.1 + screen.3) / 2.0);
         let mut best: Option<(f64, Spot, f64, Option<Script>, Spot)> = None;
         for g in [1.0, 0.86, 0.72, 0.6, 0.5] {
             let g = g * u;
@@ -513,7 +558,7 @@ impl Actor {
             self.writes(id, now, 0.5);
             if headline { lead += 0.6 } else { (note, lead) = (Some(id), lead + 0.12) }
         }
-        self.shown = Some(Shown { title, left: views.into(), now: None, u: g, room: (room.0, room.1, room.2, room.1 + all.1 * g), ground, note, inked: None, gone: None, n: 0, drawn: false });
+        self.shown = Some(Shown { title, left: views.into(), now: None, u: g, base: g, room: (room.0, room.1, room.2, room.1 + all.1 * g), ground, note, inked: None, gone: None, n: 0, drawn: false });
         self.busy = now + lead.max(0.0);
         if lead == 0.0 { self.next_view(now)?; }
         Ok(())
@@ -521,23 +566,30 @@ impl Actor {
     /// The next thing to look at: first the line, then what the line becomes.
     fn next_view(&mut self, now: f64) -> Result<bool> {
         let minutes = (self.world.time)();
-        let wrote = if let Is::Writes(id) = self.is { self.words.iter().find(|w| w.note.id == id).map(|w| w.area(now)) } else { None };
+        let wrote = if let Is::Writes(id) = self.is { self.words.iter().find(|w| w.note.id == id).map(|w| (w.area(now), w.foot(now))) } else { None };
         let Some(s) = &mut self.shown else { return Ok(false) };
         if s.gone.is_some() { return Ok(false) }
         let Some(v) = s.left.pop_front() else { return Ok(false) };
         let last = s.left.is_empty();
         let Ok(p) = Picture::new(&self.tools, &v, if last { &s.title } else { "" }, minutes) else { return Ok(true) };
+        s.u = s.base * p.zoom;
         let mid = ((s.room.0 + s.room.2) / 2.0, (s.room.1 + s.room.3) / 2.0);
         let at = (mid.0 - (p.area.0 + p.area.2) / 2.0 * s.u, mid.1 - (p.area.1 + p.area.3) / 2.0 * s.u);
         let first = s.n == 0;
         // under the words it has just written, as wide as they are
-        let (line, half) = match wrote { Some(a) => (((a.0 + a.2) / 2.0, a.3 + 14.0 * s.u), (a.2 - a.0) / 2.0), None => ((at.0 + p.line.0.0 * s.u, at.1 + p.line.0.1 * s.u), p.line.1 * s.u) };
+        let (line, half) = match wrote { Some((a, foot)) => (((a.0 + a.2) / 2.0, foot + 44.0 * s.base), (a.2 - a.0) / 2.0), None => ((at.0 + p.line.0.0 * s.u, at.1 + p.line.0.1 * s.u), p.line.1 * s.u) };
         let (draws, holds) = if wrote.is_some() || first { (0.6, 0.8) } else { (0.5, 0.5) };
         let u = s.u;
         s.n += 1;
+        // from one picture to the next as in the film: a clock or a map needs no line between them
+        if wrote.is_none() && self.morph.to.kind() == Kind::Picture && matches!(v["kind"].as_str(), Some("clock" | "map" | "part")) {
+            (s.now, s.drawn, s.inked) = (Some((p, at, now)), false, None);
+            self.becomes(now);
+            return Ok(true);
+        }
         (s.now, s.drawn, s.inked) = (Some((p, at, now + holds)), false, None);
         // a headline has been read by now and leaves
-        if let (Some(_), None, Is::Writes(id)) = (wrote, s.note, self.is) && let Some(w) = self.words.iter_mut().find(|w| w.note.id == id) { w.gone.get_or_insert(now + 0.55); }
+        if let (Some(_), None, Is::Writes(id)) = (wrote, s.note, self.is) && let Some(w) = self.words.iter_mut().find(|w| w.note.id == id) { w.leaves = true; w.gone.get_or_insert(now + 0.55); }
         self.go(Is::Line, now);
         self.turn(Look::Line { at: line, half, k: u }, draws, now);
         self.busy = now + if self.still { 0.0 } else { holds };
@@ -552,7 +604,25 @@ impl Actor {
         s.drawn = false;
         self.go(Is::Shows, now);
         self.turn(look, d, now);
-        self.busy = now + if last { done + 0.4 } else if n == 1 { d + 1.0 } else { d + 0.65 };
+        self.busy = now + if last { done + 0.4 } else { (d + if n == 1 { 1.0 } else { 0.65 }).max(done + 0.3) };
+    }
+    /// Flies to something and points at it twice, before it becomes the ring around it. False: there is no need or no room for that.
+    fn points(&mut self, ids: &[u64], now: f64) -> bool {
+        let b = self.shared.lines(ids).iter().flatten().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |b, p| (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1)));
+        if self.still || ids.len() != 1 || b.0 >= b.2 { return false }
+        let mid = ((b.0 + b.2) / 2.0, (b.1 + b.3) / 2.0);
+        let (screen, k) = self.on(mid);
+        let u = unit(screen, k);
+        let right = b.0 - 60.0 * u > screen.0;
+        if b.2 - b.0 > (screen.2 - screen.0) * 0.4 || b.3 - b.1 > (screen.3 - screen.1) * 0.3 || !right && b.2 + 60.0 * u > screen.2 { return false }
+        self.rims(mid, now);
+        let t = self.triangle(u, false, now);
+        t.k = u;
+        t.go(now, now, 0.7, if right { (b.0 - 4.0 * u, mid.1) } else { (b.2 + 4.0 * u, mid.1) }, if right { 0.0 } else { std::f64::consts::PI });
+        t.nudge = vec![now + 0.85, now + 1.2];
+        self.go(Is::Acts, now);
+        self.busy = now + 1.65;
+        true
     }
     /// Marks around things on the screen: it becomes them, all at once. A drawing with colors it draws as a pen.
     fn marks(&mut self, ids: Vec<u64>, pens: bool, now: f64) {
@@ -597,7 +667,7 @@ impl Actor {
     fn spot(&self, now: f64) -> Spot {
         let at = match self.is { Is::Rests | Is::Sleeps | Is::Hid => self.home, Is::Shows | Is::Line => { let m = self.middle(now); (m.0, self.shown.as_ref().map_or(m.1, |s| s.room.3 + 24.0 * s.u)) } _ => self.middle(now) };
         let (s, _) = self.on(at);
-        let e = 40.0 * self.u;
+        let e = 56.0 * self.u;
         (at.0.clamp(s.0 + e, s.2 - e), at.1.clamp(s.1 + e, s.3 - e))
     }
     /// What it does next, if it has to do something else now.
@@ -635,22 +705,26 @@ impl Actor {
                 Scene::Write(note) => {
                     let id = note.id;
                     let others = self.others(id);
-                    let lead = if self.morph.to.kind() == Kind::Dot { 0.45 } else { 0.8 };
+                    let lead = match self.morph.to.kind() { Kind::Dot => 0.45, Kind::Tri => 0.55, _ => 0.8 };
                     let note = if note.place == Place::Under { Note { place: Place::Free, ..note } } else { note };
                     let w = Words::new(note, &self.asked(&others, now), lead)?;
                     self.words.push(w);
-                    self.writes(id, now, if lead < 0.5 { 0.5 } else { 0.75 });
+                    self.writes(id, now, if lead < 0.6 { 0.5 } else { 0.75 });
                     // the next thing waits until this can have been seen
                     self.busy += 0.25;
                 }
                 Scene::Show(title, views, _) => self.shows(title, views, now)?,
-                Scene::Marks(ids, pens) => self.marks(ids, pens, now),
-                Scene::Done => if !matches!(self.is, Is::Writes(_) | Is::Shows | Is::Marks) && self.scenes.is_empty() {
-                    let at = self.spot(now);
+                Scene::Marks(ids, pens, pointed) => if pens || pointed || !self.scenes.is_empty() || !self.points(&ids, now) { self.marks(ids, pens, now) } else { self.scenes.push_front(Scene::Marks(ids, pens, true)) },
+                Scene::Ask(c) => self.asks(&c, now)?,
+                Scene::Done => if !matches!(self.is, Is::Writes(_) | Is::Shows | Is::Marks) && !self.scenes.iter().any(|s| matches!(s, Scene::Write(_) | Scene::Marks(..) | Scene::Wrong)) {
+                    // after something large as in the film, after a click or two a small one right there
+                    let large = self.work.1 > 2 || now - self.work.0 > 8.0;
+                    let (screen, k) = self.on(self.middle(now));
+                    let (at, k, d) = if large { (((screen.0 + screen.2) / 2.0, (screen.1 + screen.3) / 2.0), 1.05 * unit(screen, k), 0.8) } else { (self.spot(now), 0.3 * self.u, 0.5) };
+                    self.rims(at, now);
                     self.go(Is::Checks, now);
-                    let from = self.morph.to.kind();
-                    self.turn(Look::Check { at, k: 0.3 * self.u }, if from == Kind::Tri { 0.6 } else { 0.5 }, now);
-                    self.busy = now + 1.25;
+                    self.turn(Look::Check { at, k }, d, now);
+                    self.busy = now + d + 0.9;
                 },
                 Scene::Wrong => {
                     let at = self.spot(now);
@@ -665,6 +739,8 @@ impl Actor {
         // nothing to say: it moves as Dive feels
         let stays = match self.is { Is::Writes(id) => self.words.iter().any(|w| w.note.id == id && w.gone.is_none_or(|t| now < t)), Is::Shows => self.shown.as_ref().is_some_and(|s| s.gone.is_none()), Is::Marks => !self.marks.is_empty() && !self.shared.lines(&self.marks).is_empty(), _ => false };
         match self.mood {
+            // what it shows it is until it has something else to do, or thinks for longer
+            Mood::Thinks if matches!(self.is, Is::Shows | Is::Marks | Is::Writes(_)) && now - self.mooded < 0.9 => {}
             Mood::Thinks | Mood::Starts if !matches!(self.is, Is::Thinks) => {
                 let at = self.spot(now);
                 let r = if matches!(self.is, Is::Rests | Is::Sleeps | Is::Hid) { 17.0 * SMALL } else { 9.0 } * self.u;
@@ -678,16 +754,19 @@ impl Actor {
                 // nothing to point at for a while: it turns, so that it is seen that something is being done
                 if now - self.since > 1.1 && let Look::Tri(t) = &mut self.morph.to { t.turns.get_or_insert(now); }
             }
-            Mood::Works if matches!(self.is, Is::Types) && now - self.since < 2.5 => {}
+            Mood::Works if stays && now - self.busy < if self.is == Is::Marks { 5.0 } else { 2.0 } => {}
             Mood::Works => {
-                let at = self.spot(now);
-                let u = self.u;
-                let t = self.triangle(0.62 * u, now);
-                t.k = 0.62 * u;
-                t.go(now, now, 0.3, at, POINTER);
-                t.turns = Some(now + 0.35);
+                // a picture that goes turns into it, one that stays needs its place
+                let at = if self.shown.as_ref().is_some_and(|s| s.gone.is_none()) || matches!(self.is, Is::Rests | Is::Sleeps | Is::Hid | Is::Hears) { self.spot(now) } else { self.middle(now) };
+                let (u, large) = (self.u, matches!(self.is, Is::Shows | Is::Marks));
+                let k = if large { 1.0 } else { 0.72 } * u;
+                let d = takes(self.morph.to.kind(), Kind::Tri);
+                let t = self.triangle(k, false, now);
+                t.k = k;
+                t.go(now, now, d.min(0.3), at, if large { DOWN } else { POINTER });
+                t.turns = Some(now + d + 0.8);
                 self.go(Is::Works, now);
-                self.busy = now + 0.35;
+                self.busy = now + d.min(0.4);
             }
             Mood::Listens if stays => {}
             Mood::Listens if self.is != Is::Hears => {
@@ -697,9 +776,16 @@ impl Actor {
                 let at = if far { self.home } else { at };
                 self.go(Is::Hears, now);
                 let (d, u) = (if far { 0.5 } else { 0.3 }, self.u);
-                self.dot(At::Rest(at, SMALL * u), 11.0 * u, 0.6 * u, 1.0, ORANGE, d, now);
+                self.dot(At::Rest(at, HEARS * u), 17.0 * HEARS * u, 1.4 * HEARS * u, 1.0, ORANGE, d, now);
             }
             Mood::Listens => {}
+            Mood::Asks => if self.is != Is::Asks && now - self.mooded > 1.2 {
+                // it is asked somewhere else, such as in a list: only the dot waits for the answer
+                let at = self.spot(now);
+                self.go(Is::Asks, now);
+                let u = self.u;
+                self.dot(At::Hops(Arc::new(At::Still(at)), now + 0.6, u), 8.0 * u, 0.0, 0.0, YELLOW, 0.4, now);
+            },
             _ if stays => {}
             Mood::Sleeps => if self.is != Is::Sleeps { self.rest(Is::Sleeps, now) },
             _ if matches!(self.is, Is::Acts | Is::Works | Is::Types) && now - self.since < 0.6 => {}
@@ -874,7 +960,7 @@ impl Actor {
         out.extend(self.shown.is_some().then_some(Part::Picture));
         out.extend(self.heard.is_some().then_some(Part::Heard));
         out.push(Part::Shape);
-        out.extend(self.shown.as_ref().and_then(|s| s.now.as_ref()).filter(|p| !p.0.stops.is_empty()).map(|_| Part::Stops));
+        out.extend(self.shown.as_ref().and_then(|s| s.now.as_ref()).filter(|p| p.0.over()).map(|_| Part::Stops));
         out
     }
     /// The room a part needs, and where it stands: what is painted there moves along without being drawn again.
@@ -882,12 +968,12 @@ impl Actor {
         match part {
             Part::Words(id) => self.words.iter().find(|w| w.note.id == id).map(|w| { let (a, m) = (w.area(now), w.margin()); ((-m, -m, a.2 - a.0 + m, a.3 - a.1 + m), w.place(now)) }),
             Part::Picture | Part::Stops => self.shown.as_ref().filter(|s| s.now.is_some()).map(|s| { let e = 24.0 * s.u; ((s.room.0 - e, s.room.1 - e, s.room.2 + e, s.room.3 + e), (0.0, 0.0)) }),
-            Part::Heard => self.heard.as_ref().map(|h| { let (px, w) = Self::caption(h); ((h.screen.0 + (h.screen.2 - h.screen.0 - w) / 2.0 - px, h.screen.3 - px * 6.5, h.screen.2 - (h.screen.2 - h.screen.0 - w) / 2.0 + px, h.screen.3 - px * 0.4), (0.0, 0.0)) }),
+            Part::Heard => self.heard.as_ref().map(|h| { let (px, w) = Self::caption(h); ((h.screen.0 + (h.screen.2 - h.screen.0 - w) / 2.0 - px, h.foot - px * 5.0, h.screen.2 - (h.screen.2 - h.screen.0 - w) / 2.0 + px, h.foot + px * 0.6), (0.0, 0.0)) }),
             Part::Shape => { let b = self.form(now).bounds(); let e = 5.0 * self.u; (self.is != Is::Hid || !self.morph.over(now) || now < self.since + 0.5).then_some(((b.0 - e, b.1 - e, b.2 + e, b.3 + e), (0.0, 0.0))) }
         }
     }
     fn picture_moves(&self, s: &Shown, now: f64) -> bool { s.now.as_ref().is_some_and(|p| !s.drawn || now < p.2 + p.0.done() + 0.1 || p.0.marked().is_some() && now < p.2 + 2.7) || s.inked.is_some_and(|t| now < t + 0.4) || s.gone.is_some_and(|t| now < t + 0.4) }
-    fn heard_moves(&self, h: &Heard, now: f64) -> bool { !h.drawn || h.words.last().is_some_and(|w| now < w.1 + 0.3) || h.over.is_some_and(|t| now > t + 0.4) }
+    fn heard_moves(&self, h: &Heard, now: f64) -> bool { !h.drawn || h.left.moves(now - 0.02) || h.up.moves(now - 0.02) || h.words.last().is_some_and(|w| now < w.1 + 0.3) || h.over.is_some_and(|t| now > t + 0.4) }
     /// Whether a part looks different from the last time.
     fn fresh(&mut self, part: Part, now: f64) -> bool {
         match part {
@@ -936,16 +1022,16 @@ impl Actor {
                 let k = t(q.when);
                 if k > 0.0 { p.within(0.0, 0.0, 1.0, k * (1.0 - gone), |p| p.circle(to(q.at), q.r * k * s.u, Some(if ink == WHITE { WHITE } else { INK }), None))? }
             }
-            return Ok(());
         }
-        if let Some(since_) = s.inked {
+        if let Some(since_) = s.inked.filter(|_| !stops) {
             let k = if self.still { 1.0 } else { span(now, since_, 0.25, sine) };
             let look = pic.look(*at, s.u, *since);
             let m = look.form(since_ + 60.0, look.needs(now), 0.0);
             paint_form(p, &m, ink, edge.map(|e| (e, 0.7, 4.0 * s.u)), k * (1.0 - gone) * 0.92)?;
         }
         let dims = pic.marked().map(|i| (i, span(now, since + 2.0, 0.5, sine)));
-        for w in &pic.words {
+        // what stands on a line is above it
+        for w in pic.words.iter().filter(|w| w.cut == stops) {
             let k = t(w.when) * (1.0 - gone) * dims.filter(|d| w.of.is_some_and(|o| o != d.0)).map_or(1.0, |d| mix(1.0, 0.5, d.1)) * if w.pale { 0.72 } else { 1.0 };
             if k <= 0.0 { continue }
             let face = self.tools.face(w.px * s.u, w.weight, false)?;
@@ -967,33 +1053,42 @@ impl Actor {
         let px = (w.min(high * 1.4) * 0.03).clamp(19.0, 34.0);
         (px * h.u, (w - 40.0).min(px * 26.0) * h.u)
     }
-    fn paint_heard(&self, h: &Heard, p: &Paint, now: f64) -> Result<()> {
+    /// The words with their marks, and which of them stand in which line, with its length.
+    #[allow(clippy::type_complexity)]
+    fn lines_of(tools: &Tools, h: &Heard) -> Result<(Vec<(String, f64)>, Vec<(Vec<usize>, f64)>)> {
         let ((px, most), n) = (Self::caption(h), h.words.len());
-        let face = self.tools.face(px, REGULAR, false)?;
-        let words: Vec<String> = h.words.iter().enumerate().map(|(i, w)| format!("{}{}{}", if i == 0 { "“" } else { "" }, w.0, if i + 1 == n && h.over.is_some() { "”" } else { "" })).collect();
-        let (gap, mut rows): (f64, Vec<(Vec<usize>, f64)>) = (self.tools.wide(&face, " "), vec![(vec![], 0.0)]);
-        let long: Vec<f64> = words.iter().map(|w| self.tools.wide(&face, w)).collect();
-        for (i, w) in long.iter().enumerate() {
+        let face = tools.face(px, REGULAR, false)?;
+        let words: Vec<(String, f64)> = h.words.iter().enumerate().map(|(i, w)| { let s = format!("{}{}{}", if i == 0 { "“" } else { "" }, w.0, if i + 1 == n && h.over.is_some() { "”" } else { "" }); let long = tools.wide(&face, &s); (s, long) }).collect();
+        let (gap, mut rows): (f64, Vec<(Vec<usize>, f64)>) = (tools.wide(&face, " "), vec![(vec![], 0.0)]);
+        for (i, w) in words.iter().enumerate() {
             let row = rows.last_mut().expect("one at least");
-            if !row.0.is_empty() && row.1 + gap + w > most { rows.push((vec![i], *w)) } else { row.1 += w + if row.0.is_empty() { 0.0 } else { gap }; row.0.push(i) }
+            if !row.0.is_empty() && row.1 + gap + w.1 > most { rows.push((vec![i], w.1)) } else { row.1 += w.1 + if row.0.is_empty() { 0.0 } else { gap }; row.0.push(i) }
         }
+        Ok((words, rows))
+    }
+    fn paint_heard(&self, h: &Heard, p: &Paint, now: f64) -> Result<()> {
+        let px = Self::caption(h).0;
+        let face = self.tools.face(px, REGULAR, false)?;
+        let (words, rows) = Self::lines_of(&self.tools, h)?;
+        let gap = self.tools.wide(&face, " ");
         let gone = h.over.map_or(0.0, |t| span(now, t + 0.45, 0.3, sine));
-        // only the last lines, the rest has been read
-        let skip = rows.len().saturating_sub(3);
-        let foot = h.screen.3 - (px * 1.5).max((h.screen.3 - h.screen.1) * 0.055) - 30.0 * h.u;
         let ink = if contrast(h.ground.color, WHITE) >= contrast(h.ground.color, INK) { WHITE } else { INK };
         let edge = if ink == WHITE { INK } else { WHITE };
-        for (j, (row, w)) in rows.iter().enumerate().skip(skip) {
-            let (mut x, y) = ((h.screen.0 + h.screen.2 - w) / 2.0, foot - (rows.len() - 1 - j) as f64 * px * 1.3);
+        let up = h.up.at(now);
+        for (j, (row, w)) in rows.iter().enumerate() {
+            // only the last lines, the rest has been read
+            let (above, last) = (up - j as f64, j + 1 == rows.len());
+            let seen = 1.0 - (above - 2.0).clamp(0.0, 1.0);
+            let (mut x, y) = ((h.screen.0 + h.screen.2) / 2.0 - if last { h.left.at(now) } else { w / 2.0 }, h.foot - above.max(0.0) * px * 1.3);
             for i in row {
-                let k = if self.still { 1.0 } else { span(now, h.words[*i].1, 0.22, out) };
+                let k = if self.still { 1.0 } else { span(now, h.words[*i].1, 0.22, out) } * seen;
                 if k > 0.0 {
-                    p.within(0.0, (1.0 - k) * 8.0 * h.u, 1.0, k * (1.0 - gone), |p| {
-                        for l in p.outline(&face, &words[*i], x, y)? { for (wide, solid) in [(0.24, 0.2), (0.12, 0.5)] { p.stroke(&l, edge.solid(solid), px * wide)? } }
-                        p.write(&face, &words[*i], x, y, ink)
+                    p.within(0.0, (1.0 - k.min(1.0)) * 8.0 * h.u, 1.0, k * (1.0 - gone), |p| {
+                        for l in p.outline(&face, &words[*i].0, x, y)? { for (wide, solid) in [(0.24, 0.2), (0.12, 0.5)] { p.stroke(&l, edge.solid(solid), px * wide)? } }
+                        p.write(&face, &words[*i].0, x, y, ink)
                     })?;
                 }
-                x += long[*i] + gap;
+                x += words[*i].1 + gap;
             }
         }
         Ok(())

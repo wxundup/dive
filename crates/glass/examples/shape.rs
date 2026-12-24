@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use dive_glass::cues::{Cue, marks};
-use dive_glass::form::{io, out, span};
+use dive_glass::form::{out, span};
 use dive_glass::glass::{Glass, Mark, Show, World};
 use dive_glass::notes::{Do, Note, Place, Style};
 use dive_glass::one::{Mood, One, Say};
@@ -13,8 +13,12 @@ use dive_types::{Area, Picture, json};
 use parking_lot::Mutex;
 use windows::core::Result;
 
-const W: usize = 1600;
-const H: usize = 900;
+const W: usize = 1920;
+const H: usize = 1080;
+/// The film at the time of the page: 780 units are the height of the screen, and 800, 405 is its middle.
+const Z: f64 = 1080.0 / 780.0;
+fn on(x: f64, y: f64) -> (f64, f64) { ((x - 800.0) * Z + 960.0, (y - 405.0) * Z + 540.0) }
+fn at(a: (f64, f64, f64, f64)) -> (f64, f64, f64, f64) { let (p, q) = (on(a.0, a.1), on(a.2, a.3)); (p.0, p.1, q.0, q.1) }
 const INK: Color = Color(0x0b, 0x26, 0x30, 255);
 const WHITE: Color = Color(255, 255, 255, 255);
 
@@ -24,7 +28,8 @@ fn page(p: &Paint, t: f64, did: &[(f64, &str)]) -> Result<()> {
     let up = span(t, 0.0, 0.9, out);
     let down = at("closed").map_or(0.0, |c| span(t, c, 0.7, |k| k.powi(3)));
     if up <= 0.0 || down >= 1.0 { return Ok(()) }
-    p.within(0.0, (1.0 - up) * 900.0 + down * 950.0, 1.0, 1.0, |p| {
+    let o = on(0.0, 0.0);
+    p.within(o.0, o.1 + ((1.0 - up) * 900.0 + down * 950.0) * Z, Z, 1.0, |p| {
         let word = |s: &str, x: f64, y: f64, px: f64, c: Color, w: u32, side: f64| -> Result<()> { let f = p.tools.face(px, w, false)?; let long = p.tools.wide(&f, s); p.write(&f, s, x - long * side, y, c) };
         let edge = Color(0xbc, 0xcb, 0xd0, 255);
         let boxed = |x: f64, y: f64, w: f64, h: f64, fill: Color, pen: Option<(Color, f64)>| p.rounded((x, y, x + w, y + h), 9.0, Some(fill), pen);
@@ -66,7 +71,7 @@ fn page(p: &Paint, t: f64, did: &[(f64, &str)]) -> Result<()> {
 }
 
 enum What { Say(Say), Marks(Vec<Mark>), Wipe, Page(&'static str), Back(&'static str) }
-fn cue(k: &str, area: (f64, f64, f64, f64)) -> Cue { Cue { k: k.into(), area: Some(area), x: (area.0 + area.2) / 2.0, y: (area.1 + area.3) / 2.0, ..Default::default() } }
+fn cue(k: &str, area: (f64, f64, f64, f64)) -> Cue { let area = at(area); Cue { k: k.into(), area: Some(area), x: (area.0 + area.2) / 2.0, y: (area.1 + area.3) / 2.0, ..Default::default() } }
 fn say(id: u64, text: &str) -> What { What::Say(Say::Note(Do::Write(Note { id, text: text.into(), ..Default::default() }))) }
 fn mood(m: Mood) -> What { What::Say(Say::Mood(m)) }
 fn heard(from: f64, to: f64, text: &'static str) -> Vec<(f64, What)> {
@@ -98,40 +103,40 @@ fn story(scene: &str) -> (Vec<(f64, What)>, f64) {
             s.push((15.6, What::Page("up")));
             let c = |t: f64, c: Cue| (t, What::Say(Say::Cue(c)));
             let (field, thu, search, buy, row) = ((580.0, 178.0, 800.0, 234.0), (912.0, 178.0, 992.0, 234.0), (1110.0, 178.0, 1260.0, 234.0), (1060.0, 608.0, 1260.0, 672.0), (340.0, 372.0, 1260.0, 464.0));
-            s.push(c(16.4, cue("aim", field)));
+            s.push(c(16.5, cue("aim", field)));
             s.push(c(17.3, cue("click", field)));
             s.push((17.65, What::Page("type")));
             s.push(c(17.65, Cue { words: Some("Porto".into()), ..cue("type", field) }));
-            s.push(c(18.9, cue("aim", thu)));
+            s.push(c(19.1, cue("aim", thu)));
             s.push(c(19.8, cue("click", thu)));
             s.push((19.85, What::Page("Thu")));
             s.push(c(20.0, cue("aim", search)));
             s.push(c(20.7, cue("click", search)));
             s.push((20.75, What::Page("Search")));
-            s.push((22.4, What::Marks(vec![Mark { shape: "circle".into(), area: Some((1141.0, 405.0, 1236.0, 435.0)), ..Default::default() }])));
+            s.push((21.7, What::Marks(vec![Mark { shape: "circle".into(), area: Some(at((1141.0, 405.0, 1236.0, 435.0))), ..Default::default() }])));
             s.extend(heard(24.5, 25.5, "Yes, that one."));
             s.push((25.75, mood(Mood::Works)));
             s.push((25.8, What::Wipe));
-            s.push(c(25.8, Cue { x: 925.0, y: 420.0, ..cue("aim", row) }));
-            s.push(c(27.0, Cue { x: 925.0, y: 420.0, ..cue("click", row) }));
+            s.push(c(26.35, Cue { x: on(925.0, 420.0).0, y: on(925.0, 420.0).1, ..cue("aim", row) }));
+            s.push(c(27.0, Cue { x: on(925.0, 420.0).0, y: on(925.0, 420.0).1, ..cue("click", row) }));
             s.push((27.05, What::Page("row")));
-            s.push((27.9, mood(Mood::Asks)));
-            s.push(c(28.2, Cue { words: Some("Buy it for €24.50?".into()), ..cue("ask", buy) }));
+            s.push((27.4, mood(Mood::Asks)));
+            s.push(c(27.4, Cue { words: Some("Buy it for €24.50?".into()), ..cue("ask", buy) }));
             s.push((30.3, What::Say(Say::Heard("Go".into(), false))));
             s.push((30.6, What::Say(Say::Heard("Go ahead.".into(), false))));
             s.push((31.0, What::Say(Say::Heard("Go ahead.".into(), true))));
             s.push((31.1, mood(Mood::Works)));
             s.push(c(31.1, cue("clear", buy)));
-            s.push(c(31.2, cue("aim", buy)));
+            s.push(c(31.4, cue("aim", buy)));
             s.push(c(32.0, cue("click", buy)));
             s.push((32.05, What::Page("buy")));
             s.push((32.45, What::Page("closed")));
             s.push((32.5, mood(Mood::Done)));
-            s.push((33.8, show("", json!([{"kind": "clock", "from": "07:50", "to": "09:10"}, {"kind": "map", "way": [[38.71, -9.14], [38.95, -8.99], [39.24, -8.69], [39.46, -8.47], [39.69, -8.5], [39.92, -8.63], [40.21, -8.43], [40.45, -8.47], [40.64, -8.65], [40.86, -8.63], [41.15, -8.61]], "stops": [["Lisbon", 38.71, -9.14, "09:10"], ["Coimbra", 40.21, -8.43, "10:50"], ["Aveiro", 40.64, -8.65, "11:20"], ["Porto", 41.15, -8.61, "12:10"]]}]))));
-            s.push((41.0, What::Say(Say::Show(None))));
-            s.push((41.0, mood(Mood::Rest)));
-            s.push((41.05, say(2, "You leave Thursday at 09:10.")));
-            s.push((45.5, What::Say(Say::Note(Do::Off(2)))));
+            s.push((34.0, show("", json!([{"kind": "clock", "from": "07:50", "to": "09:10"}, {"kind": "map", "way": [[38.71, -9.14], [38.95, -8.99], [39.24, -8.69], [39.46, -8.47], [39.69, -8.5], [39.92, -8.63], [40.21, -8.43], [40.45, -8.47], [40.64, -8.65], [40.86, -8.63], [41.15, -8.61]], "stops": [["Lisbon", 38.71, -9.14, "09:10"], ["Coimbra", 40.21, -8.43, "10:50"], ["Aveiro", 40.64, -8.65, "11:20"], ["Porto", 41.15, -8.61, "12:10"]]}]))));
+            s.push((40.1, What::Say(Say::Show(None))));
+            s.push((40.1, mood(Mood::Rest)));
+            s.push((40.1, say(2, "You leave Thursday at 09:10.")));
+            s.push((44.0, What::Say(Say::Note(Do::Off(2)))));
             (s, 47.5)
         }
         "moods" => {
@@ -181,6 +186,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let (folder, scene) = (args.first().cloned().unwrap_or("shape".into()), args.get(1).cloned().unwrap_or("film".into()));
     let fps: f64 = args.get(2).and_then(|f| f.parse().ok()).unwrap_or(10.0);
     std::fs::create_dir_all(&folder)?;
+    for f in std::fs::read_dir(&folder)?.flatten().filter(|f| f.path().extension().is_some_and(|e| e == "png")) { std::fs::remove_file(f.path())? }
     let screen = Arc::new(Mutex::new(back("white")));
     let grab = screen.clone();
     let part = move |a: Area| {
@@ -192,14 +198,14 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let world = Arc::new(World { screens: Box::new(|| vec![(0, 0, W as i32, H as i32)]), scale: Box::new(|_| 1.0), mouse: Box::new(|| (5, 5, false)), touched: Box::new({ let n = std::sync::atomic::AtomicU32::new(0); move || n.fetch_add(1, std::sync::atomic::Ordering::Relaxed) }), time: Box::new(|| 550.0), ..World::new(part, |_, _| Ok(vec![])) });
     let glass = Glass::unseen(world.clone(), false);
     let (one, mut actor) = One::unseen(world, &glass)?;
-    if scene == "film" { one.say(Say::Home(Some(((800.0, 430.0), (0.5, 430.0 / 900.0))))) }
+    if scene == "film" { one.say(Say::Home(Some(((960.0, 540.0), (0.5, 0.5))))) }
     let (mut story, end) = story(&scene);
     story.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut story = std::collections::VecDeque::from(story);
     let (mut t, mut n, mut came, mut did): (f64, usize, Option<f64>, Vec<(f64, &'static str)>) = (0.0, 0, None, vec![]);
     let (mut base, mut paper) = (back("white"), false);
     let start = 1000.0;
-    let mut spent = 0.0f64;
+    let (mut spent, mut was) = (0.0f64, "");
     while t < end {
         while story.front().is_some_and(|s| s.0 <= t) {
             match story.pop_front().map(|s| s.1) {
@@ -222,6 +228,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let begun = std::time::Instant::now();
         actor.step(start + t)?;
         spent = spent.max(begun.elapsed().as_secs_f64());
+        if actor.now(t).0 != was { was = actor.now(t).0; print!("{t:.2} {was}  ") }
         let every = (60.0 / fps).round() as usize;
         if n.is_multiple_of(every) {
             let plate = Plate::new(&base)?;
@@ -236,7 +243,6 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         n += 1;
         t = n as f64 / 60.0;
     }
-    println!("{} pictures, the longest step took {:.1} ms", n / (60.0 / fps).round() as usize, spent * 1000.0);
-    let _ = io;
-    Ok(())
+    println!("\n{} pictures, the longest step took {:.1} ms", n / (60.0 / fps).round() as usize, spent * 1000.0);
+        Ok(())
 }

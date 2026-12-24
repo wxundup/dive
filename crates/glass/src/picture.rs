@@ -41,6 +41,8 @@ pub struct Picture {
     pub line: (Spot, f64),
     /// how long the line takes to become it
     pub takes: f64,
+    /// how much closer the camera of the film is to it than to a page
+    pub zoom: f64,
     /// what a screen reader says
     pub says: String,
 }
@@ -125,7 +127,7 @@ impl Picture {
         if !title.is_empty() {
             // over the chart, from its left edge on, as the title in the film
             let (px, l, t) = (30.0, me.area.0, me.area.1 - 34.0);
-            let left = !matches!(me.what, What::Sun | What::Rain | What::Check | What::Cross | What::Clock(..)) && !matches!(me.what, What::Lines { lives: true, .. });
+            let left = !matches!(me.what, What::Sun | What::Rain | What::Check | What::Cross | What::Clock(..)) && !matches!(me.what, What::Lines { lives: true, .. }) && text(view, "kind") != "part";
             let rows = pen.broken(title, px, SEMIBOLD, (me.area.2 - me.area.0).max(420.0));
             let n = rows.len();
             for (i, r) in rows.into_iter().enumerate() {
@@ -150,11 +152,16 @@ impl Picture {
             What::Lines { of, w, lives } => Look::Lines { of: Arc::new(of.iter().map(|l| Along::new(&l.iter().map(f).collect::<Vec<_>>(), false)).collect()), w: w * k, at, lives: *lives },
         }
     }
+    /// Whether some of it is above the lines.
+    pub fn over(&self) -> bool { !self.stops.is_empty() || self.words.iter().any(|w| w.cut) }
     pub fn marked(&self) -> Option<usize> { if let What::Bars { marked, .. } = &self.what { *marked } else { None } }
     /// Seconds until the last word has come.
-    pub fn done(&self) -> f64 { self.words.iter().map(|w| w.when + 0.5).chain(self.stops.iter().map(|s| s.when + 0.4)).fold(self.takes, f64::max) }
+    pub fn done(&self) -> f64 { let own = if let What::Clock(..) = self.what { 2.2 } else { self.takes }; self.words.iter().map(|w| w.when + 0.5).chain(self.stops.iter().map(|s| s.when + 0.4)).fold(own, f64::max) }
 }
-fn made(what: What, words: Vec<Word>, area: Area, line: (Spot, f64), takes: f64, says: String) -> Picture { Picture { what, words, stops: vec![], area, line, takes, says } }
+fn made(what: What, words: Vec<Word>, area: Area, line: (Spot, f64), takes: f64, says: String) -> Picture {
+    let zoom = match &what { What::Bars { .. } => 0.93, What::Lines { lives: false, .. } => 1.0, _ => 1.05 };
+    Picture { what, words, stops: vec![], area, line, takes, zoom, says }
+}
 fn bare(what: What, half: f64, says: String) -> Picture { made(what, vec![], (-half, -half, half, half), ((0.0, 0.0), 170.0), 0.8, says) }
 
 fn icon(_: &Pen, v: &Value, now: f64) -> Result<Picture> {
@@ -230,13 +237,14 @@ fn curve(pen: &Pen, v: &Value) -> Result<Picture> {
     for i in [n - 1, 0, most, least] {
         if said.iter().any(|j| (at[*j].0 - at[i].0).abs() < 110.0) { continue }
         said.push(i);
-        let below = i == least && i != most && (i == 0 || i == n - 1 || items[i - 1].1 > items[i].1);
+        // on the side where the line is not
+        let below = i != most && [i.checked_sub(1), Some(i + 1)].into_iter().flatten().filter_map(|j| items.get(j)).map(|o| o.1 - items[i].1).sum::<f64>() > 0.0;
         words.push(plain(say(items[i].1, &unit), 30.0, (at[i].0, at[i].1 + if below { 46.0 } else { -24.0 }), Side::Middle, 0.5 + 0.3 * i as f64 / n as f64));
     }
     let every = (0..n).step_by(((n as f64 * items.iter().map(|i| pen.wide(&i.0, 26.0, REGULAR)).fold(0.0, f64::max).min(150.0) * 1.25 / long).ceil() as usize).max(1));
     for i in every { words.push(Word { weight: REGULAR, ..plain(items[i].0.clone(), 26.0, (at[i].0, 240.0), Side::Middle, 0.5 + 0.3 * i as f64 / n as f64) }) }
     let all = items.iter().map(|(n, v)| format!("{n}: {}", say(*v, &unit))).collect::<Vec<_>>().join(", ");
-    Ok(made(What::Lines { of: vec![at], w: 11.0, lives: false }, words, (-long / 2.0 - 10.0, -180.0, long / 2.0 + 10.0, 250.0), ((0.0, 150.0), long / 2.0), 0.8, format!("Line chart. {all}")))
+    Ok(made(What::Lines { of: vec![at], w: 11.0, lives: false }, words, (-long / 2.0 - 10.0, -212.0, long / 2.0 + 10.0, 250.0), ((0.0, 150.0), long / 2.0), 0.8, format!("Line chart. {all}")))
 }
 /// A way from place to place, by their real latitudes and longitudes. The stops come up one after the other.
 fn map(pen: &Pen, v: &Value) -> Result<Picture> {
@@ -244,7 +252,8 @@ fn map(pen: &Pen, v: &Value) -> Result<Picture> {
     let stops: Vec<(String, f64, f64, String)> = list(v, "stops").iter().filter_map(|s| Some((word(s.get(0)?), s.get(1)?.as_f64()?, s.get(2)?.as_f64()?, s.get(3).map(word).unwrap_or_default()))).collect();
     if stops.is_empty() { return Err(Fault::Failed("map needs stops as [name, latitude, longitude]".into())) }
     let mut way: Vec<(f64, f64)> = list(v, "way").iter().filter_map(geo).collect();
-    if way.len() < 2 { way = stops.iter().map(|s| (s.1, s.2)).collect() }
+    let given = way.len() > 1;
+    if !given { way = stops.iter().map(|s| (s.1, s.2)).collect() }
     let every: Vec<(f64, f64)> = way.iter().copied().chain(stops.iter().map(|s| (s.1, s.2))).collect();
     let (mut a, mut o) = ((f64::MAX, f64::MIN), (f64::MAX, f64::MIN));
     for p in &every { a = (a.0.min(p.0), a.1.max(p.0)); o = (o.0.min(p.1), o.1.max(p.1)) }
@@ -253,8 +262,8 @@ fn map(pen: &Pen, v: &Value) -> Result<Picture> {
     let k = (500.0 / (a.1 - a.0).max(0.01)).min(620.0 / ((o.1 - o.0) * round).max(0.01));
     let to = |(a, o): (f64, f64)| ((o - lon) * round * k, (lat - a) * k);
     let line: Vec<Spot> = way.iter().map(|p| to(*p)).collect();
-    // a way of straight lines gets soft corners
-    let line = if line.len() > 2 { crate::glass::smooth(&line, 8) } else if line.len() == 1 { vec![(line[0].0 - 6.0, line[0].1), (line[0].0 + 6.0, line[0].1)] } else { line };
+    // from stop to stop it gets soft corners, a way that is known is drawn as it is
+    let line = if line.len() > 2 && !given { crate::glass::smooth(&line, 8) } else if line.len() == 1 { vec![(line[0].0 - 6.0, line[0].1), (line[0].0 + 6.0, line[0].1)] } else { line };
     let (mut words, mut white, n) = (vec![], vec![], stops.len());
     let mut rooms: Vec<Area> = vec![];
     for (i, (name, a, o, note)) in stops.iter().enumerate() {

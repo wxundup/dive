@@ -62,12 +62,15 @@ pub struct Words {
     pub calm: bool,
     /// with a picture: they go with it
     pub under: bool,
+    /// they do not get a period of their own when the dot goes on, because they leave right after it
+    pub leaves: bool,
 }
 
-/// How much larger a unit of the film is than a pixel on this screen: its stage is 900 high.
-pub fn unit(screen: Area, k: f64) -> f64 { k * ((screen.3 - screen.1) / k / 900.0).clamp(0.8, 1.6) }
+/// How much larger a unit of the film is than a pixel on this screen: its camera sees 800 of them from top to bottom while there is a page.
+/// Where it is closer or further away, that is in the sizes here: `Picture::zoom`, `HEARS`, the first of `SIZES`.
+pub fn unit(screen: Area, k: f64) -> f64 { k * ((screen.3 - screen.1) / k / 800.0).clamp(0.8, 1.8) }
 /// The sizes of words, the largest that fits is taken: those of the film first.
-const SIZES: [f64; 7] = [96.0, 80.0, 64.0, 48.0, 40.0, 32.0, 27.0];
+const SIZES: [f64; 7] = [98.5, 80.0, 64.0, 48.0, 40.0, 32.0, 27.0];
 
 /// Ink and paper that can be read there, whatever was asked for: the ink, the soft edge, the paper.
 pub fn colors(s: &Style, ground: Ground) -> (Color, Option<Color>, Option<Color>) {
@@ -124,7 +127,7 @@ impl Words {
         let (ink, edge, paper) = colors(&note.style, ground);
         let px = script.px;
         let stand = Stand { script: Arc::new(script), pace, x: Way::still(at.0), y: Way::still(at.1), grown: Way::still(1.0) };
-        Self { screen, k, u: unit(screen, k), px, ground, ink, edge, paper, stand: Arc::new(Mutex::new(stand)), old: None, ticked: note.ticks.iter().map(|i| (*i, a.now)).collect(), gone: None, held: true, looked: a.now, over: None, pressed: false, cross: Way::still(0.0), drawn: false, calm: a.calm, under: note.place == Place::Under, note }
+        Self { screen, k, u: unit(screen, k), px, ground, ink, edge, paper, stand: Arc::new(Mutex::new(stand)), old: None, ticked: note.ticks.iter().map(|i| (*i, a.now)).collect(), gone: None, held: true, looked: a.now, over: None, pressed: false, cross: Way::still(0.0), drawn: false, calm: a.calm, under: note.place == Place::Under, leaves: false, note }
     }
     /// Finds a place for them, as large as there is room for in peace, near the middle of the screen or near what they are about.
     /// `most`: no larger than this, in units. lead: seconds until the dot is there.
@@ -145,7 +148,7 @@ impl Words {
         let mut found: Option<(Script, Spot, f64)> = None;
         let n = sizes.len();
         for (i, px) in sizes.into_iter().enumerate() {
-            let script = Script::new(a.tools, &note.text, &note.style, px, if n == 1 { w * 0.84 } else { (w * 0.62).min(px * 22.0) }, None)?;
+            let script = Script::new(a.tools, &note.text, &note.style, px, if n == 1 { w * 0.84 } else if px >= 80.0 * u { w * 0.76 } else { (w * 0.62).min(px * 22.0) }, None)?;
             let (rows, last) = (script.rows.len(), i + 1 == n);
             let allowed = if script.listed.contains(&true) { 14 } else if px >= 80.0 * u { 1 } else if px >= 64.0 * u { 2 } else if px >= 48.0 * u { 3 } else { 6 };
             if !last && (rows > allowed || script.h > h * 0.5) { continue }
@@ -153,7 +156,8 @@ impl Words {
             let (at, busy) = match &note.place {
                 Place::Side(name) => { let at = aside(&map, name, size, &not, k); (at, map.ground((at.0, at.1, at.0 + size.0, at.1 + size.1)).0) }
                 Place::At(x, y) => ((*x, *y), 0.0),
-                _ => room(&map, size, mid, &not, k),
+                // the period is not counted: the words are in the middle, not they and the dot
+                _ => room(&map, size, (mid.0 + if script.rows.len() == 1 && near.is_none() { (size.0 - script.rows[0].wide) / 2.0 } else { 0.0 }, mid.1), &not, k),
             };
             let better = found.as_ref().is_none_or(|f| busy < f.2 * 0.6);
             if better { found = Some((script, at, busy)) }
@@ -280,6 +284,8 @@ impl Words {
         let (x, y, g) = (s.x.at(now), s.y.at(now), s.grown.at(now));
         (x, y, x + s.script.w * g, y + s.script.h * g)
     }
+    /// The line the last row stands on.
+    pub fn foot(&self, now: f64) -> f64 { let s = self.stand.lock(); s.y.at(now) + s.script.rows.last().map_or(0.0, |r| r.y) * s.grown.at(now) }
     pub fn place(&self, now: f64) -> Spot { let s = self.stand.lock(); (s.x.at(now), s.y.at(now)) }
     pub fn sliding(&self, now: f64) -> bool { let s = self.stand.lock(); s.x.moves(now - 0.02) || s.y.moves(now - 0.02) }
     pub fn over_at(&self, now: f64) -> bool { self.gone.is_some_and(|t| now >= t + LEAVES) }
@@ -290,7 +296,7 @@ impl Words {
     }
     fn inks(&self, now: f64) -> Inks {
         let gone = self.gone.filter(|_| now < f64::MAX).map_or(0.0, |t| ((now - t) / LEAVES).clamp(0.0, 1.0));
-        Inks { ink: self.ink, edge: self.edge, gone: crate::form::sine(gone), alone: !self.held, underline: self.note.style.underline, bold: self.note.style.bold && self.note.style.font.is_none(), ticked: self.ticked.clone(), calm: self.calm }
+        Inks { ink: self.ink, edge: self.edge, gone: crate::form::sine(gone), alone: !self.held && !self.leaves, underline: self.note.style.underline, bold: self.note.style.bold && self.note.style.font.is_none(), ticked: self.ticked.clone(), calm: self.calm }
     }
     /// Room around them that belongs to their picture.
     pub fn margin(&self) -> f64 { self.px * 0.75 + 14.0 * self.k }

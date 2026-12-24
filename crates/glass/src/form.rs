@@ -295,7 +295,7 @@ impl Look {
     }
     /// How many strokes it needs.
     pub fn needs(&self, t: f64) -> usize {
-        match self { Look::Bars(b) => b.x.len().max(K), Look::Lines { of, .. } => of.len().max(K), Look::Marks { of, .. } => of(t).len().max(K), Look::Still(f) => f.s.len(), Look::Mid(m) => m.from.needs(t).max(m.to.needs(t)), _ => K }
+        match self { Look::Bars(b) => b.x.len().max(K), Look::Lines { of, .. } => of.iter().map(|l| (l.points.len() / 10).clamp(1, 3)).sum::<usize>().clamp(K, 96.max(of.len())), Look::Marks { of, .. } => of(t).len().max(K), Look::Still(f) => f.s.len(), Look::Mid(m) => m.from.needs(t).max(m.to.needs(t)), _ => K }
     }
     /// Whether it moves by itself, so that it has to be drawn again and again.
     pub fn lives(&self, t: f64) -> bool {

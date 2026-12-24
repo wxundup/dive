@@ -447,6 +447,10 @@ fn capital_first(s: &str) -> String {
 
 // --- spelling ----------------------------------------------------------------------------------------------------------------------
 
+/// What nobody spells in an address: "dot com", "at gmail".
+fn in_address(before: &str, word: &str) -> bool {
+    word == "www" || before.ends_with('.') && ["com", "net", "org", "edu", "gov", "info", "co"].contains(&word) || before.ends_with('@') && ["gmail", "outlook", "hotmail", "yahoo", "icloud", "proton"].contains(&word)
+}
 /// "Capital a, double t, e" as "Atte": letters as they sound, the words of the alphabet, digits and signs. None when a word is none of these.
 pub fn letters(said: &str) -> Option<String> {
     let w = words(said);
@@ -487,7 +491,7 @@ pub fn letters(said: &str) -> Option<String> {
             (c.to_string(), more)
         } else if let Some(n) = (1..=3).rev().find_map(|n| (i + n <= w.len()).then(|| whole(&(i..i + n).map(low).collect::<Vec<_>>()).map(|v| (v, n)))?) {
             (n.0.to_string(), n.1)
-        } else if raw(i).len() <= 12 && raw(i).chars().all(|c| c.is_ascii_uppercase()) {
+        } else if raw(i).len() <= 12 && raw(i).chars().all(|c| c.is_ascii_uppercase()) || in_address(&out, low(i)) {
             (low(i).to_string(), 1) // "ABC" in one piece
         } else {
             return None;
@@ -549,7 +553,9 @@ pub fn range(text: &str, at: usize, last: (usize, usize), part: &Part) -> Option
         Part::Next(n, Unit::Letter) => (at, text[at..].char_indices().nth(*n as usize).map_or(text.len(), |c| at + c.0)),
         Part::This(Unit::Letter) => return None,
         Part::Last(n, Unit::Word) => {
-            let w = words(before);
+            let mut w = words(before);
+            // "anna@example.com" and "3:30" are one word
+            w.dedup_by(|b, a| !text[a.to..b.from].contains(char::is_whitespace) && { a.to = b.to; true });
             (w.get(w.len().saturating_sub(*n as usize))?.from, at)
         }
         Part::This(Unit::Word) => {
@@ -622,7 +628,9 @@ pub fn alternatives(words_: &str, other: &str) -> Vec<String> {
     let (n, o) = (words(words_).len().max(1), words(other));
     let runs = (0..o.len()).flat_map(|i| (n.saturating_sub(1).max(1)..=n + 1).map(move |k| (i, i + k))).filter(|r| r.1 <= o.len());
     let near = runs.map(|(i, k)| &other[o[i].from..o[k - 1].to]).map(|s| (like(s, words_), s)).filter(|x| x.0 > 0.6 && !x.1.eq_ignore_ascii_case(words_)).max_by(|a, b| a.0.total_cmp(&b.0));
-    if let Some((_, s)) = near {
+    // when it has these very words, too, the ones beside them are no other hearing
+    let same = format!(" {} ", other.to_lowercase()).contains(&format!(" {} ", words_.to_lowercase()));
+    if let Some((_, s)) = near.filter(|_| !same) {
         add(shape(s));
     }
     let low = words_.to_lowercase();

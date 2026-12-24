@@ -68,7 +68,7 @@ impl Core {
             (s.answered, s.running)
         });
         if let Some(ears) = self.ears() {
-            ears.set_expecting(false);
+            ears.set_expecting(self.expecting());
             ears.listen(self.get(State::listening));
         }
         if theirs {

@@ -1,6 +1,7 @@
 //! The talk key and Escape, wherever they are pressed. Windows tells about each key after it went where it belongs (raw input), so this
 //! cannot slow typing down as a keyboard hook would, and between two keys nothing runs. Python asked for the state of both keys a hundred times a second.
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -8,6 +9,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::Input::{GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT, RIDEV_INPUTSINK, RIM_TYPEKEYBOARD, RegisterRawInputDevices};
 use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE, MSG, PostMessageW, PostQuitMessage, RI_KEY_BREAK, RI_KEY_E0, RegisterClassW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_INPUT, WNDCLASSW};
 use windows::core::w;
+
+/// Letters and signs that came from a keyboard, not from a program such as Dive.
+pub static THEIRS: AtomicU64 = AtomicU64::new(0);
 
 /// Hears (key code, whether it is down). It holds nobody up, so it has to return at once.
 pub type OnKey = Box<dyn Fn(u16, bool) + Send>;
@@ -38,6 +42,9 @@ unsafe extern "system" fn heard(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> L
                 if GetRawInputData(HRAWINPUT(l.0 as _), RID_INPUT, Some((&raw mut input).cast()), &mut size, size_of::<RAWINPUTHEADER>() as u32) != u32::MAX && input.header.dwType == RIM_TYPEKEYBOARD.0 {
                     let k = input.data.keyboard;
                     let vk = side(k.VKey, k.MakeCode, k.Flags as u32 & RI_KEY_E0 != 0);
+                    if !input.header.hDevice.is_invalid() && k.Flags as u32 & RI_KEY_BREAK == 0 && !matches!(vk, 0x10..=0x14 | 0x5B..=0x5D | 0xA0..=0xB7) {
+                        THEIRS.fetch_add(1, Relaxed);
+                    }
                     ON_KEY.with_borrow(|f| if let Some(f) = f { f(vk, k.Flags as u32 & RI_KEY_BREAK == 0) });
                 }
             }

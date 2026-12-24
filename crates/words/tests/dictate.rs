@@ -104,6 +104,8 @@ fn spelling() {
     ] {
         assert_eq!(letters(said).as_deref().unwrap_or("?"), want, "{said}");
     }
+    assert_eq!(letters("double t dot com").as_deref(), Some("tt.com"));
+    assert_eq!(letters("j o e at gmail dot com").as_deref(), Some("joe@gmail.com"));
 }
 #[test]
 fn finding_and_changing() {
@@ -129,5 +131,6 @@ fn finding_and_changing() {
     assert_eq!(cased("the lord of the rings", Case::Capital), "The Lord of the Rings");
     assert!(alternatives("weather", "").contains(&"whether".to_string()));
     assert_eq!(alternatives("Smith", "I met Smyth there")[0], "Smyth");
+    assert_eq!(alternatives("weather", "I know weather it rains")[0], "whether", "the other hearing has the same word");
     assert!(alternatives("their", "").starts_with(&["there".into(), "they're".into()]));
 }

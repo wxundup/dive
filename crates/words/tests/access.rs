@@ -85,7 +85,7 @@ fn numbers_on_show() {
         ("scroll down in twelve / scroll down inside 12 / scroll 12 down", Do::Scroll { way: DOWN, by: By::Step, at: n(12) }), ("keep scrolling down in 12", Do::Scrolling { way: DOWN, at: n(12) }),
     ]);
     // no larger number than there is
-    assert_eq!(understand("57", &numbers(30)).acts, []);
+    assert_eq!(understand("57", &numbers(20)).acts, [Do::Pick(57)], "it is told that this is not there");
     assert_eq!(understand("one two", &numbers(9)).acts, []);
 }
 #[test]
@@ -180,11 +180,14 @@ fn editing() {
 #[test]
 fn what_goes_on() {
     let a = numbers(40);
-    for (said, over) in [("stop", false), ("12", true), ("twelve", true), ("click 12", true), ("two", true), ("four", false), ("4", false), ("20", false), ("twenty one", true), ("click 20", false), ("40", true), ("seven", false), ("scroll down", false), ("drag 3", false), ("one", true), ("31", true), ("hide", false)] {
-        assert_eq!(at_once(said, &a), over, "{said}");
+    for (said, over) in [("12", true), ("twelve", true), ("click 12", true), ("two", true), ("four", false), ("4", false), ("20", false), ("twenty one", true), ("click 20", false), ("40", true), ("seven", false), ("scroll down", false), ("drag 3", false), ("one", true), ("31", true), ("hide", true)] {
+        assert_eq!(quiet(&understand(said, &a)) == Some(0.0), over, "{said}");
+        assert!(!at_once(said, &a), "{said}: a sentence may begin like this");
     }
-    assert!(!at_once("one", &numbers(120)), "one hundred may follow");
-    assert!(at_once("4", &grid()) && at_once("5 3", &grid()));
+    let over = |s: &str, a: &Around| quiet(&understand(s, a)) == Some(0.0);
+    assert!(!over("one", &numbers(120)), "one hundred may follow");
+    assert!(over("4", &grid()) && over("5 3", &grid()));
+    assert_eq!(understand("fifty", &a).acts, [Do::Pick(50)], "it is told that there is none");
     let going = Around { going: true, ..plain() };
     assert!(at_once("stop", &going) && at_once("Stop.", &going));
     for begun in ["drag 3", "drag 3 to", "Drag three", "press", "press control", "move the mouse", "show", "double", "scroll down in", "hover", "right"] {

@@ -2,17 +2,30 @@
 use std::sync::Arc;
 
 use dive_desk::controls::Controls;
-use dive_types::re;
-use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+use dive_types::{Element, Eyes as _, re};
+use dive_words::access::Frame;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, INPUT, INPUT_0, INPUT_MOUSE, MOUSE_EVENT_FLAGS, MOUSEINPUT, SendInput};
 use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, GetWindowTextW, IsWindow, SM_SWAPBUTTON, SW_SHOWNORMAL};
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetSystemMetrics, GetWindowTextW, IsWindow, PostMessageW, SM_SWAPBUTTON, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNORMAL, ShowWindowAsync, WM_CLOSE};
 use windows::core::{HSTRING, w};
 
+use crate::field::{self, Field};
 use crate::keys;
 
 /// What a window shows, as text. Made on the thread that uses it.
 pub type Read = Box<dyn FnMut(isize, &str) -> String>;
+
+/// What the hands do not do, because no model asks for it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Input {
+    /// a mouse button goes down (true) or comes up
+    Button(&'static str, bool),
+    /// the wheel sideways, to the right when more than 0
+    Across(i32),
+    /// caps lock and its like
+    Tap(u16),
+}
 
 /// `Pc::default()` is a pretend one that shows and changes nothing, `Pc::real` is this PC.
 #[derive(Clone)]
@@ -41,6 +54,14 @@ pub struct Pc {
     pub down: Arc<dyn Fn(u16) -> bool + Send + Sync>,
     /// The main mouse button: whether it is down, and whether it was pressed since this was asked last.
     pub button: Arc<dyn Fn() -> (bool, bool) + Send + Sync>,
+    pub input: Arc<dyn Fn(Input) + Send + Sync>,
+    pub frame: Arc<dyn Fn(isize, Frame) + Send + Sync>,
+    /// What can be clicked on the taskbar.
+    pub bar: Arc<dyn Fn() -> Vec<Element> + Send + Sync>,
+    /// The text around the cursor.
+    pub field: Arc<dyn Fn() -> Field + Send + Sync>,
+    /// How many keys they pressed themselves so far.
+    pub touched: Arc<dyn Fn() -> u64 + Send + Sync>,
     /// Hear about keys from the keyboard itself. Otherwise only Core::key tells about them.
     pub keys: bool,
 }
@@ -49,6 +70,7 @@ impl Default for Pc {
         Self {
             has_claude: Arc::new(|| false), has_key: Arc::new(|| false), on_a_call: Arc::new(|| false), busy: Arc::new(|| false), rest: Arc::new(|_| ()), microphones: Arc::new(Vec::new), apps: Arc::new(Vec::new), is_window: Arc::new(|_| false),
             reader: Arc::new(|| Box::new(|_, _| String::new())), open_file: Arc::new(|_| ()), open_page: Arc::new(|_| ()), down: Arc::new(|_| false), button: Arc::new(|| (false, false)), keys: false,
+            input: Arc::new(|_| ()), frame: Arc::new(|_, _| ()), bar: Arc::new(Vec::new), field: Arc::new(Field::default), touched: Arc::new(|| 0),
         }
     }
 }
@@ -74,9 +96,43 @@ impl Pc {
                 let now = unsafe { GetAsyncKeyState(if GetSystemMetrics(SM_SWAPBUTTON) != 0 { 2 } else { 1 }) } as u16;
                 (now & 0x8000 != 0, now & 1 != 0)
             }),
+            input: Arc::new(input),
+            frame: Arc::new(frame),
+            bar: Arc::new(bar),
+            field: Arc::new(field::around),
+            touched: Arc::new(|| keys::THEIRS.load(std::sync::atomic::Ordering::Relaxed)),
             keys: true,
         }
     }
+}
+
+fn input(what: Input) {
+    let mouse = |flags: u32, data: i32| INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { mouseData: data as u32, dwFlags: MOUSE_EVENT_FLAGS(flags), ..Default::default() } } };
+    let all = match what {
+        Input::Button(b, down) => vec![mouse(match b { "right" => 8, "middle" => 32, _ => 2 } << u32::from(!down), 0)],
+        Input::Across(n) => vec![mouse(0x1000, n.clamp(-30, 30) * 120)],
+        Input::Tap(vk) => vec![dive_desk::hands::key(vk, false), dive_desk::hands::key(vk, true)],
+    };
+    unsafe { SendInput(&all, size_of::<INPUT>() as i32) };
+}
+/// Asks the window and does not wait for it.
+fn frame(hwnd: isize, how: Frame) {
+    let window = HWND(hwnd as _);
+    unsafe {
+        let _ = match how {
+            Frame::Minimise => ShowWindowAsync(window, SW_MINIMIZE).ok(),
+            Frame::Maximise => ShowWindowAsync(window, SW_MAXIMIZE).ok(),
+            Frame::Restore => ShowWindowAsync(window, SW_RESTORE).ok(),
+            Frame::Close => PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)),
+        };
+    }
+}
+fn bar() -> Vec<Element> {
+    static EYES: std::sync::LazyLock<dive_desk::screen::Eyes> = std::sync::LazyLock::new(dive_desk::screen::Eyes::new);
+    let Ok(tray) = (unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }) else { return vec![] };
+    let hwnd = tray.0 as isize;
+    let Some(on) = EYES.frame(hwnd) else { return vec![] };
+    EYES.read(hwnd, on, 0.3).unwrap_or_default()
 }
 
 fn start(path: &str) {

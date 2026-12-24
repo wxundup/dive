@@ -237,6 +237,8 @@ const LINES: &[Line] = &[
     (0, true, "(hide|remove|clear|close|turn off|take away|get rid of|lose) [all] [these|those|my] (numbers|grid|labels)", |_| Some(Do::Hide)),
     (SHOWN, true, "(numbers off|grid off|no numbers|no grid|hide [it|them|that|this|all]|cancel [it|that]|never mind|dismiss)", |_| Some(Do::Hide)),
     (SHOWN, true, "[number] <pick>", |g| Some(Do::Pick(g.num(0)))),
+    // one that is not there gets an answer, too
+    (NUMBERS, false, "[number] <num>", |g| (g.num(0) > 0).then(|| Do::Pick(g.num(0)))),
     (SHOWN, true, "(choose|pick|take|zoom into|zoom in on|go to) [number] <pick>", |g| Some(Do::Pick(g.num(0)))),
     (NUMBERS, true, "open [number] <pick>", |g| Some(Do::Open(g.num(0)))),
     // the mouse
@@ -1189,18 +1191,23 @@ fn shut(d: &Do, a: &Around) -> bool {
         _ => false,
     }
 }
-/// The words so far are a whole command that cannot turn into another one, so it need not wait for the end of the sentence: "stop" while something
-/// moves, or a number on show.
+/// The words so far are a whole command that must not wait until they stop talking: "stop" while something moves. A number does wait for the first
+/// short pause, because "twelve" may be the beginning of "Twelve people came".
 pub fn at_once(text: &str, a: &Around) -> bool {
     let r = understand(text, a);
-    !r.acts.is_empty() && r.acts.iter().all(|d| matches!(d, Do::Stop | Do::Pick(_) | Do::Click { at: At::Number(_), .. }) && shut(d, a))
+    r.acts == [Do::Stop] && shut(&Do::Stop, a)
 }
 /// Seconds of quiet after which these words are over. None: no command so far.
 pub fn quiet(r: &Reading) -> Option<f64> {
     match r.acts.last() {
         None => r.more.then_some(1.6),
+        // "close the window ... about cats" must not close this one
+        Some(Do::Window(Frame::Close, None)) => Some(0.65),
+        Some(Do::Press(k, _)) if k == "ctrl+w" => Some(0.65),
         // "press control ... c"
         Some(Do::Press(k, _)) if r.more && k.split('+').all(|k| MODIFIERS.iter().any(|m| m.1 == k)) => Some(1.2),
+        // "twenty ... one"
+        Some(Do::Pick(_) | Do::Click { at: At::Number(_), .. }) if r.more => Some(0.5),
         // "click ... 12"
         Some(Do::Click { at: At::Here, .. } | Do::Grid(None)) if r.more => Some(0.6),
         Some(_) => Some(if r.more { 0.3 } else { 0.0 }),

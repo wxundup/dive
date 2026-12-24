@@ -145,19 +145,20 @@ impl Core {
             invited: forced || s.named && now < s.window_until, window: now < s.window_until, same: s.same_thought, before: !s.before.0.is_empty(), sure: s.before.1 || s.upto > 0 || !s.vouched.is_empty(),
             running: s.at_work(), asking: s.asking, question: s.question || s.just_spoke(), mode: s.cfg("mode").into(),
         });
-        let sure = self.answers(&rest) || k.invited || k.same && then(&rest) && instructs(&rest) || k.sure || named == 2 || (k.running || k.window) && self.names_a_thing(&rest) || self.sides.is_some() && (k.running && wants_mouse(&rest) || named > 0 && asks_model(&rest));
+        let writing = self.about_writing(&rest).is_some();
+        let sure = writing || self.answers(&rest) || k.invited || k.same && then(&rest) && instructs(&rest) || k.sure || named == 2 || (k.running || k.window) && self.names_a_thing(&rest) || self.sides.is_some() && (k.running && wants_mouse(&rest) || named > 0 && asks_model(&rest));
         self.set(|s| {
             s.everyday = if named == 1 { text.into() } else { String::new() }; // begins with the name, but it may be just the ordinary word
             s.sure = sure;
         });
-        let forced = k.invited || (k.same || k.before) && !someone_else(text);
+        let forced = writing || k.invited || (k.same || k.before) && !someone_else(text);
         intent::decide(text, intent::State { mode: &k.mode, forced, running: k.running, asking: k.asking, window: k.window, question: k.question })
     }
 
     /// A plain yes or no to the question Dive ended with, such as "Want me to try again?", when one is open.
     pub(crate) fn answers(&self, rest: &str) -> bool {
         let now = self.now();
-        self.get(|s| s.question && now < s.window_until && !s.running) && approval(rest).is_some()
+        self.get(|s| s.question && now < s.window_until - s.linger && !s.running) && approval(rest).is_some()
     }
 
     pub fn on_level(&self, level: f32) {
@@ -473,7 +474,7 @@ impl Core {
         if !sure && words.len() > 1 {
             self.who_for(&rest);
         }
-        if silence_needed(&rest, None) > 1.0 {
+        if silence_needed(&rest, None) > 1.0 || self.about_writing(&rest).is_some() {
             return;
         }
         if upto == 0 && self.apart(&rest) {
@@ -562,7 +563,7 @@ impl Core {
         if !sure {
             self.who_for(&rest);
         }
-        if sure && (asks_model(&rest) || running && wants_mouse(&rest)) {
+        if sure && (asks_model(&rest) || running && wants_mouse(&rest) || self.about_writing(&rest).is_some()) {
             return Some(0.3); // nobody has to be asked for that
         }
         let apart = upto == 0 && self.apart(&rest);
@@ -768,7 +769,7 @@ impl Core {
         let now = self.now();
         self.set(|s| {
             s.lead = line.into();
-            (s.ended_at, s.question, s.window_until) = (now, true, now + AFTER_QUESTION);
+            (s.ended_at, s.question, s.window_until) = (now, true, now + AFTER_QUESTION + s.linger);
         });
         self.show("say", line, "", AFTER_QUESTION, &[]);
     }
@@ -778,7 +779,7 @@ impl Core {
         self.agent.speaking(false);
         let now = self.now();
         if self.set(|s| {
-            (s.ended_at, s.question, s.window_until) = (now, false, now + crate::core::AFTER_TASK);
+            (s.ended_at, s.question, s.window_until) = (now, false, now + crate::core::AFTER_TASK + s.linger);
             if !s.running {
                 s.command.clear();
             }

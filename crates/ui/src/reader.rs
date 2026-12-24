@@ -33,6 +33,14 @@ pub fn tree(app: &mut App, scale: f32) -> TreeUpdate {
         kids = walk(&v.node, scale, id("bar"), &mut nodes);
         bar.set_bounds(bounds(v.node.r, scale));
     }
+    if app.s.written && !app.open {
+        // it is typed on the screen, where only eyes find it
+        let mut said = Node::new(Role::Label);
+        said.set_value(app.s.text.clone());
+        said.set_bounds(bounds(app.boxes()[0], scale));
+        nodes.push((NodeId(id("said")), said));
+        kids.insert(0, NodeId(id("said")));
+    }
     bar.set_children(kids);
     top.push(NodeId(id("bar")));
     nodes.push((NodeId(id("bar")), bar));

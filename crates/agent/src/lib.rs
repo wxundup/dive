@@ -22,6 +22,7 @@ use std::time::Duration;
 
 use dive_desk::commands::Commands;
 use dive_glass::cues::Cue;
+use dive_glass::notes::Place;
 use dive_models::signin::Account;
 use dive_types::{Area, Brain, Eyes, Hands, Result, Value, View};
 use parking_lot::{Condvar, Mutex};
@@ -47,6 +48,30 @@ pub struct Sign<'a> {
 type OnWhen = Arc<dyn Fn(&str, &str, isize, &str, Sign) -> Result + Send + Sync>;
 type OnResearch = Arc<dyn Fn(&str, &str, bool) + Send + Sync>;
 type OnWake = Arc<dyn Fn(&str, bool) -> Option<String> + Send + Sync>;
+/// Words that Dive writes on the screen for them, and what about them changes. What is None stays as it is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Writing {
+    /// the one that changes, None for new words
+    pub n: Option<u64>,
+    pub text: Option<String>,
+    /// "" is as Dive writes by itself, for all of these three
+    pub color: Option<String>,
+    pub paper: Option<String>,
+    pub font: Option<String>,
+    pub size: Option<f64>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underline: Option<bool>,
+    pub place: Option<Place>,
+    /// the lines of a list that are done, counted from 0
+    pub done: Option<Vec<usize>>,
+    /// it goes away
+    pub off: bool,
+    /// Dive writes like this from now on
+    pub always: bool,
+}
+type OnWrite = Arc<dyn Fn(Writing) -> Result + Send + Sync>;
+type Written = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
 
 /// Everything that changes. Behind one lock, which nobody keeps while a model, a window or the user is waited for.
 #[derive(Default)]
@@ -197,6 +222,8 @@ struct State {
     on_when: Option<OnWhen>,
     on_research: Option<OnResearch>,
     on_wake: Option<OnWake>,
+    on_write: Option<OnWrite>,
+    written: Option<Written>,
 }
 
 /// Rings when something was said, so that whoever waits for more words hears them at once.
@@ -341,6 +368,14 @@ impl Agent {
     /// (phrase, add) -> what is wrong with it
     pub fn set_on_wake(&self, f: impl Fn(&str, bool) -> Option<String> + Send + Sync + 'static) {
         self.st(|s| s.on_wake = Some(Arc::new(f)));
+    }
+    /// Writes on the screen for them, or changes what is written there.
+    pub fn set_on_write(&self, f: impl Fn(Writing) -> Result + Send + Sync + 'static) {
+        self.st(|s| s.on_write = Some(Arc::new(f)));
+    }
+    /// What Dive has written on the screen now, a line for each.
+    pub fn set_written(&self, f: impl Fn() -> Vec<String> + Send + Sync + 'static) {
+        self.st(|s| s.written = Some(Arc::new(f)));
     }
 
     // --- what Core and quiet read and set ---

@@ -408,12 +408,18 @@ pub struct World {
     pub mouse: Box<dyn Fn() -> (i32, i32, bool) + Send + Sync>,
     /// changes whenever a key or the mouse was used
     pub touched: Box<dyn Fn() -> u32 + Send + Sync>,
+    /// where the character is, with its bar
+    pub pip: Box<dyn Fn() -> Option<Pixels> + Send + Sync>,
+    /// they closed the note with this number
+    pub closed: Box<dyn Fn(u64) + Send + Sync>,
+    /// they clicked on what is below that note
+    pub clicked: Box<dyn Fn(u64) + Send + Sync>,
 }
 impl World {
     pub fn new(grab: impl Fn(Pixels) -> Picture + Send + Sync + 'static, find: impl Fn(&Picture, &str) -> dive_types::Result<Vec<Area>> + Send + Sync + 'static) -> Self {
         Self {
             screens: Box::new(surface::screens), scale: Box::new(surface::scale), grab: Box::new(grab), find: Box::new(find), own: Box::new(|_, _| {}), emptied: Box::new(|| {}),
-            owner: Box::new(owner), frame: Box::new(frame), mouse: Box::new(surface::mouse), touched: Box::new(surface::touched),
+            owner: Box::new(owner), frame: Box::new(frame), mouse: Box::new(surface::mouse), touched: Box::new(surface::touched), pip: Box::new(|| None), closed: Box::new(|_| {}), clicked: Box::new(|_| {}),
         }
     }
 }

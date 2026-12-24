@@ -79,6 +79,8 @@ pub struct Over {
     pub until: f64,
     /// long enough to have been read
     least: f64,
+    /// it has been typed on the screen
+    written: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Whose {
@@ -398,7 +400,7 @@ The new words are most likely something else: answer them in one short say, or d
         }
         let question = status == "done" && persona::awaits(&result);
         let now = self.now();
-        self.set(|s| (s.ended_at, s.question, s.window_until) = (now, question, now + if question { AFTER_QUESTION } else { AFTER_TASK }));
+        self.set(|s| (s.ended_at, s.question, s.window_until) = (now, question, now + s.linger + if question { AFTER_QUESTION } else { AFTER_TASK }));
         if status == "error" {
             self.show_over(id, "error", &result, "", 8.0, &[]);
         } else if let Some(card) = card {
@@ -439,7 +441,7 @@ The new words are most likely something else: answer them in one short say, or d
         let now = self.now();
         let mut over = Over {
             lane, phase: phase.into(), text: text.into(), hint: hint.into(), more: more.iter().map(|(k, v)| ((*k).into(), v.clone())).collect(),
-            until: if hold > 0.0 { now + hold } else { EVER }, least: if hold > 0.0 { now + reading(text).min(hold) } else { now },
+            until: if hold > 0.0 { now + hold } else { EVER }, least: if hold > 0.0 { now + reading(text).min(hold) } else { now }, written: false,
         };
         self.set(|s| {
             // two answers at the same moment: this one is on show until it has been read, and then the other one again
@@ -460,7 +462,7 @@ The new words are most likely something else: answer them in one short say, or d
         if let Some(line) = self.set(|s| {
             let o = s.over.clone().filter(|_| s.asking && s.job.is_none())?;
             let line = match o.phase.as_str() {
-                "say" | "error" if o.more.is_empty() => {
+                "say" | "error" if o.more.iter().all(|m| m.0 == "bar") => {
                     s.ask_until = s.ask_until.max(now + TO_ALLOW);
                     o.text
                 }
@@ -476,6 +478,9 @@ The new words are most likely something else: answer them in one short say, or d
         let mut more: Vec<(&str, Value)> = o.more.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
         if let Some(below) = below {
             more.push(("under", below));
+        }
+        if self.set(|s| s.over.as_mut().is_some_and(|n| std::mem::replace(&mut n.written, true))) {
+            more.push(("written", json!(true))); // it is on show again, and not said again
         }
         self.show(&o.phase, &o.text, &o.hint, if o.until == EVER { 0.0 } else { (o.until - now).max(0.05) }, &more);
     }
@@ -569,7 +574,7 @@ The new words are most likely something else: answer them in one short say, or d
         let line = if app.is_empty() { "I’ll go on, the mouse is yours".to_string() } else { format!("I’ll go on in {}, the mouse is yours", py::head(&app, 40)) };
         self.add_step("Goes on without the mouse", "aside");
         if self.sides.is_some() && self.get(|s| s.over.is_none() && !s.speaks() && !s.asking) {
-            self.show_over(0, "say", &line, "", 2.6, &[]);
+            self.show_over(0, "say", &line, "", 2.6, &[("bar", json!(true))]);
         }
     }
     /// Outlines and the like for a step, unless other windows cover the place.

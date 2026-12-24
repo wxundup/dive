@@ -96,7 +96,7 @@ pub fn at_work(kind: &str) -> Option<Act> {
         "drag" | "move" => Show(1.0),
         "research" | "search" | "read" | "url" => Read,
         "scroll" => Follow,
-        "mark" | "draw" | "board" | "show" => Paint,
+        "mark" | "draw" | "board" | "show" | "write" => Paint,
         "open" | "focus" | "aside" => Peer(1.0),
         "wait" | "when" => Drum,
         "unmark" => Wash,

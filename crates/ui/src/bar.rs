@@ -12,7 +12,7 @@ pub fn step_icon(kind: &str) -> &'static str {
         "research" | "search" => "magnifying-glass-bold",
         "read" => "book-open-text-bold",
         "wake" => "microphone-fill",
-        "mark" | "draw" | "board" => "pencil-simple-line-bold",
+        "mark" | "draw" | "board" | "write" => "pencil-simple-line-bold",
         "unmark" => "eraser-bold",
         "show" => "chart-bar-bold",
         "reflex" => "lightning-bold",
@@ -187,11 +187,16 @@ impl App {
     }
     pub fn bar_view(&mut self) -> Node {
         let (doing, thinking, hearing, research) = (self.doing(), self.thinking(), self.hearing(), self.s.phase == "research");
+        if self.s.told() && let Some((text, kind)) = self.s.under.clone() {
+            // only the task that goes on beside it
+            let all = self.newest(|a| &mut a.act, format!("{}{text}", self.s.steps.len()), text, kind);
+            return row(vec![self.in_turn(all, 12.0, Self::act)]);
+        }
         let mut kids = vec![];
         if doing {
             kids.push(self.doing_now());
         } else {
-            let text = if self.s.text.is_empty() && hearing { "I’m listening".to_string() } else { self.s.text.clone() };
+            let text = if self.waits() { "Listening".to_string() } else if self.s.text.is_empty() && hearing { "I’m listening".to_string() } else { self.s.text.clone() };
             let stagger = if self.s.phase == "say" { 18.0 } else { 0.0 };
             // a list to choose from keeps its lines
             let list = self.s.phase == "say" && text.contains('\n');

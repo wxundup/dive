@@ -1,6 +1,6 @@
 //! Decides what was meant for Dive, when a sentence is over, what corrects what, what waits for a yes, and what the interface is told.
-//! `Core` is one struct in seven files: core (what is shown, settings, accounts, research), hear (sentences), run (commands, memory), ask (may I do
-//! this?), access and typing (working the PC by voice alone, and dictation), and quiet.rs beside it for the work in the background.
+//! `Core` is one struct in eight files: core (what is shown, settings, accounts, research), hear (sentences), run (commands, memory), ask (may I do
+//! this?), access and typing (working the PC by voice alone, and dictation), written (its words on the screen), and quiet.rs beside it for the work in the background.
 mod access;
 mod ask;
 pub mod clock;
@@ -16,6 +16,7 @@ pub mod quiet;
 mod run;
 pub mod side;
 mod typing;
+pub mod written;
 
 pub use access::{HOLDS, PATIENCE, patient};
 pub use crate::core::{Core, Options};

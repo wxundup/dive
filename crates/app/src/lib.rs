@@ -20,10 +20,13 @@ impl App {
     /// folder: with config.json and data. quit: called when they choose Quit, or with the reason when Dive cannot show itself.
     pub fn start(folder: PathBuf, options: dive_ui::Options, listen: bool, quit: impl Fn(Option<&str>) + Send + Sync + 'static) -> Arc<App> {
         let app = Arc::new_cyclic(|me: &std::sync::Weak<App>| {
-            let mine = me.clone();
+            let (mine, by, over, near) = (me.clone(), me.clone(), me.clone(), me.clone());
             let world = dive_glass::glass::World {
                 own: Box::new(dive_desk::screen::own),
                 emptied: Box::new(move || if let Some(core) = mine.upgrade().and_then(|a| a.core.get().cloned()) { core.ink(false) }),
+                closed: Box::new(move |id| if let Some(core) = by.upgrade().and_then(|a| a.core.get().cloned()) { core.unwrite(id) }),
+                clicked: Box::new(move |id| if let Some(core) = over.upgrade().and_then(|a| a.core.get().cloned()) { core.clicked_through(id) }),
+                pip: Box::new(move || near.upgrade().and_then(|a| a.ui.get().and_then(|ui| ui.seen().frame)).map(|[l, t, r, b]| (l, t, r, b))),
                 ..dive_glass::glass::World::new(dive_desk::screen::grab, |picture, words| Ok(dive_desk::sight::find(&dive_desk::sight::read(picture)?, words)))
             };
             App { ui: OnceLock::new(), cues: Cues::new(world), core: OnceLock::new(), quit: Box::new(quit) }
@@ -68,6 +71,7 @@ impl App {
             on_cue: Arc::new(move |m| if let Some(app) = at.upgrade() { app.cue(m) }),
             folder,
             listen: listen && problem.is_none(),
+            linger: 30.0,
             ..Default::default()
         });
         let _ = self.core.set(core.clone());

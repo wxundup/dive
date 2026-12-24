@@ -78,7 +78,9 @@ pub struct Tools {
     d2d: ID2D1Factory1,
     write: IDWriteFactory5,
     round: ID2D1StrokeStyle,
+    dashed: ID2D1StrokeStyle,
     faces: Mutex<HashMap<(u32, u32, bool), Arc<Face>>>,
+    fonts: Mutex<HashMap<(String, u32, u32, bool), Arc<Face>>>,
     own: Option<(IDWriteFontCollection, String)>,
 }
 /// A font at a size: how far letters reach above and below their line.
@@ -118,8 +120,9 @@ impl Tools {
             let write: IDWriteFactory5 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
             let caps = D2D1_CAP_STYLE_ROUND;
             let round = d2d.cast::<ID2D1Factory>()?.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: caps, endCap: caps, dashCap: caps, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, ..Default::default() }, None)?;
+            let dashed = d2d.cast::<ID2D1Factory>()?.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: caps, endCap: caps, dashCap: caps, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, dashStyle: D2D1_DASH_STYLE_CUSTOM, dashOffset: 0.0 }, Some(&[2.6, 3.2]))?;
             let own = general_sans(&write).ok();
-            Ok(Self { d2d, write, round, faces: Default::default(), own })
+            Ok(Self { d2d, write, round, dashed, faces: Default::default(), fonts: Default::default(), own })
         }
     }
     /// The font of Dive, or Segoe, which is part of Windows.
@@ -159,6 +162,72 @@ impl Tools {
         };
         self.faces.lock().insert(key, face.clone());
         Ok(face)
+    }
+    /// A font of this PC by its name, or None when there is none of that name.
+    pub fn font(&self, name: &str, px: f64, weight: u32, italic: bool) -> Result<Option<Arc<Face>>> {
+        let key = (name.to_lowercase(), (px * 16.0) as u32, weight, italic);
+        if let Some(f) = self.fonts.lock().get(&key) {
+            return Ok(Some(f.clone()));
+        }
+        let face = unsafe {
+            let mut all = None;
+            self.write.cast::<IDWriteFactory>()?.GetSystemFontCollection(&mut all, false)?;
+            let (all, family) = (all.ok_or_else(windows::core::Error::empty)?, wide(name));
+            let (mut at, mut there) = (0, BOOL(0));
+            all.FindFamilyName(PCWSTR(family.as_ptr()), &mut at, &mut there)?;
+            if !there.as_bool() {
+                return Ok(None);
+            }
+            let (weight, style) = (DWRITE_FONT_WEIGHT(weight as i32), if italic { DWRITE_FONT_STYLE_ITALIC } else { DWRITE_FONT_STYLE_NORMAL });
+            let format = self.write.CreateTextFormat(PCWSTR(family.as_ptr()), None, weight, style, DWRITE_FONT_STRETCH_NORMAL, px as f32, w!("en-us"))?;
+            format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+            let mut m = DWRITE_FONT_METRICS::default();
+            all.GetFontFamily(at)?.GetFirstMatchingFont(weight, DWRITE_FONT_STRETCH_NORMAL, style)?.GetMetrics(&mut m);
+            self.measured(format, &m, px)?
+        };
+        self.fonts.lock().insert(key, face.clone());
+        Ok(Some(face))
+    }
+    /// The font of Dive leaning over. It has no such letters of its own, so Windows slants them.
+    pub fn slanted(&self, px: f64, weight: u32) -> Result<Arc<Face>> {
+        let key = (String::new(), (px * 16.0) as u32, weight, true);
+        if let Some(f) = self.fonts.lock().get(&key) {
+            return Ok(f.clone());
+        }
+        let straight = self.face(px, weight, false)?;
+        let Some((all, name)) = &self.own else { return Ok(self.font("Segoe UI", px, weight, true)?.unwrap_or(straight)) };
+        let format = unsafe { self.write.CreateTextFormat(PCWSTR(wide(name).as_ptr()), Some(all), DWRITE_FONT_WEIGHT(weight as i32), DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STRETCH_NORMAL, px as f32, w!("en-us"))? };
+        unsafe { format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)? };
+        let face = Arc::new(Face { format, ascent: straight.ascent, descent: straight.descent, lead: straight.lead });
+        self.fonts.lock().insert(key, face.clone());
+        Ok(face)
+    }
+    fn measured(&self, format: IDWriteTextFormat, m: &DWRITE_FONT_METRICS, px: f64) -> Result<Arc<Face>> {
+        let (k, mut line) = (px / m.designUnitsPerEm.max(1) as f64, [DWRITE_LINE_METRICS::default(); 1]);
+        unsafe { self.write.CreateTextLayout(&[120], &format, 1e5, 1e5)?.GetLineMetrics(Some(&mut line), &mut 0)? };
+        Ok(Arc::new(Face { format, ascent: m.ascent as f64 * k, descent: m.descent as f64 * k, lead: line[0].baseline as f64 }))
+    }
+    /// Where each letter of a line ends: how many characters there are up to it, and how far from the start. What is drawn as one, such as an emoji, is one step.
+    pub fn steps(&self, face: &Face, text: &str) -> Result<Vec<(usize, f64)>> {
+        if text.is_empty() {
+            return Ok(vec![]);
+        }
+        let layout = self.line(face, text)?.0;
+        let mut m = vec![DWRITE_CLUSTER_METRICS::default(); text.encode_utf16().count()];
+        let mut n = 0;
+        unsafe { layout.GetClusterMetrics(Some(&mut m), &mut n)? };
+        let (mut out, mut units, mut x, mut chars) = (vec![], 0, 0.0, text.chars().peekable());
+        let (mut seen, mut count) = (0, 0);
+        for m in &m[..n as usize] {
+            units += m.length as usize;
+            x += m.width as f64;
+            while seen < units && let Some(c) = chars.next() {
+                seen += c.len_utf16();
+                count += 1;
+            }
+            out.push((count, x));
+        }
+        Ok(out)
     }
     /// One line of words and how wide it is.
     pub fn line(&self, face: &Face, text: &str) -> Result<(IDWriteTextLayout, f64)> {
@@ -352,6 +421,25 @@ impl Paint {
         unsafe { self.to.DrawTextLayout(v((x - wide / 2.0, y - face.lead)), &layout, &self.brush(c)?, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) };
         Ok(())
     }
+    /// One line of words that begins at x and stands on the line y.
+    pub fn write(&self, face: &Face, text: &str, x: f64, y: f64, c: Color) -> Result<()> {
+        let layout = self.tools.line(face, text)?.0;
+        unsafe { self.to.DrawTextLayout(v((x, y - face.lead)), &layout, &self.brush(c)?, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) };
+        Ok(())
+    }
+    /// What is painted meanwhile shows only inside of this.
+    pub fn clip<T>(&self, a: Rect, paint: impl FnOnce(&Paint) -> Result<T>) -> Result<T> {
+        unsafe { self.to.PushAxisAlignedClip(&rect(a), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
+        let done = paint(self);
+        unsafe { self.to.PopAxisAlignedClip() };
+        done
+    }
+    /// A dashed frame with round corners.
+    pub fn dashes(&self, a: Rect, q: f64, c: Color, wide: f64) -> Result<()> {
+        let r = D2D1_ROUNDED_RECT { rect: rect(a), radiusX: q as f32, radiusY: q as f32 };
+        unsafe { self.to.DrawRoundedRectangle(&r, &self.brush(c)?, wide as f32, &self.tools.dashed) };
+        Ok(())
+    }
     /// The outlines of one line of words that begins at x and stands on the line y.
     pub fn outline(&self, face: &Face, text: &str, x: f64, y: f64) -> Result<Vec<Line>> {
         let out = Arc::new(Mutex::new(vec![]));
@@ -490,6 +578,59 @@ impl Device {
     pub fn commit(&self) -> Result<()> {
         unsafe { self.comp.Commit() }
     }
+}
+
+thread_local! {
+    /// clicks on a Button of this thread
+    static PRESSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+unsafe extern "system" fn button(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESULT {
+    match m {
+        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_SETCURSOR => unsafe {
+            let _ = LoadCursorW(None, IDC_HAND).map(|c| SetCursor(Some(c)));
+            LRESULT(1)
+        },
+        WM_LBUTTONUP => {
+            PRESSED.set(true);
+            LRESULT(0)
+        }
+        _ => unsafe { DefWindowProcW(h, m, a, b) },
+    }
+}
+/// A place on the glass that takes a click, where everything else lets it through. It cannot be seen: what it looks like is drawn on a layer. It never takes the keyboard.
+pub struct Button(HWND);
+impl Button {
+    pub fn new(a: Area) -> Result<Self> {
+        unsafe {
+            let here: HINSTANCE = GetModuleHandleW(None)?.into();
+            RegisterClassExW(&WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(button), hInstance: here, lpszClassName: w!("DiveGlassButton"), ..Default::default() });
+            let hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, w!("DiveGlassButton"), w!("Close"), WS_POPUP, a.0, a.1, a.2 - a.0, a.3 - a.1, None, None, Some(here), None)?;
+            let me = Self(hwnd);
+            SetLayeredWindowAttributes(hwnd, COLORREF(0), 1, LWA_ALPHA)?; // with nothing at all the click would fall through
+            SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW)?;
+            Ok(me)
+        }
+    }
+    /// Whether it was clicked since the last time.
+    pub fn pressed() -> bool {
+        PRESSED.take()
+    }
+}
+impl Drop for Button {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DestroyWindow(self.0);
+        }
+    }
+}
+/// Whether they want no movement: Settings, Accessibility, Animation effects.
+pub fn calm() -> bool {
+    let mut on = BOOL(1);
+    unsafe {
+        let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), Default::default());
+    }
+    !on.as_bool()
 }
 
 unsafe extern "system" fn proc(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESULT {

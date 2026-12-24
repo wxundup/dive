@@ -1,6 +1,9 @@
 //! What Dive is doing, put together from the messages of the core, and all that was picked in the settings.
 use dive_types::{Map, Value, json};
 
+/// milliseconds after an answer or a step in which the bar says that it listens
+const LISTENS: f64 = 8000.0;
+
 pub fn text(v: &Value, k: &str) -> String {
     match v.get(k) {
         Some(Value::String(s)) => s.clone(),
@@ -119,6 +122,11 @@ pub struct State {
     pub card: Option<Value>,
     /// what the task does while something else is in front of it, and the kind of that step
     pub under: Option<(String, String)>,
+    /// the words are typed on the screen, so the bar does not repeat them
+    pub written: bool,
+    /// when they need the name again, and until when the bar says that it listens. Both in milliseconds of the own clock
+    pub with: f64,
+    pub says_so: f64,
     /// both in milliseconds since 1970
     pub since: Option<f64>,
     pub began: Option<f64>,
@@ -156,7 +164,7 @@ impl Default for State {
             "hands_free": false, "patience": "normal", "fast": false, "background_model": "opus", "decider": "free", "memory": true});
         let no = String::new;
         State {
-            phase: "starting".into(), text: "Starting".into(), hint: no(), kind: no(), code: no(), heard: no(), card: None, under: None, since: None, began: None, running: false, idle_mark: true, steps: vec![], tasks: vec![],
+            phase: "starting".into(), text: "Starting".into(), hint: no(), kind: no(), code: no(), heard: no(), card: None, under: None, written: false, with: 0.0, says_so: 0.0, since: None, began: None, running: false, idle_mark: true, steps: vec![], tasks: vec![],
             listening: true, wakes: false, problem: false, limits: None, cloud: false, claude: false, chatgpt: ChatGpt::default(), notes: Map::new(), commands: vec![], keys: vec![], mics: vec![], overhear: false, teach: None,
             jobs: vec![], ink: false, fast_problem: no(), decider_problem: no(), about: vec![], habits: vec![], recent: vec![], settings: settings.as_object().cloned().unwrap_or_default(), count: 0,
         }
@@ -178,6 +186,10 @@ impl State {
                 (self.code, self.heard) = (text(m, "code"), text(m, "heard"));
                 self.card = m.get("card").filter(|c| yes(Some(c))).cloned();
                 self.under = m.get("under").filter(|u| u.is_object()).map(|u| (text(u, "text"), text(u, "kind")));
+                self.written = yes(m.get("written"));
+                self.with = now + number(m, "with") * 1000.0;
+                // a small pill for a while, then only the character, with its ears up
+                self.says_so = if self.phase == "idle" { self.says_so } else { now + LISTENS }.min(self.with);
                 self.since = Some(number(m, "began") * 1000.0).filter(|v| *v > 0.0);
                 self.idle_mark = m.get("idleMark").is_none_or(|v| yes(Some(v)));
             }
@@ -248,6 +260,14 @@ impl State {
     }
     pub fn note(&self, k: &str) -> String {
         self.notes.get(k).and_then(Value::as_str).unwrap_or("").to_string()
+    }
+    /// Nothing of this is for the bar to tell: it is written on the screen, or was done before their eyes.
+    pub fn told(&self) -> bool {
+        self.written || self.phase == "done" && self.text == "Done"
+    }
+    /// They can go on without the name, and nothing else is on show.
+    pub fn open(&self, now: f64) -> bool {
+        now < self.with && self.listening && self.under.is_none() && (self.phase == "idle" || self.told())
     }
     /// Not listening, and it could.
     pub fn asleep(&self) -> bool {

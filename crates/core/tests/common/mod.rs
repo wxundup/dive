@@ -692,13 +692,21 @@ pub fn event(m: Value) -> Value {
                 out[k] = m[k].clone();
             }
             if let Some(s) = out["settings"].as_object_mut() {
-                s.retain(|k, v| !(k == "hands_free" && *v == false || k == "patience" && *v == "normal" || k == "spot" && v.is_null())); // Python never had these
+                s.retain(|k, v| !(k == "hands_free" && *v == false || k == "patience" && *v == "normal" || (k == "spot" || k == "writing") && v.is_null())); // Python never had these
             }
             out
         }
         Some("history") => {
             let tasks = m["tasks"].as_array().unwrap();
             json!({"type": "history", "of": tasks.len(), "tasks": tasks[..tasks.len().min(1)]})
+        }
+        Some("state") => {
+            // what it says is typed on the screen, and how long it goes on listening without the name: Python never had these
+            let mut out = m;
+            if let Some(o) = out.as_object_mut() {
+                o.retain(|k, _| k != "written" && k != "with");
+            }
+            out
         }
         _ => m,
     }
@@ -765,7 +773,7 @@ pub fn stage_with(clock: Arc<Virtual>, defaults: &Value, talk: &Value, fast: Arc
             a.note("send", &[event(m.clone())]);
             also(&a, &m);
         }),
-        on_cue: Arc::new(move |m: Cue| b.note("cue", &[json!(m.k), json!(m.x), json!(m.y)])),
+        on_cue: Arc::new(move |m: Cue| if m.k != "note" { b.note("cue", &[json!(m.k), json!(m.x), json!(m.y)]) }),
         folder: folder.clone(),
         hands: Some(hands),
         eyes: Some(Arc::new(FakeEyes(w.clone()))),

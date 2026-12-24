@@ -748,7 +748,7 @@ impl Core {
             self.here(|h| h.pointer = Some(mouse));
             match wrong {
                 Err(Fault::Stopped) => self.idle(),
-                Err(e) => self.note("say", &e.to_string(), "", 3.5, &[]),
+                Err(e) => self.note("say", &e.to_string(), "", 3.5, &[("bar", json!(true))]),
                 Ok(()) => {}
             }
             self.expects();
@@ -795,11 +795,11 @@ impl Core {
             }
             match said {
                 Said::Asks(text, hint) => {
-                    self.note("say", &text, &hint, 20.0, &[]);
+                    self.note("say", &text, &hint, 20.0, &[("bar", json!(true))]);
                     return Ok(());
                 }
                 Said::Shows(text, card) => self.note("say", text, "", 90.0, &[("card", card)]),
-                Said::Tells(text) => self.note("say", &text, "", (text.chars().count() as f64 * 0.07).clamp(2.5, 14.0), &[]),
+                Said::Tells(text) => self.note("say", &text, "", (text.chars().count() as f64 * 0.07).clamp(2.5, 14.0), &[("bar", json!(true))]),
                 Said::Done if self.mode_line().is_some() || writes(d) => self.idle(),
                 Said::Done if self.here(|h| h.shown()) && !touched => self.idle(),
                 Said::Done if !matches!(d, Do::HandsFree(_) | Do::Sleep | Do::Wake | Do::Dictate(_) | Do::Spelling(_)) => self.note("done", &told(d), "", 1.2, &[]),
@@ -1114,12 +1114,12 @@ impl Core {
         self.hide();
         self.here(|h| (h.asleep, h.dictating, h.spelling, h.carry, h.open_until) = (true, false, None, None, 0.0));
         self.send(self.listening_event());
-        self.note("say", "Sleeping", "Say “wake up” to go on", 5.0, &[]);
+        self.note("say", "Sleeping", "Say “wake up” to go on", 5.0, &[("bar", json!(true))]);
     }
     pub(crate) fn wake_up(&self) {
         if std::mem::take(&mut self.access.lock().asleep) {
             self.send(self.listening_event());
-            self.note("say", "I’m listening", "", 2.0, &[]);
+            self.note("say", "I’m listening", "", 2.0, &[("bar", json!(true))]);
         }
     }
     /// A few things they can say now, those for what is on show first.
@@ -1501,7 +1501,7 @@ impl Core {
             if self.here(|h| h.holds() && now >= h.until) {
                 let (button, keys) = self.here(|h| (h.button.take(), std::mem::take(&mut h.keys)));
                 self.let_go_of(button, &keys);
-                self.note("say", "I let go of what was held", "", 3.0, &[]);
+                self.note("say", "I let go of what was held", "", 3.0, &[("bar", json!(true))]);
             }
             let running = self.occupied();
             if let Some(g) = self.here(|h| h.going.filter(|g| now >= g.next)) {

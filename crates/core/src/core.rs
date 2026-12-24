@@ -29,11 +29,12 @@ use crate::mind::{Hearing, Mind, Works};
 use crate::pc::Pc;
 use crate::quiet::Quiet;
 use crate::side::{Lane, Over, Sides};
+use crate::written::Written;
 
 pub const KEY_CODES: [(&str, u16); 7] = [("right ctrl", 0xA3), ("right alt", 0xA5), ("right shift", 0xA1), ("caps lock", 0x14), ("f8", 0x77), ("f9", 0x78), ("f10", 0x79)];
 const ESCAPE: u16 = 0x1B;
 pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| match json!({"mode": "wake", "wake": &*wake::DEFAULT, "talk_key": "right ctrl", "microphone": null, "idle_mark": false, "model": "haiku", "chatgpt_model": null, "fast": false,
-    "background_model": "opus", "decider": "free", "memory": true, "look": {"coat": "apricot", "ears": "paddle", "wear": "none"}, "hands_free": false, "patience": "normal", "spot": null}) {
+    "background_model": "opus", "decider": "free", "memory": true, "look": {"coat": "apricot", "ears": "paddle", "wear": "none"}, "hands_free": false, "patience": "normal", "spot": null, "writing": null}) {
     Value::Object(o) => o,
     _ => Map::new(),
 });
@@ -92,13 +93,15 @@ pub struct Options {
     pub decide: Option<Decide>,
     /// Who answers what is said beside a running task. On the real PC there is always one, and with pretend hands nobody unless it is given.
     pub sides: Option<Sides>,
+    /// so many seconds longer than Python did it listens without the name. The judge finds out for every sentence whether it was for Dive
+    pub linger: f64,
 }
 /// (state, questions, how long to wait) -> the answers
 pub type Decide = Arc<dyn Fn(&Value, &Value, f64) -> Option<Answers> + Send + Sync>;
 impl Default for Options {
     fn default() -> Self {
         Self {
-            send: Arc::new(|_| ()), on_cue: Arc::new(|_| ()), folder: dive_types::home(), listen: false, hands: None, eyes: None, own: None, brains: None, pc: None, agent_pc: None, clock: None, mind: None, ears: None, work: None, decide: None, sides: None,
+            send: Arc::new(|_| ()), on_cue: Arc::new(|_| ()), folder: dive_types::home(), listen: false, hands: None, eyes: None, own: None, brains: None, pc: None, agent_pc: None, clock: None, mind: None, ears: None, work: None, decide: None, sides: None, linger: 0.0,
         }
     }
 }
@@ -203,6 +206,7 @@ pub struct State {
     pub talking: bool,
     pub same_thought: bool,
     pub window_until: f64,
+    pub linger: f64,
     pub question: bool,
     pub named: bool,
     /// a loose end as (words, sure), how long it waits, and the one this sentence completes
@@ -295,16 +299,19 @@ pub struct State {
     pub(crate) weighed: Map<String, Value>,
     /// the background job that asks, or None when it is the step under way
     pub job: Option<Job>,
+
+    /// what it has written on the screen
+    pub written: Written,
 }
 /// All that somebody waits for.
 #[derive(PartialEq)]
-struct Waited([bool; 11], [u64; 7], [usize; 7], Option<bool>);
+struct Waited([bool; 11], [u64; 8], [usize; 7], Option<bool>);
 impl State {
     fn waited(&self) -> Waited {
         let at = |t: Option<f64>| t.unwrap_or(-1.0).to_bits();
         Waited(
             [self.running, self.talking, self.asking, self.scout_on, self.closed, self.ending, self.one_question, self.held, self.kept.is_some() || self.drawn, self.carry.is_some(), self.idle_at.is_some()],
-            [at(self.idle_at), at(self.carry.as_ref().map(|_| self.carry_until)), at(self.teaching.as_ref().map(|t| t.until)), at(self.asking.then_some(self.ask_until)), at(self.releases.first().copied()), self.turn.1, at(self.over.as_ref().map(|o| o.until))],
+            [at(self.idle_at), at(self.carry.as_ref().map(|_| self.carry_until)), at(self.teaching.as_ref().map(|t| t.until)), at(self.asking.then_some(self.ask_until)), at(self.releases.first().copied()), self.turn.1, at(self.over.as_ref().map(|o| o.until)), at(self.written.ends())],
             [self.weighing, self.handing, self.keys.len(), self.releases.len(), self.jobs.len(), self.lanes.iter().map(|l| 1 + 16 * l.at_work()).sum(), self.turns.len()],
             self.answered,
         )
@@ -436,6 +443,9 @@ impl Core {
             cfg["talk_key"] = DEFAULTS["talk_key"].clone();
         }
         // a config file somebody edited by hand
+        if !(cfg["writing"].is_null() || cfg["writing"].is_object()) {
+            cfg["writing"] = Value::Null;
+        }
         if !cfg["wake"].as_array().is_some_and(|w| wake::r#use(w).is_ok()) {
             cfg["wake"] = DEFAULTS["wake"].clone();
             let _ = wake::r#use(&wake::DEFAULT);
@@ -478,11 +488,11 @@ impl Core {
         let state = State {
             history, muted: false, mic_problem: None, limits: Value::Null, notes: Map::new(), gpts: vec![], state: json!({"type": "state", "phase": "starting", "text": "Starting", "hint": "", "running": false}), idle_at: None, steps: vec![], closed: false,
             jobs: vec![], reading: false, kept: None, drawn: false, teaching: None, orders: 0,
-            heard_at: 0.0, talking: false, same_thought: false, window_until: 0.0, question: false, named: false, carry: None, carry_until: 0.0, before: Default::default(), sure: true, everyday: String::new(), vouched: String::new(),
+            heard_at: 0.0, talking: false, same_thought: false, window_until: 0.0, linger: o.linger, question: false, named: false, carry: None, carry_until: 0.0, before: Default::default(), sure: true, everyday: String::new(), vouched: String::new(),
             aside: false, deciding: 0, pricked: false, told: vec![], ended_at: 0.0, call: false, called_at: 0.0, said: vec![], unnamed: Default::default(), called_off: 0.0, upto: 0, mark: 0, dropped: false, speech: String::new(), guesses: 0, early: 0,
             began: 0.0, view: None, view_at: 0.0, scout_on: false, turn: (0, 0), releases: vec![], keys: vec![], held: false, tapped: 0.0, pressed: None,
             running: false, handing: 0, ending: false, command: String::new(), started: 0.0, was_open: (0.0, false), task_at: 0.0, stepped_aside: false, lanes: vec![], lane_ids: 0, over: None, read_until: 0.0, unread: vec![], turns: vec![], set_apart: false, asker: 0, escaped: 0.0, lead: String::new(), turned_down: HashSet::new(),
-            asking: false, answered: None, one_question: false, about: Default::default(), about_id: 0, ask_until: 0.0, asked_at: 0.0, note: String::new(), noted: false, weighing: 0, weighed: Map::new(), job: None, cfg,
+            asking: false, answered: None, one_question: false, about: Default::default(), about_id: 0, ask_until: 0.0, asked_at: 0.0, note: String::new(), noted: false, weighing: 0, weighed: Map::new(), job: None, written: Written::default(), cfg,
         };
         let core = Arc::new_cyclic(|me: &Weak<Core>| {
             // whoever calls back holds no part of the core alive, and is not answered any more once it is gone
@@ -585,6 +595,8 @@ impl Core {
         agent.set_on_when(back!(|c, condition, then, hwnd, title, sign| c.quiet.when_sign(condition, then, hwnd, title, sign), Err(Fault::Stopped)));
         agent.set_on_research(back!(|c, question, then, instead| c.research(question, then, instead), ()));
         agent.set_on_wake(back!(|c, say, add| c.call_me(say, add), None));
+        agent.set_on_write(back!(|c, w| c.write(w), Err(Fault::Stopped)));
+        agent.set_written(back!(|c| c.written_lines(), vec![]));
         let memory = self.memory.clone();
         agent.set_memory(move || memory.brief());
     }
@@ -680,14 +692,25 @@ impl Core {
     pub(crate) fn send(&self, m: Value) {
         (self.send)(m);
     }
-    /// hold: seconds until it goes away, 0 for as long as nothing else comes.
+    /// hold: seconds until it goes away, 0 for as long as nothing else comes. What Dive says is typed on the screen, unless "bar" in more keeps it in the bar.
     pub(crate) fn show(&self, phase: &str, text: &str, hint: &str, hold: f64, more: More) {
         let now = self.now();
+        let has = |k: &str| more.iter().any(|m| m.0 == k);
+        let written = phase == "say" && !text.is_empty() && !has("card") && !has("bar");
+        if written && !has("written") {
+            self.writes(&if hint.is_empty() { text.to_string() } else { format!("{text}\n{hint}") });
+        }
         let state = self.set(|s| {
             s.idle_at = (hold > 0.0).then_some(now + hold);
             s.state = json!({"type": "state", "phase": phase, "text": text, "hint": hint, "running": s.running, "steps": s.steps.len(), "command": s.command});
-            for (k, v) in more {
+            for (k, v) in more.iter().filter(|m| m.0 != "bar") {
                 s.state[*k] = v.clone();
+            }
+            if written {
+                s.state["written"] = json!(true);
+            }
+            if s.window_until > now && !s.running && s.listening() {
+                s.state["with"] = json!(tenth(s.window_until - now)); // so long they need no name
             }
             s.state.clone()
         });
@@ -768,6 +791,9 @@ impl Core {
             return;
         }
         self.add_step(text, kind);
+        if self.get(|s| s.steps.len() == 1) {
+            self.moved_on();
+        }
         let (over, waits) = self.get(|s| (s.over.is_some(), s.asking || s.talking && s.set_apart));
         if over {
             return self.put_over(); // it goes on below what is in front of it
@@ -828,7 +854,7 @@ impl Core {
     /// Python: set(). Settings by name. Something that does not exist changes nothing.
     pub fn change(&self, changes: Map<String, Value>) {
         // phrases and the place have their own checks, see add_wake and stands
-        let changes: Map<String, Value> = changes.into_iter().filter(|(k, _)| k != "wake" && k != "spot" && DEFAULTS.contains_key(k)).collect();
+        let changes: Map<String, Value> = changes.into_iter().filter(|(k, _)| k != "wake" && k != "spot" && k != "writing" && DEFAULTS.contains_key(k)).collect();
         let fits = |k: &str, fine: &dyn Fn(&Value) -> bool| changes.get(k).is_none_or(fine);
         let one_of = |v: &Value, all: &[&str]| v.as_str().is_some_and(|v| all.contains(&v));
         let model = |v: &Value| one_of(v, &CLAUDES) || one_of(v, &["chatgpt", "nemotron"]) || v.as_str().is_some_and(|v| cloud::about(v).is_some());
@@ -868,7 +894,7 @@ impl Core {
             self.write_config();
         }
     }
-    fn write_config(&self) {
+    pub(crate) fn write_config(&self) {
         let cfg = self.get(|s| s.cfg.clone());
         if let Err(e) = write_json(&self.config_path, &Value::Object(cfg)) {
             eprintln!("the settings could not be saved: {e}");
@@ -1021,7 +1047,7 @@ impl Core {
     }
     fn tell(&self, phase: &str, text: &str, hint: &str) {
         if !self.get(|s| s.running) {
-            self.show(phase, text, hint, 8.0, &[]);
+            self.show(phase, text, hint, 8.0, &[("bar", json!(true))]);
         }
     }
     pub fn sign_in(&self) {
@@ -1112,6 +1138,15 @@ impl Core {
             self.keep(None);
         }
         let mark = m.k == "mark";
+        let spot = match m.k.as_str() {
+            "mark" => m.marks.first().and_then(|k| k.area.or_else(|| k.points.last().map(|p| (p.0 - 20.0, p.1 - 20.0, p.0 + 20.0, p.1 + 20.0)))),
+            "click" | "type" | "set" | "drag" | "hover" => m.area.or((m.x != 0.0 || m.y != 0.0).then_some((m.x - 20.0, m.y - 20.0, m.x + 20.0, m.y + 20.0))),
+            _ => None,
+        };
+        if let Some(spot) = spot {
+            let now = self.now();
+            self.set(|s| s.written.spot = Some((spot, now)));
+        }
         (self.on_cue)(m);
         if mark {
             self.ink(true);
@@ -1205,7 +1240,7 @@ impl Core {
             self.keep(Some((result, json!({"title": report["title"], "text": result, "view": picture["view"], "report": name}))));
             let now = self.now();
             self.set(|s| {
-                (s.window_until, s.question) = (now + AFTER_QUESTION, false);
+                (s.window_until, s.question) = (now + AFTER_QUESTION + s.linger, false);
                 s.told.push(job.question.clone());
                 s.told.drain(..s.told.len().saturating_sub(3));
                 s.ended_at = now;
@@ -1419,6 +1454,7 @@ impl Core {
                 }
             }
             self.over_ends();
+            self.fades();
             if self.get(|s| s.teaching.as_ref().is_some_and(|t| now >= t.until)) {
                 self.end_teaching();
             }
@@ -1437,7 +1473,7 @@ impl Core {
             }
             let next = self.get(|s| {
                 [
-                    s.idle_at.filter(|_| !s.running), s.carry.as_ref().filter(|_| !s.talking).map(|_| s.carry_until), s.teaching.as_ref().map(|t| t.until), s.releases.first().copied(), s.over.as_ref().map(|o| o.until), clicks.then_some(now + CLICKS), watched.then_some(now + HELD),
+                    s.idle_at.filter(|_| !s.running), s.carry.as_ref().filter(|_| !s.talking).map(|_| s.carry_until), s.teaching.as_ref().map(|t| t.until), s.releases.first().copied(), s.over.as_ref().map(|o| o.until), s.written.ends(), clicks.then_some(now + CLICKS), watched.then_some(now + HELD),
                 ].into_iter().flatten().fold(swept + SWEEP + 0.001, f64::min)
             });
             self.clock.wait(next, seen);

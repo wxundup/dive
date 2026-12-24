@@ -347,6 +347,8 @@ impl Agent {
         if self.hands.aside() != 0 { note += ASIDE }
         let ink = self.ink();
         if !ink.is_empty() { note += &format!("\nYour drawings on the screen now: {}", last(&ink, 12).join("; ")) }
+        let written = self.st(|s| s.written.clone()).map(|f| f()).unwrap_or_default();
+        if !written.is_empty() { note += &format!("\nWritten by you on the screen now: {}", last(&written, 6).join("; ")) }
         let taken = self.hands.taken();
         let titles: Vec<String> = self.hands.windows().into_iter().take(15).map(|(h, t)| {
             let t = py::head(&t, 70).to_string() + if h == taken { " (they are in this one now)" } else { "" };

@@ -3,6 +3,7 @@ pub mod cues;
 pub mod dice;
 pub mod follow;
 pub mod glass;
+pub mod notes;
 pub mod numbers;
 pub mod sketch;
 pub mod surface;

@@ -9,6 +9,7 @@ use parking_lot::Mutex;
 use windows::core::Result;
 
 use crate::glass::{Glass, Mark, Show, World, ease as out};
+use crate::notes::{Do, Notes};
 use crate::numbers::{Labels, Tag};
 use crate::sketch::{Area, Spot};
 use crate::surface::{self, Act, Bell, Canvas, Color, Layer, Next, Paint, Sheet};
@@ -29,7 +30,7 @@ pub fn accent() -> Color {
 }
 
 /// What to show. k: click, type, scroll, drag, ask or clear, and mark or unmark for drawings that stay (glass). "numbers" shows labels, "grid" the grid
-/// over an area, with a ring at `came` where a drag begins, and "hide" takes both away.
+/// over an area, with a ring at `came` where a drag begins, and "hide" takes both away. "note" writes words, see notes.
 #[derive(Clone, Debug, Default)]
 pub struct Cue {
     pub k: String,
@@ -49,6 +50,8 @@ pub struct Cue {
     /// unmark: only the drawings go, an answer that stayed open does not
     pub ink: bool,
     pub tags: Vec<Tag>,
+    /// "note": what is written on the screen, or taken away
+    pub note: Option<Do>,
 }
 
 // --- how they look: k is how far along they are, s the pixels for each point of size ---
@@ -298,6 +301,7 @@ impl Act for Marks {
 /// All that Dive shows over other windows. It may be called from any thread.
 pub struct Cues {
     pub glass: Glass,
+    pub notes: Notes,
     inbox: Arc<Mutex<Vec<Cue>>>,
     labels: Arc<Mutex<Option<Cue>>>,
     bell: Bell,
@@ -306,15 +310,17 @@ impl Cues {
     pub fn new(world: World) -> Self {
         let (world, bell, inbox) = (Arc::new(world), Bell::new(), Arc::new(Mutex::new(vec![])));
         let (glass, act) = Glass::parts(world.clone(), bell.clone(), true);
+        let (notes, pen) = Notes::parts(world.clone(), bell.clone());
         let (mine, labels) = (inbox.clone(), Arc::new(Mutex::new(None)));
         let (there, given) = (world.clone(), labels.clone());
-        surface::stage(bell.clone(), vec![act, Box::new(move || Box::new(Marks { world, inbox: mine, outline: None, splash: None, trail: None })), Box::new(move || Box::new(Labels { world: there, inbox: given, now: None, on: vec![], drawn: true }))]);
-        Self { glass, inbox, labels, bell }
+        surface::stage(bell.clone(), vec![act, pen, Box::new(move || Box::new(Marks { world, inbox: mine, outline: None, splash: None, trail: None })), Box::new(move || Box::new(Labels { world: there, inbox: given, now: None, on: vec![], drawn: true }))]);
+        Self { glass, notes, inbox, labels, bell }
     }
     pub fn show(&self, m: Cue) {
         match m.k.as_str() {
             "mark" => self.glass.show(Show { marks: m.marks, hwnd: m.hwnd, words: m.words }),
             "unmark" => self.glass.wipe(),
+            "note" => if let Some(note) = m.note { self.notes.tell(note) },
             "numbers" | "grid" | "hide" => {
                 *self.labels.lock() = Some(m);
                 self.bell.ring();

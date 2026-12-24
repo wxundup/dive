@@ -570,6 +570,11 @@ impl Shape {
                 self.yields = 0.0;
                 self.touch();
             }
+            if self.app.s.with > 0.0 && now >= self.app.s.with {
+                // from now on they need the name again
+                self.app.s.with = 0.0;
+                self.settle();
+            }
             let drew = self.visible && now >= self.next;
             if drew {
                 self.travel(now);
@@ -594,7 +599,7 @@ impl Shape {
             if looks.is_some() {
                 self.touch();
             }
-            let wake = [Some(self.next).filter(|_| self.visible), self.left.map(|t| t + GRACE), self.hides, looks, Some(self.yields).filter(|t| *t > 0.0)].into_iter().flatten().fold(f64::INFINITY, f64::min);
+            let wake = [Some(self.next).filter(|_| self.visible), self.left.map(|t| t + GRACE), self.hides, looks, Some(self.yields).filter(|t| *t > 0.0), Some(self.app.s.with).filter(|t| *t > now)].into_iter().flatten().fold(f64::INFINITY, f64::min);
             let ms = if wake.is_finite() { (wake - self.now()).max(0.0).ceil() as u32 } else { u32::MAX };
             unsafe {
                 MsgWaitForMultipleObjectsEx(Some(&[bell]), ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
@@ -957,7 +962,8 @@ impl Shape {
         let s = &self.app.s;
         let filled = matches!(s.phase.as_str(), "idle" | "research") && self.options.corner.is_none() && dive_desk::screen::filled();
         let reads = s.phase == "research" && !s.is_on("idle_mark"); // seen to begin, then out of the way until there is something to show
-        if !self.app.open && (filled || reads || s.phase == "idle" && !s.idle_mark) {
+        // while they need no name it stays, so that this can be seen
+        if !self.app.open && (filled || reads || s.phase == "idle" && !s.idle_mark && !s.open(self.now())) {
             if self.visible && self.hides.is_none() && !self.app.away {
                 self.hides = Some(self.now() + if reads && !filled { READS } else { HIDES });
             }

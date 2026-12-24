@@ -313,7 +313,9 @@ impl App {
                     if s.phase == "working" && !s.kind.is_empty() {
                         self.pip.works(&s.kind, self.now);
                     } else if s.phase == "say" && said.as_ref() != Some(&s.text) {
-                        self.pip.talk(self.now, (s.text.chars().count() as f64 * 55.0).clamp(700.0, 5000.0));
+                        // as long as it takes to say, or to write
+                        let long = s.text.chars().count() as f64;
+                        self.pip.talk(self.now, if s.written { (long * 14.0).clamp(600.0, 2400.0) } else { (long * 55.0).clamp(700.0, 5000.0) });
                     }
                     self.pip_next = None;
                     if self.s.phase == "asking" || self.s.phase == "working" {
@@ -379,6 +381,8 @@ impl App {
             return View::Panel;
         }
         match self.s.phase.as_str() {
+            "idle" if self.waits() && !self.hover => View::Bar,
+            _ if self.s.told() && self.s.under.is_none() => if self.waits() { View::Bar } else if self.hover { View::Peek } else { View::Idle },
             "asking" => View::Ask,
             "idle" if self.hover => View::Peek,
             "idle" => View::Idle,
@@ -387,7 +391,11 @@ impl App {
         }
     }
     pub fn hearing(&self) -> bool {
-        matches!(self.s.phase.as_str(), "listening" | "starting")
+        matches!(self.s.phase.as_str(), "listening" | "starting") || self.waits()
+    }
+    /// The bar says that they can go on without the name.
+    pub fn waits(&self) -> bool {
+        self.s.open(self.now) && self.now < self.s.says_so
     }
     pub fn doing(&self) -> bool {
         self.s.phase == "research" || self.s.phase == "working" && !self.s.kind.is_empty() && self.s.kind != "you"
@@ -409,6 +417,7 @@ impl App {
                 "say" => Mood::Tell,
                 "error" => Mood::Sorry,
                 "stopped" => Mood::Idle,
+                "idle" if s.open(self.now) => Mood::Hear,
                 "listening" => Mood::Hear,
                 _ if self.hover && !s.asleep() => Mood::Hear,
                 _ => rest,
@@ -423,7 +432,7 @@ impl App {
     }
     fn key(&self) -> String {
         match self.view() {
-            View::Bar if self.doing() => "do".into(),
+            View::Bar if self.doing() || self.s.told() && self.s.under.is_some() => "do".into(),
             View::Bar if self.hearing() || self.thinking() => "words".into(),
             View::Bar => self.s.phase.clone(),
             v => format!("{v:?}"),
@@ -518,12 +527,17 @@ impl App {
     }
     fn build(&mut self, view: View) {
         let (now, calm) = (self.now, self.calm);
+        if self.s.open(now) {
+            for at in [self.s.says_so, self.s.with].into_iter().filter(|at| *at > now) {
+                self.wake(at);
+            }
+        }
         // the color of the moment
         let to = match view {
             View::Ask => ASKS,
             View::Panel => self.accent(),
             _ if self.s.phase == "error" => BAD,
-            _ if self.s.phase == "done" => GOOD,
+            _ if self.s.phase == "done" && !self.s.told() => GOOD,
             _ => self.accent(),
         };
         if self.tone.1 != to {
@@ -636,7 +650,7 @@ impl App {
                 let dark = rgb(0x0e0905);
                 c.shadow(body, 24.0, 10.0, 24.0, dark.alpha(0.32));
                 c.shadow(body, 24.0, 1.0, 2.0, dark.alpha(0.35));
-                let edge = if !self.open && matches!(self.s.phase.as_str(), "asking" | "error" | "done") { self.tone_now().alpha(0.62) } else { rgb(0xfae1c8).alpha(0.16) };
+                let edge = if !self.open && (matches!(self.s.phase.as_str(), "asking" | "error") || self.s.phase == "done" && !self.s.told()) { self.tone_now().alpha(0.62) } else { rgb(0xfae1c8).alpha(0.16) };
                 c.ring(body.grow(1.0), 25.0, 1.0, edge);
                 c.fill(body, 24.0, DEEP);
             });

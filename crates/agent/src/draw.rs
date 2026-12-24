@@ -8,7 +8,9 @@ use dive_glass::sketch::{self, Item};
 use dive_reflex as reflex;
 use dive_types::{Area, Hands, Picture, Result, Value, View, json, py};
 
-use crate::Agent;
+use dive_glass::notes::Place;
+
+use crate::{Agent, Writing};
 use crate::tools;
 use crate::patterns::*;
 use crate::pure::element;
@@ -245,6 +247,30 @@ To run exactly the same code again, now or when they ask later: {{\"a\":\"reflex
         }
         let marks = boxes.iter().map(|b| Mark { area: Some(*b), ..style.clone() }).collect();
         self.paint(a, marks, Some(hwnd), strip(&format!("{shape} {about}")).into(), words)
+    }
+    /// Words on the screen in Dive's own writing, or a change to those that stand there.
+    pub(crate) fn write(&self, a: &Value) -> R {
+        let Some(on_write) = self.st(|s| s.on_write.clone()) else { return run("that cannot be done here") };
+        let word = |k: &str| full(a, k).map(|v| strip(&str_(v)).to_string());
+        let on = |k: &str| some(a, k).map(|v| dive_desk::text::truthy(Some(v)));
+        let text = full(a, "text").map(|v| match v { Value::Array(all) => all.iter().map(str_).collect::<Vec<_>>().join("\n"), v => str_(v) });
+        let done = some(a, "done").map(|d| -> R<Vec<usize>> { Ok(match d { Value::Array(all) => all.clone(), one => vec![one.clone()] }.iter().map(num).collect::<R<Vec<_>>>()?.into_iter().filter(|n| *n >= 1.0).map(|n| n as usize - 1).collect()) }).transpose()?;
+        let place = if let Some(at) = some(a, "at") {
+            Some(match at {
+                Value::Array(_) => { let (x, y) = place(at).and_then(|(x, y)| self.spot(&*self.view()?, x, y))?; Place::At(x, y) }
+                Value::String(s) if s.parse::<f64>().is_err() => if s.contains("mouse") { let (x, y) = self.hands.cursor(); Place::At(x as f64 + 14.0, y as f64 + 14.0) } else { Place::Side(s.to_lowercase()) },
+                id => Place::Near(wide(element(&*self.view()?, id)?.area())),
+            })
+        } else if let (Some(x), Some(y)) = (some(a, "x"), some(a, "y")) {
+            let (x, y) = self.spot(&*self.view()?, num(x)?, num(y)?)?;
+            Some(Place::At(x, y))
+        } else { None };
+        let w = Writing {
+            n: some(a, "n").map(num).transpose()?.map(|n| n as u64), text, color: word("color"), paper: word("background"), font: word("font"), size: full(a, "size").map(num).transpose()?,
+            bold: on("bold"), italic: on("italic"), underline: on("underline"), place, done, off: on("off") == Some(true), always: on("always") == Some(true),
+        };
+        if w.n.is_none() && w.text.is_none() && !w.off && !w.always { return val("write needs text, or the number n of what is written already") }
+        Ok(on_write(w)?)
     }
     fn spot(&self, view: &View, x: f64, y: f64) -> R<(f64, f64)> {
         Ok((view.origin.0 as f64 + x / view.scale, view.origin.1 as f64 + y / view.scale))

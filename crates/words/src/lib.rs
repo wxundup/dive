@@ -12,3 +12,4 @@ pub mod persona;
 pub mod plain;
 pub mod repair;
 pub mod wake;
+pub mod writing;

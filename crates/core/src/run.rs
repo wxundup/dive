@@ -86,6 +86,9 @@ impl Core {
             self.say(&line, 0.0);
             return true;
         }
+        if self.rewrites(text) {
+            return true;
+        }
         if self.get(|s| s.running) && wants_mouse(text) {
             let already = self.theirs.aside() != 0;
             if already {
@@ -251,7 +254,7 @@ impl Core {
             // the research itself is what goes into the history
             self.set(|s| {
                 s.command.clear();
-                (s.ended_at, s.window_until) = (now, now + AFTER_TASK);
+                (s.ended_at, s.window_until) = (now, now + AFTER_TASK + s.linger);
             });
             return self.idle();
         }
@@ -262,7 +265,8 @@ impl Core {
         let question = status == "done" && persona::awaits(&result);
         let wait = if question { AFTER_QUESTION } else { AFTER_TASK };
         let now = self.now();
-        self.set(|s| (s.ended_at, s.question, s.window_until) = (now, question, now + wait));
+        self.set(|s| (s.ended_at, s.question, s.window_until) = (now, question, now + wait + s.linger));
+        self.moved_on();
         for l in self.get(|s| s.lanes.clone()) {
             l.mind.push_aside(&format!("the task {} is over now: {result}", py::repr(py::head(&command, 300))));
         }
@@ -285,7 +289,7 @@ impl Core {
             let yes = if lead.contains("end") { "send that message now".into() } else { format!("press {}", lead.strip_suffix('?').map_or(lead.as_str(), |l| l.strip_suffix(" it").unwrap_or(l))) };
             self.agent.say_first(&lead, "It is done, and one step is left", &yes);
             let now = self.now();
-            self.set(|s| (s.question, s.window_until) = (true, now + AFTER_QUESTION));
+            self.set(|s| (s.question, s.window_until) = (true, now + AFTER_QUESTION + s.linger));
             self.show("say", &lead, "", AFTER_QUESTION, &[]);
         } else if result == "Done" {
             let n = self.get(|s| s.steps.len());
@@ -473,7 +477,7 @@ impl Core {
                 return self.show("error", &format!("{}: {}", job.title, job.result), "", 10.0, &[]);
             }
             let now = self.now();
-            self.set(|s| (s.ended_at, s.question, s.window_until) = (now, persona::awaits(&job.result), now + AFTER_QUESTION));
+            self.set(|s| (s.ended_at, s.question, s.window_until) = (now, persona::awaits(&job.result), now + AFTER_QUESTION + s.linger));
             self.idle();
         }
     }

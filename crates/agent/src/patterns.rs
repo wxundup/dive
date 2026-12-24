@@ -11,11 +11,18 @@ pats! {
     pub ONE_YES = r#"(?i)\b(?:trash|(?:recycle )?bin|deletes?|removes?|archives?)\b"#;
     pub EACH_YES = r#"(?i)\b(?:for good|permanent\w*|forever|undone|empt(?:y|ies)|sends?|pays?|buys?|orders?|purchases?|transfers?|posts?|publish\w*|accounts?)\b"#;
     pub RISKY = r#"(?i)\b(send|delete|remove|erase|discard|pay|buy|purchase|checkout|place order|order now|submit|post|publish|tweet|transfer|withdraw|uninstall|install|format|empty recycle bin|unsubscribe|deactivate|confirm|authorize|sign out|log out)\b"#;
+    /// "Social post" is what a thing is called, and no button that posts
+    pub NAMED = r#"(?i)^(?!(?:create|submit|publish|make|add|send|share|save|yes|ok|now|confirm|quick|and)\b)(?:[\w’'-]+\s+){1,3}(?:posts?|format|transfer)$"#;
     /// Harmless most of the time. A decision model looks at these again, see set_harmful. It can only add a question, never take one away
     pub MAY_COST = r#"(?i)\b(?:continue|proceed|next|accept|agree|yes|upgrade|subscribe|join|book|reserve|order|start (?:free )?trial|share|invite|archive|reset|clear|replace|overwrite|grant|allow|apply|update|merge|transfer|donate|activate|disable|turn off|finish|complete|end|leave|move to|restore|revoke|connect|link|empty|reply all|don.?t save|disarm|save changes|play for|turn on|switch off|allow all)\b"#;
     pub COSTLY_PLACE = r#"(?i)\b(?:permanently|erase|delete|cannot be undone|can.?t be undone|checkout|payment|billing|basket|cart|your order|subscription|account settings|security settings|bank\w*|paypal)\b"#;
+    /// A button that sends what was written, and a field whose words go to people
+    pub SENDS = r#"(?i)\A(?:send|reply|post|comment)(?: (?:message|now|reply|comment))?(?: \(.*\))?\z"#;
+    pub TO_PEOPLE = r#"(?i)\b(?:message|reply|comment|chat|write (?:to|something|a)|say something)\b"#;
     /// They want to hear of it when something has happened, and nothing else
     pub ONLY_TELL = r#"(?i)\b(?:tell|let|notify|alert|warn|remind|inform|ping|say|shout|call|know|heads up)\b"#;
+    /// Buttons that take back what they did when they are pressed again
+    pub FLIPS = r#"(?i)^(?:un)?(?:star(?:red)?|pin(?:ned)?|like|favou?rite|bookmark|follow|mute|bold|italic|underline|strikethrough|upvote|downvote|heart|flag)\b(?:\W+\w+){0,2}\W*$"#;
     pub SAVES = r#"(?i)^(?:save|apply|ok|okay|finish|done|submit)\b"#;
     pub NOT_YET = r#"(?i)(?:^\W*(?:but|and)|(?<=\w)(?:[,.;!]+\s*(?:(?:but|and)\s+)?|\s+(?:but|and)\s+)|(?<=\w)[,.;!]+)\s*(?:please\s+)?(?:don't|do not|don’t|dont)\s+(?:send|post|submit)\s+(?:it|this|that)(?:\s+(?:yet|now|for now|just yet|off))?\W*$|(?<=\w)(?:[,.;]+\s*|\s+)(?:but|and)\s+hold off(?:\s+(?:on\s+)?sending(?:\s+it)?)?\W*$"#;
     pub REFUSES = r#"(?i)\b(?:can't|cannot|can’t|couldn't|couldn’t|unable|only control|only this pc|not able|don't have|not sure what|what do you mean|didn't catch)\b"#;
@@ -109,5 +116,7 @@ pub const SAID_NOTHING: &str = "You did nothing and said nothing. If they turned
 pub const NOTHING_RAN: &str = "Nothing ran for this command, and it was very likely meant for you. If they are only talking with you, answer with one say. Otherwise carry it out now. \"Again\" and \"that\" mean what was done last, so do those steps again. If it is already the way they want it, or cannot be done, tell them so in one short say. Only if they were clearly talking to someone else, reply ignore.";
 pub const OPEN_ALREADY: &str = "That app was already open, so you switched to its window. Look at what is in it, then continue. Never type into existing work: new writing goes in a new tab or document, usually ctrl+n or ctrl+t.";
 pub const GO_ON: &str = "Yes, go on. They asked for all of it, so do not ask that again and do not stop to report. Work until every part is done, then say it in one short line. Stop earlier only for something that only they can give, such as a password";
+pub const FLIPPED: &str = "Look for its effect, also in the list or on the thing itself. If it really changed nothing, press it once more";
+pub const SENT_ALREADY: &str = "exactly this went out in this conversation a moment ago. The field is empty because it was sent, so it is not written again. Look for it at the end of the conversation, and scroll down if it is not there";
 pub const SAME_AGAIN: &str = "You have done exactly this from exactly this screen before, and it changed nothing. Do it another way: another control, a key, scrolling, or going back a step. To wait for something, use when. If there is no way, say in one short line what is in the way.";
 pub const ONLY_NUMBERS: &str = "You have done this many times, and only numbers on the screen changed. If that is what they want, go on, with repeat for many at once. If not, do it another way.";

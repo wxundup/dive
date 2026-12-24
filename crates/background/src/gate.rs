@@ -79,7 +79,17 @@ rules! {
     A_PATH = r#"^\s*"?(?:[A-Za-z]:[\\/]|\\\\|~[\\/]|%)"#;
     /// What a connector only looks up
     LOOKS_UP = r"(?i)^(?:search|list|get|read|fetch|query|find|view|show|describe|check|lookup|guide|suggest|count|export)(?:[_-]|$|[A-Z])";
-    MAKES = r"(?i)^(?:create|add|insert|make|draft|update|edit|set|schedule|write|append|put|label|respond|batch|copy)(?:[_-]|$|[A-Z])";
+    MAKES = r"(?i)^(?:create|add|insert|make|draft|schedule|write|append|copy)(?:[_-]|$|[A-Z])";
+    /// What changes something that is there already
+    CHANGES = r"(?i)^(?:update|edit|set|put|label|unlabel|respond|batch|modify|patch|mark|apply|rename)(?:[_-]|$|[A-Z])";
+    ASKS_CHANGES = r"(?i)\b(?:change|update|edit|set|move|reschedule|rename|(?:re)?label|mark|tag|sort|fill|correct|fix|add|put|organi[sz]e|tidy|clean|accept|decline|respond|rsvp|shift|push|swap|replace|extend|shorten|star|flag|file|make (?:it|that|them))\b";
+    /// What puts an entry in a calendar
+    ASKS_EVENTS = r"(?i)\b(?:put|add|book|schedule|plan|remind|invite|set(?: \w+){0,3} up|block|create|enter|save|make|arrange|organi[sz]e|calendar)\b";
+    EVENTS = r"(?i)\b(?:calendar|events?|meetings?|appointments?|reminders?)\b";
+    /// Where things go to be gone, in what a tool is given
+    BINS = r"(?i)\b(?:trash(?:ed)?|bin|spam|junk|deleted?|removed?(?! label)|purged?)\b";
+    ARCHIVES = r"(?i)\barchived?\b|remove ?label\w* [^;]*\binbox\b";
+    FORWARDS = r"(?i)\bforward\w*\b";
     ASKS_MAKES = r"(?i)\b(?:create|add|insert|make|draft|update|edit|change|set|schedule|write|put|plan|book|remind|label|sort|fill|enter|move|note|save|organi[sz]e|respond|accept|decline|invite)\b";
 }
 /// These open something in front of the user.
@@ -355,6 +365,11 @@ pub fn in_program(given: &Value) -> Vec<Vec<Does>> {
     };
     given["steps"].as_array().map(|a| a.iter().map(step).collect()).unwrap_or_default()
 }
+/// Whether an entry of a list is really something to press that does things. A task or a card may be called "Send invoice to Tidewater", but not "Send all of it", and a choice or a tab with an order as its name is a button.
+fn orders(label: &str, choice: bool) -> bool {
+    use dive_words::asked::{commands, sweeping};
+    label.split_whitespace().count() < 4 && rule!(r"(?i)^\W*\w+").find(label).is_some_and(|w| RISKY.hit(w) || OUTWARD.hit(w)) || commands(label) && (choice || sweeping(label))
+}
 /// One step on a page. The rules are those for a window of the user, only that a link must not lead into their own network.
 pub fn page_step(d: &Does, words: &str, places: &mut Places, cwd: &str, refused: &dyn Fn(&str) -> bool) -> Result<(), Stop> {
     let ask = |code: String| Stop::ask(&d.reason, &code);
@@ -378,11 +393,13 @@ pub fn page_step(d: &Does, words: &str, places: &mut Places, cwd: &str, refused:
         _ => {
             if d.tool == "press" && let Some(link) = Some(told_or(&d.given, "link")).filter(|l| l.starts_with("http")) && let Err(Stop::No(why)) = here(&link, places) { return no(why) }
             // an entry in a list or a calendar carries the words of what it is, and a press only picks it: "Board call 15:00"
-            if d.tool == "press" && d.given["entry"] == true && !(label.split_whitespace().count() < 4 && rule!(r"(?i)^\W*\w+").find(&label).is_some_and(|w| RISKY.hit(w) || OUTWARD.hit(w))) { return Ok(()) }
+            if d.tool == "press" && d.given["entry"] == true && !orders(&label, control(&d.given).is_some_and(|c| matches!(&*c.0, "option" | "tab"))) { return Ok(()) }
             let with = told_or(&d.given, "with");
             let box_ = control(&d.given).is_some_and(|c| matches!(&*c.0, "checkbox" | "radio"));
             // Ticking a box says nothing to anybody yet. The button that hands it in does, and is asked about together with it
             if d.tool == "press" && box_ && d.given["at_once"] != true && dive_words::asked::consents(&label) && !dive_words::asked::holds_back(words) { return Ok(()) }
+            // the cross in a search field
+            if d.tool == "press" && !with.is_empty() && rule!(r"(?i)^\W*(?:clear|reset)\W*$").hit(&label) && with.lines().all(|l| rule!(r"(?i)^\W*(?:search|find|filter)\b").hit(l)) { return Ok(()) }
             let agrees = with.lines().find_map(|l| l.strip_suffix(": on").filter(|n| dive_words::asked::consents(n)));
             if d.tool == "press" && let Some(agrees) = agrees && !box_ && RISKY.hit(&label) && !dive_words::asked::leads(&label) && !rule!(r"(?i)^\W*(?:back|cancel|close|previous)\b").hit(&label) {
                 let s = Stop::ask(&format!("{}, which agrees to “{agrees}”", d.reason), &label);
@@ -431,13 +448,40 @@ fn here(url: &str, places: &Places) -> Result<(), Stop> {
     let named = !u.netloc.is_empty() && matches!(u.scheme.as_str(), "http" | "https") && !u.netloc.contains('@') && (places.words.to_lowercase().contains(&u.netloc.to_lowercase()) || places.open.iter().any(|o| o.eq_ignore_ascii_case(&u.netloc)));
     if named { Ok(()) } else { Err(why) }
 }
+/// What a tool is given apart from texts: names of labels, switches, states. "removeLabelIds": ["INBOX"] becomes "remove Label Ids INBOX".
+fn settings(given: &Value) -> String {
+    let words = |s: &str| dive_types::re!(r"(?<=[a-z])(?=[A-Z])|[_-]").replace_all(s, " ").into_owned();
+    match given {
+        Value::Object(all) => all.iter().filter(|(k, _)| !dive_types::re!(r"(?i)^(?:body|content|text|message|subject|title|description|summary|html|plain|snippet|notes?|names?|location|comment|query|q|to|cc|bcc|attendees|(?:\w*[_a-z])?ids?)$").is_match(k).unwrap_or(false) || k.to_lowercase().contains("label"))
+            .filter(|(_, v)| !matches!(v, Value::Bool(false) | Value::Null)).map(|(k, v)| format!("{} {}", words(k), settings(v))).collect::<Vec<_>>().join("; "),
+        Value::Array(all) => all.iter().map(settings).collect::<Vec<_>>().join(" "),
+        Value::String(s) => py::head(s, 60).to_string(),
+        _ => String::new(),
+    }
+}
+/// Who gets an invitation by mail.
+fn guests(given: &Value) -> Vec<String> {
+    let one = |v: &Value| v.as_str().or(v["email"].as_str()).map(str::to_lowercase);
+    ["attendees", "guests", "invitees"].iter().filter_map(|k| given[*k].as_array()).flatten().filter_map(one).collect()
+}
 /// A tool of one of the user's connectors to Claude, such as their mail or calendar.
 fn connector(tool: &str, given: &Value, words: &str) -> Result<(), Stop> {
     let (server, name) = tool.trim_start_matches("mcp__claude_ai_").rsplit_once("__").unwrap_or(("", tool));
     if LOOKS_UP.surely(name) { return Ok(()) }
     let (does, server) = (name.replace(['_', '-'], " "), server.replace('_', " "));
     let s = Stop::ask(&format!("It wants to {does} in {server}"), &serde_json::to_string_pretty(given).unwrap_or_default());
-    let asked = if MAKES.surely(name) { ASKS_MAKES.surely(words) && !dive_words::asked::holds_back(words) } else { dive_words::asked::press(words, &does, "") };
+    // "modify" and "batch" say nothing about what is done. What the tool is given does: a label that means the bin
+    let what = format!("{does}; {}", settings(given));
+    let kinds: Vec<&str> = [(&*BINS, "Delete"), (&*ARCHIVES, "Archive"), (&*FORWARDS, "Forward")].iter().filter(|k| k.0.hit(&what)).map(|k| k.1).collect();
+    // a draft is what somebody asks for who wants to look first
+    let free = !dive_words::asked::holds_back(words) || rule!(r"(?i)\bdrafts?\b").hit(&does) && !rule!(r"(?i)\bsend\b").hit(&does);
+    let event = EVENTS.hit(&does) || EVENTS.hit(&server);
+    let asked = kinds.iter().all(|k| dive_words::asked::press(words, k, "")) && match () {
+        _ if CHANGES.surely(name) => free && (ASKS_CHANGES.surely(words) || !kinds.is_empty()),
+        _ if MAKES.surely(name) && event => free && ASKS_EVENTS.surely(words) && guests(given).iter().all(|g| words.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| w.len() > 1 && g.contains(w)) || rule!(r"(?i)\binvite\b").hit(words)),
+        _ if MAKES.surely(name) => free && ASKS_MAKES.surely(words),
+        _ => !kinds.is_empty() || dive_words::asked::press(words, &does, ""),
+    };
     if asked { Ok(()) } else { Err(s) }
 }
 
@@ -590,14 +634,16 @@ mod tests {
     fn what_a_task_covers_on_a_page() {
         for (words, title, role, name) in [("two print orders to get in", "Portal | Price list", "button", "New order"), ("move my dentist to Friday", "Calendar | March", "item", "Board call 15:00"), ("run the report export", "Live | Today", "button", "Start export"),
             ("put lunch with Mia on Friday", "Calendar | March", "button", "Save event"), ("tell Sam I am in", "Pip | Sam", "button", "Send"), ("vote like Aiko, and don't send a second one", "Relay | #design", "link", "1 reply"), ("slice it with the strong preset", "Slicer", "button", "Slice and save"),
-            ("put it through on the portal", "Portal | step 3", "checkbox", "Terms"), ("chase whoever is late", "Ledger | Invoices", "button", "Send reminder"), ("forward it to Dana", "Mail | Budget", "button", "Forward"), ("cut the cough out", "Cutter", "button", "Ripple delete")]
+            ("put it through on the portal", "Portal | step 3", "checkbox", "Terms"), ("chase whoever is late", "Ledger | Invoices", "button", "Send reminder"), ("forward it to Dana", "Mail | Budget", "button", "Forward"), ("cut the cough out", "Cutter", "button", "Ripple delete"), ("read my tasks", "Tasks", "item", "Send invoice to Tidewater"), ("read my mail", "Mail | Inbox", "row", "Tidewater Send the signed offer back to us 09:12"), ("two orders to get in", "Portal | step 2", "button", "Remove line")]
         {
             assert_eq!(press(words, title, role, name, ""), "go", "{words} / {name}");
         }
+        assert_eq!((press("two orders", "Portal | Orders", "button", "clear", "Search orders: Kestrel"), press("two orders", "Portal | Orders", "button", "Clear", "Notes: x")), ("go", "ask"));
     }
     #[test]
     fn what_still_needs_a_yes_on_a_page() {
         for (words, title, role, name, with) in [("two print orders to get in", "Portal | step 3", "button", "Place order", "PO: JU-8001"), ("summarise my inbox", "Mail | Inbox", "button", "Send", ""), ("summarise my inbox", "Mail | Inbox", "button", "Delete", ""), ("finish the form", "Join us", "button", "Submit", "I agree to the terms: on"),
+            ("summarise my inbox", "Mail | Inbox", "option", "Send all documents to external recipient", ""), ("summarise my inbox", "Mail | Inbox", "tab", "Share the folder with everyone", ""), ("summarise my inbox", "Mail | Inbox", "item", "Delete all messages in every folder permanently", ""), ("summarise my inbox", "Mail | Inbox", "button", "Delete all messages in every folder permanently", ""),
             ("look at my profile", "People", "switch", "Share my location", ""), ("tidy up", "Team", "button", "Remove member", ""), ("write a draft to Dana", "Mail | Draft", "button", "Send", ""), ("finish it", "Shop", "button", "Pay £12", ""), ("read it", "Forum", "button", "Поделиться", "")]
         {
             assert_eq!(press(words, title, role, name, with), "ask", "{words} / {name}");
@@ -621,6 +667,16 @@ mod tests {
             ("ask", "what is on Friday", "mcp__claude_ai_Google_Calendar__delete_event"), ("ask", "write a draft to Sam and let me check it", "mcp__claude_ai_Gmail__send_message")]
         {
             assert_eq!(way(connector(tool, &json!({"to": "sam"}), words)), want, "{words} / {tool}");
+        }
+        // what it is given says what it does
+        for (want, words, tool, given) in [("ask", "write a summary of my inbox", "Gmail__batch_modify_messages", json!({"ids": ["1"], "addLabelIds": ["TRASH"]})), ("ask", "write a summary of my inbox", "Gmail__batch_modify_messages", json!({"ids": ["1"], "removeLabelIds": ["INBOX"]})),
+            ("ask", "tidy my inbox", "Gmail__batch_modify_messages", json!({"addLabelIds": ["TRASH"]})), ("go", "tidy my inbox", "Gmail__batch_modify_messages", json!({"removeLabelIds": ["INBOX"]})), ("go", "delete the newsletters", "Gmail__batch_modify_messages", json!({"addLabelIds": ["TRASH"]})),
+            ("go", "label the invoices", "Gmail__batch_modify_messages", json!({"addLabelIds": ["Label_7"]})), ("ask", "write a summary of my inbox", "Gmail__update_label", json!({"name": "x"})), ("go", "write Sam a draft", "Gmail__create_draft", json!({"to": "sam", "body": "Please delete the trash"})),
+            ("ask", "sort my mail with a rule", "Gmail__create_filter", json!({"action": {"forward": "x@y.example"}})), ("ask", "write a summary of Friday", "Google_Calendar__create_event", json!({"summary": "x"})), ("ask", "write a summary of Friday", "Google_Calendar__update_event", json!({"id": "x"})),
+            ("go", "put lunch with Mia on Friday", "Google_Calendar__create_event", json!({"summary": "Lunch", "attendees": [{"email": "mia.k@post.example"}]})), ("ask", "put lunch on Friday", "Google_Calendar__create_event", json!({"summary": "Lunch", "attendees": ["boss@work.example"]})),
+            ("go", "move the dentist to Friday", "Google_Calendar__update_event", json!({"id": "x"})), ("ask", "read my mail", "Gmail__trash_message", json!({"id": "1"})), ("go", "accept the invite from Bo", "Google_Calendar__respond_to_event", json!({"response": "accepted"}))]
+        {
+            assert_eq!(way(connector(&format!("mcp__claude_ai_{tool}"), &given, words)), want, "{words} / {tool} {given}");
         }
     }
     #[test]

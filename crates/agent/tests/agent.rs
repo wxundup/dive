@@ -221,6 +221,38 @@ fn what_the_task_does_not_cover_still_asks() {
     }
 }
 #[test]
+fn a_switch_is_not_pressed_back() {
+    let world = || json!({"front": 1, "windows": [{"h": 1, "title": "Mail - Browser", "process": "thorium", "elements": [["button", "Star", 10, 10, 60, 30, ""], ["button", "Label", 70, 10, 130, 30, ""], ["listitem", "Proofs", 10, 40, 190, 60, ""], ["listitem", "Lunch", 10, 70, 190, 90, ""]]}]});
+    let pressed = |say: &str, replies: Value| played(world(), replies, json!([say]), "click").len();
+    let (star, label, look, done) = ("{\"a\":\"click\",\"id\":0}", "{\"a\":\"click\",\"id\":1}", "{\"a\":\"look\"}", "{\"a\":\"done\"}");
+    let first = format!("{star}\n{label}\n{look}");
+    assert_eq!(pressed("star the proofs and label them", json!([first, format!("{star}\n{look}"), done, done])), 2, "it would take the star off");
+    assert_eq!(pressed("star the proofs and label them", json!([first, format!("{star}\n{look}"), format!("{star}\n{look}"), done, done])), 3, "it may insist");
+    let both = format!("{{\"a\":\"click\",\"id\":2}}\n{star}\n{{\"a\":\"click\",\"id\":3}}\n{star}\n{look}");
+    assert_eq!(pressed("star the proofs and the lunch one", json!([both, done, done])), 4, "another one is another star");
+}
+#[test]
+fn a_number_and_a_place_have_to_agree() {
+    let world = || json!({"front": 1, "windows": [{"h": 1, "title": "CRM - Browser", "process": "thorium", "elements": [["tab", "Contacts", 10, 10, 60, 30, ""], ["tab", "Pipeline", 70, 10, 130, 30, ""]]}]});
+    let pressed = |a: &str| played(world(), json!([format!("{a}\n{{\"a\":\"look\"}}"), "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["open the pipeline"]), "click").len();
+    assert_eq!(pressed("{\"a\":\"click\",\"id\":0,\"x\":100,\"y\":20}"), 0, "that place is on the other tab");
+    assert_eq!(pressed("{\"a\":\"click\",\"id\":1,\"x\":100,\"y\":20}") + pressed("{\"a\":\"click\",\"id\":1,\"x\":180,\"y\":90}"), 2);
+}
+#[test]
+fn a_message_goes_out_once() {
+    let world = || json!({"front": 1, "windows": [{"h": 1, "title": "Den | #seeds - Browser", "process": "thorium", "elements": [["edit", "Message #seeds", 10, 10, 190, 30, ""], ["listitem", "lounge", 10, 40, 190, 60, ""], ["edit", "Search", 10, 70, 190, 90, ""]]}]});
+    let written = |replies: Value| played(world(), replies, json!(["tell them I'll have two"]), "type").len();
+    // told to look whether it is done, it finds an empty field and wants to write it again
+    let send = "{\"a\":\"type\",\"id\":0,\"text\":\"I'll have two\"}\n{\"a\":\"key\",\"k\":\"enter\",\"risk\":\"\"}\n{\"a\":\"look\"}";
+    let done = "{\"a\":\"done\"}";
+    assert_eq!(written(json!([send, send, done, done])), 1);
+    // the same words for somebody else, and a search that is tried again, are no repetition
+    let other = "{\"a\":\"click\",\"id\":1}\n{\"a\":\"type\",\"id\":0,\"text\":\"I'll have two\"}\n{\"a\":\"key\",\"k\":\"enter\"}\n{\"a\":\"look\"}";
+    assert_eq!(written(json!([send, other, done, done])), 2);
+    let search = "{\"a\":\"type\",\"id\":2,\"text\":\"tomato\"}\n{\"a\":\"key\",\"k\":\"enter\"}\n{\"a\":\"look\"}";
+    assert_eq!(written(json!([search, search, done, done])), 2);
+}
+#[test]
 fn a_lost_connection_does_not_end_a_task() {
     let click = "{\"a\":\"click\",\"id\":1}\n{\"a\":\"click\",\"id\":6}\n{\"a\":\"look\"}";
     let broken = json!(["{\"a\":\"click\",\"id\":1}\n", {"fail": "the program ended"}]);

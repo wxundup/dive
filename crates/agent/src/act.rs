@@ -53,7 +53,20 @@ impl Agent {
     fn point(&self, a: &Value, end: &str) -> R<Option<(f64, f64)>> {
         let key = |k: &str| format!("{k}{end}");
         if let Some(on) = some(a, &key("on")) { return Ok(Some(spot(&self.named_control(on)?))) }
-        if let Some(id) = some(a, &key("id")) { return Ok(Some(spot(element(&*self.view()?, id)?))) }
+        if let Some(id) = some(a, &key("id")) {
+            let view = self.view()?;
+            let e = element(&view, id)?;
+            // a number and a place that are two different things: one of them is wrong, and only the model knows which
+            if let (Some(x), Some(y)) = (some(a, &key("x")).and_then(|v| num(v).ok()), some(a, &key("y")).and_then(|v| num(v).ok())) {
+                let p = view.to_screen(x, y);
+                let near = |e: &Element| p.0 >= e.l as f64 - 6.0 && p.0 <= e.r as f64 + 6.0 && p.1 >= e.t as f64 - 6.0 && p.1 <= e.b as f64 + 6.0;
+                let around = |o: &Element| o.l <= e.l && o.t <= e.t && o.r >= e.r && o.b >= e.b;
+                if !near(e) && let Some(other) = view.elements.iter().filter(|o| o.role != "text" && !o.name.trim().is_empty() && o.name != e.name && holds(o, p) && !around(o)).min_by_key(|o| space(o)) {
+                    return val(format!("id {} is “{}”, but the place {x:.0},{y:.0} is on “{}”. Send only the one you mean", str_(id), e.name.trim(), other.name.trim()));
+                }
+            }
+            return Ok(Some(spot(e)));
+        }
         if end.is_empty() && let Some(at) = a.get("at").filter(|v| v.is_array()) {
             let (x, y) = place(at)?;
             return Ok(Some(self.view()?.to_screen(x, y)));
@@ -286,7 +299,7 @@ impl Agent {
         }
         if kind == "click" && point.is_some() && let Some(view) = &view {
             let sure = ONE_YES.is_match(&label) && !EACH_YES.is_match(&label) && self.st(|s| s.sure.contains(&label));
-            if !covered && !sure && RISKY.is_match(&label) { return Ok(Some(format!("Click “{label}”"))) }
+            if !covered && !sure && RISKY.is_match(&label) && !NAMED.is_match(&label) { return Ok(Some(format!("Click “{label}”"))) }
             if let Some(harmful) = self.st(|s| s.harmful.clone())
                 && !label.is_empty()
                 && (MAY_COST.is_match(&label) || COSTLY_PLACE.is_match(&view.title))
@@ -399,6 +412,15 @@ impl Agent {
             a["text"] = only.into();
             if nothing { return Ok(()) }
         }
+        let field = point.and_then(|p| self.st(|s| s.view.clone()).and_then(|v| v.elements.iter().filter(|e| e.role != "text" && holds(e, p)).min_by_key(|e| space(e)).map(|e| e.name.trim().to_string()))).unwrap_or_default();
+        if kind == "type" && self.st(|s| s.posted.as_ref().is_some_and(|(text, to)| strip(text) == strip(&word(a, "text")) && (*to == field || field.is_empty()))) { return val(SENT_ALREADY) }
+        let on = point.and_then(|p| self.st(|s| s.view.clone()).and_then(|v| v.elements.iter().filter(|e| e.role != "text" && holds(e, p)).min_by_key(|e| space(e)).map(|e| e.role.clone()))).unwrap_or_default();
+        if !["wait", "hover", "scroll", "say", "progress"].contains(&kind) && !(kind == "click" && ["button", "menuitem", "splitbutton", "menu item"].contains(&&*on)) {
+            self.st(|s| s.flipped = None); // something else may be selected now
+        } else if kind == "click" && FLIPS.is_match(&field) && !AGAIN.is_match(&self.st(|s| s.asked.clone())) {
+            let here = point.map(|p| (field.clone(), p.0 as i64 / 8, p.1 as i64 / 8));
+            if self.st(|s| if s.flipped.is_some() && s.flipped == here { s.flipped = None; true } else { s.flipped = here; false }) { return val(format!("“{field}” was pressed a moment ago in this command, and a second press takes it back. {FLIPPED}")) }
+        }
         let whole = a;
         let a = &*whole;
         if !["repeat", "each", "use"].contains(&kind) { // their steps show themselves
@@ -418,11 +440,19 @@ impl Agent {
             if !yes { return Err(E::Stop) }
             h.begin(); // the user may have moved the mouse while deciding
         }
+        let enters = kind == "key" && ["enter", "ctrl+enter"].contains(&&*key);
+        let to_people = enters && { let to = self.st(|s| s.typed_in.clone()); TO_PEOPLE.is_match(&to) || to.is_empty() && self.messaging() };
         let now = self.now();
         let once = kind == "click" && a.get("count").is_none_or(|c| c.as_f64() == Some(1.0) || *c == true) && full(a, "hold").is_none();
         self.st(|s| {
             s.log.push((round2(now - s.t0), a.clone()));
             if kind != "type" { s.clicked = point.filter(|_| once) }
+            if (to_people || kind == "click" && SENDS.is_match(&field)) && s.typed.1 == s.t0 && !s.typed.0.trim().is_empty() {
+                s.posted = Some((s.typed.0.clone(), s.typed_in.clone()));
+            } else if ["url", "focus", "open"].contains(&kind) || kind == "click" && s.posted.as_ref().is_some_and(|p| p.1 != field) {
+                s.posted = None; // another conversation may get the same words
+            }
+            if kind == "type" { s.typed_in = field.clone() }
         });
         self.noted(a);
         match kind {

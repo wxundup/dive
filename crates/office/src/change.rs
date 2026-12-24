@@ -106,8 +106,11 @@ fn moved(f: &str, own: &str, sheet: &str, from: u32, n: u32, take: bool) -> Stri
             if !(if at.is_empty() { own.eq_ignore_ascii_case(sheet) } else { quoted(at.trim_end_matches('!')) }) { return m[0].to_string() }
             match m.get(3) {
                 Some(end) => {
-                    let (a, b) = (cell(&m[2]).map_or(0, |x| x.0 + 1), cell(end.as_str()).map_or(0, |x| x.0 + 1));
-                    format!("{at}{}:{}", shift(&m[2], false), shift(end.as_str(), take && b + 1 == from && a < b))
+                    let ((a, left), (b, right)) = (cell(&m[2]).map_or((0, 0), |x| (x.0 + 1, x.1)), cell(end.as_str()).map_or((0, 0), |x| (x.0 + 1, x.1)));
+                    // "B$2:B5" is a running total: each row ends at itself
+                    let fixed = |c: &str| re!(r"\$\d").is_match(c).unwrap_or(false);
+                    let runs = fixed(&m[2]) && !fixed(end.as_str());
+                    format!("{at}{}:{}", shift(&m[2], false), shift(end.as_str(), take && b + 1 == from && (a < b || a == b && left == right) && !runs))
                 }
                 None => format!("{at}{}", shift(&m[2], false)),
             }
@@ -385,7 +388,9 @@ mod tests {
     use super::*;
     #[test]
     fn places_move_down() {
-        for (f, own, want) in [("SUM(B2:B9)", "Costs", "SUM(B2:B11)"), ("SUM(B2:B12)+B10", "Costs", "SUM(B2:B14)+B12"), ("B3*$C$10", "Costs", "B3*$C$12"), ("Costs!B10+B10", "Other", "Costs!B12+B10"), ("'My costs'!B10", "Other", "'My costs'!B10"), ("LOG10(B10)&\"B10\"", "Costs", "LOG10(B12)&\"B10\""), ("SUM(B:B)", "Costs", "SUM(B:B)")] {
+        for (f, own, want) in [("SUM(B2:B9)", "Costs", "SUM(B2:B11)"), ("SUM(B2:B12)+B10", "Costs", "SUM(B2:B14)+B12"), ("B3*$C$10", "Costs", "B3*$C$12"), ("Costs!B10+B10", "Other", "Costs!B12+B10"), ("'My costs'!B10", "Other", "'My costs'!B10"), ("LOG10(B10)&\"B10\"", "Costs", "LOG10(B12)&\"B10\""), ("SUM(B:B)", "Costs", "SUM(B:B)"),
+            // a list of one line grows too. The sum of a line does not take in the lines below it, and a running total ends at itself
+            ("SUM(B9:B9)", "Costs", "SUM(B9:B11)"), ("SUM(B9:F9)", "Costs", "SUM(B9:F9)"), ("SUM(B$2:B9)", "Costs", "SUM(B$2:B9)"), ("SUM($B$2:$B$9)", "Costs", "SUM($B$2:$B$11)")] {
             assert_eq!(moved(f, own, "Costs", 10, 2, true), want, "{f}");
         }
     }

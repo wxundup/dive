@@ -6,6 +6,7 @@
 mod text;
 mod finder;
 mod gate;
+mod known;
 mod jobs;
 mod place;
 mod private;

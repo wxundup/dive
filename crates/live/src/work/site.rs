@@ -37,6 +37,11 @@ const TELLS: &str = r#"<script>(() => {
     gone ? navigator.sendBeacon('__APP__', text) : fetch('__APP__', { method: 'POST', body: text }).catch(() => { last = ''; });
   };
   setInterval(tell, 150);
+  // a real site is the same in every tab
+  const tabs = new BroadcastChannel(location.pathname), all = () => JSON.stringify([D, SEQ]);
+  let known = all();
+  tabs.onmessage = e => { [D, SEQ] = JSON.parse(e.data); known = all(); render(); };
+  setInterval(() => { const now = all(); if (now !== known) { known = now; tabs.postMessage(now); } }, 50);
   addEventListener('pagehide', () => tell(true));
 })()</script>"#;
 

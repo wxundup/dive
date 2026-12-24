@@ -13,7 +13,7 @@ fn reads_the_limit() {
         let l = Limit::of(said).unwrap_or_else(|| panic!("{said}"));
         assert_eq!((l.value, l.up, l.passed(passed), l.passed(not)), (value, up, true, false), "{said}");
     }
-    for said in ["the export is finished", "Sam answers", "it goes over", "it is between over 5 and under 10", "the game is over"] { assert_eq!(Limit::of(said), None, "{said}") }
+    for said in ["the export is finished", "Sam answers", "it goes over", "it is between over 5 and under 10", "the game is over", "the price goes over $150 and the market is open", "the price is not over 150", "it stays above 150 for ten minutes", "the price goes over 150 for the second time", "the price goes over 150 if it is before noon"] { assert_eq!(Limit::of(said), None, "{said}") }
 }
 #[test]
 fn follows_the_number_they_mean() {

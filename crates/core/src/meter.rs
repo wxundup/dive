@@ -10,6 +10,8 @@ static UP: LazyLock<Pat> = LazyLock::new(|| Pat::new(format!(r"(?i)\b(over|above
 static DOWN: LazyLock<Pat> = LazyLock::new(|| Pat::new(format!(r"(?i)\b(under|below|beneath|less than|lower than|fewer than|at most|(?:drops?|falls?|goes|gets|is|comes|sinks?) (?:down )?to|down to)\s+(?:the )?({LIMIT})")));
 const LIMIT: &str = r"[-−]?\s?[$£€¥₹]?\s?\d[\d.,]*(?:\s?[k%](?!\w)|\s?(?:percent|per cent|pounds?|quid|dollars?|bucks|euros?)\b|\s?[£€])?";
 static ANY: LazyLock<Pat> = LazyLock::new(|| Pat::new(format!(r"(?<![\w.,:/#])([-−]?)([$£€¥₹]?)\s?({NUMBER})\s?(k\b|%|€|£)?(?![\w:/]|[.,]\d)")));
+static JOINED: LazyLock<Pat> = LazyLock::new(|| Pat::new(r"(?i)\b(?:and|or|but|if|while|unless|except|either|both|neither|not|never|without|between|twice|again|stays?|remains?|keeps?)\b|n(?:'|’)t\b"));
+static AFTER: LazyLock<Pat> = LazyLock::new(|| Pat::new(r"(?i)\A[\W_]*(?:(?:percent|per cent|pounds?|quid|dollars?|bucks|euros?|points?|each|per|an?|share|item|piece|ticket|unit|degrees?|now|today|or more|or less|or higher|or lower|or above|or below)\b[\W_]*)*\z"));
 /// what a condition says about any number
 const COMMON: [&str; 39] = ["the", "goes", "over", "above", "under", "below", "when", "once", "than", "more", "less", "reaches", "reached", "hits", "price", "value", "number", "gets", "drops", "falls", "rises", "climbs", "shows", "says", "past", "passes", "least", "most", "down", "percent", "pounds", "dollars", "euros", "and", "are", "has", "have", "had", "been"];
 
@@ -24,9 +26,13 @@ pub struct Limit {
 impl Limit {
     /// The one limit that a condition names.
     pub fn of(condition: &str) -> Option<Limit> {
+        if JOINED.is_match(condition) { return None } // more than one thing has to be so
         let hits: Vec<(bool, String, String)> = [(true, &*UP), (false, &*DOWN)].into_iter()
             .flat_map(|(up, p)| p.captures(condition).map(|m| (up, m[1].to_lowercase(), m[2].to_string()))).collect();
         let [(up, word, limit)] = &hits[..] else { return None };
+        // "for ten minutes", "twice", "since noon": what comes after the number is part of the condition
+        let after = condition.rfind(limit.as_str()).map_or("", |i| &condition[i + limit.len()..]);
+        if !AFTER.is_match(after) { return None }
         let lower = limit.to_lowercase();
         let unit = [("pound", '£'), ("quid", '£'), ("dollar", '$'), ("buck", '$'), ("euro", '€'), ("percent", '%'), ("per cent", '%')].iter().find(|u| lower.contains(u.0)).map(|u| u.1);
         let first = numbers(&lower.trim_end_matches(['.', ',']).replace(char::is_alphabetic, " ")).into_iter().next()?;

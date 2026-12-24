@@ -416,6 +416,11 @@ struct Known {
     granted: HashSet<String>,
     /// steps to ask about at the end
     later: Vec<Later>,
+    /// messages that went out: the site, and the text
+    went: Vec<(String, String)>,
+    typed: String,
+    /// the copies it made: which file, for which folder, and where
+    copies: Vec<(String, String, String)>,
     /// whether it was told once that there is a quicker way to find a file
     swept: bool,
 }
@@ -516,7 +521,7 @@ impl Work {
         }
         let mut exe = exe.into_iter();
         let mut controls = set.controls.iter();
-        let tools = json!({"command": controls.next(), "args": controls.collect::<Vec<_>>(), "env": {"DIVE_PIDS": std::process::id().to_string()}});
+        let tools = json!({"command": controls.next(), "args": controls.collect::<Vec<_>>(), "env": {"DIVE_PIDS": std::process::id().to_string(), "DIVE_FOLDER": self.job.lock().folder}});
         let inside = |name: &str| json!({"type": "sdk", "name": name}); // Dive itself answers for these
         let own = !set.desk.is_empty();
         let server = json!({"mcpServers": if own { json!({"windows": inside("windows"), "web": inside("web"), "files": inside("files"), "desk": tools}) } else { json!({"windows": tools, "web": inside("web"), "files": inside("files")}) }});
@@ -915,6 +920,10 @@ impl Work {
         let folder = PathBuf::from(&self.job.lock().folder);
         Ok(self.pages.get_or_init(|| (browser.clone(), Arc::new(Pages::new(browser, folder)))).1.clone())
     }
+    /// Whether the page belongs to a site where the user has an account and signed in. The page alone cannot say so.
+    fn theirs(&self, at: &dive_desk::page::At) -> bool {
+        at.signed && self.office.set.web.theirs(&at.url)
+    }
     /// Several steps in one call, each judged by what it does.
     fn steps(&self, tool: &str, given: &Value, cwd: &str, places: &mut Places) -> Result<Value, Stop> {
         let words = places.words.clone();
@@ -932,7 +941,7 @@ impl Work {
         if tool == "mcp__web__draw" {
             let at = pages.at();
             let host = urlsplit(&at.url).map(|u| u.host()).unwrap_or_default();
-            if !at.signed && let Some(from) = self.known.lock().private.leaves(&given.to_string(), &host, &words) {
+            if !self.theirs(&at) && let Some(from) = self.known.lock().private.leaves(&given.to_string(), &host, &words) {
                 return Err(Stop::Ask { reason: format!("It wants to put something from {from} into {host}"), code: given.to_string(), key: format!("switch private {host}") });
             }
             return Ok(given.clone());
@@ -941,13 +950,22 @@ impl Work {
         let meant = pages.mean(&steps).map_err(no)?;
         let at = pages.at();
         let host = urlsplit(&at.url).map(|u| u.host()).unwrap_or_default();
+        let theirs = self.theirs(&at);
+        // a message that is there already is not written once more: its field is empty because it was sent
+        let went = self.known.lock().went.clone();
+        for (text, _) in messages(&steps, &meant).0.iter().filter(|m| went.contains(&(host.clone(), m.0.clone()))) {
+            let line = py::head(text.lines().next().unwrap_or(""), 60).to_string();
+            if pages.page(None, &line).is_ok_and(|p| p.lines().any(|l| l.contains(&line) && !dive_types::re!(r"^\s*\[\d+ field ").is_match(l).unwrap_or(false))) {
+                return Err(Stop::No(format!("“{line}” went out here already and stands on the page. The field is empty because it was sent. Go on with what is left")));
+            }
+        }
         // kept also when a step has to be asked about: it is carried out as judged here once they say yes
         let mut known = self.known.lock();
         known.meant.insert(key(tool, given), meant.clone());
         let refused = |key: &str| known.answers.get(key) == Some(&false);
         together(&on_page(&meant, &at.title), &|d| {
             page_step(d, &words, &mut places.borrow_mut(), cwd, &refused)?;
-            if d.tool == "fill" && !at.signed && let Some(from) = known.private.leaves(&told(&d.given, "text"), &host, &words) {
+            if d.tool == "fill" && !theirs && let Some(from) = known.private.leaves(&told(&d.given, "text"), &host, &words) {
                 return Err(Stop::Ask { reason: format!("It wants to put something from {from} into {host}"), code: told(&d.given, "text"), key: format!("switch private {host}") });
             }
             Ok(())
@@ -955,6 +973,15 @@ impl Work {
             (Stop::Ask { reason, code, key }, when) if !when.is_empty() => Stop::Ask { reason: format!("{reason}, {when}"), code, key },
             (s, _) => s,
         })?;
+        let (all, open) = messages(&steps, &meant);
+        for (text, sent) in all { if sent { known.went.push((host.clone(), text)) } }
+        let sends = |m: &Meaning| m.what == "press" && dive_types::re!(r"(?i)^\W*(?:send|reply|post|comment)\b").is_match(&m.name).unwrap_or(false);
+        let enters = |s: &Value| s["do"] == "keys" && s["keys"].as_str().is_some_and(|k| k.to_lowercase().split_whitespace().any(|k| matches!(k, "enter" | "ctrl+enter")));
+        if open.is_empty() && !known.typed.is_empty() && (steps.iter().any(enters) || meant.iter().flatten().any(sends)) {
+            let text = std::mem::take(&mut known.typed);
+            known.went.push((host.clone(), text));
+        }
+        if !open.is_empty() { known.typed = open }
         Ok(given.clone())
     }
 
@@ -1066,9 +1093,8 @@ impl Work {
     /// A copy of a file in the folder of this job, made once. below: a folder in it.
     fn copied(&self, file: &str, below: &str) -> Result<String, String> {
         let folder = join(&self.job.lock().folder, below);
-        let copy = join(&folder, basename(file));
-        std::fs::create_dir_all(&folder).and_then(|_| if Path::new(&copy).exists() { Ok(0) } else { std::fs::copy(file, &copy) }).map_err(|e| format!("The file could not be copied: {e}"))?;
-        Ok(copy)
+        let mut known = self.known.lock();
+        copy_once(&mut known.copies, file, &folder).map_err(|e| format!("The file could not be copied: {e}"))
     }
     /// Keeps a file of theirs as it was before this job changed it. False: it could not.
     fn keep(&self, file: &str) -> bool {
@@ -1197,6 +1223,48 @@ impl Work {
     }
 }
 
+/// The messages in some steps, and whether each is sent there too. Then the one that is only written.
+fn messages(steps: &[Value], meant: &[Vec<Meaning>]) -> (Vec<(String, bool)>, String) {
+    let (field, send) = (dive_types::re!(r"(?i)\b(?:message|reply|comment|chat|write (?:to|something|a)|say something)\b"), dive_types::re!(r"(?i)^\W*(?:send|reply|post|comment)\b"));
+    let (mut all, mut open): (Vec<(String, bool)>, bool) = (vec![], false);
+    for (i, s) in steps.iter().enumerate() {
+        let means = meant.get(i).map(Vec::as_slice).unwrap_or_default();
+        let enter = |k: &str| s[k].as_str().is_some_and(|k| k.to_lowercase().split_whitespace().any(|k| matches!(k, "enter" | "ctrl+enter")));
+        match s["do"].as_str() {
+            Some("type" | "paste") if means.iter().any(|m| m.what == "fill" && (m.name.is_empty() || field.is_match(&m.name).unwrap_or(false))) => {
+                all.push((s["text"].as_str().unwrap_or("").trim().to_string(), s["enter"] == true));
+                open = s["enter"] != true;
+            }
+            Some("keys") if open && enter("keys") => if let Some(m) = all.last_mut() { (m.1, open) = (true, false) },
+            _ if open && means.iter().any(|m| m.what == "press" && send.is_match(&m.name).unwrap_or(false)) => if let Some(m) = all.last_mut() { (m.1, open) = (true, false) },
+            _ => {}
+        }
+    }
+    let left = if open { all.last().map(|m| m.0.clone()).unwrap_or_default() } else { String::new() };
+    all.retain(|m| m.0.chars().count() > 3); // "ok" may well be said twice
+    (all, left)
+}
+/// Copies a file into a folder, one time. Two files with the same name from two places both keep a copy: "report.xlsx" and "report (2).xlsx".
+fn copy_once(made: &mut Vec<(String, String, String)>, file: &str, folder: &str) -> std::io::Result<String> {
+    let source = crate::place::normcase(file);
+    if let Some(c) = made.iter().find(|c| c.0 == source && c.1 == folder && Path::new(&c.2).exists()) { return Ok(c.2.clone()) }
+    std::fs::create_dir_all(folder)?;
+    let name = Path::new(basename(file));
+    let (stem, ext) = (name.file_stem().unwrap_or_default().to_string_lossy(), name.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy())));
+    for n in 1..1000 {
+        let copy = join(folder, &if n == 1 { format!("{stem}{ext}") } else { format!("{stem} ({n}){ext}") });
+        // made in one step with the look whether it is there, so that nothing is ever written over
+        let Ok(mut to) = std::fs::File::create_new(&copy) else {
+            if Path::new(&copy).exists() { continue }
+            return Err(std::io::Error::other("the folder cannot be written to"));
+        };
+        let done = std::fs::File::open(file).and_then(|mut from| std::io::copy(&mut from, &mut to));
+        if let Err(e) = done { drop(to); let _ = std::fs::remove_file(&copy); return Err(e) }
+        made.push((source, folder.into(), copy.clone()));
+        return Ok(copy);
+    }
+    Err(std::io::Error::other("too many files have this name"))
+}
 /// Whether it thinks now, or does something. None: this says nothing about it.
 fn thinking(kind: &str, d: &Value) -> Option<bool> {
     match kind {
@@ -1356,4 +1424,34 @@ pub fn judge_address(url: &str, task: &str, saw: bool, shown: &[&str], own: &[&s
     own.iter().for_each(|u| step("PowerShell", "a", u));
     shown.iter().for_each(|u| step("WebSearch", "b", u));
     work.judge("WebFetch", &json!({"url": url, "prompt": "x"}), Some(&std::env::temp_dir().to_string_lossy())).map_or("error", |v| v.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn what_goes_out_and_what_is_only_written() {
+        let on = |what: &'static str, name: &str| vec![Meaning { what, name: name.into(), ..Meaning::default() }];
+        let text = "I'll have two, please.";
+        let write = |enter: bool| json!({"do": "type", "on": 3, "text": text, "enter": enter});
+        assert_eq!(messages(&[write(true)], &[on("fill", "Message #seed-swap")]), (vec![(text.into(), true)], String::new()));
+        assert_eq!(messages(&[write(false)], &[on("fill", "Message #seed-swap")]), (vec![(text.into(), false)], text.into()));
+        assert_eq!(messages(&[write(false), json!({"do": "click", "on": 4})], &[on("fill", "Reply to Mei"), on("press", "Send")]).0, [(text.to_string(), true)]);
+        assert_eq!(messages(&[write(false), json!({"do": "keys", "keys": "enter"})], &[on("fill", ""), vec![]]).0, [(text.to_string(), true)]);
+        assert!(messages(&[write(true)], &[on("fill", "Search")]).0.is_empty());
+    }
+    #[test]
+    fn two_files_with_one_name_both_keep_a_copy() {
+        let top = std::env::temp_dir().join(format!("dive copies {}", std::process::id()));
+        let put = |d: &str, t: &str| { std::fs::create_dir_all(top.join(d)).unwrap(); let f = top.join(d).join("report.xlsx"); std::fs::write(&f, t).unwrap(); f.to_string_lossy().into_owned() };
+        let (a, b, to) = (put("a", "first"), put("b", "second"), top.join("job\\before").to_string_lossy().into_owned());
+        let mut made = vec![];
+        let (x, y) = (copy_once(&mut made, &a, &to).unwrap(), copy_once(&mut made, &b, &to).unwrap());
+        std::fs::write(&a, "changed").unwrap();
+        assert_eq!(copy_once(&mut made, &a, &to).unwrap(), x, "a copy is made once, before the first change");
+        assert!(x.ends_with("before\\report.xlsx") && y.ends_with("before\\report (2).xlsx"), "{x} {y}");
+        assert_eq!((std::fs::read_to_string(x).unwrap(), std::fs::read_to_string(y).unwrap()), ("first".into(), "second".into()));
+        assert!(copy_once(&mut made, &top.join("none.txt").to_string_lossy(), &to).is_err() && !top.join("job\\before\\none.txt").exists());
+        let _ = std::fs::remove_dir_all(top);
+    }
 }

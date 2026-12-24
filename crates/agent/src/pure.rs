@@ -244,10 +244,17 @@ pub fn several(action: &Value, view: &View) -> bool {
 
 /// A long number in an answer, such as a phone or an account number, that is not on the screen like that while others of its length are: a digit was misread.
 pub fn misread(command: &str, answer: &str, view: &View) -> Option<String> {
+    numbers(command, answer, view, false)
+}
+/// The same, but every long number that stands nowhere counts. For the smallest model, which makes one up when the right page is not open.
+pub fn made_up(command: &str, answer: &str, view: &View) -> bool {
+    numbers(command, answer, view, true).is_some()
+}
+fn numbers(command: &str, answer: &str, view: &View, any: bool) -> Option<String> {
     let long = |text: &str| re!(r"(?<![\w.])\+?\d(?:[ \-]?\d){6,}(?![\w])").find_iter(text).filter_map(|m| m.ok()).map(|m| m.as_str().to_string()).collect::<Vec<_>>();
     let digits = |text: &str| text.chars().filter(char::is_ascii_digit).collect::<String>();
     let there: Vec<String> = view.elements.iter().flat_map(|e| long(&format!("{} {}", e.name, e.state))).map(|n| digits(&n)).collect();
-    long(answer).into_iter().find(|n| { let n = digits(n); !digits(command).contains(&n) && !there.iter().any(|t| t.contains(&n) || n.contains(t.as_str())) && there.iter().any(|t| t.len() == n.len()) })
+    long(answer).into_iter().find(|n| { let n = digits(n); !digits(command).contains(&n) && !there.iter().any(|t| t.contains(&n) || n.contains(t.as_str())) && (any || there.iter().any(|t| t.len() == n.len())) })
 }
 
 /// They asked about one thing by its name, and the answer was only guessed from the picture: it has numbers that stand nowhere on the screen, or tells how the thing moves. (its place in the list, its name)

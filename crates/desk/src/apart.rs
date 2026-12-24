@@ -344,6 +344,8 @@ impl Posted {
         let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) };
         let l = 1 | scan << 16 | if extended { 1 << 24 } else { 0 } | if alt { 1 << 29 } else { 0 } | if up { 3 << 30 } else { 0 };
         let message = match (alt, up) { (true, false) => WM_SYSKEYDOWN, (true, true) => WM_SYSKEYUP, (_, false) => WM_KEYDOWN, _ => WM_KEYUP };
+        // letters that are still waiting would be read with Ctrl down: "Hello" and then Ctrl+O became Ctrl+H as well
+        if !up && matches!(vk, 0x11 | 0x12) && WAITING.lock().0 > 0 { drained(w) }
         with_state(w, &down, || {
             post(w, message, vk as usize, LPARAM(l as i32 as isize));
             if !up && !matches!(vk, 0x10..=0x12) || !down.is_empty() { drained(w) }

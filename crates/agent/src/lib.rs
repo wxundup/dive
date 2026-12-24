@@ -162,6 +162,12 @@ struct State {
     last_box: Option<Area>,
     /// what Dive typed last, and in which command
     typed: (String, f64),
+    /// the field that went into, by its name
+    typed_in: String,
+    /// a message that went out in this command, and the field it was written in, as long as nothing else was opened since
+    posted: Option<(String, String)>,
+    /// a switch such as Star that was pressed last in this command, and where it is
+    flipped: Option<(String, i64, i64)>,
     /// it may not all be on the screen yet
     arriving: bool,
     /// what they added while a step waited, and the model was told at once

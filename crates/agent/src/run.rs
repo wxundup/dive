@@ -94,6 +94,8 @@ impl Agent {
             s.did.clear();
             s.seen.clear();
             s.log.clear();
+            s.posted = None;
+            s.flipped = None;
             (s.asked, s.t0, s.view) = (command.into(), now, view.map(Arc::new));
             (s.reused, s.drew, s.sent, s.unseen, s.card, s.adrift, s.opening, s.loading) = (false, false, false, false, None, None, None, None);
         });
@@ -197,9 +199,11 @@ impl Agent {
     /// It has done several things and said so without seeing how they came out. Before they hear "done", the screen is held against all they asked for:
     /// that is where a forgotten part, a wrong place or a value that did not take shows.
     fn look_back(&self, mut out: Out) -> R<Out> {
+        // the smallest one also says so after the first of several things
+        let alone = self.st(|s| s.model == "nemotron" && s.asked.split_whitespace().count() > 6) && self.main().is_some();
         for _ in 0..2 {
             let Said(told) = &out else { break };
-            if self.talking() || !self.st(|s| s.unseen && !s.sent && (s.log.iter().filter(|l| touches(&l.1)).count() > 1 || s.log.iter().any(|l| PRECISE.contains(&word(&l.1, "a").as_str())))) { break }
+            if self.talking() || !self.st(|s| s.unseen && !s.sent && (s.log.iter().filter(|l| touches(&l.1)).count() > usize::from(!alone) || s.log.iter().any(|l| PRECISE.contains(&word(&l.1, "a").as_str())))) { break }
             let told = told.clone();
             self.settle()?;
             self.st(|s| (s.unseen, s.view) = (false, None));
@@ -472,7 +476,8 @@ impl Agent {
                 let mut small = None;
                 if is_small(&model) {
                     let view = self.seen_or_look();
-                    if kind != "fix" || cloud::about(&model).is_some() || self.main().is_none() { small = self.small_talk(command, &view, 0)? }
+                    // the free model does not see what it got wrong, or what a change of course means
+                    if !["fix", "check"].contains(&kind) || cloud::about(&model).is_some() || self.main().is_none() { small = self.small_talk(command, &view, 0)? }
                 }
                 let (t, new) = match small { Some(t) => t, None => self.conversation()? };
                 fresh = new;
@@ -844,7 +849,7 @@ impl Agent {
         if t.broad && self.main().is_some() {
             // the smallest model gets no second try of its own: what it hands back or cannot tell apart goes to the next one
             let told = crate::pure::told(&t.command);
-            let gives_up = action["a"] == "say" && { let s = word(&action, "text"); REFUSES.is_match(&s) || LACKS.is_match(&s) || NOT_THERE.is_match(&s) || CANNOT_SEE.is_match(&s) || told && (DEFERS.is_match(&s) || ASKS_BACK.is_match(&s)) };
+            let gives_up = action["a"] == "say" && { let s = word(&action, "text"); REFUSES.is_match(&s) || LACKS.is_match(&s) || NOT_THERE.is_match(&s) || CANNOT_SEE.is_match(&s) || DEFERS.is_match(&s) || told && ASKS_BACK.is_match(&s) || self.st(|st| st.view.clone()).is_some_and(|v| crate::pure::made_up(&t.command, &s, &v)) };
             let several = action["a"] == "click" && self.st(|s| s.view.clone()).is_some_and(|v| crate::pure::several(&action, &v));
             if gives_up || several { return wrong(t, if several { "there are several controls with that name".into() } else { "it was not found".into() }) }
         }

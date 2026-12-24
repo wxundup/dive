@@ -8,6 +8,7 @@ use dive_desk::browser::{Browser, profile};
 use dive_desk::controls::{Controls, No};
 use dive_desk::mcp::{self, Tool, picture, text};
 use dive_desk::page::{Meaning, Pages};
+use crate::known::{Known, marks};
 use dive_types::{Map, Value, failed, json, now};
 use parking_lot::Mutex;
 
@@ -26,6 +27,7 @@ pub struct Web {
     more: Vec<String>,
     /// the browser in front of the user, while they sign in
     signing: Mutex<Option<std::process::Child>>,
+    known: Mutex<Option<Known>>,
 }
 impl Web {
     /// With its sign-ins somewhere else, and more switches: for tests.
@@ -34,6 +36,23 @@ impl Web {
     }
     fn profile(&self) -> PathBuf {
         self.profile.clone().unwrap_or_else(profile)
+    }
+    /// The sites they signed in to.
+    fn known<T>(&self, f: impl FnOnce(&mut Known) -> T) -> T {
+        f(self.known.lock().get_or_insert_with(|| Known::read(&self.profile())))
+    }
+    /// Whether they signed in to the site of this address themselves.
+    pub fn theirs(&self, url: &str) -> bool {
+        self.known(|k| k.theirs(url))
+    }
+    /// Closes it and keeps marks of what its sign-ins look like now.
+    fn shut(&self, b: &Browser) {
+        if let Ok(now) = b.ask_for("", "Storage.getCookies", json!({}), 5.0) { self.known(|k| k.closes(marks(&now))) }
+        b.close();
+    }
+    fn start(&self) -> dive_types::Result<Arc<Browser>> {
+        let more: Vec<&str> = self.more.iter().map(String::as_str).collect();
+        Ok(Arc::new(Browser::start(&format!("{}-web-{}", dive_desk::apart::NAME, std::process::id()), &self.profile(), &more)?))
     }
     fn touch(&self) {
         self.used.store(now().to_bits(), SeqCst);
@@ -47,8 +66,9 @@ impl Web {
         if self.signing.lock().as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None))) {
             return failed("The user has Dive's browser open right now, to sign in. Do what works without it first and try again later");
         }
-        let more: Vec<&str> = self.more.iter().map(String::as_str).collect();
-        let b = Arc::new(Browser::start(&format!("{}-web-{}", dive_desk::apart::NAME, std::process::id()), &self.profile(), &more)?);
+        let b = self.start()?;
+        let held = b.ask_for("", "Storage.getCookies", json!({}), 5.0).unwrap_or_default();
+        self.known(|k| k.starts(&marks(&held)));
         *open = Some(b.clone());
         let me = Arc::downgrade(self);
         std::thread::spawn(move || {
@@ -59,7 +79,7 @@ impl Web {
                 let Some(b) = open.as_ref() else { break };
                 // each job that has pages open holds it too
                 if Arc::strong_count(b) == 1 && now() - f64::from_bits(me.used.load(SeqCst)) > LINGERS || !b.alive() {
-                    if let Some(b) = open.take() { b.close() }
+                    if let Some(b) = open.take() { me.shut(&b) }
                     break;
                 }
             }
@@ -72,12 +92,14 @@ impl Web {
         if open.as_ref().is_some_and(|b| b.alive() && Arc::strong_count(b) > 1) {
             return failed("A background task is using that browser right now. Try again when it is done");
         }
-        if let Some(b) = open.take() { b.close() }
+        if let Some(b) = open.take() { self.shut(&b) }
+        if !self.known(|k| k.ready()) { self.shut(&*self.start()?) } // the first time, or Dive was ended in the middle of something
         *self.signing.lock() = Some(dive_desk::browser::show(&self.profile(), url)?);
+        self.known(|k| k.shows());
         Ok(())
     }
     pub fn close(&self) {
-        if let Some(b) = self.open.lock().take() { b.close() }
+        if let Some(b) = self.open.lock().take() { self.shut(&b) }
         let _ = std::fs::remove_dir_all(dive_desk::page::landing());
     }
 }
@@ -306,6 +328,26 @@ fn run(tool: &str, args: &Map<String, Value>, pages: &dyn Fn(bool) -> dive_types
 mod tests {
     use super::*;
 
+    /// The user signs in with the browser in front of them. Here a second start on a hidden desktop stands for that.
+    #[test]
+    fn it_knows_where_they_signed_in() {
+        if dive_desk::browser::program().is_none() { return }
+        let folder = std::env::temp_dir().join(format!("dive-sites-{}", std::process::id()));
+        let web = Arc::new(Web::at(folder.clone(), vec![]));
+        let cookie = |b: &Browser, domain: &str, value: &str| b.ask("", "Storage.setCookies", json!({"cookies": [{"name": "sid", "value": value, "domain": domain, "path": "/", "secure": true, "httpOnly": true, "expires": now() + 90000.0}]})).unwrap();
+        cookie(&web.browser().unwrap(), "evil.example", "1"); // a page did that while a job was on it
+        web.close();
+        web.known(|k| k.shows());
+        let theirs = Browser::start(&format!("DiveDesk-test-sites-{}", std::process::id()), &folder, &[]).unwrap();
+        cookie(&theirs, ".crm.example", "2");
+        theirs.close();
+        let b = web.browser().unwrap();
+        cookie(&b, "later.example", "3");
+        assert!(web.theirs("https://app.crm.example/deals") && !web.theirs("https://evil.example/") && !web.theirs("https://later.example/"));
+        drop(b);
+        web.close();
+        for _ in 0..40 { if std::fs::remove_dir_all(&folder).is_ok() { break } std::thread::sleep(Duration::from_millis(100)) } // it writes for a moment longer
+    }
     /// With the practice board of bench/work, in a browser of its own. DIVE_SEE names a folder for the pictures.
     #[test]
     fn a_diagram_with_the_tools_of_the_page() {

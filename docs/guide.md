@@ -135,11 +135,11 @@ A model needs about a second for each answer, which is too slow for a moving gam
 
 **Nothing of it happens on your desktop.** Every task gets a Windows desktop of its own that you never see, with its own programs, its own mouse and its own keyboard. Your mouse, your keyboard, the window in front of you and what you copied last stay as they are.
 
-- **Web pages** open in a browser that belongs to Dive. Sign in there once to each site where Dive should work for you: Settings, **Background browser**, or say "sign in to Gmail". Close it afterwards and the sign-in stays. Your own browser and its passwords are not touched, so Dive can only use the sites you signed in to there.
+- **Web pages** open in a browser that belongs to Dive. Sign in there once to each site where Dive should work for you: Settings, **Background browser**, or say "sign in to Gmail". Close it afterwards and the sign-in stays. Your own browser and its passwords are not touched, so Dive can only use the sites you signed in to there. What a task read in your files or accounts goes into a page without a question only when you signed in to that site there, or named it in the task.
 - **Excel, Word and PDF files** are read and written directly, without Office. "Make a table of the parcel prices with a chart" gives an Excel file with working formulas. "Add the November numbers to garden budget.xlsx" changes that file and keeps its formats, charts and other sheets.
 - **Your own files** change only when your task names the file and asks for the change. Dive then keeps the file as it was in the folder `before`, next to the results. Otherwise it changes a copy.
 - **Whiteboards** such as Excalidraw and tldraw get real shapes and arrows that you can move afterwards. Files can be uploaded to a page and saved from it.
-- **Programs** such as LibreOffice start on the hidden desktop.
+- **Programs** such as LibreOffice start on the hidden desktop. They open your files only as copies and save only into the folder of the task, or where you said.
 - **What you have open** can be read, so "summarise the page I am on" works. Nothing in your windows is clicked or typed.
 - **Your Claude connectors**, such as mail and calendar, are used when you have set them up in Claude.
 - **Files, PowerShell and web search** are there too.

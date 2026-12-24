@@ -29,6 +29,22 @@ pub fn pid(hwnd: isize) -> u32 {
     unsafe { GetWindowThreadProcessId(h(hwnd), Some(&mut pid)) };
     pid
 }
+/// The parts of a window, all the way down.
+pub fn parts(hwnd: isize) -> Vec<isize> {
+    unsafe extern "system" fn each(h: HWND, to: LPARAM) -> windows::core::BOOL {
+        unsafe { (*(to.0 as *mut Vec<isize>)).push(h.0 as isize) };
+        true.into()
+    }
+    let mut out: Vec<isize> = vec![];
+    unsafe { let _ = EnumChildWindows(Some(h(hwnd)), Some(each), LPARAM(&mut out as *mut _ as isize)); }
+    out
+}
+/// What a field of another program holds.
+pub fn held(hwnd: isize) -> String {
+    let (mut buf, mut n) = (vec![0u16; 2048], 0usize);
+    unsafe { SendMessageTimeoutW(h(hwnd), WM_GETTEXT, WPARAM(buf.len()), LPARAM(buf.as_mut_ptr() as isize), SMTO_ABORTIFHUNG, 1000, Some(&mut n)) };
+    String::from_utf16_lossy(&buf[..n.min(buf.len())])
+}
 /// All windows at the top level, front first.
 pub fn all() -> Vec<isize> {
     unsafe extern "system" fn each(h: HWND, to: LPARAM) -> windows::core::BOOL {

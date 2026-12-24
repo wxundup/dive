@@ -1,6 +1,6 @@
 //! What Dive reads out of a command and out of a reply before a model is asked again: who is meant, whether it is an instruction, and whether a reply gives up too early.
 use dive_agent::patterns::*;
-use dive_agent::pure::{misread, place, several, told, unread, who};
+use dive_agent::pure::{made_up, misread, place, several, told, unread, who};
 use dive_models::nemotron::{long, points_back};
 use dive_types::{Element, View, json};
 
@@ -39,6 +39,8 @@ fn a_long_number_is_read_right() {
     for (command, right) in [("what's Lena's mobile", "It is 07700 900200."), ("what's Lena's mobile", "It is 07700900200."), ("which order", "Order 4471, for £1,250,000."), ("call 07700 900482", "Calling 07700 900482"), ("how many people live there", "About 8 900 000 000 people")] {
         assert_eq!(misread(command, right, &v), None, "{right}");
     }
+    let other = screen(&["Lena Vogt", "Harbour Books"]);
+    assert!(made_up("what's Lena's mobile", "It is 07987 654321.", &other) && !made_up("what's Lena's mobile", "It is 07700 900200.", &v) && !made_up("call 07700 900482", "Calling 07700 900482", &other));
 }
 
 #[test]

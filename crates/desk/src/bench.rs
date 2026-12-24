@@ -38,6 +38,70 @@ fn windows() -> Vec<(isize, String)> {
     controls::windows().into_iter().map(|w| (w.0, w.1)).collect()
 }
 
+/// The window in which a program opens or saves a file. It shows the files of the user, and what is chosen in it is not seen by whoever judges the steps.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Files {
+    Open,
+    /// what its field for the name holds, when that can be read
+    Save(Option<String>),
+}
+const NOT_OPENED: &str = "Files are not opened in this window. Press Cancel in it and use desk open with the file, which works on a copy when it is one of the user's";
+impl Files {
+    fn of(hwnd: isize, title: &str) -> Option<Self> {
+        let (opens, saves) = (re!(r"(?i)\b(?:open|load|öffnen|ouvrir|abrir|apri|openen|otwórz|öppna)\b"), re!(r"(?i)^\W*(?:save|export|speichern|exportieren|enregistrer|exporter|guardar|exportar|salva|esporta|salvar|opslaan|zapisz|spara)\b(?!.*\?)"));
+        if win::class(hwnd) == "#32770" {
+            // the numbers of its fields are the same in every language
+            let field = win::parts(hwnd).into_iter().filter(|p| win::class(*p) == "Edit").find_map(|p| match unsafe { GetDlgCtrlID(h(p)) } { 1001 => Some((true, p)), 1148 | 1152 => Some((false, p)), _ => None });
+            return match field {
+                Some((true, p)) => Some(Files::Save(Some(win::held(p)))),
+                Some((_, p)) if saves.is_match(title).unwrap_or(false) => Some(Files::Save(Some(win::held(p)))),
+                // a picture to put in is only read
+                Some(_) if !opens.is_match(title).unwrap_or(true) && re!(r"(?i)\b(?:insert|import|add|place|attach|pictures?|images?|photos?|audio|video|media|fonts?|einfügen|importieren|bild|insérer|importer|insertar|importar)\b").is_match(title).unwrap_or(false) => None,
+                Some(_) => Some(Files::Open),
+                None => None,
+            };
+        }
+        // programs that draw their own, such as GIMP
+        let own = win::class(hwnd).starts_with("gdk") || win::class(hwnd).starts_with("Qt");
+        let short = title.split_whitespace().count() < 5 && !title.contains(" - ") && !title.contains(" — ");
+        (own && short).then(|| if opens.is_match(title).unwrap_or(false) { Some(Files::Open) } else { saves.is_match(title).unwrap_or(false).then_some(Files::Save(None)) }).flatten()
+    }
+    /// Why a step does not happen in it. typed: the whole paths that were typed, each of them judged before. folder: where a job puts its files
+    pub fn no(&self, s: &Value, typed: &[String], folder: &str) -> Option<String> {
+        let (what, on) = (s["do"].as_str().unwrap_or(""), s["on"].as_str().unwrap_or(""));
+        let leaves = re!(r#"(?i)^\w+ "\W*(?:cancel|close|abbrechen|schließen|annuler|fermer|cancelar|cerrar|annulla|chiudi|annuleren|sluiten|anuluj|avbryt)\W*"$"#).is_match(on).unwrap_or(false) || what == "keys" && matches!(s["keys"].as_str().map(|k| k.trim().to_lowercase()).as_deref(), Some("escape" | "esc" | "alt+f4"));
+        if leaves || matches!(what, "wait" | "scroll" | "hover") { return None }
+        let path = |s: &str| s.trim().trim_matches('"').replace('/', "\\").to_lowercase();
+        let known = |held: &str| {
+            let bare = |s: &str| { let p = path(s); std::path::Path::new(&p).with_extension("").to_string_lossy().into_owned() };
+            std::path::Path::new(held.trim().trim_matches('"')).is_absolute() && typed.iter().any(|t| path(t) == path(held) || bare(t) == bare(held) || path(t) == bare(held))
+        };
+        match self {
+            Files::Open => Some(NOT_OPENED.into()),
+            Files::Save(_) if what == "type" => (!std::path::Path::new(s["text"].as_str().unwrap_or("").trim().trim_matches('"')).is_absolute()).then(|| format!("Type the whole path, such as {folder}\\name.odt")),
+            Files::Save(_) if what == "choose" || on.starts_with("checkbox") || on.starts_with("combobox") || what == "keys" && s["keys"].as_str().is_some_and(|k| re!(r"(?i)^\s*(?:shift\+)?tab\s*$|^\s*ctrl\+a\s*$").is_match(k).unwrap_or(false)) => None,
+            Files::Save(held) if (on.starts_with("button") || on.starts_with("splitbutton")) && held.as_deref().map_or(!typed.is_empty(), known) => None,
+            Files::Save(None) if what == "keys" && !typed.is_empty() => None,
+            Files::Save(_) => Some(format!("First type the whole path into the field for the file name, such as {folder}\\name.odt, then press the button that saves. Folders and files in the list are not needed")),
+        }
+    }
+}
+/// The name of a file that stands in a title and is none of `ours`. "Untitled - paint.net" has none.
+pub fn stranger<'a>(title: &'a str, ours: &[String]) -> Option<&'a str> {
+    let low = title.to_lowercase();
+    if ours.iter().any(|o| low.contains(o.as_str())) { return None }
+    re!(r"(?i)[\w(][\w ().,&'+-]*\.(?!(?:net|com|org|io|app|exe)\b)[a-z][a-z0-9]{1,4}\b").find(title).ok().flatten().map(|m| m.as_str().trim())
+}
+/// Whether a step saves to the file that is open, without asking where to.
+fn saves(s: &Value) -> bool {
+    let is = |k: &str, how: &dive_types::Re| s[k].as_str().is_some_and(|t| how.is_match(t).unwrap_or(false));
+    is("keys", re!(r"(?i)(?:^|\s)(?:ctrl|control)\+s(?:\s|$)")) || is("on", re!(r#"(?i)^\w+ "\W*(?:save|speichern|enregistrer|guardar|salva|salvar|opslaan|zapisz|spara)\b(?! (?:as|a copy|copy|unter|sous|como|con nome|als|jako|som)\b)"#))
+}
+/// "report" of C:\x\Report.odt
+fn stem(path: &str) -> String {
+    std::path::Path::new(path.trim().trim_matches('"')).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
 /// How a picture that was given lies over the screen.
 #[derive(Clone, Copy)]
 struct Looked {
@@ -56,6 +120,9 @@ pub struct Bench {
     scratch: String,
     /// what was copied here last. The clipboard of Windows is the user's
     copied: Vec<(u32, Vec<u8>)>,
+    /// the files that were opened here, by their names without the ending, and the whole paths that were typed
+    ours: Vec<String>,
+    typed: Vec<String>,
 }
 type Res<T = String> = std::result::Result<T, String>;
 fn why(e: No) -> String {
@@ -74,7 +141,7 @@ fn clips(s: &Value) -> bool {
 impl Bench {
     pub fn new() -> windows::core::Result<Self> {
         let apps = crate::hands::installed().unwrap_or_default();
-        Ok(Self { ui: Controls::new()?, hands: Hands::with(Box::new(apart::Posted::default()), apps), programs: crate::hands::programs().unwrap_or_default(), looked: None, told: HashMap::new(), scratch: std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(), copied: vec![] })
+        Ok(Self { ui: Controls::new()?, hands: Hands::with(Box::new(apart::Posted::default()), apps), programs: crate::hands::programs().unwrap_or_default(), looked: None, told: HashMap::new(), scratch: std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(), copied: vec![], ours: vec![], typed: vec![] })
     }
 
     // --- programs ---------------------------------------------------------------------
@@ -115,6 +182,7 @@ impl Bench {
                 return match new.first() { Some(w) => self.read(&w.1), None => Err(format!("{name} started but showed no window here{}", if over { ", and it has ended" } else { " in 40 seconds. Look again with desk windows" })) };
             }
         };
+        if !file.is_empty() { self.ours.push(stem(file)) }
         self.settle(new.0, 8.0);
         let now = windows().into_iter().find(|w| w.0 == new.0).or_else(|| windows().into_iter().find(|w| !before.contains(&w.0))).unwrap_or(new);
         self.read(&now.1)
@@ -144,6 +212,12 @@ impl Bench {
         // what has no name cannot be named, and the frame of a window is nothing to work with
         let idle = re!(r#"^(?:(?:button|checkbox|menuitem|slider|spinner|item|radio|splitbutton|treeitem) ""|button "(?:Minimi[sz]e|Maximi[sz]e|Restore|Close)"$|menuitem "System")"#);
         let mut out: Vec<String> = whole.trim_start_matches(controls::HEAD).lines().filter(|l| !idle.is_match(l).unwrap_or(false)).map(Into::into).collect();
+        // what else lies in the folders of the user is nothing for a job, and hundreds of lines
+        if let Some(f) = Files::of(w.0, &w.1) {
+            let held = if let Files::Save(Some(held)) = &f { format!("= '{held}'") } else { String::new() };
+            out.retain(|l| l.starts_with("Window:") || re!(r#"^(?:combobox|checkbox|text) |^button "(?!Line |Page |Filter dropdown|View Slider|Organi[sz]e|New folder)"#).is_match(l).unwrap_or(false) || l.starts_with("edit ") && !held.is_empty() && l.ends_with(&held));
+            out.push(format!("({})", if f == Files::Open { NOT_OPENED.into() } else { format!("Type the whole path into the field for the file name, such as {}\\name.odt, then press the button that saves", self.folder()) }));
+        }
         for p in self.popups(w.0) {
             let more: Vec<String> = self.ui.all(p).unwrap_or_default().iter().filter(|c| c.role != "text").take(80).map(|c| c.label.clone()).collect();
             if !more.is_empty() { out.push("(a menu or list is open)".into()); out.extend(more) }
@@ -206,7 +280,27 @@ impl Bench {
         let label = on.as_str().filter(|s| !s.is_empty()).ok_or("Say which one: \"on\" with a control as desk read shows it, or \"x\" and \"y\" in the last picture")?;
         Ok((self.middle(hwnd, label)?, label.into()))
     }
+    /// Where the job puts its files.
+    fn folder(&self) -> String {
+        std::env::var("DIVE_FOLDER").unwrap_or_else(|_| self.scratch.clone())
+    }
+    /// Their own files are safe from what a program does here: it opens them only as copies, and saves only where that was judged.
+    fn may(&mut self, hwnd: isize, title: &str, s: &Value) -> Res<()> {
+        let folder = self.folder();
+        let files = Files::of(hwnd, title);
+        if let Some(no) = files.as_ref().and_then(|f| f.no(s, &self.typed, &folder)) { return Err(no) }
+        if s["do"] == "type" && let Some(t) = s["text"].as_str() && matches!(files, Some(Files::Save(_))) {
+            self.typed.push(t.trim().trim_matches('"').into());
+            self.ours.push(stem(t));
+        }
+        if files.is_none() && saves(s) {
+            let whose = unsafe { GetWindow(h(hwnd), GW_OWNER) }.map(|o| win::title(o.0 as isize)).unwrap_or_default(); // "Save changes?" belongs to the window with the file
+            if let Some(name) = [title, &whose].iter().find_map(|t| stranger(t, &self.ours)) { return Err(format!("{name} was not opened with desk open, so it may be the user's own file, and it is not written over. Use Save as with a whole path, such as {folder}\\{name}")) }
+        }
+        Ok(())
+    }
     fn step(&mut self, w: &(isize, String, String), s: &Value) -> Res {
+        self.may(w.0, &win::title(w.0), s)?;
         let (hwnd, title) = (w.0, w.1.as_str());
         let (text, on) = (|k: &str| s.get(k).filter(|v| !v.is_null()).map(str_).unwrap_or_default(), s["on"].as_str().unwrap_or(""));
         let hold = s["hold"].as_str().filter(|h| !h.is_empty());
@@ -437,5 +531,30 @@ pub fn serve() {
         });
         let Some(reply) = reply else { continue };
         if out.write_all((dumps(&reply) + "\n").as_bytes()).and_then(|_| out.flush()).is_err() { break }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn files_are_only_opened_as_copies_and_saved_where_it_was_judged() {
+        let typed = ["C:\\job\\Offer.odt".to_string()];
+        let (save, press) = (|held: &str| Files::Save(Some(held.into())), |on: &str| json!({"do": "click", "on": on}));
+        let goes = |f: Files, s: Value| f.no(&s, &typed, "C:\\job").is_none();
+        for s in [press("button \"Cancel\""), json!({"do": "keys", "keys": "escape"})] { assert!(goes(Files::Open, s.clone()) && goes(save("x"), s.clone()), "{s}") }
+        for s in [json!({"do": "type", "on": "edit \"File name:\"", "text": "C:\\Users\\Test\\report.odt"}), press("button \"Open\""), press("item \"report.odt\""), json!({"do": "keys", "keys": "enter"})] { assert!(!goes(Files::Open, s.clone()), "{s}") }
+        assert!(goes(save("Untitled 1"), json!({"do": "type", "text": "C:\\job\\x.odt"})) && !goes(save("Untitled 1"), json!({"do": "type", "text": "x.odt"})));
+        for held in ["C:\\job\\Offer.odt", "c:\\job\\offer", "C:\\job\\Offer.pdf"] { assert!(goes(save(held), press("button \"Save\"")), "{held}") }
+        for held in ["Offer.odt", "report", "C:\\Users\\Test\\Offer.odt", ""] { assert!(!goes(save(held), press("button \"Save\"")), "{held}") }
+        assert!(!goes(save("C:\\job\\Offer.odt"), json!({"do": "double", "on": "item \"report.odt\""})));
+    }
+    #[test]
+    fn a_file_that_came_from_elsewhere_is_not_written_over() {
+        let ours = ["offer".to_string()];
+        for t in ["Offer.odt — LibreOffice Writer", "Untitled 1 — LibreOffice Writer", "Untitled - paint.net v5.1.9", "New document 1 - Inkscape", "[Untitled]-1.0 (RGB color, 1 layer)"] { assert_eq!(stranger(t, &ours), None, "{t}") }
+        assert_eq!(stranger("Tax 2026.xlsx — LibreOffice Calc", &ours), Some("Tax 2026.xlsx"));
+        for s in [json!({"keys": "ctrl+s"}), json!({"on": "button \"Save\""}), json!({"on": "menuitem \"Save Ctrl+S\""})] { assert!(saves(&s), "{s}") }
+        for s in [json!({"keys": "ctrl+shift+s"}), json!({"on": "menuitem \"Save As...\""}), json!({"on": "button \"Safe\""})] { assert!(!saves(&s), "{s}") }
     }
 }

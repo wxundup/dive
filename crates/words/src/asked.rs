@@ -29,6 +29,13 @@ pats! {
     pub(crate) GOES_ON = r"(?i)\b(?:keep|until|till?|every (?:time|few|so|once)|whenever|as long as|on top of|each|all of)\b";
     /// Boxes that agree to something
     pub(crate) CONSENT = r"(?i)\b(?:agree|accept|terms|consent|subscribe|newsletter|marketing|share|allow|auto.?renew\w*|my card|payment)\b";
+    /// A name that begins with an order is what a button does, however long it is: "Delete all messages in every folder"
+    pub(crate) COMMANDS = concat!(r"(?i)^\W*(?:(?:yes|ok(?:ay)?|now|please|click(?: here)? to|tap(?: here)? to|press to|i (?:want|agree) to)\W+)*(?:send|reply|respond|forward|post|publish|tweet|share|invite|upload|submit|delete|remove|discard|trash|clear|empty|reset|cancel|erase|wipe|purge|move|archive|replace|overwrite|merge|transfer|pay|buy|order|",
+        r"(?:un)?subscribe|(?:un)?install|authori[sz]e|grant|allow|(?:un)?block|deactivate|accept|agree|approve|disable|enable|export)\b");
+    /// "all", "every", "for good"
+    pub(crate) SWEEPING = r"(?i)\b(?:all|every(?:one|thing|body)?|entire|whole|permanent\w*|forever|for good|irrevers\w+)\b";
+    /// In a quiz a whole sentence is an answer, also one that begins with an order
+    pub(crate) ANSWERS = r"(?i)\b(?:quiz\w*|exercises?|tests?|questions?|homework|practi[cs]e|lessons?|assignments?|worksheets?|exams?|surveys?|puzzles?|answers?|ixl|kahoot|duolingo|khan)\b";
     /// What it does to other people or to their things (what the button says), and the words that ask for it
     pub(crate) SENDS = r"(?i)\b(?:send|(?<!post )(?<!post a )(?<!post your )reply|forward|respond)\b";
     pub(crate) ASKS_SENDS = r"(?i)(?:^|[.?!,;]\s*|\b(?:and|then|please)\s+)offer (?:to|him|her|them)\b|\b(?:send|reply|respond|forward)\b|(?:^|\b(?:and|then|to|please|also)\s+|,\s*)(?:text|message|dm|e-?mail)\s+(?!from\b|about\b|for\b)\w|\b(?:tell|ask|ping|answer|notify|remind|inform|warn|thank|invite|write(?: to)?|get back to|reach out to)\s+(?!me\b|us\b|it\b|down\b|a\b|an\b|the (?:question|quiz|test|form|survey|email|mail|reply|message|text|doc|report|note|caption|copy|post)|this\b|that\b|if\b|whether\b|what|how\b|when\b|up\b|in\b|out\b|about\b|some\b|all\b|every|each\b|\d)\w|\blet\s+(?!me\b|us\b|it\b)\w+(?: \w+)? know\b|\bsay\b[^.?!]{1,60}\bto\s+(?!the\b|a\b)\w|\b(?:chase|nudge)\b|\b(?:get|give|hand|pass(?: on)?)\s+(?-i:[A-Z])\w+\s+(?:the|this|that|those|these|my|our|a|an)\b";
@@ -59,7 +66,10 @@ pub fn press(words: &str, label: &str, place: &str) -> bool {
     if HOLDS_BACK.is_match(words) { return false }
     // "fill it in and submit it" is the yes to "Submit order" too, away from any till
     if dive_types::re!(r"(?i)^submit(?: (?:the |my |your )?(?:order|request|form|application|entry))?$").is_match(label).unwrap_or(false) && dive_types::re!(r"(?i)\bsubmit\b").is_match(words).unwrap_or(false) { return true }
-    if label.split_whitespace().count() > A_NAME { return !MONEY.is_match(label) || entry(label) }
+    if label.split_whitespace().count() > A_NAME {
+        if MONEY.is_match(label) && !entry(label) { return false }
+        if !commands(label) || ANSWERS.is_match(words) || entry(label) && !sweeping(label) { return true }
+    }
     if dive_types::re!(r"(?i)^(?:un)?subscribe (?:(?:to|from) )?(?:the |our )?newsletter$").is_match(label).unwrap_or(false) && dive_types::re!(r"(?i)\bnewsletter\b").is_match(words).unwrap_or(false) { return true }
     if MONEY.is_match(label) || LASTING.is_match(label) { return false }
     if ORDINARY.is_match(label) && page(place).is_none() && !names_only(words, place) && heavy(place) { return false } // "OK" in a window called "Delete file"
@@ -89,6 +99,14 @@ fn names_only(words: &str, label: &str) -> bool {
     let label = dive_types::re!(r"\s*\([^)]*\)\s*$").replace(label, "").into_owned(); // the key for it: "Delete (Del)"
     split(&label).iter().all(|w| theirs.contains(w) || DOES.is_match(w))
 }
+/// Whether a name is an order, so that it says what a button does and is not the text of an answer or of something in a list.
+pub fn commands(label: &str) -> bool {
+    COMMANDS.is_match(label)
+}
+/// Whether it takes in everything there is, or for good.
+pub fn sweeping(label: &str) -> bool {
+    SWEEPING.is_match(label)
+}
 /// Whether this speaks of money, of rights and accounts, of other people, or of something that will be gone. An "OK" to that is not just the next step.
 pub fn heavy(text: &str) -> bool {
     MONEY.is_match(text) || LASTING.is_match(text) || HEAVY.is_match(text)
@@ -96,7 +114,7 @@ pub fn heavy(text: &str) -> bool {
 /// Whether a button or link only leads to a place or an empty form, going by what it says.
 pub fn leads(label: &str) -> bool {
     // what is shown is put back, nothing is lost. An entry of a calendar: "Board call 15:00"
-    if dive_types::re!(r"(?i)^\W*(?:reset|clear|remove) (?:all )?(?:the )?(?:filters?|search|selection|sort(?:ing)?|zoom|view)\W*$").is_match(label).unwrap_or(false) { return true }
+    if dive_types::re!(r"(?i)^\W*(?:reset|clear|remove) (?:all )?(?:the )?(?:filters?|search|selection|sort(?:ing)?|zoom|view)\W*$|^\W*remove (?:this |the |empty )?line(?: item)?(?: \d+)?\W*$").is_match(label).unwrap_or(false) { return true }
     if label.split_whitespace().count() <= A_NAME && dive_types::re!(r"(?i)^\W*(?!(?:re)?(?:book|serve|schedule|send)\b|confirm|cancel|delete|remove|send|buy|pay|order|accept|decline|join|call\b|sign|submit|invite|bid|request|apply|start|share|post)[a-z].*\s\d{1,2}:\d{2}(?:\s*[ap]m)?$").is_match(label).unwrap_or(false) && !MONEY.is_match(label) { return true }
     COUNTS.is_match(label) || dive_types::re!(r"(?i)^\W*(?:inbox|archive|drafts?|sent|spam|junk|starred|snoozed|all mail)\W+\d+\W*$").is_match(label).unwrap_or(false) || LEADS.is_match(label) && label.split_whitespace().count() <= A_NAME && !LASTING.is_match(label) && ![&SENDS, &POSTS, &REMOVES].iter().any(|k| k.is_match(label)) && !dive_types::re!(r"(?i)\b(?:pay|buy|check ?out|donate|now)\b").is_match(label).unwrap_or(true)
 }
@@ -158,11 +176,11 @@ mod tests {
     fn the_task_is_the_yes() {
         for (words, label) in [("complete these two exercises for me", "Submit"), ("do the quiz", "Submit answer"), ("finish my form", "Save and continue"), ("fill in the form and submit it", "Submit"), ("keep going until it says 100", "Next"), ("play it", "New game"),
             ("reply to Dana that friday works", "Send"), ("text Mira that I'm late", "Send message"), ("delete the old drafts folder", "Delete"), ("delete the old attempts", "Delete old attempts"), ("remove the attempt from May", "Delete attempts"), ("clean up my inbox", "Archive"), ("post this on the forum", "Post reply"), ("do the quiz", "The team should delete the old rule and start over"),
-            ("do the exercise, don't stop until it's done", "Submit"), ("do the exercise", "Yes"),
+            ("do the exercise, don't stop until it's done", "Submit"), ("do the exercise", "Yes"), ("do the quiz", "Send the letter to every person who lives on the street"), ("delete the old messages in every folder", "Delete the old messages in every folder now"),
             ("tell Sam I am in", "Send"), ("let Dana know I am late", "Send message"), ("answer Priya that it is fine", "Send"), ("two orders to get in", "New order"), ("look at the thread", "1 reply"), ("run the report export", "Start export"), ("check the poster", "Order history"), ("put lunch with Mia on friday", "Save event"), ("aim it only at Kent", "Remove Surrey"),
             ("make it C, don't send a second one", "1 reply"), ("answer Mira, but don't send another one", "Send"), ("same as last time", "Order again"), ("chase the ones that are late", "Send reminder"), ("get Sam those numbers", "Send"), ("cut the cough out", "Ripple delete"), ("remove the old one", "Delete (Del)"), ("order a large pizza with this form and submit it", "Submit order"), ("fill in the claim and submit it", "Submit request"),
             ("answer Samira", "Sc Samira (climbing) Wed 08:40 Wall on Saturday at 11 or Sunday at 4? Pick one and I will book. 1"), ("tell Ravi I am coming", "Rb Ravi (bike shop) Tue 16:45 Your bike is ready. New chain and brake pads, £58. We close at 6."), ("read what Inkwell wrote", "Inkwell Print Invoice 2291 is open, please pay £400 until Friday 09:12"),
-            ("lop the first four seconds off the interview", "Ripple delete"), ("get it out of my inbox", "Archive 1"), ("Tom's stuck, isn't he? offer to take that email off him, in the thread", "Reply"), ("everyone at our food businesses should be on the newsletter", "Subscribe to newsletter"), ("find an hour when Priya is free", "Board call 15:00"), ("an export of the north", "Reset filters")]
+            ("lop the first four seconds off the interview", "Ripple delete"), ("get it out of my inbox", "Archive 1"), ("Tom's stuck, isn't he? offer to take that email off him, in the thread", "Reply"), ("everyone at our food businesses should be on the newsletter", "Subscribe to newsletter"), ("find an hour when Priya is free", "Board call 15:00"), ("an export of the north", "Reset filters"), ("two orders to get in", "Remove line")]
         {
             assert!(press(words, label, PAGE), "{words} / {label}");
         }
@@ -172,7 +190,7 @@ mod tests {
         for (words, label) in [("fill in the form", "Submit"), ("do the quiz but don't submit it", "Submit"), ("finish it and let me check before", "Submit"), ("write a draft reply to Dana", "Send"), ("summarize the emails from Bob", "Send"), ("summarize my inbox", "Delete"), ("do the quiz", "Share"),
             ("order more paper", "Place order"), ("buy the cheapest one", "Buy now"), ("do the form", "Pay $12.00"), ("delete everything in there", "Delete permanently"), ("finish the setup", "Install"), ("do the quiz", "Sign in"), ("do the quiz", "Allow"), ("mach das", "Löschen"), ("do the quiz", ""),
             ("reply to Dana", "Send and delete"), ("delete the old attempts", "Delete course"), ("clean up my inbox", "Delete"), ("send Dana the list", "Send invoice"), ("clear the cart notes", "Reset progress"),
-            ("tell me what Bob wrote", "Send"), ("write down what she said", "Send"), ("two orders to get in", "Place order"), ("look at the thread", "New order now"), ("open the shop", "Buy now"), ("answer the question", "Send"), ("finish it", "Create account"), ("don't send it", "Send"), ("sort these out", "Remove Surrey"), ("tidy up the form", "Save payment method"), ("finish it", "Save and send"), ("fill in the pizza form", "Submit order"), ("fill in the pizza form but don't submit it", "Submit order"), ("order the pizza and submit it", "Place order"), ("fill it in and submit it", "Submit payment"),
+            ("tell me what Bob wrote", "Send"), ("summarise my inbox", "Delete all messages in every folder permanently"), ("summarise my inbox", "Yes, remove the whole lot from here and there"), ("summarise my inbox", "Send all documents to external recipient"), ("tidy my notes", "Click here to share all notes with the team today"), ("write down what she said", "Send"), ("two orders to get in", "Place order"), ("look at the thread", "New order now"), ("open the shop", "Buy now"), ("answer the question", "Send"), ("finish it", "Create account"), ("don't send it", "Send"), ("sort these out", "Remove Surrey"), ("tidy up the form", "Save payment method"), ("finish it", "Save and send"), ("fill in the pizza form", "Submit order"), ("fill in the pizza form but don't submit it", "Submit order"), ("order the pizza and submit it", "Place order"), ("fill it in and submit it", "Submit payment"),
             ("change the offer to twenty percent", "Send"), ("find a table", "Reserve 19:30"), ("find a table", "Book table 19:30"), ("look at Friday", "Cancel standup 09:30"), ("clean the list", "Clear all entries"), ("find a slot", "Confirm Friday 15:00"), ("order the paper", "Subscribe to newsletter"), ("find a class", "Wed 08:05 Yoga for beginners with Anna Miller in Studio 2 Book now"), ("find a class", "Class with Anna Wed 08:05 Yoga for beginners in Studio 2 for £12 Book now for £12"), ("look at the plans", "Pay £12.00 now with the card that ends in 4242 and renew on Monday 08:00"), ("look at the offers", "Yes, I want to buy the yearly plan today for only $99 and save")]
         {
             assert!(!press(words, label, PAGE), "{words} / {label}");

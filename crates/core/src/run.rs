@@ -308,7 +308,7 @@ impl Core {
         let is = |a: &Value, names: &[&str]| a["a"].as_str().is_some_and(|k| names.contains(&k));
         let wrote = log.iter().filter(|(_, a)| is(a, &["type", "set"])).count();
         // a window they are not in is no place to offer the next step for
-        if wrote == 0 || self.get(|s| s.talking || s.stepped_aside || !s.jobs.is_empty()) || !self.agent.has_brain() {
+        if wrote == 0 || self.theirs.left() != 0 || self.get(|s| s.talking || s.stepped_aside || !s.jobs.is_empty()) || !self.agent.has_brain() {
             return None;
         }
         let (view, chat) = catch_unwind(AssertUnwindSafe(|| (self.eyes.look(0.35, None, &[]), self.agent.messaging()))).ok()?;

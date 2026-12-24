@@ -146,6 +146,19 @@ fn it_stays_out_of_the_window_they_are_in() {
         assert_eq!((did.contains(&json!(["focus", 9])), did.contains(&json!(["type", "stuck"]))), (goes, goes), "{did:?}");
     }
 }
+/// They click or type in the very window it works in. The step it had in mind is not done, and it looks again instead of stopping.
+#[test]
+fn they_do_something_in_its_window_and_it_looks_again() {
+    let pc = |meddled: serde_json::Value| json!({"on": {}, "front": 7, "aside": 7, "meddled": meddled, "windows": [{"h": 7, "title": "Form", "elements": [["button", "Next", 0, 0, 90, 40, ""], ["button", "Back", 100, 0, 190, 40, ""]]}]});
+    for (meddled, again) in [(json!(true), true), (json!(false), false), (json!(null), false)] {
+        let (game, hands, eyes) = game::pc(pc(meddled.clone()));
+        let b = bench(vec![("{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}\n", None), ("{\"a\":\"click\",\"id\":0}\n{\"a\":\"say\",\"text\":\"On it\"}\n{\"a\":\"done\"}\n", None), ("{\"a\":\"done\"}\n", None)], |s| (s.hands, s.eyes) = (hands, eyes));
+        b.run("go on to the next page of that form");
+        assert_eq!(b.got().iter().any(|g| g.contains(dive_desk::hands::MEDDLED)), again, "{meddled}: {:?}", b.got());
+        let clicks = game.take().iter().filter(|d| d[0] == "click").count();
+        assert!(clicks >= 1, "{meddled}: it goes on, and does not end");
+    }
+}
 /// Between two steps of a task they talk to somebody, or ask something that is answered beside it. The task waits for the end of that and goes on.
 #[test]
 fn a_task_does_not_end_because_they_talk() {

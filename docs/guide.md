@@ -13,7 +13,7 @@ Everything you can say and set. To install it, see the [README](../README.md).
 - "Hey Dive, open Notepad" works hands-free. You can also hold Right Ctrl while you talk.
 - Call it what you like. Settings, **Wake phrase** takes up to five: "Hey Jarvis", "Computer", "Assistant" or a word you made up. Or say "from now on I call you Jarvis". The microphone beside a phrase learns how you say it: say it three times and Dive keeps how it was heard. With an everyday word such as "computer", a sentence that only begins with that word is checked before Dive acts on it.
 - While it works, just talk to correct it: "No, the other one", "and then save it". It pauses while you speak and carries on from there. You can also ask or tell it something else meanwhile, and use the PC yourself. See [While it works](#while-it-works).
-- "Stop" ends it, and so does Esc. When it works in another window than yours, Esc is yours too, so press it twice. A click of your own in the window it is working in also ends it. Afterwards, say what to do instead, or "continue".
+- "Stop" ends it. So does Esc while Dive has your mouse. When it works beside you, Esc is yours, so press it twice, and in a game or a film it never means Dive. Nothing else you do with your mouse or keyboard ends a task. Afterwards, say what to do instead, or "continue".
 - "This" and "that" work. Dive knows which text you selected and which control the mouse is on. Both go to the model with your command.
 - You can turn to someone else at any moment, also in the middle of a sentence. Dive leaves that alone and comes back when you do. See [Who was that for?](#who-was-that-for)
 - It remembers the last few commands of a conversation: "make it blue", "now do that on the second one", "do that again".
@@ -62,12 +62,17 @@ A running task does not keep Dive or the PC to itself.
 
 Two such things run at once beside the task. More wait their turn, and each gets its own answer. This also works while Dive waits for your yes: the answer appears in the question, which stays open.
 
-**Use the PC.** Dive begins with your mouse, so you can watch. As soon as you move the mouse for about a third of a second, click somewhere else or go to another window, it lets go and goes on in its own window, behind yours. Its clicks and keys then go only to that window. Your pointer, your keyboard and the window in front stay yours.
+**Use the PC.** When you were using the mouse or the keyboard in the second before a command, Dive leaves both to you from the start. It works in its own window, its clicks and keys go only there, and what you have in front stays in front. When you are doing nothing, it takes the real mouse, so you can watch. Move the mouse for a quarter of a second, type or go to another window, and it lets go and carries on beside you.
+
+- It takes the mouse again once you have been still for 3 seconds and its window is the one in front, or for a minute when it is not. Each time you take the mouse back it waits three times as long. While something plays or fills the screen it leaves yours in front.
+- Click, type or scroll in the very window it works in, and it waits until you are done, looks again and goes on from there. What you did stays.
+- An app or page that you only asked to open comes to the front when it is there, unless you are typing or in something that fills the screen.
+- The screen stays on while Dive works, because browsers stop updating their pages once it goes off.
 
 What to know about that:
 
 - Programs that read the mouse directly, such as games and some drawing programs, take nothing from a window behind. Apps from the Microsoft Store take only presses of buttons and words in fields.
-- Give yourself a window of your own, not a tab in the window where Dive works. A click there stops it.
+- Give yourself a window of your own, not a tab in the window where Dive works. There you would be in each other's way.
 - Two windows of the same browser share the keyboard. When you type in the other one, Dive waits for a pause of half a second before each step. A key you press during a step reaches your window right after it. A field that closes when you leave it, such as the label of a shape on a board, can close in your window at such a step. When Dive saves a file, the browser shows its small note about the download in the window you used last, which can be yours.
 - Dragging needs the real mouse in some web pages and in programs such as the File Explorer. Dive calls such a drag off, so nothing is dropped on what you are doing, and looks for another way.
 - For something long, say "in the background". See [Work in the background](#work-in-the-background).

@@ -70,7 +70,7 @@ Answers stand in free room beside your work, in letters that can be read on ligh
 
 > "Fix the Nimbus charges, they're software." "What model are you?" "Circle the postage for me."
 
-Ask something else while a task runs and the answer comes at once, with the task still going below it. Take the mouse or switch to another window and Dive lets go of it: the task goes on in its own window, behind yours. [What works that way](docs/guide.md#while-it-works)
+Ask something else while a task runs and the answer comes at once, with the task still going below it. Use your mouse and keyboard meanwhile: the task goes on in its own window, behind yours, and nothing you do stops it. [What works that way](docs/guide.md#while-it-works)
 
 ## It works on a desktop you never see
 

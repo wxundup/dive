@@ -838,7 +838,10 @@ impl Core {
     pub fn call(&self, name: &str, value: Value) -> bool {
         match name {
             "ready" => self.snapshot().into_iter().for_each(|e| self.send(e)),
-            "run" => self.submit(&text(&value)),
+            "run" => {
+                dive_desk::hands::not_theirs(); // the keys were for this command
+                self.submit(&text(&value));
+            }
             "stop" => self.stop(),
             "clear" => self.clear_history(),
             "wipe" => self.wipe(),
@@ -1385,25 +1388,30 @@ impl Core {
     // --- the keyboard and the clock -------------------------------------------
     /// They typed something themselves.
     pub fn types(&self) {
+        self.theirs.touched();
         if self.get(State::at_work) {
-            self.theirs.touched();
             self.get(|s| s.lanes.clone()).iter().for_each(|l| l.mind.hands().touched());
         }
     }
-    /// Escape ends what runs. While a task goes on in another window they use the keyboard for their own things, so there it takes two, one after the other.
+    /// Escape ends what runs while Dive has the mouse and the keyboard. When it works beside them the key is mostly for their own things, so there it takes two, one after the other,
+    /// and in what fills their screen, such as a game, it never means Dive.
     fn escape(&self) {
         let (now, alone) = (self.now(), self.theirs.aside() == 0);
         let own = self.hands.own_escape().max(self.theirs.own_escape());
         if now - own > 0.3 && self.set(|s| {
             let twice = now - std::mem::replace(&mut s.escaped, now) < 0.6;
             s.running && alone || s.at_work() && twice
-        }) {
+        }) && (alone || !self.away()) {
             self.stop();
         }
     }
     /// A key went down or up somewhere. Only the talk key and Escape matter.
     pub fn key(&self, vk: u16, down: bool) {
-        if (vk == ESCAPE && down) || self.get(|s| KEY_CODES.iter().any(|k| k.1 == vk && k.0 == s.cfg("talk_key"))) {
+        let talk = self.get(|s| KEY_CODES.iter().any(|k| k.1 == vk && k.0 == s.cfg("talk_key")));
+        if talk {
+            dive_desk::hands::not_theirs(); // to talk to Dive is not to be busy with something else
+        }
+        if (vk == ESCAPE && down) || talk {
             self.set(|s| s.keys.push((vk, down)));
         }
     }

@@ -8,6 +8,7 @@ pub mod canvas;
 pub mod commands;
 pub mod controls;
 pub mod hands;
+pub mod light;
 pub mod loan;
 pub mod mcp;
 pub mod page;

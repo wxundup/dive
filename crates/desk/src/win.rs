@@ -84,6 +84,18 @@ pub fn program(pid: u32) -> String {
 pub fn stem(path: &str) -> String {
     std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
+/// Whether the PC plays something that can be heard now.
+pub fn sounds() -> bool {
+    use windows::Win32::Media::Audio::{Endpoints::IAudioMeterInformation, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender};
+    let peak = || -> windows::core::Result<f32> {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+            let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            all.GetDefaultAudioEndpoint(eRender, eConsole)?.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None)?.GetPeakValue()
+        }
+    };
+    peak().is_ok_and(|p| p > 0.0005)
+}
 /// What a double click on it would do.
 pub fn start(what: &str) -> windows::core::Result<()> {
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); } // some of the programs that open things need it. A thread that has it already keeps its own kind

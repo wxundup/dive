@@ -2,8 +2,8 @@
 use dive_desk::hands::{Device, Hands};
 use dive_desk::screen::Eyes;
 use dive_desk::win::{self, h};
-use dive_desk::{apart, beside, browser};
-use dive_types::{Element, Eyes as _, Fault, Hands as _};
+use dive_desk::{apart, beside, browser, light};
+use dive_types::{Element, Eyes as _, Fault, Hands as _, now};
 use parking_lot::Mutex;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicUsize, Ordering::SeqCst};
@@ -51,13 +51,16 @@ fn bring(w: isize) {
 
 /// Their mouse and keyboard.
 #[derive(Default)]
-struct Mouse { x: AtomicI32, y: AtomicI32, pressed: AtomicBool, clicked: AtomicBool, sent: AtomicUsize, up: Mutex<Vec<u32>> }
+struct Mouse { x: AtomicI32, y: AtomicI32, pressed: AtomicBool, clicked: AtomicBool, sent: AtomicUsize, up: Mutex<Vec<u32>>, used: Mutex<f64>, fills: AtomicBool, sounds: AtomicBool }
 struct Theirs(Arc<Mouse>);
 impl Device for Theirs {
     fn cursor(&self) -> (i32, i32) { (self.0.x.load(SeqCst), self.0.y.load(SeqCst)) }
     fn set_cursor(&self, x: i32, y: i32) { self.0.x.store(x, SeqCst); self.0.y.store(y, SeqCst) }
     fn down(&self, _: i32) -> bool { self.0.pressed.load(SeqCst) }
     fn clicked(&self) -> bool { self.0.clicked.swap(false, SeqCst) || self.0.pressed.load(SeqCst) }
+    fn quiet(&self) -> f64 { now() - *self.0.used.lock() }
+    fn fills(&self) -> bool { self.0.fills.load(SeqCst) }
+    fn sounds(&self) -> bool { self.0.sounds.load(SeqCst) }
     fn desktop(&self) -> (i32, i32, i32, i32) { (0, 0, 65536, 65536) }
     fn send(&self, items: &[INPUT]) -> bool {
         self.0.sent.fetch_add(items.len(), SeqCst);
@@ -71,10 +74,14 @@ impl Device for Theirs {
     }
 }
 impl Mouse {
+    /// They do something with it now.
+    fn uses(&self) { *self.used.lock() = now() }
+    /// They did nothing for this many seconds.
+    fn rests(&self, secs: f64) { *self.used.lock() = now() - secs }
     /// They move it for this long.
     fn moves(self: &Arc<Self>, ms: u64) -> std::thread::JoinHandle<()> {
         let m = self.clone();
-        std::thread::spawn(move || { let t = Instant::now(); while t.elapsed().as_millis() < ms as u128 { m.x.fetch_add(5, SeqCst); nap(8) } })
+        std::thread::spawn(move || { let t = Instant::now(); while t.elapsed().as_millis() < ms as u128 { m.x.fetch_add(5, SeqCst); m.uses(); nap(8) } })
     }
 }
 fn pair(always: bool) -> (Arc<Mouse>, Arc<Hands>, Arc<Eyes>, Arc<beside::Beside>) {
@@ -84,6 +91,7 @@ fn pair(always: bool) -> (Arc<Mouse>, Arc<Hands>, Arc<Eyes>, Arc<beside::Beside>
     h.begin();
     (m, h, e, b)
 }
+impl Mouse { fn quiet_for(&self) -> f64 { now() - *self.used.lock() } }
 fn look(eyes: &Eyes) -> dive_types::View { eyes.look(3.0, None, &[]) }
 #[track_caller]
 fn at(all: &[Element], name: &str) -> (f64, f64) {
@@ -185,9 +193,10 @@ fn own_window() {
     bring(two);
     h.focus(three).unwrap();
     assert_eq!((h.aside(), eyes.front(), apart::front()), (three, three, two));
-    // the next command begins with the mouse again
+    // the next command begins with the mouse again, once they have been still
     h.ends();
     assert_eq!(h.aside(), 0);
+    m.rests(5.0);
     h.starts();
     assert_eq!((h.aside(), eyes.front()), (0, two));
 }
@@ -210,13 +219,19 @@ fn whose() {
     m.set(700, 300);
     m.clicked.store(true, SeqCst);
     assert_eq!(h.check(), Ok(()));
-    // the first click brings its window to the front, to look at it. The next one takes over
+    // the first click brings its window to the front, to look at it. The next one does something there: it goes on, after another look
     m.set(200, 300);
-    m.clicked.store(true, SeqCst);
+    m.pressed.store(true, SeqCst);
+    nap(60);
     bring(one);
-    assert_eq!(h.check(), Ok(()));
-    m.clicked.store(true, SeqCst);
-    assert_eq!(h.check(), Err(Fault::Stopped));
+    m.pressed.store(false, SeqCst);
+    nap(100);
+    let since = now() - 0.2;
+    assert!(h.check().is_ok() && h.meddled(since) != Ok(Some(true)));
+    (m.uses(), m.clicked.store(true, SeqCst));
+    soon("the click in its window", || h.meddled(since) == Ok(Some(true)));
+    assert!(m.quiet_for() > 0.7, "it waits until they are done");
+    assert_eq!((h.check(), h.stopped(), h.meddled(now())), (Ok(()), false, Ok(None)));
     h.ends();
 
     // while one works in a window, what is done beside it keeps out of there
@@ -267,6 +282,108 @@ fn whose() {
     bring(four);
     nap(100);
     assert_eq!((h.check(), h.aside(), eyes.front()), (Ok(()), 0, four));
+    h.ends();
+}
+
+#[test]
+fn nothing_they_do_ends_it() { there("nothing_they_do_ends_it", goes_on) }
+fn goes_on() {
+    let (one, two) = (window("One", (60, 60, 500, 400)), window("Two", (100, 100, 700, 600)));
+    bring(one);
+    let (m, h, eyes, b) = pair(false);
+    let (save, words) = { let v = look(&eyes); (at(&v.elements, "Save"), v.elements.iter().find(|e| e.role == "edit").unwrap().center()) };
+    h.ends();
+    // they are moving the mouse as the command begins: it does not touch it
+    m.uses();
+    h.starts();
+    h.begin();
+    assert_eq!((h.aside(), eyes.front()), (one, one));
+    h.click(words.0, words.1, "left", 1, None).unwrap();
+    m.uses();
+    h.type_text("Not with your keys").unwrap();
+    soon("the field", || field(one) == "Not with your keys");
+    assert_eq!(m.sent.load(SeqCst), 0);
+    // they have come to rest, and its window is in front: now with the real mouse
+    m.rests(3.1);
+    h.click(save.0, save.1, "left", 1, None).unwrap();
+    assert_eq!((h.aside(), m.sent.load(SeqCst)), (0, 2));
+    // they type in it: it steps aside, waits and says so once
+    let since = now();
+    (m.uses(), h.touched());
+    soon("aside", || h.aside() == one);
+    assert_eq!(h.meddled(since), Ok(Some(true)));
+    assert!(m.quiet_for() > 0.7);
+    // after they took it back it takes longer, until it has the mouse again
+    (m.rests(3.5), b.passes(3.5));
+    h.click(save.0, save.1, "left", 1, None).unwrap();
+    assert_eq!((h.aside(), m.sent.load(SeqCst)), (one, 2));
+    (m.rests(9.5), b.passes(9.5));
+    h.click(save.0, save.1, "left", 1, None).unwrap();
+    assert_eq!((h.aside(), m.sent.load(SeqCst)), (0, 4));
+    h.ends();
+
+    // it is typing a long text while they click somewhere else in the same window
+    m.uses();
+    h.starts();
+    h.begin();
+    h.click(words.0, words.1, "left", 1, None).unwrap();
+    m.set(200, 300);
+    nap(60);
+    let t = { let m = m.clone(); std::thread::spawn(move || { nap(60); m.uses(); m.clicked.store(true, SeqCst) }) };
+    let done = h.type_text(&"a few words ".repeat(400));
+    assert!(matches!(&done, Err(Fault::Failed(e)) if e.starts_with(dive_desk::hands::MEDDLED) && e.contains(" of 4800 letters")), "{done:?}");
+    t.join().unwrap();
+    h.ends();
+
+    // what they have in front is theirs: an app it opens or goes to stays behind
+    bring(two);
+    m.uses();
+    h.starts();
+    h.focus(one).unwrap();
+    assert_eq!((h.aside(), apart::front()), (one, two));
+    h.click(save.0, save.1, "left", 1, None).unwrap();
+    (m.rests(40.0), b.passes(30.0));
+    h.click(save.0, save.1, "left", 1, None).unwrap();
+    assert_eq!((h.aside(), apart::front()), (0, one), "they did nothing at all since the command began");
+    h.ends();
+    bring(two);
+    m.uses();
+    h.starts();
+    h.focus(one).unwrap();
+    nap(30);
+    m.uses();
+    h.click(save.0, save.1, "left", 1, None).unwrap();
+    m.rests(0.02);
+    for (rests, sounds, fills, at) in [(20.0, false, false, two), (61.0, true, false, two), (61.0, false, true, two), (61.0, false, false, one)] {
+        b.passes(200.0);
+        m.rests(rests);
+        (m.sounds.store(sounds, SeqCst), m.fills.store(fills, SeqCst));
+        h.click(save.0, save.1, "left", 1, None).unwrap();
+        assert_eq!((apart::front(), h.aside() == 0), (at, at == one), "{rests} {sounds} {fills}");
+    }
+    h.ends();
+    // they only asked for the window: it comes to the front at the end, unless they type, or are in something that fills the screen
+    for (types, fills, at) in [(true, false, two), (false, true, two), (false, false, one)] {
+        bring(two);
+        m.uses();
+        m.fills.store(fills, SeqCst);
+        h.starts();
+        h.focus(one).unwrap();
+        assert_eq!(apart::front(), two);
+        if types { h.touched() }
+        h.ends();
+        assert_eq!(apart::front(), at, "{types} {fills}");
+        nap(1600);
+    }
+    // they said that the mouse is theirs, so it stays theirs
+    m.fills.store(false, SeqCst);
+    m.rests(100.0);
+    bring(one);
+    h.starts();
+    assert_eq!(h.aside(), 0);
+    assert!(dive_types::Hands::step_aside(&*h));
+    h.click(save.0, save.1, "left", 1, None).unwrap();
+    assert_eq!(h.aside(), one);
     h.ends();
 }
 
@@ -393,7 +510,10 @@ fn dropped() {
 
 #[test]
 fn a_page_behind_another_window() {
-    if browser::program().is_some() { there("a_page_behind_another_window", page) }
+    if browser::program().is_none() { return }
+    // pages sleep while the screen is off, and the hidden desktop cannot turn it on
+    let _on = (!apart::here()).then(|| { let on = light::Keep::on(); light::wake(); on });
+    there("a_page_behind_another_window", page)
 }
 struct Browser(std::process::Child, std::path::PathBuf);
 impl Drop for Browser {

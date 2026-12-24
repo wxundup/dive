@@ -2,7 +2,7 @@
 use std::collections::HashSet;
 
 use dive_desk::commands::{Save, fill};
-use dive_desk::hands::parse_keys;
+use dive_desk::hands::{MEDDLED, parse_keys};
 use dive_glass::cues::Cue;
 use dive_glass::sketch;
 use dive_memory::research;
@@ -371,6 +371,18 @@ impl Agent {
     }
 
     // --- one action ---
+    /// An error when they did something themselves in the window it works in since it looked: then this step was meant for what is no longer there.
+    fn undisturbed(&self, point: Option<(f64, f64)>) -> R {
+        let Some(view) = self.st(|s| s.view.clone()) else { return Ok(()) };
+        let Some(sure) = self.hands.meddled(view.at)? else { return Ok(()) };
+        let shifted = |p: (f64, f64)| {
+            let here = |e: &&Element| e.role != "text" && !e.name.trim().is_empty() && holds(e, p);
+            let meant = view.elements.iter().filter(here).min_by_key(|e| space(e)).map(|e| e.name.trim());
+            meant.is_some_and(|m| self.name_at(p).is_some_and(|n| !n.trim().is_empty() && n.trim() != m))
+        };
+        let untouched = self.st(|s| s.log.last().is_none_or(|l| s.t0 + l.0 < view.at)); // otherwise its own last step may have changed it
+        if sure || untouched && point.is_some_and(shifted) { run(MEDDLED) } else { Ok(()) }
+    }
     pub(crate) fn act(&self, a: &mut Value, depth: usize) -> R {
         let mut twice;
         let a = if a["a"] == "double" { // what it sometimes writes for a double click
@@ -422,6 +434,7 @@ impl Agent {
             a["text"] = only.into();
             if nothing { return Ok(()) }
         }
+        if ["click", "type", "key", "drag", "set", "scroll", "hover", "repeat", "each"].contains(&kind) && !(kind == "key" && GLOBAL_KEY.is_match(&key)) { self.undisturbed(point)? }
         let field = point.and_then(|p| self.st(|s| s.view.clone()).and_then(|v| v.elements.iter().filter(|e| e.role != "text" && holds(e, p)).min_by_key(|e| space(e)).map(|e| e.name.trim().to_string()))).unwrap_or_default();
         if kind == "type" && self.st(|s| s.posted.as_ref().is_some_and(|(text, to)| strip(text) == strip(&word(a, "text")) && (*to == field || field.is_empty()))) { return val(SENT_ALREADY) }
         let on = point.and_then(|p| self.st(|s| s.view.clone()).and_then(|v| v.elements.iter().filter(|e| e.role != "text" && holds(e, p)).min_by_key(|e| space(e)).map(|e| e.role.clone()))).unwrap_or_default();

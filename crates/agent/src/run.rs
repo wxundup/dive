@@ -2,6 +2,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use dive_desk::hands::MEDDLED;
 use dive_types::{Fault, Result, Value, View, WIDTH, difflib, json, py};
 use dive_models::{cloud, nemotron};
 use dive_words::intent::{ASKS, instructs};
@@ -475,7 +476,15 @@ impl Agent {
         self.forget();
         self.st(|s| s.output = None);
         if on_show && quick[0]["a"] == "open" { quick.insert(0, json!({"a": "unmark"})) } // another app: they have moved on
-        for action in &mut quick { self.act(action, 0)? }
+        for action in &mut quick {
+            match self.act(action, 0) {
+                Err(E::Run(e)) if e.starts_with(MEDDLED) => {
+                    self.st(|s| s.view = None);
+                    return self.work(text, kind, replies);
+                }
+                done => done?,
+            }
+        }
         let front = self.st(|s| s.reused).then(|| self.eyes.title(self.eyes.front()));
         self.st(|s| {
             if let Some(out) = s.output.as_ref().filter(|o| !o.is_empty()) { s.said = py::tail(out, 300).into() }
@@ -726,7 +735,7 @@ impl Agent {
         finished = finished || !acted.is_empty() && !t.look && problem.is_none() && (t.broad || self.talking() && (t.partial || self.says_more()?));
         // Dive watches now and does the rest itself. Waiting next to it would do everything twice
         finished = finished || problem.is_none() && acted.iter().any(|a| a["a"] == "when") && acted.last().is_some_and(|a| a["a"] == "when" || a["a"] == "say");
-        t.troubles += problem.as_ref().is_some_and(|p| p != OPEN_ALREADY && p != GO_ON) as usize;
+        t.troubles += problem.as_ref().is_some_and(|p| p != OPEN_ALREADY && p != GO_ON && !p.contains(MEDDLED)) as usize;
         let down = |other: &str| Err(E::Down(problem.clone().unwrap_or(other.into())));
         if t.small && !t.broad {
             let (n, reported) = (t.every.len(), self.st(|s| s.report.as_ref().is_some_and(|r| !r.is_empty())));

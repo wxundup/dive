@@ -51,19 +51,22 @@ fn a_nudge_only_holds_it_up() {
     t.join().unwrap();
 }
 #[test]
-fn going_on_or_clicking_takes_over() {
-    let (m, h) = hands();
+fn it_waits_for_as_long_as_they_use_the_mouse() {
+    let (m, h) = hands(); // these hands have no window of their own to go on in
     let t = move_for(m.clone(), 2.0);
     wait(150);
-    assert_eq!(h.check(), Err(Fault::Stopped));
-    h.begin();
+    let began = Instant::now();
+    assert_eq!(h.check(), Ok(()));
+    assert!(began.elapsed() > Duration::from_millis(1900), "{:?}", began.elapsed());
     t.join().unwrap();
-    h.begin();
     m.x.fetch_add(90, SeqCst);
     m.button.store(true, SeqCst);
+    let up = m.clone();
+    let t = std::thread::spawn(move || { wait(700); up.button.store(false, SeqCst) });
     let began = Instant::now();
-    assert_eq!(h.check(), Err(Fault::Stopped));
-    assert!(began.elapsed() < Duration::from_millis(100));
+    assert_eq!(h.check(), Ok(()));
+    assert!(began.elapsed() > Duration::from_millis(900) && !h.stopped(), "{:?}", began.elapsed());
+    t.join().unwrap();
 }
 #[test]
 fn stop_ends_every_wait_at_once() {

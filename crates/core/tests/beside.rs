@@ -385,18 +385,20 @@ fn a_correction_goes_back_to_where_the_task_was() {
 }
 #[test]
 fn escape_is_for_their_own_window_too() {
-    for (aside, times, stops) in [(0, 1, true), (7, 1, false), (7, 2, true)] {
+    // in a game it is a key like any other, however often they press it
+    for (aside, times, game, stops) in [(0, 1, false, true), (7, 1, false, false), (7, 2, false, true), (7, 2, true, false), (0, 1, true, true)] {
         with(talk(), |s, _| {
             s.core.submit(TASK);
             wait(s, 1.0);
             s.w.now.lock()["aside"] = json!(aside);
+            s.w.now.lock()["filled"] = json!(game);
             for _ in 0..times {
                 s.core.key(0x1B, true);
                 wait(s, 0.1);
                 s.core.key(0x1B, false);
                 wait(s, 0.1);
             }
-            assert_eq!(s.core.get(|s| s.running), !stops, "aside {aside}, {times} times");
+            assert_eq!(s.core.get(|s| s.running), !stops, "aside {aside}, {times} times, game {game}");
         });
     }
 }

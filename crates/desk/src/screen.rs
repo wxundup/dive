@@ -346,16 +346,21 @@ impl Uia {
     /// A browser only starts to describe its page when it is asked for the first time, and until then shows its own buttons alone.
     /// behind: other windows lie over this one.
     fn controls(&self, hwnd: isize, on: Area, behind: bool) -> Vec<Element> {
-        static BARE: Mutex<Vec<isize>> = Mutex::new(Vec::new()); // windows of this kind that have no page
+        // windows of this kind that seem to have no page, how often that was so, and until when nobody waits for one: on a busy PC a page only comes late
+        static BARE: Mutex<Vec<(isize, i32, f64)>> = Mutex::new(Vec::new());
         let page = |found: &[Element]| found.iter().any(|e| e.role == "document");
         let mut found = self.once(hwnd, on, behind);
-        if !page(&found) && win::class(hwnd).starts_with("Chrome_WidgetWin") && !BARE.lock().contains(&hwnd) {
-            for _ in 0..8 {
+        if !page(&found) && win::class(hwnd).starts_with("Chrome_WidgetWin") && !BARE.lock().iter().any(|b| b.0 == hwnd && now() < b.2) {
+            let begun = Instant::now();
+            while begun.elapsed().as_secs_f64() < 1.3 {
                 std::thread::sleep(Duration::from_millis(70));
                 found = self.once(hwnd, on, behind);
                 if page(&found) { return found }
             }
-            BARE.lock().push(hwnd);
+            let mut bare = BARE.lock();
+            let often = bare.iter().position(|b| b.0 == hwnd).map_or(0, |i| bare.remove(i).1 + 1);
+            bare.push((hwnd, often, if often == 0 { 0.0 } else { now() + 4f64.powi(often.min(8)) }));
+            if bare.len() > 100 { bare.remove(0); }
         }
         found
     }

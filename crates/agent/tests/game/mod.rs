@@ -205,6 +205,11 @@ impl FakeHands {
 impl Hands for FakeHands {
     fn aside(&self) -> isize { self.g.get("aside").as_i64().unwrap_or(0) as isize }
     fn taken(&self) -> isize { self.g.get("taken").as_i64().unwrap_or(0) as isize }
+    fn meddled(&self, _: f64) -> Result<Option<bool>> { // once: after that it has looked again
+        let sure = self.g.get("meddled").as_bool();
+        if sure.is_some() { self.g.world.lock()["meddled"] = Value::Null }
+        Ok(sure)
+    }
     fn begin(&self) {
         self.g.stop.store(false, SeqCst);
         self.g.note(json!(["begin"]));

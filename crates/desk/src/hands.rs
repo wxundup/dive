@@ -1,17 +1,19 @@
 //! Mouse, keyboard, windows and app launching. Nothing here decides anything.
 use crate::beside::{self, Beside};
+use crate::light;
 use crate::screen::{self, Eyes, front};
 use crate::text::{self, split};
 use crate::win::{self, Held, h};
 use dive_types::{Area, Fault, Result, difflib, failed, now, py, re};
 use parking_lot::{Mutex, RwLock};
 use std::sync::{Arc, LazyLock, OnceLock};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::Instant;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Security::*;
 use windows::Win32::System::Registry::*;
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
@@ -29,9 +31,11 @@ pub const KEYS: [(&str, u16); 46] = [
 ];
 const EXTENDED: [u16; 12] = [0x2E, 0x2D, 0x24, 0x23, 0x21, 0x22, 0x26, 0x28, 0x25, 0x27, 0x5B, 0x5D];
 /// Seconds of moving the mouse that mean they want it back.
-pub const TAKES_OVER: f64 = 1.5;
-/// The same for hands that can go on without it.
 pub const WANTS_IT: f64 = 0.25;
+/// They did something in the very window it works in.
+pub const MEDDLED: &str = "they clicked, typed or scrolled in this window themselves just now, so it may look different and the keyboard may be in another field. What they did there is wanted: leave it as it is, look again and go on from there";
+/// Seconds it waits at most for them to be done there.
+const WAITS: f64 = 30.0;
 
 /// "ctrl+shift+t" as virtual key codes. An error on an unknown name.
 pub fn parse_keys(combo: &str) -> Result<Vec<u16>> {
@@ -130,6 +134,14 @@ pub trait Device: Send + Sync {
     /// Whether a button of the mouse is down, or was since the last time this was asked.
     fn clicked(&self) -> bool { false }
     fn caps(&self) -> bool { false }
+    /// Seconds since they did anything with their mouse or keyboard.
+    fn quiet(&self) -> f64 { f64::INFINITY }
+    /// Whether the window in front fills the screen, as games and films do.
+    fn fills(&self) -> bool { false }
+    /// Whether the PC plays something they can hear.
+    fn sounds(&self) -> bool { false }
+    /// Work begins (true) that needs the screen to be on, or is over.
+    fn lights(&self, _on: bool) {}
     /// Whether a drag had to be called off, because it would have ended where the real mouse is.
     fn called_off(&self) -> bool { false }
     /// Whether Windows took all of them.
@@ -145,6 +157,22 @@ pub fn before_the_mouse(f: impl Fn() + Send + Sync + 'static) {
 fn way_free() {
     if let Some(f) = WAY.get() { f() }
 }
+/// When something was last pressed or moved that was not them using the PC: by Dive, or the key they hold to talk to it. And when they last did something. In milliseconds since the PC started.
+static NOT_THEIRS: AtomicU32 = AtomicU32::new(0);
+static THEIRS: AtomicU32 = AtomicU32::new(0);
+/// What was pressed just now is not them doing something else.
+pub fn not_theirs() {
+    since_theirs();
+    NOT_THEIRS.store(unsafe { GetTickCount() }, Ordering::SeqCst);
+}
+/// Seconds since they last used the mouse or the keyboard.
+pub fn since_theirs() -> f64 {
+    let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    let known = unsafe { GetLastInputInfo(&mut last) }.as_bool();
+    let after = |a: u32, b: u32| a.wrapping_sub(b) as i32; // the clock starts again after 49 days
+    if known && after(last.dwTime, NOT_THEIRS.load(Ordering::SeqCst)) > 30 && after(last.dwTime, THEIRS.load(Ordering::SeqCst)) > 0 { THEIRS.store(last.dwTime, Ordering::SeqCst) }
+    after(unsafe { GetTickCount() }, THEIRS.load(Ordering::SeqCst)).max(0) as f64 / 1000.0
+}
 pub struct Real;
 impl Device for Real {
     fn cursor(&self) -> (i32, i32) { win::cursor() }
@@ -154,7 +182,19 @@ impl Device for Real {
     fn caps(&self) -> bool { unsafe { GetKeyState(0x14) & 1 != 0 } }
     fn send(&self, items: &[INPUT]) -> bool {
         if items.iter().any(|i| i.r#type == INPUT_MOUSE) { way_free() }
-        unsafe { SendInput(items, size_of::<INPUT>() as i32) as usize == items.len() }
+        since_theirs();
+        let sent = unsafe { SendInput(items, size_of::<INPUT>() as i32) as usize == items.len() };
+        not_theirs();
+        sent
+    }
+    fn quiet(&self) -> f64 { since_theirs() }
+    fn fills(&self) -> bool { screen::filled() }
+    fn sounds(&self) -> bool { win::sounds() }
+    fn lights(&self, on: bool) {
+        static KEPT: Mutex<Vec<light::Keep>> = Mutex::new(vec![]);
+        if !on { drop(KEPT.lock().pop()); return }
+        KEPT.lock().push(light::Keep::on());
+        light::wake();
     }
     fn desktop(&self) -> (i32, i32, i32, i32) {
         let [l, t, w, h] = [SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN].map(|n| unsafe { GetSystemMetrics(n) });
@@ -299,24 +339,22 @@ impl Hands {
         }
         if let Some(b) = self.mode() {
             b.watch();
-            if b.on() && b.taken_over() { self.stop() }
         }
         if self.stopped() { Err(Fault::Stopped) } else { Ok(()) }
     }
     /// They moved the mouse. A bump, or a hand that settles on it, only holds things up for a moment. A click or going on moving means they want it for themselves: then the
-    /// work goes on without it, or ends when that is not possible or the click was in the very window it works in.
+    /// work goes on without it, or waits until they are done where that is not possible. It never ends for this.
     fn give_way(&self) {
         let begun = Instant::now();
         let (mut rested, mut at) = (begun, self.device.cursor());
         while !self.stopped() {
             let now = self.device.cursor();
-            if let Some(b) = self.mode() {
-                let pressed = [1, 2].iter().any(|k| self.device.down(*k));
-                if !(pressed && b.under_mouse()) && (pressed || begun.elapsed().as_secs_f64() > WANTS_IT && rested.elapsed().as_secs_f64() < 0.1) && b.step_aside() { return self.expect(None) }
+            let pressed = [1, 2].iter().any(|k| self.device.down(*k));
+            if let Some(b) = self.mode() && (pressed || begun.elapsed().as_secs_f64() > WANTS_IT && rested.elapsed().as_secs_f64() < 0.1) && b.step_aside() {
+                if pressed && b.under_mouse() { b.clicked_here() }
+                return self.expect(None);
             }
-            if [1, 2].iter().any(|b| self.device.down(*b)) || begun.elapsed().as_secs_f64() > TAKES_OVER {
-                self.stop();
-            } else if now != at {
+            if pressed || now != at {
                 (at, rested) = (now, Instant::now());
             } else if rested.elapsed().as_secs_f64() > 0.3 {
                 self.expect(Some(at));
@@ -324,6 +362,14 @@ impl Hands {
             }
             self.nap(0.01, false);
         }
+    }
+    /// What they did in its window since then: Some(true) when they clicked or typed there, and then it has waited until they were done. Some(false) when they may have scrolled.
+    pub fn meddled(&self, since: f64) -> Result<Option<bool>> {
+        let Some(b) = self.mode() else { return Ok(None) };
+        let found = b.meddled(since);
+        let begun = Instant::now();
+        while found == Some(true) && !b.rested() && begun.elapsed().as_secs_f64() < WAITS { self.pause(0.05)? }
+        Ok(found)
     }
     pub fn pause(&self, seconds: f64) -> Result {
         let begun = Instant::now();
@@ -342,7 +388,11 @@ impl Hands {
     /// Before each own step.
     fn step(&self) -> Result {
         self.check()?;
-        self.mode().map_or(Ok(()), |b| b.steps())
+        let Some(b) = self.mode() else { return Ok(()) };
+        let aside = b.on();
+        b.steps()?;
+        if aside && !b.on() { self.expect(None) } // the real mouse is wherever they left it
+        Ok(())
     }
     pub fn keys(&self, combo: &str) -> Result {
         self.step()?;
@@ -356,8 +406,9 @@ impl Hands {
         // a short text comes in a few letters at a time, as fast as they can be seen to come: a dozen times at most, one for each picture on the screen
         let n = text.chars().count();
         let (few, nap) = if n <= 160 { (n.div_ceil(12).max(2), 0.012) } else { (40, 0.004) };
-        let (mut rest, mut starts) = (text, true);
+        let (mut rest, mut starts, begun) = (text, true, now());
         while !rest.is_empty() {
+            if self.meddled(begun)? == Some(true) { return failed(format!("{MEDDLED}. {} of {n} letters of this text were typed before that", n - rest.chars().count())) }
             self.step()?;
             let whole = self.beside.as_ref().filter(|b| b.0.on() && beside::needs_asking(b.0.focused()));
             let part = py::head(rest, if whole.is_some() { 40 } else { few });
@@ -748,7 +799,8 @@ impl dive_types::Hands for Hands {
     fn begin_in(&self, hwnd: isize) -> bool { self.mode().is_some_and(|b| b.begin_in(hwnd)) }
     fn left(&self) -> isize { self.mode().map_or(0, |b| b.left()) }
     fn together(&self, on: bool) -> bool { self.mode().is_some_and(|b| b.together(on)) }
-    fn step_aside(&self) -> bool { self.mode().is_some_and(|b| b.step_aside()) }
+    fn step_aside(&self) -> bool { self.mode().is_some_and(|b| { b.keeps_off(); b.step_aside() }) }
+    fn meddled(&self, since: f64) -> Result<Option<bool>> { self.meddled(since) }
     fn aside(&self) -> isize { self.aside().map_or(0, |b| b.window()) }
     fn taken(&self) -> isize { self.aside().map_or(0, |b| b.taken()) }
     fn check(&self) -> Result { self.check() }

@@ -31,8 +31,8 @@ impl reflex::Body for Body {
     fn move_to(&self, x: f64, y: f64) { self.hands.raw_move(x as i32, y as i32) }
     fn check(&self) -> Result {
         self.hands.hold_until(0.0); // a game does not wait while they talk
-        let by = self.hands.shoved(); // nor while the mouse is bumped. Pulling it away ends it
-        if self.shoved.fetch_add(by, std::sync::atomic::Ordering::Relaxed) + by > 400 { self.hands.stop() }
+        let by = self.hands.shoved(); // nor while the mouse is bumped. When they pull it away it is theirs, and the game goes on without it
+        if self.shoved.fetch_add(by, std::sync::atomic::Ordering::Relaxed) + by > 400 { self.hands.step_aside(); }
         self.hands.check()
     }
     fn front(&self) -> bool { self.eyes.front() == self.hwnd }

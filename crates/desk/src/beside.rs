@@ -1,8 +1,9 @@
 //! Working in one window while they use the PC for something else: without the mouse, without the keyboard and without the window coming to the front.
 //!
-//! Dive begins with the real mouse, where they can watch it. As soon as they take the mouse themselves or go to another window, it steps aside instead of
-//! stopping: from then on its clicks and keys are messages to its own window, and it sees that window by what the window paints of itself.
-//! A second conversation, which answers and does small things while a task runs, works like that from the start.
+//! While they do nothing, Dive uses the real mouse, where they can watch it. When they are using the PC as a command begins, or take the mouse, type or go to another
+//! window later, it works aside: its clicks and keys are messages to its own window, and it sees that window by what the window paints of itself. Nothing they do with
+//! their own hands ends a task. Once they have been still for a while it takes the real mouse again.
+//! A second conversation, which answers and does small things while a task runs, always works aside.
 use crate::apart::{self, Posted};
 use crate::hands::{self, Device, Hands, Real};
 use crate::loan;
@@ -10,7 +11,7 @@ use crate::screen::{self, Eyes};
 use crate::win::{self, h};
 use dive_types::{Area, Picture, now};
 use parking_lot::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, LazyLock, Weak};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
@@ -28,6 +29,14 @@ const SWITCHES: f64 = 1.5;
 const AGAIN: Duration = Duration::from_secs(60);
 /// Seconds without a key that make a pause in their typing.
 const PAUSE: f64 = 0.5;
+/// They did something with the mouse or the keyboard less than this many seconds before a command: then they are in the middle of something.
+const AT_IT: f64 = 1.0;
+/// Seconds without anything from them after which the real mouse can be used again, where its window is in front anyway. Each time they take it back this grows three times as long.
+const STILL: f64 = 3.0;
+/// The same when its window would come up over the one they had in front: then nobody seems to be there.
+const GONE: f64 = 60.0;
+/// Seconds after which a click or a key of theirs in its own window is over.
+const DONE: f64 = 0.8;
 
 /// Their keyboard while a step uses it: the window that gets it back, and what looks after that window and their keys meanwhile.
 struct Lent {
@@ -53,6 +62,14 @@ pub struct Beside {
     on: AtomicBool,
     /// never with them
     always: bool,
+    /// they were in the middle of something when the command began, so what they had in front is theirs until it does something there
+    along: AtomicBool,
+    /// they said that the mouse is theirs, or the command began for a window behind theirs
+    apart: AtomicBool,
+    /// how often they took the mouse back in this command
+    asides: AtomicU32,
+    /// when they last clicked or typed in the very window it works in
+    meddled: Time,
     /// a command is under way
     busy: AtomicBool,
     /// the window it works in, or 0
@@ -71,8 +88,8 @@ pub struct Beside {
     left: Mutex<Option<(isize, isize, Instant)>>,
     /// it went back there, and has done nothing in it yet
     back: AtomicBool,
-    /// whether its window lay in front when it last looked
-    ahead: AtomicBool,
+    /// since when its window lies in front, or 0
+    ahead: Time,
     /// a drag that would drop what it carries when it is let go
     pub(crate) carries: AtomicBool,
     began: Time,
@@ -108,7 +125,7 @@ pub struct Beside {
 impl Beside {
     fn new(always: bool, real: Box<dyn Device>) -> Arc<Self> {
         let me = Arc::new_cyclic(|me: &Weak<Beside>| Self {
-            on: always.into(), always, busy: Default::default(), window: Default::default(), mine: Default::default(), focus: Default::default(), theirs: Default::default(), over: Default::default(), next: Mutex::default(), left: Mutex::default(), back: Default::default(), ahead: Default::default(), carries: Default::default(),
+            on: always.into(), always, along: Default::default(), apart: Default::default(), asides: Default::default(), meddled: Time::default(), busy: Default::default(), window: Default::default(), mine: Default::default(), focus: Default::default(), theirs: Default::default(), over: Default::default(), next: Mutex::default(), left: Mutex::default(), back: Default::default(), ahead: Time::default(), carries: Default::default(),
             began: Time::default(), acted: Time::default(), typed: Time::default(), clicked: Time::default(), opens: Time::default(), switched: Time::default(), turn: Default::default(), guarding: Mutex::default(), me: me.clone(), known: Mutex::default(), looked: Mutex::default(), told: Mutex::default(), held: Mutex::default(),
             posted: Posted::within(me.clone()), real, lent: Mutex::default(), keeps: Default::default(), kept: Mutex::default(), awake: Mutex::default(), on_change: Mutex::default(),
         });
@@ -143,11 +160,9 @@ impl Beside {
         let front = root(screen::front());
         if self.always || !self.behind() || is_shell(front) { 0 } else { front }
     }
-    /// Whether they clicked since the last time this was asked.
-    fn clicks(&self) -> bool {
-        let clicked = self.real.clicked();
-        if clicked { self.clicked.set(now()) }
-        clicked
+    /// Notes a click of theirs since the last time this was asked.
+    fn clicks(&self) {
+        if self.real.clicked() && self.on() { self.clicked.set(now()) } // with the real mouse they are its own
     }
     /// They have typed something since the command began, a moment ago.
     fn typing(&self) -> bool { self.typed.at() > self.began.at() && self.typed.since() < TYPING }
@@ -155,15 +170,23 @@ impl Beside {
     // --- a command --------------------------------------------------------
     pub(crate) fn starts(&self) {
         self.on.store(self.always, SeqCst);
-        self.busy.store(true, SeqCst);
+        if !self.busy.swap(true, SeqCst) { self.real.lights(true) }
         self.window.store(Some(root(screen::front())).filter(|w| !is_shell(*w)).unwrap_or(0), SeqCst);
         for of in [&self.mine, &self.focus, &self.over] { of.store(0, SeqCst) }
         self.began.set(now());
         self.opens.set(0.0);
         self.real.clicked();
         self.note();
+        for of in [&self.along, &self.apart] { of.store(false, SeqCst) }
+        self.asides.store(0, SeqCst);
+        self.ahead.set(if self.window() != 0 { now() } else { 0.0 });
+        if self.window() != 0 && self.real.quiet() < AT_IT { // on the empty desktop there is nothing to disturb
+            self.along.store(true, SeqCst);
+            self.on.store(true, SeqCst);
+        }
         if let Some((w, _)) = self.next.lock().take().filter(|n| Instant::now() < n.1 && alive(n.0)) {
             self.over.store(root(screen::front()), SeqCst);
+            self.apart.store(true, SeqCst);
             self.on.store(true, SeqCst);
             self.bind(w);
         }
@@ -194,6 +217,7 @@ impl Beside {
         let held = self.held.lock(); // it presses nothing meanwhile, and what it holds down itself does not count
         if (self.on() || held.is_empty()) && [1, 2, 0x12, 0x5B, 0x5C].iter().any(|k| self.real.down(*k)) { self.switched.set(now()) }
         drop(held);
+        self.meddles();
         if self.on() {
             self.returns();
             return self.tucks(self.lent.lock().as_ref().map_or_else(|| root(screen::front()), |l| l.theirs));
@@ -203,6 +227,28 @@ impl Beside {
         let by_hand = self.switched.since() < SWITCHES || self.typed.since() < SWITCHES && self.typed.at() > self.acted.at().max(self.began.at());
         if by_hand && front != mine && !is_shell(front) && alive(mine) && self.known.lock().0.contains(&front) { self.step_aside(); }
     }
+    /// They click or type in the very window it works in. The first click there only brings it to the front.
+    fn meddles(&self) {
+        self.clicks();
+        if self.window() == 0 || root(screen::front()) != root(self.window()) { return self.ahead.set(0.0) }
+        if self.ahead.at() == 0.0 { self.ahead.set(now()) }
+        let from = self.began.at().max(self.meddled.at()).max(self.ahead.at() + 0.03);
+        let clicked = self.on() && self.clicked.at() > from && self.under_mouse(); // with the real mouse the clicks are its own
+        if !clicked && self.typed.at() <= from { return }
+        self.step_aside();
+        self.meddled.set(now());
+    }
+    /// What they did in its window since then: Some(true) when they clicked or typed there, Some(false) when they may have scrolled or pointed at something.
+    pub(crate) fn meddled(&self, since: f64) -> Option<bool> {
+        if self.meddled.at() > since { return Some(true) }
+        (self.on() && !self.behind() && self.quiet() < now() - since && self.under_mouse()).then_some(false)
+    }
+    /// They have stopped doing things in its window, or left it.
+    pub(crate) fn rested(&self) -> bool {
+        self.behind() || self.meddled.since() > DONE && self.quiet() > DONE
+    }
+    /// Seconds since they did anything.
+    fn quiet(&self) -> f64 { [&self.typed, &self.switched, &self.clicked].iter().map(|t| t.since()).fold(self.real.quiet(), f64::min) }
     /// Its own step brought its window to the front, over what they are doing: theirs comes back. When they went there themselves, it stays.
     fn returns(&self) {
         let lent = self.lent.lock(); // in the middle of a step the next letters would go to theirs
@@ -234,14 +280,14 @@ impl Beside {
     pub(crate) fn ends(&self) {
         let _done = self.guarding.try_lock_for(Duration::from_millis(200));
         let (w, front) = (self.window(), root(screen::front()));
-        if self.back.swap(false, SeqCst) && self.on() {
-            hands::to_front(w); // to go there was all they asked for
+        if self.back.swap(false, SeqCst) && self.on() && self.typed.since() > PAUSE * 3.0 && !self.real.fills() {
+            hands::to_front(w); // to go there was all they asked for, and no key of theirs would go astray
             *self.left.lock() = None;
         } else if self.on() && !self.always && self.busy.load(SeqCst) {
             *self.left.lock() = Some((root(w), front, Instant::now())).filter(|l| l.0 != 0 && l.1 != l.0);
         }
         self.tell_inactive();
-        self.busy.store(false, SeqCst);
+        if self.busy.swap(false, SeqCst) { self.real.lights(false) }
         self.on.store(self.always, SeqCst);
         for of in [&self.window, &self.mine] { of.store(0, SeqCst) }
         *self.awake.lock() = None;
@@ -263,17 +309,34 @@ impl Beside {
         if front == 0 || front == self.window() || is_shell(front) { return }
         if (self.pressed() || self.typed.at() > self.acted.at().max(self.began.at())) && alive(self.window()) { self.step_aside(); } else { self.window.store(front, SeqCst) }
     }
-    /// Whether they took over its window, with a click in it while it lay in front. The first click only brings it there.
-    pub(crate) fn taken_over(&self) -> bool {
-        let (clicked, ahead) = (self.clicks(), self.window() != 0 && root(screen::front()) == self.window());
-        let was = self.ahead.swap(ahead, SeqCst);
-        let (x, y) = self.real.cursor();
-        !self.always && clicked && was && ahead && root(apart::root_at(x, y)) == self.window()
-    }
     /// Whether the real mouse is over its window.
     pub(crate) fn under_mouse(&self) -> bool {
         let (x, y) = self.real.cursor();
-        self.window() != 0 && root(apart::root_at(x, y)) == self.window()
+        self.window() != 0 && root(apart::root_at(x, y)) == root(self.window())
+    }
+    /// For tests: as if so many seconds had passed.
+    #[doc(hidden)]
+    pub fn passes(&self, seconds: f64) {
+        for t in [&self.began, &self.acted, &self.typed, &self.clicked, &self.switched, &self.meddled] { if t.at() > 0.0 { t.set(t.at() - seconds) } }
+    }
+    /// They clicked in its window while it had the mouse.
+    pub(crate) fn clicked_here(&self) { self.meddled.set(now()) }
+    /// The mouse is theirs until the command is over.
+    pub(crate) fn keeps_off(&self) { self.apart.store(true, SeqCst) }
+    /// They have been still for a while: from here on with the real mouse and keyboard again.
+    fn comes_back(&self) {
+        if !self.on() || self.always || self.apart.load(SeqCst) || self.lent.lock().is_some() || self.posted.holds() || !alive(self.window()) { return }
+        let (quiet, front) = (self.quiet(), root(screen::front()));
+        let ahead = front == 0 || front == root(self.window()) || is_shell(front);
+        let never = quiet >= self.began.since(); // the mouse only came to rest as the command began
+        if quiet < if ahead || never { STILL * 3f64.powi(self.asides.load(SeqCst).min(4) as i32) } else { GONE } { return }
+        if !ahead && (self.real.fills() || self.real.sounds()) { return } // a game, or a film they are watching
+        self.tell_inactive();
+        for of in [&self.on, &self.along, &self.back] { of.store(false, SeqCst) }
+        self.over.store(0, SeqCst);
+        *self.kept.lock() = None;
+        if front != root(self.window()) { hands::to_front(self.window()) }
+        self.note();
     }
     /// From here on without the mouse and the keyboard.
     pub fn step_aside(&self) -> bool {
@@ -286,10 +349,10 @@ impl Beside {
             self.real.send(&up);
         }
         self.on.store(true, SeqCst);
+        self.asides.fetch_add(1, SeqCst);
         drop(held);
         let front = root(screen::front());
         let w = Some(self.window()).filter(|w| alive(*w)).unwrap_or(if is_shell(front) { 0 } else { front });
-        self.ahead.store(false, SeqCst);
         self.real.clicked();
         self.over.store(if front == root(w) || is_shell(front) { 0 } else { front }, SeqCst);
         self.bind(w);
@@ -341,13 +404,14 @@ impl Beside {
             return
         };
         let before = if front == w { self.theirs.load(SeqCst) } else { front };
-        let stays = self.typing() || before != 0 && before != self.window() && !is_shell(before);
+        let stays = self.typing() || before != 0 && !is_shell(before) && (before != self.window() || self.is_theirs() || self.real.fills());
         self.known.lock().0.push(w);
         self.opens.set(0.0);
         self.focus.store(0, SeqCst);
         self.window.store(w, SeqCst);
         if stays && alive(before) {
             *self.kept.lock() = Some((w, before, Instant::now() + Duration::from_secs(2)));
+            if opening { self.back.store(true, SeqCst) }
             self.give_back();
         } else if !stays && front != w {
             hands::to_front(w);
@@ -369,6 +433,7 @@ impl Beside {
 
     /// Before each own step.
     pub(crate) fn steps(&self) -> dive_types::Result {
+        self.comes_back();
         if self.on() {
             if self.window() == 0 { return dive_types::failed("no window is open for you to work in: they have the mouse and the keyboard. Open an app or a page, or focus a window first") }
             *self.looked.lock() = None;
@@ -398,16 +463,18 @@ impl Beside {
         let w = root(hwnd);
         let again = !self.on() && w != 0 && self.left() == w;
         if !self.stays() && !(again && { self.window.store(w, SeqCst); self.step_aside() }) { return false }
-        self.back.store(again, SeqCst);
+        self.back.store(self.mine.load(SeqCst) == 0, SeqCst); // nothing was done yet, so it may be all they asked for
         self.bind(hwnd);
         true
     }
     /// Before a window is brought to the front: true when it must stay behind, because they are busy in another one.
     pub(crate) fn stays(&self) -> bool {
         let front = root(screen::front());
-        let busy = self.typing() || self.on() && self.window() != 0 && front != 0 && front != self.window() && !is_shell(front);
+        let busy = self.typing() || self.real.fills() || self.on() && self.window() != 0 && front != 0 && !is_shell(front) && (front != self.window() || self.is_theirs());
         busy && self.step_aside()
     }
+    /// What lies in front is what they are busy with, and nothing was done there for the command.
+    fn is_theirs(&self) -> bool { self.along.load(SeqCst) && self.mine.load(SeqCst) == 0 }
     /// Before something comes to the front, or a page opens: whoever works with the real mouse goes on without it, so that it stays in its own window.
     pub(crate) fn others_aside(&self) { for b in self.others() { b.step_aside(); } }
     /// It asks for an app or a page now, so the next new window is its own.
@@ -595,6 +662,11 @@ impl Device for Either {
     fn send(&self, items: &[INPUT]) -> bool {
         let mut held = self.0.held.lock();
         if !self.0.on() {
+            Self::remember(&mut held, items);
+            return self.0.real.send(items);
+        }
+        // a game only listens to the real keyboard, and keys go to the window in front. Its mouse stays theirs
+        if items.iter().all(|i| i.r#type == INPUT_KEYBOARD) && self.0.real.fills() && !self.0.behind() {
             Self::remember(&mut held, items);
             return self.0.real.send(items);
         }

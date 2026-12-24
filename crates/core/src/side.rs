@@ -563,10 +563,8 @@ The new words are most likely something else: answer them in one short say, or d
     // --- the mouse is theirs --------------------------------------------------------
     /// The task goes on in this window without the mouse and the keyboard.
     pub fn stepped_aside(&self, hwnd: isize) {
-        if !self.set(|s| {
-            s.stepped_aside = true;
-            s.running
-        }) {
+        // once is enough, however often they take the mouse back
+        if !self.set(|s| !std::mem::replace(&mut s.stepped_aside, true) && s.running) {
             return;
         }
         let title = self.eyes.title(hwnd);

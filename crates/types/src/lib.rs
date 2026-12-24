@@ -254,6 +254,8 @@ pub trait Hands: Send + Sync {
     fn touched(&self) {}
     /// From here on without the mouse and the keyboard, in the window it works in, so that they have both to themselves. False: that cannot be done here.
     fn step_aside(&self) -> bool { false }
+    /// What they did themselves in the window it works in since then (seconds since 1970). Some(true): clicked or typed, and it has waited until they were done. Some(false): maybe scrolled.
+    fn meddled(&self, _since: f64) -> Result<Option<bool>> { Ok(None) }
     /// The window it works in like that, or 0 while it uses the mouse and the keyboard.
     fn aside(&self) -> isize { 0 }
     /// The window they are in themselves meanwhile, or 0.

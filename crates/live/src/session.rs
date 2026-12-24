@@ -35,21 +35,36 @@ impl Hearing for FakeEars {
     fn knows(&self, _: &str) -> bool { false }
 }
 
-/// Only Haiku is used here, whatever size is asked for. It also notes when the main conversation was asked and answered.
-struct Haiku {
+/// Notes when the main conversation was asked and answered.
+struct Watched {
     inner: Claude,
     kind: String,
     agent: Arc<OnceLock<Weak<Agent>>>,
     trace: Arc<Mutex<Trace>>,
     reply: Mutex<(bool, bool, String)>,
 }
-impl Haiku {
+impl Watched {
     fn main(&self) -> bool {
         let brain = self.agent.get().and_then(Weak::upgrade).and_then(|a| a.brain());
-        brain.is_some_and(|b| std::ptr::eq(Arc::as_ptr(&b).cast::<u8>(), (self as *const Haiku).cast::<u8>()))
+        brain.is_some_and(|b| std::ptr::eq(Arc::as_ptr(&b).cast::<u8>(), (self as *const Watched).cast::<u8>()))
     }
 }
-impl Brain for Haiku {
+impl Watched {
+    /// A reply that was not read to its end, because the task was over.
+    fn cut(&self) {
+        let mut r = self.reply.lock();
+        if r.0 && !r.2.is_empty() {
+            self.trace.lock().lines.push((now(), format!("  reply: {}", py::head(r.2.trim(), 1500))));
+        }
+        *r = (false, false, String::new());
+    }
+}
+impl Drop for Watched {
+    fn drop(&mut self) {
+        self.cut();
+    }
+}
+impl Brain for Watched {
     fn kind(&self) -> &str { &self.kind }
     fn label(&self) -> String { self.inner.label() }
     fn model(&self) -> String { self.inner.model() }
@@ -59,6 +74,7 @@ impl Brain for Haiku {
     fn used(&self) -> f64 { self.inner.used() }
     fn warm(&self, seconds: f64) -> bool { self.inner.warm(seconds) }
     fn ask(&self, text: &str, pictures: &[String], think: bool, check: Check) -> Result {
+        self.cut();
         let main = self.main();
         let asked = now();
         let got = self.inner.ask(text, pictures, think, check);
@@ -89,15 +105,21 @@ impl Brain for Haiku {
             }
             Ok(None) => {
                 let whole = r.2.split_whitespace().collect::<Vec<_>>().join(" ");
-                self.trace.lock().lines.push((now(), format!("  whole reply: {}", py::head(&whole, 260))));
+                self.trace.lock().lines.push((now(), format!("  whole reply: {}", py::head(&whole, 1500))));
                 r.0 = false;
             }
             Err(_) => {}
         }
         got
     }
-    fn cancel(&self) -> Result { self.inner.cancel() }
-    fn close(&self) { self.inner.close() }
+    fn cancel(&self) -> Result {
+        self.cut();
+        self.inner.cancel()
+    }
+    fn close(&self) {
+        self.cut();
+        self.inner.close()
+    }
 }
 
 /// What a scene may change about its Core.
@@ -110,6 +132,15 @@ pub struct Setting {
     pub pc: dive_core::Pc,
     /// None: Claude Haiku
     pub brains: Option<dive_agent::Brains>,
+    /// Use the size that is asked for, not Haiku for everything
+    pub any_size: bool,
+}
+/// The PC a scene plays on.
+pub struct Body {
+    pub hands: Arc<dyn dive_types::Hands>,
+    pub eyes: Arc<dyn dive_types::Eyes>,
+    pub agent_pc: dive_agent::Pc,
+    pub on_cue: dive_agent::OnCue,
 }
 impl Setting {
     pub fn new(model: &str) -> Self {
@@ -120,6 +151,7 @@ impl Setting {
             browser: Arc::new(dive_desk::hands::browser),
             pc: dive_core::Pc { has_claude: Arc::new(|| true), ..dive_core::Pc::default() },
             brains: None,
+            any_size: false,
         }
     }
 }
@@ -135,27 +167,33 @@ pub struct Scene {
 
 impl Scene {
     pub fn new(world: Arc<dyn Pretend>, prefix: &str, set: Setting) -> Scene {
+        let browser = set.browser.clone();
+        Self::over(Body { hands: Arc::new(FakeHands::new(world.clone())), eyes: Arc::new(FakeEyes(world)), agent_pc: dive_agent::Pc { browser, ..dive_agent::Pc::default() }, on_cue: Arc::new(|_| ()) }, prefix, set)
+    }
+    pub fn over(body: Body, prefix: &str, set: Setting) -> Scene {
         let folder = temp(prefix);
         let _ = std::fs::write(folder.join("config.json"), set.config.to_string());
         let jobs = temp("dive_jobs_");
         let events: Events = Arc::default();
         let trace: Arc<Mutex<Trace>> = Arc::default();
         let agent_slot: Arc<OnceLock<Weak<Agent>>> = Arc::default();
+        let any = set.any_size;
         let (into, slot, traced) = (events.clone(), agent_slot.clone(), trace.clone());
         let core = Core::new(Options {
             send: Arc::new(move |m| into.lock().push((now(), m))),
             folder: folder.clone(),
-            hands: Some(Arc::new(FakeHands::new(world.clone()))),
-            eyes: Some(Arc::new(FakeEyes(world))),
+            on_cue: body.on_cue,
+            hands: Some(body.hands),
+            eyes: Some(body.eyes),
             brains: set.brains.or_else(|| Some(Arc::new(move |kind: &str, system: &str, _| {
                 if !["haiku", "sonnet", "opus"].contains(&kind) {
                     return failed("only Haiku here");
                 }
-                let inner = Claude::new("haiku", |_| {}, system, false)?;
-                Ok(Arc::new(Haiku { inner, kind: kind.into(), agent: slot.clone(), trace: traced.clone(), reply: Mutex::default() }) as Arc<dyn Brain>)
+                let inner = Claude::new(if any { kind } else { "haiku" }, |_| {}, system, false)?;
+                Ok(Arc::new(Watched { inner, kind: kind.into(), agent: slot.clone(), trace: traced.clone(), reply: Mutex::default() }) as Arc<dyn Brain>)
             }))),
             pc: Some(set.pc),
-            agent_pc: Some(dive_agent::Pc { browser: set.browser, ..dive_agent::Pc::default() }),
+            agent_pc: Some(body.agent_pc),
             ears: set.ears,
             work: set.work.or_else(|| Some(haiku_jobs(jobs.clone()))),
             // the decision model never answers, as in the Python suites without a key: it would use their OpenRouter key many times over

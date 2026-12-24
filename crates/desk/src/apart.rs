@@ -79,7 +79,7 @@ pub fn run_on(name: &str, skip: usize) -> i32 {
 }
 
 /// The desktop this program was started on.
-fn desktop() -> String {
+pub fn name() -> String {
     let (mut name, mut n) = ([0u16; 128], 0);
     unsafe {
         let Ok(d) = GetThreadDesktop(GetCurrentThreadId()) else { return String::new() };
@@ -90,7 +90,7 @@ fn desktop() -> String {
 /// Whether this program runs on such a desktop.
 pub fn here() -> bool {
     static HERE: OnceLock<bool> = OnceLock::new();
-    *HERE.get_or_init(|| desktop().starts_with(NAME))
+    *HERE.get_or_init(|| name().starts_with(NAME))
 }
 
 /// The windows on their desktop, whichever this program is on. For making sure that nothing got there.

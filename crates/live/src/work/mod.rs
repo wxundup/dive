@@ -1,0 +1,175 @@
+//! Real work: 100 spoken tasks in made-up apps that work like the ones people use (bench/work), done by a real model and judged by the state of the apps.
+//!
+//! work front [kinds or ids, separated by commas] [model=haiku] [jobs=3] [out=folder]: Dive as it is in front of the user, with its real eyes, mouse and keyboard, on a desktop nobody sees
+//! work back ...: the same tasks as jobs in the background, in Dive's own browser
+//! Nothing of the user's is opened, read or pressed, and their clipboard stays as it is.
+mod room;
+mod site;
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Write};
+use std::os::windows::io::AsRawHandle;
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+use dive_background::{Job, Jobs, Setup, Web};
+use dive_types::{Value, json, now, py};
+use parking_lot::Mutex;
+
+use crate::pretend::nap;
+use crate::util::{Args, median, temp};
+use site::Site;
+
+fn bench() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/work")
+}
+fn tasks(only: &str) -> Vec<Value> {
+    let all: Value = std::fs::read_to_string(bench().join("tasks.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let only: Vec<&str> = only.split(',').filter(|x| !x.is_empty()).collect();
+    all.as_array().cloned().unwrap_or_default().into_iter().filter(|t| only.is_empty() || only.iter().any(|o| t["id"] == *o || t["kind"] == *o || t["apps"].as_array().is_some_and(|a| a.iter().any(|a| a == &format!("{o}.html"))))).collect()
+}
+
+pub fn run(args: &Args) -> bool {
+    let way = args.0.first().cloned().unwrap_or_default();
+    let model = Some(args.value("model")).filter(|m| !m.is_empty()).unwrap_or("haiku".into());
+    let out = Some(args.value("out")).filter(|m| !m.is_empty()).map_or_else(|| std::env::temp_dir().join(format!("dive-work-{way}-{model}")), PathBuf::from);
+    let _ = std::fs::create_dir_all(&out);
+    let mut todo = tasks(args.0.get(1).filter(|a| !a.contains('=')).map_or("", |a| a));
+    if way == "room" {
+        let Ok(site) = Site::open(bench().join("apps")) else { return false };
+        return room::serve(site, &todo, &model, out);
+    }
+    if let Some((i, of)) = args.part() { todo = todo.into_iter().enumerate().filter(|(n, _)| n % of == i - 1).map(|t| t.1).collect() }
+    // the long ones first, so that no lane is left with one at the end
+    todo.sort_by_key(|t| (t["kind"] != "realtime", -t["level"].as_i64().unwrap_or(0)));
+    let begun = now();
+    let got = match way.as_str() {
+        "front" => front(&todo, &model, args.side_by_side(), &out),
+        "back" => back(&todo, &model, args.side_by_side(), &out),
+        _ => { println!("work front|back [kinds or ids] [model=haiku] [jobs=3] [part=1/4] [out=folder]"); return false }
+    };
+    let _ = std::fs::write(out.join(format!("results{}.json", args.value("part").replace('/', "-"))), Value::from(got.clone()).to_string());
+    report(&got, now() - begun);
+    println!("details in {}", out.display());
+    got.iter().all(|r| r["ok"] == true)
+}
+
+fn line(r: &Value) -> String {
+    let secs: Vec<String> = r["secs"].as_array().into_iter().flatten().filter_map(Value::as_f64).map(|s| format!("{s:.0}")).collect();
+    let wrong: Vec<&str> = r["wrong"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let asked = r["asked"].as_array().map_or(0, Vec::len);
+    format!("{} {:28} {:>6} s {}{}{}", if r["ok"] == true { "ok    " } else { "FAILED" }, r["id"].as_str().unwrap_or(""), secs.join("+"), if asked > 0 { format!("asked {asked}. ") } else { String::new() }, wrong.join("; "),
+        if r["ok"] == true { String::new() } else { format!(" | {}", py::head(r["said"].as_str().unwrap_or(r["error"].as_str().unwrap_or("")), 160).replace('\n', " / ")) })
+}
+fn report(all: &[Value], took: f64) {
+    let mut kinds: BTreeMap<&str, (usize, usize, Vec<f64>)> = BTreeMap::new();
+    for r in all {
+        let k = kinds.entry(r["kind"].as_str().unwrap_or("?")).or_default();
+        k.0 += usize::from(r["ok"] == true);
+        k.1 += 1;
+        k.2.extend(r["secs"].as_array().into_iter().flatten().filter_map(Value::as_f64));
+    }
+    println!();
+    for (kind, (ok, of, secs)) in &kinds { println!("{kind:14} {ok:3} of {of:3}   {:5.1} s", median(secs)) }
+    let secs: Vec<f64> = kinds.values().flat_map(|k| k.2.clone()).collect();
+    println!("{:14} {:3} of {:3}   {:5.1} s each, {} questions, {:.0} s in all", "all", all.iter().filter(|r| r["ok"] == true).count(), all.len(), median(&secs), all.iter().map(|r| r["asked"].as_array().map_or(0, Vec::len)).sum::<usize>(), took);
+}
+
+/// Every lane is this program again, on a desktop of its own. It gets the next task when it is done with one.
+fn front(todo: &[Value], model: &str, lanes: usize, out: &Path) -> Vec<Value> {
+    let (next, got) = (AtomicUsize::new(0), Mutex::new(vec![]));
+    let Ok(exe) = std::env::current_exe() else { return vec![] };
+    std::thread::scope(|s| {
+        for lane in 0..lanes.min(todo.len()) {
+            let (next, got, exe) = (&next, &got, &exe);
+            s.spawn(move || {
+                while next.load(SeqCst) < todo.len() {
+                    let Ok(cage) = dive_desk::browser::Cage::new() else { return };
+                    let child = Command::new(exe).args(["--on-desk", &format!("{}-work-{}-{lane}", dive_desk::apart::NAME, std::process::id())]).arg(exe).args(["work", "room", &format!("model={model}"), &format!("out={}", out.display())])
+                        .stdin(Stdio::piped()).stdout(Stdio::piped()).creation_flags(0x0800_0000).spawn();
+                    let Ok(mut child) = child else { return };
+                    let _ = cage.take(windows::Win32::Foundation::HANDLE(child.as_raw_handle()));
+                    let (Some(mut pen), Some(from)) = (child.stdin.take(), child.stdout.take()) else { return };
+                    let (tell, heard) = std::sync::mpsc::channel();
+                    std::thread::spawn(move || for l in BufReader::new(from).lines().map_while(Result::ok) { if tell.send(l).is_err() { break } });
+                    while let Some(t) = todo.get(next.fetch_add(1, SeqCst)) {
+                        let id = t["id"].as_str().unwrap_or("");
+                        if writeln!(pen, "{id}").and_then(|_| pen.flush()).is_err() { break }
+                        let end = now() + 420.0;
+                        let r = loop {
+                            match heard.recv_timeout(std::time::Duration::from_secs_f64((end - now()).max(0.01))) {
+                                Ok(l) => if let Some(r) = l.strip_prefix("RESULT ").and_then(|r| serde_json::from_str::<Value>(r).ok()) { break Some(r) },
+                                Err(_) => break None,
+                            }
+                        };
+                        let lost = r.is_none();
+                        let mut r = r.unwrap_or_else(|| json!({"id": id, "error": "the lane died or hung"}));
+                        r["kind"] = t["kind"].clone();
+                        println!("{}", line(&r));
+                        got.lock().push(r);
+                        if lost { break }
+                    }
+                    drop(pen);
+                    for _ in 0..100 { if matches!(child.try_wait(), Ok(Some(_))) { break } nap(0.05) }
+                }
+            });
+        }
+    });
+    got.into_inner()
+}
+
+/// As jobs. What only makes sense in front of the user, drawing on their screen, is left out.
+fn back(todo: &[Value], model: &str, lanes: usize, out: &Path) -> Vec<Value> {
+    let todo: Vec<&Value> = todo.iter().filter(|t| t["kind"] != "circling").collect();
+    let Ok(site) = Site::open(bench().join("apps")) else { return vec![] };
+    let root = temp("dive_back_");
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let into = asked.clone();
+    let web = Arc::new(Web::at(root.join("profile"), vec![]));
+    let jobs = Jobs::new(Setup {
+        confirm: Box::new(move |reason, code| { into.lock().push(format!("{reason} {}", code.replace('\n', " / "))); true }),
+        folder: Some(root.join("made").to_string_lossy().into_owned()), web: web.clone(), connectors: false,
+        ..Setup::default()
+    });
+    let (next, got) = (AtomicUsize::new(0), Mutex::new(vec![]));
+    std::thread::scope(|s| {
+        for _ in 0..lanes.min(todo.len()) {
+            s.spawn(|| while let Some(t) = todo.get(next.fetch_add(1, SeqCst)) {
+                let id = t["id"].as_str().unwrap_or("");
+                site.visit(id, t);
+                let open: Vec<String> = t["apps"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|a| format!("- {}, a web app they are signed in to: {}", a.trim_end_matches(".html"), site.address(id, a))).collect();
+                let context = format!("Today is Wednesday 11 March 2026. Open in their browser:\n{}", open.join("\n"));
+                let start = now();
+                let Ok(job) = jobs.start(t["say"].as_str().unwrap_or(""), model, &context, "") else { continue };
+                for more in t["then"].as_array().into_iter().flatten().filter_map(Value::as_str) { nap(1.0); jobs.add(&job.id, more, Some(more)); }
+                let limit = 420.0;
+                let done = loop {
+                    let Some(j) = jobs.get(&job.id) else { break job };
+                    if j.over() { break j }
+                    if now() - start > limit { jobs.stop(&job.id); }
+                    nap(0.1);
+                };
+                nap(0.4);
+                let c = site::check(t, &site.told(id), &done.result, &[]);
+                let title = done.title.clone();
+                let r = json!({"id": id, "kind": t["kind"], "level": t["level"], "ok": c.wrong.is_empty() && done.status == "done", "good": c.good, "of": c.of, "wrong": c.wrong, "secs": [now() - start], "turns": done.steps.len(), "asked": asked.lock().iter().filter(|a| a.contains(&title)).collect::<Vec<_>>(), "said": done.result});
+                let _ = std::fs::write(out.join(format!("{id}.txt")), story(&done, t, &r));
+                println!("{}", line(&r));
+                got.lock().push(r);
+            });
+        }
+    });
+    let asked = asked.lock().clone();
+    if !asked.is_empty() { println!("\nasked:\n{}", asked.iter().map(|a| py::head(a, 300)).collect::<Vec<_>>().join("\n")) }
+    jobs.close();
+    web.close();
+    let _ = std::fs::remove_dir_all(&root);
+    got.into_inner()
+}
+fn story(j: &Job, t: &Value, r: &Value) -> String {
+    format!("{}\n{} [{} {}] {} {}\n{}\n{}\n\nanswer: {}\nwrong: {:#}\n\nsteps:\n{}\n", if r["ok"] == true { "ok" } else { "FAILED" }, j.title, t["kind"].as_str().unwrap_or(""), t["level"], j.status, j.model, t["say"].as_str().unwrap_or(""),
+        t["then"], j.result, r["wrong"], j.steps.iter().map(|s| format!("{:6.1} {:6} {}", s.t - j.began, s.kind, s.text)).collect::<Vec<_>>().join("\n"))
+}

@@ -21,13 +21,17 @@ pub struct Web {
     /// when a job used it last
     used: AtomicU64,
     /// where its sign-ins lie. None: the place for real ones
-    pub profile: Option<PathBuf>,
+    profile: Option<PathBuf>,
     /// more switches for it, in tests
-    pub more: Vec<String>,
+    more: Vec<String>,
     /// the browser in front of the user, while they sign in
     signing: Mutex<Option<std::process::Child>>,
 }
 impl Web {
+    /// With its sign-ins somewhere else, and more switches: for tests.
+    pub fn at(profile: PathBuf, more: Vec<String>) -> Self {
+        Self { profile: Some(profile), more, ..Self::default() }
+    }
     fn profile(&self) -> PathBuf {
         self.profile.clone().unwrap_or_else(profile)
     }

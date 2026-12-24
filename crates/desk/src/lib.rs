@@ -12,7 +12,7 @@ pub mod page;
 pub mod screen;
 pub mod sight;
 pub mod text;
-mod win;
+pub mod win;
 
 /// Real pixels on every screen, whatever its scaling. Has to come before the first window and the first look: call it at the start of main().
 pub fn dpi_aware() {

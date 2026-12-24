@@ -117,7 +117,7 @@ fn rest(scene: &Scene, limit: f64) -> bool {
 }
 
 /// The words come in while they are spoken, about three a second, sped up here three times. Then silence, on the real clock.
-fn hear(scene: &Scene, ears: &FakeEars, text: &str) -> f64 {
+pub fn hear(scene: &Scene, ears: &FakeEars, text: &str) -> f64 {
     let text = upper_first(text);
     *ears.other.lock() = text.clone();
     let words: Vec<&str> = text.split_whitespace().collect();

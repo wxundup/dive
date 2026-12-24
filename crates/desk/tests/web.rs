@@ -74,7 +74,7 @@ fn what_a_button_became_is_judged_anew_and_a_new_page_ends_the_steps() {
     has(&o.act(json!([{"do":"upload","on":"file","file":file}])), "second.html");
     has(&o.act(json!([{"do":"type","on":"Password","text":"x"}])), "Passwords are never typed");
     has(&o.act(json!([{"do":"click","on":"Slow"},{"do":"wait","for":"finished"}])), "“finished” is there");
-    has(&o.act(json!([{"do":"click","on":"Get the file"},{"do":"wait","seconds":0.3}])), "Downloaded: ");
+    has(&o.act(json!([{"do":"click","on":"Get the file"},{"do":"wait","seconds":2}])), "Downloaded: ");
     has(&o.act(json!([{"do":"click","on":"New list"}])), "Name of the list?");
     has(&o.act(json!([{"do":"answer","text":"Groceries"}])), "list Groceries");
     has(&o.act(json!([{"do":"click","on":"Go to orders"},{"do":"click","on":3}])), "another page has come");

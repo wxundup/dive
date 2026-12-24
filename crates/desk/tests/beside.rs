@@ -459,7 +459,13 @@ fn page() {
     says(a, "Dear you");
     assert_eq!(eyes.set_value(p("Volume").0 as i32, p("Volume").1 as i32, "40").as_deref(), Ok("40"));
     says(a, "\"r\":\"40\"");
-    assert_eq!(eyes.set_value(p("Pick").0 as i32, p("Pick").1 as i32, "three").as_deref(), Ok("three"));
+    if let Err(e) = eyes.set_value(p("Pick").0 as i32, p("Pick").1 as i32, "three") {
+        // Edge does not open it while it is covered. What the error says to do works there
+        assert!(e.to_string().contains("type the first words"), "{e}");
+        click("Pick");
+        nap(300);
+        h.type_text("three").unwrap();
+    }
     says(a, "\"s\":\"three\"");
     h.keys("tab").unwrap();
     says(a, "Tab");

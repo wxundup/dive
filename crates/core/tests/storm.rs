@@ -104,6 +104,7 @@ fn storm(seed: u64, until_quiet: bool, free: bool) {
     if until_quiet {
         let end = Instant::now() + Duration::from_secs(12);
         while !(s.core.free() && s.core.get(|s| s.jobs.is_empty())) {
+            if Instant::now() >= end { let l = s.w.log.lock(); println!("LOG {} events", l.len()); for e in l.iter().rev().take(30).rev() { println!("  {}", e.to_string().chars().take(260).collect::<String>()); } }
             assert!(Instant::now() < end, "seed {seed}: it never came to rest: {}", s.core.get(|s| format!("running {} talking {} asking {} command {:?} jobs {}", s.running, s.talking, s.asking, s.command, s.jobs.len())));
             std::thread::sleep(Duration::from_millis(5));
         }

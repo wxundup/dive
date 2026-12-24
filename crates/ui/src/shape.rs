@@ -565,6 +565,11 @@ impl Shape {
             if self.hides.is_some_and(|t| now >= t) {
                 if self.over || !matches!(self.going, Going::No) { self.hides = Some(now + HIDES) } else { self.leave() } // not from under the mouse
             }
+            if self.yields > 0.0 && now >= self.yields {
+                // Dive has clicked, and theirs may touch it again
+                self.yields = 0.0;
+                self.touch();
+            }
             let drew = self.visible && now >= self.next;
             if drew {
                 self.travel(now);
@@ -589,7 +594,7 @@ impl Shape {
             if looks.is_some() {
                 self.touch();
             }
-            let wake = [Some(self.next).filter(|_| self.visible), self.left.map(|t| t + GRACE), self.hides, looks, Some(self.yields).filter(|t| *t > now)].into_iter().flatten().fold(f64::INFINITY, f64::min);
+            let wake = [Some(self.next).filter(|_| self.visible), self.left.map(|t| t + GRACE), self.hides, looks, Some(self.yields).filter(|t| *t > 0.0)].into_iter().flatten().fold(f64::INFINITY, f64::min);
             let ms = if wake.is_finite() { (wake - self.now()).max(0.0).ceil() as u32 } else { u32::MAX };
             unsafe {
                 MsgWaitForMultipleObjectsEx(Some(&[bell]), ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);

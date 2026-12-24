@@ -93,6 +93,8 @@ impl Above {
             w = unsafe { GetWindow(x, GW_HWNDNEXT) };
         }
         put(theirs, HWND_TOPMOST);
+        // the first time Windows says yes and does nothing with a window of Edge, until it was told the opposite once
+        if !above_all(h(theirs)) { put(theirs, HWND_NOTOPMOST); put(theirs, HWND_TOPMOST) }
         if let Some(last) = last { put(theirs, last) }
         Some(Self(theirs))
     }

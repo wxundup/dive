@@ -369,7 +369,7 @@ mod tests {
         assert_eq!(shapes("Rectangle"), "1", "the tools are still there");
         let page = pages.page(None, "").unwrap();
         assert!(page.contains(" objects"), "{page}");
-        let light = ask(json!({"items": [{"t": "rect", "x": 1050, "y": 300, "w": 120, "h": 300, "color": "black", "fill": "black"}, {"t": "ellipse", "x": 1070, "y": 320, "w": 80, "h": 80, "color": "red", "fill": "red"}, {"t": "ellipse", "x": 1070, "y": 410, "w": 80, "h": 80, "color": "black", "fill": "yellow"}]}));
+        let light = ask(json!({"items": [{"t": "rect", "x": 850, "y": 300, "w": 120, "h": 300, "color": "black", "fill": "black"}, {"t": "ellipse", "x": 870, "y": 320, "w": 80, "h": 80, "color": "red", "fill": "red"}, {"t": "ellipse", "x": 870, "y": 410, "w": 80, "h": 80, "color": "black", "fill": "yellow"}]}));
         see("light.jpg", &light);
         assert!(draw(&pages, json!({"items": [{"t": "rect", "x": 10, "y": 10, "w": 5000, "h": 300}]}).as_object().unwrap()).is_err_and(|e| e.to_string().contains("outside the drawing area")));
         browser.close();

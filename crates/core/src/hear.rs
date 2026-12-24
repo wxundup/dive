@@ -633,6 +633,8 @@ impl Core {
             }
             answers
         }) {
+            // the task asked in the middle of this sentence, and would go on waiting for its end after the answer
+            self.agent.speaking(false);
             return self.answered(kind, &join(&words), forced);
         }
         let upto = self.get(|s| s.upto);

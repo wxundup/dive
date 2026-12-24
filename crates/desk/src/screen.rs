@@ -474,7 +474,7 @@ impl Uia {
 impl Uia {
     /// Picks from a dropdown without opening it. An error names what there is to pick.
     fn choose(&self, list: &IUIAutomationElement, value: &str) -> Result<String> {
-        const NO: &str = "this dropdown does not tell what is in it. Click it and look";
+        const NO: &str = "this dropdown does not tell what is in it. Click it, type the first words of the choice, then look";
         let no = |_| Fault::Failed(NO.into());
         unsafe {
             let items = self.auto.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_ListItemControlTypeId.0)).map_err(no)?;
@@ -483,15 +483,20 @@ impl Uia {
                 (0..all.Length().unwrap_or(0).min(400)).filter_map(|i| all.GetElement(i).ok()).map(|e| (one_line(&name(e.CurrentName())), e)).filter(|e| !e.0.is_empty()).collect()
             };
             let mut found = read(list);
-            // some browsers tell what is in it only while it is open
+            // some browsers tell what is in it only while it is open, and Edge does not open it in a window that others cover
             let shut = list.GetCurrentPattern(UIA_ExpandCollapsePatternId).and_then(|p| p.cast::<IUIAutomationExpandCollapsePattern>()).ok().filter(|p| found.is_empty() && p.Expand().is_ok());
-            for _ in 0..if shut.is_some() { 12 } else { 0 } {
+            let begun = Instant::now();
+            while shut.is_some() && begun.elapsed() < Duration::from_millis(500) { // it has their keyboard for 0.8 seconds at most
                 std::thread::sleep(Duration::from_millis(40));
                 found = read(list);
                 if !found.is_empty() { break }
             }
             struct Shut(Option<IUIAutomationExpandCollapsePattern>);
-            impl Drop for Shut { fn drop(&mut self) { if let Some(p) = &self.0 { unsafe { let _ = p.Collapse(); } } } }
+            impl Drop for Shut {
+                fn drop(&mut self) { // to shut one that is not open would only bring its window to the front
+                    if let Some(p) = &self.0 && unsafe { p.CurrentExpandCollapseState() }.is_ok_and(|s| s != ExpandCollapseState_Collapsed) { unsafe { let _ = p.Collapse(); } }
+                }
+            }
             let shut = Shut(shut);
             let names: Vec<&str> = found.iter().map(|f| f.0.as_str()).collect();
             if names.is_empty() { return failed(NO) }

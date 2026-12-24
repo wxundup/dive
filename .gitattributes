@@ -1,4 +1,5 @@
-* text=auto
+# the texts for the models are built into dive.exe as they are in the files
+* text=auto eol=lf
 *.cmd -text
 *.png binary
 *.ico binary

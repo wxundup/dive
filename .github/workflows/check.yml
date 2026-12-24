@@ -20,5 +20,7 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Get the font
         run: cargo run -p dive --locked -- --get-models --only-font
+      - name: Set the time zone in which the Python version wrote its answers down
+        run: tzutil /s "Eastern Standard Time"
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast

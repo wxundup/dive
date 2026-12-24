@@ -300,8 +300,12 @@ pub fn run_for(script: &str, given: &Map<String, Value>, check: Check, limit: u6
     let all = String::from_utf8_lossy(&kept.lock()).replace("\r\n", "\n").replace('\r', "\n");
     let text = strip(&all);
     if !status.success() {
-        let line = text.replace(&*file.0.to_string_lossy(), "script");
-        return failed(format!("the script failed: {}", py::head(&spaces(&line), 600)));
+        // PowerShell breaks its lines at spaces, also within a path, and tells the long name of a folder that may be known by its short one, such as RUNNER~1
+        let mut line = spaces(text);
+        for path in [Some(file.0.clone()), file.0.canonicalize().ok()].into_iter().flatten() {
+            line = line.replace(&spaces(path.to_string_lossy().trim_start_matches(r"\\?\")), "script");
+        }
+        return failed(format!("the script failed: {}", py::head(&line, 600)));
     }
     Ok(py::head(text, SHOWN).to_string())
 }

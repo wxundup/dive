@@ -35,7 +35,7 @@ These tests need no model, microphone or account, and run on GitHub for every ch
 
 ### Compare with the Python version
 
-The files in `crates/*/tests/golden` hold what the Python version answered to thousands of inputs, and the Rust version has to answer the same. The scripts that wrote them are in `tests/golden` at the tag [`python-and-rust`](https://github.com/wxundup/dive/tree/python-and-rust), where both versions lie side by side. Comments that name a `.py` file mean that tag.
+The files in `crates/*/tests/golden` hold what the Python version answered to thousands of inputs, and the Rust version has to answer the same. The scripts that wrote them are in `tests/golden` at the tag [`python-and-rust`](https://github.com/wxundup/dive/tree/python-and-rust), where both versions lie side by side. Comments that name a `.py` file mean that tag. The times of day in these files are those of New York, so in another time zone the `golden` tests of `core` and `memory` fail. GitHub sets that zone before it runs them.
 
 If you change what Dive answers on purpose, change the golden file with it.
 

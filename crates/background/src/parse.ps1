@@ -41,6 +41,7 @@ foreach ($n in $ast.FindAll({$true},$true)) {
 }
 @{bad=@($bad).Count; kinds=@($kinds.Keys); runs=$runs; calls=$calls; types=$types; sets=$sets; vars=$vars; files=$files; ops=@($ops.Keys); says=$says} | ConvertTo-Json -Depth 30 -Compress
 }
+[Console]::Out.WriteLine('ready')
 while ($null -ne ($line=[Console]::In.ReadLine())) {
   $id,$text=$line.Split(' '); $json=''
   try { $json=Facts ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($text))) } catch {}

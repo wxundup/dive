@@ -234,7 +234,7 @@ fn question(yes: bool, silent: f64) {
     let door = Door::default();
     let c = Case::with(behind(&door, yes), silent);
     let job = c.start("confirm", "a");
-    let (_, reason, code) = wait(15.0, "the question", || c.asked.lock().unwrap().first().cloned());
+    let (_, reason, code) = wait(90.0, "the question", || c.asked.lock().unwrap().first().cloned());
     wait(3.0, "status asking", || (c.now(&job).status == "asking").then_some(()));
     assert!(code.contains("old.txt"), "the user must see what would run");
     assert!((8..=200).contains(&reason.chars().count()), "{reason}");
@@ -269,7 +269,7 @@ fn stop_while_asking() {
     let door = Door::default();
     let c = Case::with(behind(&door, true), 240.0);
     let job = c.start("confirm", "a");
-    wait(15.0, "the question", || c.asked.lock().unwrap().first().cloned());
+    wait(90.0, "the question", || c.asked.lock().unwrap().first().cloned());
     let pids = c.pids("a", false);
     c.jobs.stop(&job.id);
     assert_eq!(c.now(&job).status, "stopped");

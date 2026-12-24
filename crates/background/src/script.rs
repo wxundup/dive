@@ -19,6 +19,7 @@ pub(crate) const NO_WINDOW: u32 = 0x0800_0000;
 
 // --- the reader -----------------------------------------------------------------
 const PATIENCE: Duration = Duration::from_secs(20); // for one script
+const WAKING: Duration = Duration::from_secs(90); // for PowerShell itself to start. On a PC that is busy or has just been started that alone can take half a minute
 const IDLE: Duration = Duration::from_secs(60); // how long the reader stays when nobody asks. It holds about 70 MB
 
 /// One PowerShell that only ever parses. Each script comes in as data and is taken apart in a function of its own, so nothing of one is left for the next.
@@ -46,6 +47,7 @@ impl Reader {
         me._cage.take(&me.child).ok()?;
         std::thread::spawn(move || BufReader::new(out).lines().map_while(|l| l.ok()).take_while(|l| tell.send(l.clone()).is_ok()).for_each(drop));
         std::thread::spawn(rest);
+        me.told.recv_timeout(WAKING).ok().filter(|l| l == "ready")?;
         Some(me)
     }
     fn read(&mut self, script: &str) -> Option<String> {
@@ -77,9 +79,11 @@ fn rest() {
         std::thread::sleep(left);
     }
 }
-/// Ends the reader now.
+/// Ends the reader now. One that is just starting or thinking is not waited for: it ends with Dive.
 pub fn end_reader() {
-    *READER.lock() = None;
+    if let Some(mut reader) = READER.try_lock_for(Duration::from_secs(1)) {
+        *reader = None;
+    }
 }
 
 /// What a script consists of, or None when PowerShell cannot say.

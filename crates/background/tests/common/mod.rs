@@ -87,6 +87,9 @@ impl Case {
         Self::with(Box::new(|_, _| false), dive_background::SILENT)
     }
     pub fn with(yes: Yes, silent: f64) -> Self {
+        // the first script would wait for PowerShell to start, which takes half a minute on a slow PC and would count as silence here
+        static AWAKE: std::sync::Once = std::sync::Once::new();
+        AWAKE.call_once(|| drop(dive_background::parse("1")));
         let tmp = Tmp::new("jobs");
         let (dir, out, folder) = (tmp.dir("log"), tmp.dir("outside"), tmp.dir("jobs"));
         let (changes, done, asked) = <(Arc<Mutex<Vec<Job>>>, Arc<Mutex<Vec<Job>>>, Arc<Mutex<Vec<_>>>)>::default();

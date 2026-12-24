@@ -27,6 +27,15 @@ impl Open {
         let steps = steps.as_array().unwrap();
         self.pages.mean(steps).and_then(|m| self.pages.act(steps, &m)).unwrap_or_else(|e| e.to_string())
     }
+    /// The file has come, now or a little later: a slow PC needs seconds before a download as much as begins.
+    #[track_caller]
+    fn downloaded(&self, mut text: String) {
+        for _ in 0..30 {
+            if text.contains("Downloaded: ") { return }
+            text = self.act(json!([{"do":"wait","seconds":1}]));
+        }
+        panic!("no file came: {text}")
+    }
 }
 #[track_caller]
 fn has(text: &str, wanted: &str) { assert!(text.contains(wanted), "“{wanted}” is missing in:\n{text}") }
@@ -74,7 +83,7 @@ fn what_a_button_became_is_judged_anew_and_a_new_page_ends_the_steps() {
     has(&o.act(json!([{"do":"upload","on":"file","file":file}])), "second.html");
     has(&o.act(json!([{"do":"type","on":"Password","text":"x"}])), "Passwords are never typed");
     has(&o.act(json!([{"do":"click","on":"Slow"},{"do":"wait","for":"finished"}])), "“finished” is there");
-    has(&o.act(json!([{"do":"click","on":"Get the file"},{"do":"wait","seconds":2}])), "Downloaded: ");
+    o.downloaded(o.act(json!([{"do":"click","on":"Get the file"}])));
     has(&o.act(json!([{"do":"click","on":"New list"}])), "Name of the list?");
     has(&o.act(json!([{"do":"answer","text":"Groceries"}])), "list Groceries");
     has(&o.act(json!([{"do":"click","on":"Go to orders"},{"do":"click","on":3}])), "another page has come");
@@ -126,8 +135,7 @@ fn rows_words_moments_and_downloads() {
     // the step after a wait comes at once
     let sold = o.act(json!([{"do":"wait","for":"Oil price","under":76,"seconds":10},{"do":"wait","for":"Oil price","over":89,"seconds":10},{"do":"click","on":"Sell"}]));
     assert!(["90", "95", "100"].iter().any(|n| sold.contains(&format!("sold at {n}"))), "{sold}");
-    let saved = o.act(json!([{"do":"click","on":"Save list"}]));
-    has(&saved, "Downloaded: ");
+    o.downloaded(o.act(json!([{"do":"click","on":"Save list"}])));
     assert_eq!(std::fs::read_to_string(o.folder.join("got").join("list.csv")).unwrap(), "a,b\n1,2\n");
     // no window of the system comes up for a file
     has(&o.act(json!([{"do":"click","on":"Save as"}])), "list (2).csv");

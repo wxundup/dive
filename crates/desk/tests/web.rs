@@ -74,7 +74,7 @@ fn what_a_button_became_is_judged_anew_and_a_new_page_ends_the_steps() {
     has(&o.act(json!([{"do":"upload","on":"file","file":file}])), "second.html");
     has(&o.act(json!([{"do":"type","on":"Password","text":"x"}])), "Passwords are never typed");
     has(&o.act(json!([{"do":"click","on":"Slow"},{"do":"wait","for":"finished"}])), "“finished” is there");
-    has(&o.act(json!([{"do":"click","on":"Get the file"},{"do":"wait","seconds":0.3}])), "A download began: x.txt");
+    has(&o.act(json!([{"do":"click","on":"Get the file"},{"do":"wait","seconds":0.3}])), "Downloaded: ");
     has(&o.act(json!([{"do":"click","on":"New list"}])), "Name of the list?");
     has(&o.act(json!([{"do":"answer","text":"Groceries"}])), "list Groceries");
     has(&o.act(json!([{"do":"click","on":"Go to orders"},{"do":"click","on":3}])), "another page has come");
@@ -103,4 +103,74 @@ fn a_clipboard_of_its_own() {
     o.pages.go(&url("orders.html"), true).unwrap();
     has(&o.act(json!([{"do":"click","on":"Name"},{"do":"keys","keys":"ctrl+a ctrl+v"}])), "own cell");
     assert_eq!(unsafe { GetClipboardSequenceNumber() }, before, "the clipboard of the user was touched (or they copied something just now)");
+}
+
+#[test]
+fn rows_words_moments_and_downloads() {
+    let Some((o, page)) = open("rows", "rows.html") else { return };
+    // what lights up under the mouse has a number. A frame around a link has none
+    assert_eq!(page.matches(" item]").count(), 3, "{page}");
+    // and what has none is found by its words
+    has(&o.act(json!([{"do":"click","on":"Spring plan"}])), "opened 2");
+    has(&o.act(json!([{"do":"click","on":"Plain words that only a script listens to"}])), "heard");
+    let two = o.act(json!([{"do":"click","on":"Bo Park"}]));
+    has(&two, "“Bo Park” is there 2 times");
+    has(&two, "“Bo Park Lunch”");
+    has(&o.act(json!([{"do":"click","on":"Nobody"}])), "There is no “Nobody” on the page now");
+    // a place beside a thing is meant from its corner, or in the picture they have just seen
+    has(&o.act(json!([{"do":"click","on":"line","x":10,"y":20}])), "line 10,20");
+    o.pages.look(None).unwrap();
+    has(&o.act(json!([{"do":"click","on":"line","x":650,"y":340}])), "line 50,40");
+    has(&o.act(json!([{"do":"click","on":"line","x":12,"y":22}])), "line 12,22");
+    has(&o.act(json!([{"do":"click","on":"line","x":300,"y":700}])), "is not in");
+    // the step after a wait comes at once
+    let sold = o.act(json!([{"do":"wait","for":"Oil price","over":89,"seconds":10},{"do":"click","on":"Sell"}]));
+    assert!(["90", "95", "100"].iter().any(|n| sold.contains(&format!("sold at {n}"))), "{sold}");
+    let saved = o.act(json!([{"do":"click","on":"Save list"}]));
+    has(&saved, "Downloaded: ");
+    assert_eq!(std::fs::read_to_string(o.folder.join("got").join("list.csv")).unwrap(), "a,b\n1,2\n");
+    // no window of the system comes up for a file
+    has(&o.act(json!([{"do":"click","on":"Save as"}])), "list (2).csv");
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pages/second.html");
+    has(&o.act(json!([{"do":"upload","on":"Send a file in","file":file}])), "got second.html");
+    has(&o.act(json!([{"do":"click","on":"Send a file in"}])), "The page asks for a file");
+    has(&o.act(json!([{"do":"upload","file":file}])), "gave it the file");
+    has(&o.act(json!([{"do":"click","on":"Print"}])), "The page wants to print");
+    has(&o.act(json!([{"do":"pdf"}])), "Letters.pdf");
+    assert!(std::fs::read(o.folder.join("got").join("Letters.pdf")).unwrap().starts_with(b"%PDF"));
+    has(&o.act(json!([{"do":"click","on":[650, 340]}])), "line 50,40");
+}
+
+/// A page a job made itself is measured, because a model overlooks such things in a picture.
+#[test]
+fn what_is_wrong_with_the_look() {
+    let Some((o, page)) = open("flaws", "flaws.html") else { return };
+    for w in ["“Covered words” is covered by div.a", "“Far too long for this small box” is cut off by the edge of p.a", "“First on this spot” and “Second on this spot” lie on top of each other", "“Pale on white” is hardly to be read"] { has(&page, w) }
+    for w in ["“Clear heading", "“Fine on dark", "“Far below", "“also clear"] { assert!(!page.contains(w), "{w}\n{page}") }
+    let done = o.act(json!([{"do":"pdf","file":"flyer"}]));
+    for w in ["flyer.pdf, 2 pages", "“Covered words” is covered"] { has(&done, w) }
+    has(&o.act(json!([{"do":"pdf","file":"flyer"}])), "flyer.pdf, 2 pages");
+    assert_eq!(std::fs::read_dir(o.folder.join("got")).unwrap().count(), 1, "made once more, it takes the place of the first");
+    assert!(!o.pages.go(&url("clip.html"), false).unwrap().contains("Wrong in how it looks"));
+    // longer text at once, also where the page takes it itself
+    has(&o.act(json!([{"do":"paste","on":"To","text":"one\ttwo"}])), "\"To\" = \"one two\"");
+    has(&o.act(json!([{"do":"paste","on":"Sheet","text":"1\t2"}])), "got 1|2 1");
+    // a message that is gone again before the page is read
+    let done = o.act(json!([{"do":"click","on":"Render"},{"do":"wait","seconds":1.2}]));
+    has(&done, "said for a moment: “Rendered teaser. It is in your library”");
+    assert!(!o.act(json!([{"do":"wait","seconds":0.2}])).contains("for a moment"), "told once");
+    // a filter and a thing to drag with the same name
+    let done = o.act(json!([{"do":"drag","on":"Region","to":"Rows"}]));
+    has(&done, "Region is in the rows");
+    has(&done, "dragged item “Region” to ");
+    // buttons that are built anew at every click keep their numbers, and a row that is gone takes its own along
+    let page = o.pages.go(&url("clip.html"), false).unwrap();
+    let n = |what: &str| page.lines().find(|l| l.contains(what)).and_then(|l| l.split('[').find(|p| p.contains("button"))?.split(' ').next()?.parse::<u64>().ok()).unwrap_or_else(|| panic!("{what}\n{page}"));
+    let at = |name: &str| page.split('[').find(|p| p.contains(&format!("button \"{name}\""))).and_then(|p| p.split(' ').next()?.parse::<u64>().ok()).unwrap();
+    has(&o.act(json!([{"do":"click","on":at("Red")},{"do":"click","on":at("Blue")},{"do":"click","on":"Green"},{"do":"click","on":at("Red")}])), "so far Red Blue Green Red");
+    let (ann, ben) = (n("- Ann"), n("- Ben"));
+    has(&o.act(json!([{"do":"click","on":ann}])), "-Ann");
+    let done = o.act(json!([{"do":"click","on":ann}]));
+    assert!(done.contains("There is no") && !done.contains("-Ben"), "{done}");
+    has(&o.act(json!([{"do":"click","on":ben}])), "-Ann -Ben");
 }

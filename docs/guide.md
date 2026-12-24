@@ -44,6 +44,46 @@ Every question can be answered by voice, in your own words and without the name.
 - Clear answers are recognized on this PC. Unclear ones go to the model as one short question with your words and what Dive asked.
 - A "yes" from a video or another person in the room can be taken for yours. Dive does not know voices apart.
 
+## Working by voice alone
+
+You can use the whole PC without a mouse or a keyboard. Turn on Settings, **Hands-free**, or say "Hey Dive, hands free on". From then on these commands need no name. They run on this PC, without a model and without the internet, and start about 0.3 s after you stop talking. Anything they do not cover still goes to the model, so "answer Mira that Friday works" is possible at any time.
+
+| For | Say |
+|---|---|
+| Help | "what can I say": a card with the commands. While you dictate or numbers are shown, only the ones for that |
+| Rest | "go to sleep", "wake up" |
+| Something with a name | "click save", "double click invoice", "right click address book", "drag invoice to archive" |
+| Something without one | "show numbers", then "12", "double click 12", "right click 12", "drag 3 to 9", "set 5 to 40 percent", "hide numbers". Also "show numbers on the taskbar" and "on screen 2" |
+| Any spot at all | "show grid", then a number from 1 to 9 as often as you need, then "click" or "double click". To drag: "mark", go to the end, "drag here" |
+| The mouse | "move the mouse left", "up a bit", "down 50 pixels", "start moving right", "faster", "stop", "hold the mouse", "let go" |
+| Scrolling | "scroll down", "a bit", "three times", "keep scrolling down", "stop", "scroll to the bottom", "scroll down in 12" |
+| Keys | "press enter", "press control shift t", "press down three times", "hold shift", "release shift" |
+| Windows | "switch to mail", "next window", "minimise", "maximise", "snap left", "move it to the other screen", "close the window", "start menu" |
+| Apps | "new tab", "go back", "refresh", "zoom in", "copy", "paste", "save", "find", "print" |
+| Sound | "volume 40", "mute", "pause the music", "next track" |
+| Once more, or not | "again", "do that three times", "undo that" |
+
+**Dictation.** "Start dictation" writes what you say into the field with the cursor until "stop dictation". "Type hello" writes just that.
+
+| For | Say |
+|---|---|
+| Signs | "comma", "full stop" or "period", "question mark", "open quote", "close quote", "dash", "new line", "new paragraph", "bullet point". "Literally comma" writes the word |
+| Taking back | "scratch that", "delete the last three words", "delete that sentence" |
+| Changing | "replace cat with dog", "correct cat" for a list of words that sound alike, "capitalise cat", "all caps cat", "bold cat" |
+| Moving | "select happy birthday", "go to the end", "go before Monday", "insert after Monday" |
+| Names and codes | "spell that", "spell it k o v a c", or "start spelling" with "b as in bravo", "capital a", "double t", "dot", "underscore" |
+
+**Time to speak.** Settings, **When I pause**, "Give me more time" waits longer before a sentence counts as finished. A command said in two halves, "click" and a moment later "save", is put together. When several things on the screen have the name you said, they get numbers and you say which.
+
+**How well it hears.** Measured with three Windows voices through Dive's own speech recognition: 414 of 414 commands right, 149 of 150 with long pauses in the middle, and 136 of 138 with a fan or street noise. In dictation 0.9 % of the words were wrong, and 4 % with noise. These voices speak clearly and with an American accent. Dive has not been tried by people whose speech is slurred, weak or very slow. If that is you, please [say how it went](https://github.com/wxundup/dive/issues).
+
+**What does not work yet**
+
+- Single soft letters after a pause, and "eight" in noise, can get lost. "B as in bravo" is the sure way.
+- With numbers on, a number acts at the first short pause. Say "click 12" when you want time to think in the middle.
+- A window shows at most 160 numbers at a time. "More numbers" shows the rest.
+- Nothing but a real keyboard can press Ctrl+Alt+Delete, and Windows keeps Dive out of apps that run as administrator and out of its own questions about them.
+
 ## What it can do
 
 - Click, type, scroll, press and hold keys, open apps and pages, and move windows between screens.
@@ -89,17 +129,28 @@ A model needs about a second for each answer, which is too slow for a moving gam
 - It sees colors and places, not meaning. Snake, runners, falling things, reaction tests and similar games work. Do not expect it to play 3D games.
 - The free Nemotron model cannot write them; the backup model does that.
 
-## Background mode
+## Work in the background
 
-"In the background, compare the three offers in Downloads and write a recommendation." Dive starts a separate Claude, Opus 5.6 unless you change **Background model**, and is free again at once. That one thinks longer. It reads files and web pages, runs checked PowerShell and works in windows through their controls. It never uses your mouse, keyboard or focus. Up to three jobs run at the same time and the rest wait.
+"In the background, compare the three offers in Downloads and write a recommendation." Or, while you do something yourself: "While I write this, book a table for Friday." Dive hands the task to a separate Claude and is free again at once. Opus 5.6 does it unless you change **Background model**. Up to four tasks run at the same time and the rest wait.
 
-- "Switch to background mode" sends every task there until you say "normal mode".
-- "How is the background job going?", "tell the background job to skip March", "stop the background job". Point at Pip, or open the panel, to see each step.
-- Results go to a folder of their own in Documents, or where you said. A new document, table or picture where you asked for it needs no yes. Changing a file, buying, installing, and any script Dive cannot prove harmless do.
-- What the task itself asks for needs no yes either: "complete the quiz" covers its answers and Submit, and "delete the old attempts" covers the button Delete old attempts, but not Delete course.
-- What is left to ask waits until all the rest is done, and then comes one question after another. Neither a question nor a result appears while a game, film or presentation fills your screen.
-- A job may run for hours as long as it does something. If it only thinks for three minutes, or shows no sign of life for four, Dive ends it and says so.
-- It needs Claude Code and uses your plan.
+**Nothing of it happens on your desktop.** Every task gets a Windows desktop of its own that you never see, with its own programs, its own mouse and its own keyboard. Your mouse, your keyboard, the window in front of you and what you copied last stay as they are.
+
+- **Web pages** open in a browser that belongs to Dive. Sign in there once to each site where Dive should work for you: Settings, **Background browser**, or say "sign in to Gmail". Close it afterwards and the sign-in stays. Your own browser and its passwords are not touched, so Dive can only use the sites you signed in to there.
+- **Excel, Word and PDF files** are read and written directly, without Office. "Make a table of the parcel prices with a chart" gives an Excel file with working formulas. "Add the November numbers to garden budget.xlsx" changes that file and keeps its formats, charts and other sheets.
+- **Your own files** change only when your task names the file and asks for the change. Dive then keeps the file as it was in the folder `before`, next to the results. Otherwise it changes a copy.
+- **Whiteboards** such as Excalidraw and tldraw get real shapes and arrows that you can move afterwards. Files can be uploaded to a page and saved from it.
+- **Programs** such as LibreOffice start on the hidden desktop.
+- **What you have open** can be read, so "summarise the page I am on" works. Nothing in your windows is clicked or typed.
+- **Your Claude connectors**, such as mail and calendar, are used when you have set them up in Claude.
+- **Files, PowerShell and web search** are there too.
+
+**What it asks.** The task is the yes for what belongs to it: "tell Sam I am in" covers Send, "complete the quiz" covers its answers and Submit. Buying, agreeing to terms, deleting something you did not name, signing in and scripts that Dive cannot prove harmless need a yes of their own. Dive collects these questions until all the rest is done. Only a step that cannot wait, such as the next bid in an auction, is asked about at once. The question shows what is filled in, such as the amount. No question and no result appears while a game, film or presentation fills your screen.
+
+**While it runs.** "How is the background job going?", "tell the background job to skip March", "stop the background job". Point at Pip, or open the panel, to see each step. "Switch to background mode" sends every task there until you say "normal mode". A task may wait for something on a page, such as a price going over 150, and act within a tenth of a second. It can run for hours as long as it does something. If it only thinks for three minutes, or shows no sign of life for four, Dive ends it and says so.
+
+**Results** go to a folder of their own in Documents, Dive, or where you said.
+
+**What it cannot do there.** Krita, Blender and some other drawing and 3D programs take no mouse on a hidden desktop. Paint.NET loses freehand lines there. Buttons that only appear while the mouse rests on something cannot be reached in some programs. Things that move fast on a page, such as balloons to pop, are too quick for a background task. Ask for those in front of you. Programs that would bring back your own session, such as Notepad or Discord, are not started: Dive uses the file or the website. It needs Claude Code and uses your plan.
 
 ## When something has happened
 

@@ -124,6 +124,7 @@ function render(){
 function commit(fn){UNDO.push(JSON.stringify(D));if(UNDO.length>100)UNDO.shift();REDO=[];fn&&fn(D);render();}
 function undo(){if(!UNDO.length)return;REDO.push(JSON.stringify(D));D=JSON.parse(UNDO.pop());render();}
 function redo(){if(!REDO.length)return;UNDO.push(JSON.stringify(D));D=JSON.parse(REDO.pop());render();}
+function file(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text]));a.download=name;a.click();}
 function toast(msg,undoable){const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.innerHTML=`<span>${esc(msg)}</span>`+(undoable?'<button>Undo</button>':'');if(undoable)t.lastChild.onclick=()=>{undo();t.remove();};$('#toasts').append(t);setTimeout(()=>t.remove(),5000);}
 let DLG=null;
 function dialog(o){
@@ -244,5 +245,5 @@ function newInvoice(){const clients=[...new Set(D.invoices.map(i=>i.client))].so
 function totals(){const out={};for(const t of D.tx)if(inMonth(t.date)&&t.amount<0)out[t.category]=(out[t.category]||0)-t.amount;return Object.entries(out).sort((a,b)=>b[1]-a[1]);}
 function reportView(){const l=totals(),all=l.reduce((a,x)=>a+x[1],0);return `<div class="tool">${monthSel()}<span class="sp"></span><button data-act="exportTx">${ic('download')}Export</button></div><div class="scroll fill" data-scroll="rep" style="padding:12px"><canvas id="rep" style="width:900px;height:300px" role="img" aria-label="Spending by category chart"></canvas><table style="width:520px;margin-top:12px"><thead><tr><th>Category</th><th class="num">Spent</th><th class="num">Share</th></tr></thead><tbody>${l.map(([c,v])=>`<tr><td>${c}</td><td class="num">${money(v)}</td><td class="num">${(v/all*100).toFixed(1)}%</td></tr>`).join('')}<tr><td><b>Total</b></td><td class="num"><b>${money(all)}</b></td><td></td></tr></tbody></table></div>`;}
 function drawReport(){const k=cvs('rep');if(!k)return;const {g}=k,l=totals(),max=Math.max(1,...l.map(x=>x[1]));l.forEach(([c,v],i)=>{g.fillStyle='#222';g.fillText(c,0,16+i*26);g.fillStyle='#27435f';g.fillRect(130,5+i*26,v/max*680,17);g.fillStyle='#555';g.fillText(money(v),136+v/max*680,17+i*26);});}
-function exportTx(){D.exports.push({month:V.month,rows:txList().length});toast(`Exported ${txList().length} transactions to transactions.csv`);}
+function exportTx(){D.exports.push({month:V.month,rows:txList().length});file('transactions.csv',['date,what,category,amount',...txList().map(t=>[t.date,JSON.stringify(t.payee||t.text||''),t.category||'',t.amount].join(','))].join('\n'));toast(`Exported ${txList().length} transactions to transactions.csv`);}
 </script>

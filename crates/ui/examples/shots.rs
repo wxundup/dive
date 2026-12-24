@@ -314,6 +314,12 @@ fn main() {
             x.press("When I pause");
             x.go(600.0);
             x.snap(0.0);
+            // with Claude there are the rows for work in the background too
+            x.s.send(json!({"type": "settings", "settings": {"hands_free": true, "model": "haiku", "background_model": "opus"}, "claude": true}));
+            x.go(600.0);
+            x.press("Background browser");
+            x.go(600.0);
+            x.snap(0.0);
             x.close();
             x.go(500.0);
             for (phase, text, hint) in [("listening", "Dictation", "Say “stop dictation” to end"), ("listening", "Spelling", "Say the letters, or “stop spelling”"), ("say", "There are several. Say the number", ""), ("say", "Holding. Say “let go” to end", ""), ("say", "I can’t see “banana” here. Say “show numbers”", ""),
@@ -322,6 +328,10 @@ fn main() {
                 x.go(900.0);
                 x.snap(230.0);
             }
+            let rows = json!([["Click", "click save\nshow numbers, then 12"], ["Place", "show grid, then 1 to 9, then click"], ["Drag", "drag 3 to 9\ndrag invoice to archive"], ["Scroll", "scroll down\nkeep scrolling down, then stop"], ["Keys", "press enter\npress control s"], ["Write", "start dictation, then stop dictation"], ["Correct", "scratch that\nreplace cat with dog"], ["Apps", "switch to mail\nclose the window"], ["Sound", "volume 40\npause the music"], ["Repeat", "again\nundo that"], ["Rest", "go to sleep, then wake up"]]);
+            x.st("say", "What you can say", "", json!({"card": {"title": "What you can say", "text": "", "view": {"kind": "table", "columns": ["", ""], "rows": rows}}}));
+            x.go(900.0);
+            x.snap(0.0);
         }
         "accounts" => {
             let no = json!({"on": false, "busy": false, "email": "", "models": []});

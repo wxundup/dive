@@ -56,6 +56,9 @@ cargo run --release -p dive-live -- coherence haiku
 | `sim` | Recorded speech through the speech models, with a simulated window |
 | `remembering` | Ten days of an invented person |
 | `waiting`, `background_real` | A condition and background jobs, on made-up files and windows |
+| `work front [ids] [model=haiku]` | 100 practice tasks in `bench/work` with mail, sheets, accounts, drawing, video, design and games, done in a window as if on your screen |
+| `work back [ids] [jobs=4]` | The same tasks as background jobs, several at once. It also watches your desktop and counts windows, consoles and mouse moves that are not yours |
+| `work own "a task"` | One task of your own as a background job, on real websites and files |
 | `quiz haiku` | A background job of about 45 steps in a window on a desktop of its own |
 | `reflexes own`, `reflexes haiku`, `reflexes agent haiku snake` | Practice games that move on while Dive looks at them |
 

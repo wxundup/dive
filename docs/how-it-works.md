@@ -19,6 +19,16 @@ Everything else is dropped. A model is only called for a real command, and for t
 - Waits end as soon as the screen has changed and gone still.
 - If another window comes to the front before the first action, Dive looks again instead of acting there.
 
+## How it works out of your sight
+
+A background task is a Claude Code process of its own. Dive gives it tools and decides about each step before it happens.
+
+- **The desktop.** Windows can keep several desktops and show one of them. Dive creates another one for each task and starts programs there. Mouse and keyboard reach those programs as messages to their windows, so your pointer never moves. Programs that read the mouse directly, such as Blender, notice nothing of it.
+- **The browser.** All tasks share one Chromium that has no window. Dive talks to it through a pipe that no other program can open, and every task has its own tabs and its own clipboard. The model gets a page as a list of its texts, fields and buttons, and a picture where the list is not enough. One call can hold many steps, such as filling in a whole form, so a small model needs fewer turns.
+- **The files.** The crate `office` reads Excel, Word, PowerPoint and PDF files and writes Excel and Word files. When it changes a spreadsheet, it edits the file itself instead of writing a new one. It moves the formulas and calculates them again.
+- **The rules.** Every step goes through `gate.rs`. The rules there compare the step with the words of the task: "tell Sam I am in" allows Send in that conversation and nothing else. PowerShell is read by a parser and runs without a question only when every part of the script is known to be harmless. What needs your yes is put aside until the rest is done.
+- **The checks.** Dive tells the model what it would otherwise overlook: a field that did not take the text, or words covered by a shape on a page the model has made. For that, Dive measures the page.
+
 ## What it takes
 
 Both versions ran on the same PC (Ryzen 7 9800X3D, Windows 11) with the same recordings and made-up windows. The numbers of the Python version are its better runs.
@@ -62,10 +72,11 @@ Each part is a crate in [`crates`](../crates).
 - `words`: was that for Dive, was it a yes, what did you take back, and which requests need no model. How Dive talks is here too.
 - `agent`: turns a command into actions with the model you chose.
 - `models`: Claude, ChatGPT, OpenRouter, Nemotron and the decision model, the ChatGPT sign-in, and the key in Windows Credential Manager.
-- `desk`: what Dive sees and does on Windows: controls, screenshots, text recognition, mouse, keyboard, whiteboards, saved commands and scripts.
+- `desk`: what Dive sees and does on Windows, also on hidden desktops and in its own browser: controls, screenshots, text recognition, mouse, keyboard, whiteboards, saved commands and scripts.
 - `ui`: the bar, Pip and Settings. `glass`: marks and drawings on the screen.
 - `reflex`: runs the small functions that react to moving games. They are written in a part of Python, which models write well, and `reflex` interprets it with no access to anything else.
-- `background`: jobs in the background, and the rules about what they may do.
+- `background`: jobs in the background, their tools, and the rules about what they may do.
+- `office`: reads Excel, Word, PowerPoint and PDF files, and makes and changes Excel and Word files.
 - `memory`: what Dive keeps about you, and research reports.
 - `types`: what all of them share. `live`: tests with a real model.
 

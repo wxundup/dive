@@ -191,6 +191,7 @@ pub fn clean(items: &[Value], k: f64) -> Result<Vec<Item>> {
         };
         let size = number(or(get(it, "size"), &json!(18)), "size")?.clamp(8.0, 200.0) * k;
         let mut o = Item { t, color: get(it, "color").clone(), fill: get(it, "fill").clone(), size, ..Default::default() };
+        if o.fill.as_str().is_some_and(|f| matches!(&*f.to_lowercase(), "solid" | "filled" | "full" | "true" | "yes")) { o.fill = json!(true) } // in its own color
         let (text, label) = (get(it, "text"), get(it, "label"));
         if !text.is_null() && text != "" || truthy(label) {
             o.text = Some(py::head(&say(or(text, label)), 400).into());

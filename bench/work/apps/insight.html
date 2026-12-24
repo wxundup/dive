@@ -124,6 +124,7 @@ function render(){
 function commit(fn){UNDO.push(JSON.stringify(D));if(UNDO.length>100)UNDO.shift();REDO=[];fn&&fn(D);render();}
 function undo(){if(!UNDO.length)return;REDO.push(JSON.stringify(D));D=JSON.parse(UNDO.pop());render();}
 function redo(){if(!REDO.length)return;UNDO.push(JSON.stringify(D));D=JSON.parse(REDO.pop());render();}
+function file(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text]));a.download=name;a.click();}
 function toast(msg,undoable){const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.innerHTML=`<span>${esc(msg)}</span>`+(undoable?'<button>Undo</button>':'');if(undoable)t.lastChild.onclick=()=>{undo();t.remove();};$('#toasts').append(t);setTimeout(()=>t.remove(),5000);}
 let DLG=null;
 function dialog(o){
@@ -221,7 +222,7 @@ function setFilter(v,e,el){const k=el.dataset.k;if(k==='from'||k==='to'){typed[k
 function resetFilters(){Object.assign(V,{from:'2025-01-01',to:'2025-12-31',region:'',channel:'',product:'',page:0});render();}
 function sortBy(k){V.sort=[k,V.sort[0]===k?-V.sort[1]:1];V.page=0;render();}
 function page(n){V.page+=+n;render();}
-function exportDlg(){dialog({title:'Export',body:`<div class="form"><label for="ex-what">What</label><select id="ex-what"><option value="orders">Filtered orders</option><option value="pivot">Pivot table</option></select><label for="ex-fmt">Format</label><select id="ex-fmt"><option>CSV</option><option>XLSX</option><option>PDF</option></select><label for="ex-name">File name</label><input id="ex-name" value="export"></div><p class="mut" style="margin-top:8px">${rows().length} orders match the current filters.</p>`,ok:'Export',on:()=>{D.exports.push({what:val('ex-what'),format:val('ex-fmt'),name:val('ex-name').trim(),rows:rows().length,filters:{from:V.from,to:V.to,region:V.region,channel:V.channel,product:V.product}});toast('Exported '+val('ex-name')+'.'+val('ex-fmt').toLowerCase());render();}});}
+function exportDlg(){dialog({title:'Export',body:`<div class="form"><label for="ex-what">What</label><select id="ex-what"><option value="orders">Filtered orders</option><option value="pivot">Pivot table</option></select><label for="ex-fmt">Format</label><select id="ex-fmt"><option>CSV</option><option>PDF</option></select><label for="ex-name">File name</label><input id="ex-name" value="export"></div><p class="mut" style="margin-top:8px">${rows().length} orders match the current filters.</p>`,ok:'Export',on:()=>{D.exports.push({what:val('ex-what'),format:val('ex-fmt'),name:val('ex-name').trim(),rows:rows().length,filters:{from:V.from,to:V.to,region:V.region,channel:V.channel,product:V.product}});file(val('ex-name').trim()+'.'+val('ex-fmt').toLowerCase(),[Object.keys(rows()[0]||{}),...rows().map(r=>Object.values(r))].map(r=>r.join(',')).join('\n'));toast('Exported '+val('ex-name')+'.'+val('ex-fmt').toLowerCase());render();}});}
 app({name:'Insight',data:{zones:{rows:[],columns:[],values:[]},exports:[]},ui:{tab:'dash',from:'2025-01-01',to:'2025-12-31',region:'',channel:'',product:'',sort:['date',1],page:0},view,after:draw,
 title:()=>({dash:'Dashboard',pivot:'Pivot',table:'Orders'})[V.tab],
 state:()=>({tab:V.tab,filters:{from:V.from,to:V.to,region:V.region,channel:V.channel,product:V.product},pivot:D.zones,exports:D.exports}),

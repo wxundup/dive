@@ -121,6 +121,7 @@ function render(){
 function commit(fn){UNDO.push(JSON.stringify(D));if(UNDO.length>100)UNDO.shift();REDO=[];fn&&fn(D);render();}
 function undo(){if(!UNDO.length)return;REDO.push(JSON.stringify(D));D=JSON.parse(UNDO.pop());render();}
 function redo(){if(!REDO.length)return;UNDO.push(JSON.stringify(D));D=JSON.parse(REDO.pop());render();}
+function file(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text]));a.download=name;a.click();}
 function toast(msg,undoable){const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.innerHTML=`<span>${esc(msg)}</span>`+(undoable?'<button>Undo</button>':'');if(undoable)t.lastChild.onclick=()=>{undo();t.remove();};$('#toasts').append(t);setTimeout(()=>t.remove(),5000);}
 let DLG=null;
 function dialog(o){
@@ -200,7 +201,7 @@ function drawField(t){const k=cvs('field');if(!k)return;const {g,w,h}=k;for(cons
 function popBall(id){if(!D.popped.includes(id)){D.popped.push(id);D.poppedColors.push(BALLS[id].color);}}
 function shoot(_,e,el){if(e.button!==0)return;const [x,y]=at(e,el),r=el.getBoundingClientRect(),t=now();const b=BALLS.find(b=>{if(D.popped.includes(b.id))return false;const [bx,by]=ballAt(b,t,r.width,r.height);return Math.hypot(x-bx,y-by)<=24;});if(b)popBall(b.id);else D.misses++;tick();}
 function startExport(){if(D.export.started!==null)return;D.export.started=now();$('#start').disabled=true;tick();}
-function download(){if(!D.export.done)return;D.export.downloads++;toast('quarterly-report.pdf saved');}
+function download(){if(!D.export.done)return;D.export.downloads++;file('quarterly-report.pdf','%PDF-1.4 quarterly report');toast('quarterly-report.pdf saved');}
 function placeBid(){const a=Number($('#amount').value.replace(/[£\s,]/g,''));if(D.closed)return set$('astat','The auction has closed.');if(!(a>D.bid))return set$('astat',`Bid more than £${D.bid}.`);D.bid=a;D.leader='Jordan Reyes';D.history.push({who:'Jordan Reyes',amount:a,t:now()});$('#amount').value='';set$('astat',`Your bid of £${a} is in.`);tick();}
 function sell(){if(D.sold)return;D.sold={price:+price(now()).toFixed(2),at:+now().toFixed(1)};set$('sstat',`Sold 40 at £${D.sold.price.toFixed(2)}`);$('#sell').disabled=true;}
 function claim(){D.claimed++;$('#claim').hidden=true;set$('cstat','Delivery slot claimed.');}

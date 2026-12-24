@@ -4,6 +4,7 @@
 //! reads windows through dive_desk::controls. It never gets the mouse, the keyboard or the focus.
 #[macro_use]
 mod text;
+mod finder;
 mod gate;
 mod jobs;
 mod place;

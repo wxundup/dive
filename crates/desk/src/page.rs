@@ -2,7 +2,7 @@
 //!
 //! Several steps can be handed over at once. After them comes what changed, so nobody has to ask for the whole page again.
 use crate::browser::Browser;
-use dive_types::{Fault, Result, Value, failed, json, py};
+use dive_types::{Area, Element, Fault, Result, Value, failed, json, py};
 use parking_lot::Mutex;
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -28,6 +28,8 @@ pub struct Meaning {
     pub role: String,
     pub name: String,
     pub value: String,
+    /// for a press: what is filled in beside it, as "Your bid: 45"
+    pub with: String,
 }
 #[derive(Clone, Default)]
 struct Part {
@@ -58,7 +60,15 @@ struct Tab {
     new: bool,
     /// what the last picture showed, if it was one thing only, and how much larger
     looked: Option<(u64, f64)>,
+    /// whether there was a picture at all
+    pictured: bool,
     notes: Vec<String>,
+    /// where the page asks for a file right now
+    chooser: Option<(String, Value)>,
+    /// when it last wanted to print
+    printed: f64,
+    /// downloads under way: their id and name
+    fetches: std::collections::HashMap<String, String>,
     loading: bool,
     asked: HashSet<String>,
     title: String,
@@ -104,6 +114,35 @@ fn option(s: &Value) -> String {
 /// The answer to a question of the page, if it says one.
 fn yes(s: &Value) -> Option<bool> {
     s["yes"].as_bool().or_else(|| match text(if s["yes"].is_null() { &s["text"] } else { &s["yes"] }).to_lowercase().as_str() { "yes" | "ok" | "true" => Some(true), "no" | "cancel" | "false" => Some(false), _ => None })
+}
+/// The same steps with a place written as "on": [660, 340] or {"x": 660, "y": 340} put where a place belongs.
+fn plain(steps: &[Value]) -> Vec<Value> {
+    steps.iter().map(|s| match s["on"].as_array().map(|a| (a.len(), a.first().and_then(Value::as_f64), a.get(1).and_then(Value::as_f64))) {
+        Some((2, Some(x), Some(y))) => { let mut s = s.clone(); (s["on"], s["x"], s["y"]) = (Value::Null, json!(x), json!(y)); s }
+        None if s["on"]["x"].is_number() && s["on"]["y"].is_number() => { let mut s = s.clone(); let at = s["on"].take(); (s["x"], s["y"]) = (at["x"].clone(), at["y"].clone()); s }
+        _ => s.clone(),
+    }).collect()
+}
+/// What a step waits for, in words. "" when it only lets time pass.
+fn wanted(s: &Value) -> String {
+    let what = if s["for"].is_null() { &s["on"] } else { &s["for"] };
+    if what.is_null() { return String::new() }
+    let what = format!("“{}”", py::head(&text(what), 80));
+    match (s["over"].as_f64(), s["under"].as_f64()) {
+        (Some(n), _) => format!("{what} is over {n}"),
+        (_, Some(n)) => format!("{what} is under {n}"),
+        _ if s["gone"] == true => format!("{what} is gone"),
+        _ => format!("{what} is there"),
+    }
+}
+/// What steps that begin with waiting wait for: "once “Total” is over 150".
+pub fn until(steps: &[Value]) -> String {
+    let all: Vec<String> = steps.iter().take_while(|s| s["do"] == "wait").map(wanted).filter(|w| !w.is_empty()).collect();
+    if all.is_empty() { String::new() } else { format!("once {}", all.join(" and ")) }
+}
+/// Where the browser puts downloads until the job they belong to takes them.
+pub fn landing() -> PathBuf {
+    std::env::temp_dir().join(format!("dive_downloads_{}", std::process::id()))
 }
 fn js(v: &str) -> String {
     Value::String(v.into()).to_string()
@@ -167,6 +206,7 @@ impl Pages {
         let b = &self.browser;
         let session = text(&b.ask("", "Target.attachToTarget", json!({"targetId": target, "flatten": true}))?["sessionId"]);
         for m in ["Page.enable", "Network.enable", "DOM.enable"] { b.ask(&session, m, json!({}))?; }
+        let _ = b.ask(&session, "Page.setInterceptFileChooserDialog", json!({"enabled": true}));
         private(b, &session);
         b.ask(&session, "Target.setAutoAttach", json!({"autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true}))?;
         let _ = b.ask(&session, "Emulation.setFocusEmulationEnabled", json!({"enabled": true})); // every page believes it is the one in front
@@ -175,8 +215,9 @@ impl Pages {
     fn open(&self) -> Result<Tab> {
         // each in a window of its own, so that none is behind another and stops drawing
         let made = self.browser.ask("", "Target.createTarget", json!({"url": "about:blank", "newWindow": true, "width": 1300, "height": 950}))?;
-        let _ = std::fs::create_dir_all(&self.folder);
-        let _ = self.browser.ask("", "Browser.setDownloadBehavior", json!({"behavior": "allow", "downloadPath": self.folder, "eventsEnabled": true}));
+        // the browser knows one folder for all jobs. Each takes its own downloads out of there, by their ids
+        let _ = std::fs::create_dir_all(landing());
+        let _ = self.browser.ask("", "Browser.setDownloadBehavior", json!({"behavior": "allowAndName", "downloadPath": landing(), "eventsEnabled": true}));
         self.attach(text(&made["targetId"]))
     }
     pub fn close(&self) {
@@ -210,12 +251,20 @@ impl Pages {
                     t.new = true;
                     t.looked = None;
                 }
+                "Page.fileChooserOpened" => {
+                    t.chooser = Some((e.session.clone(), p["backendNodeId"].clone()));
+                    t.notes.push("The page asks for a file. Give it one with upload, without \"on\"".into());
+                }
                 "Page.frameStartedLoading" if p["frameId"] == t.target => t.loading = true,
                 "Page.frameStoppedLoading" if p["frameId"] == t.target => t.loading = false,
-                "Page.downloadWillBegin" => t.notes.push(format!("A download began: {}", text(&p["suggestedFilename"]))),
+                "Page.downloadWillBegin" => { t.fetches.insert(text(&p["guid"]), text(&p["suggestedFilename"])); }
+                "Page.downloadProgress" if p["state"] != "inProgress" => if let Some(name) = t.fetches.remove(p["guid"].as_str().unwrap_or("")) {
+                    t.notes.push(if p["state"] == "completed" { self.fetched(p["guid"].as_str().unwrap_or(""), &name) } else { format!("The download of {name} was broken off") });
+                },
                 "Target.attachedToTarget" if p["targetInfo"]["type"] == "iframe" => {
                     let s = text(&p["sessionId"]);
                     let _ = self.browser.ask_for(&s, "Page.enable", json!({}), 3.0);
+                    let _ = self.browser.ask_for(&s, "Page.setInterceptFileChooserDialog", json!({"enabled": true}), 3.0);
                     private(&self.browser, &s);
                     t.apart.push((text(&p["targetInfo"]["targetId"]), s));
                 }
@@ -225,6 +274,15 @@ impl Pages {
                 _ => {}
             }
         }
+    }
+    /// Brings a download into the folder of the job. When there is a file of that name already, the new one gets a number.
+    fn fetched(&self, id: &str, name: &str) -> String {
+        let name = dive_types::re!(r#"[<>:"/\\|?*\x00-\x1f]+"#).replace_all(name, " ").trim().to_string();
+        let (stem, end) = name.rsplit_once('.').map_or((name.as_str(), String::new()), |n| (n.0, format!(".{}", n.1)));
+        let to = (1..).map(|n| self.folder.join(if n == 1 { name.clone() } else { format!("{stem} ({n}){end}") })).find(|p| !p.exists()).unwrap_or_default();
+        let from = landing().join(id);
+        let put = std::fs::create_dir_all(&self.folder).and_then(|_| std::fs::rename(&from, &to).or_else(|_| std::fs::copy(&from, &to).and_then(|_| std::fs::remove_file(&from))));
+        match put { Ok(()) => format!("Downloaded: {}", to.display()), Err(e) => format!("{name} was downloaded but could not be saved: {e}") }
     }
     /// A page that another one opened belongs to this job too, and is the one to look at.
     fn opened(&self, tabs: &mut Vec<Tab>) {
@@ -304,11 +362,41 @@ impl Pages {
             one(&|a| a.2 == want).or_else(|| one(&|a| a.1 == want)).or_else(|| one(&|a| format!("{} {}", a.1, a.2) == want || format!("{} {}", a.2, a.1) == want)).or_else(|| if want.len() > 2 { one(&|a| a.2.starts_with(want)) } else { None })
         })
     }
+    /// The same, also for words that stand on something without a number. An error says where they are when that is not clear.
+    fn on(&self, t: &Tab, v: &Value) -> Result<Option<u64>> {
+        if let Some(n) = Self::which(t, v) { return Ok(Some(n)) }
+        let Some(words) = v.as_str() else { return Ok(None) };
+        let words = words.replace(['"', '“', '”'], "");
+        let got = self.run(t, &Self::main(t), &format!("dive.said({})", js(&words))).unwrap_or_default();
+        let all: Vec<(u64, String)> = got.as_array().into_iter().flatten().filter_map(|h| Some((h[0].as_u64()?, text(&h[1])))).collect();
+        match &all[..] {
+            [] => Ok(None),
+            [one] => Ok(Some(one.0)),
+            _ => failed(format!("“{words}” is there {} times. Say which one by its number: {}", all.len(), all.iter().map(|(n, at)| format!("{n} in “{at}”")).collect::<Vec<_>>().join("; "))),
+        }
+    }
     /// A place in the last picture, in the picture of the whole page.
     fn point(&self, t: &Tab, on: Option<u64>, x: f64, y: f64) -> Result<(f64, f64)> {
-        let (n, zoom) = match (on, t.looked) { (Some(n), Some((l, z))) if l == n => (n, z), (Some(n), _) => (n, 1.0), (None, Some(l)) => l, (None, None) => return Ok((x, y)) };
-        let s = self.spot(t, n, false)?;
-        Ok((s["left"].as_f64().unwrap_or(0.0) + x / zoom, s["top"].as_f64().unwrap_or(0.0) + y / zoom))
+        let (left, top, zoom) = self.frame(t, on, &[(x, y)])?;
+        Ok((left + x / zoom, top + y / zoom))
+    }
+    /// Where places are counted from: the corner on the page, and how much larger the picture is. With a thing named beside them they may be meant
+    /// in the last picture or from the corner of that thing. What lies in the thing is what is meant.
+    fn frame(&self, t: &Tab, on: Option<u64>, all: &[(f64, f64)]) -> Result<(f64, f64, f64)> {
+        let of = |n: u64, zoom: f64| -> Result<((f64, f64, f64), (f64, f64))> {
+            let s = self.spot(t, n, false)?;
+            let k = |k: &str| s[k].as_f64().unwrap_or(0.0);
+            Ok(((k("left"), k("top"), zoom), (k("width"), k("height"))))
+        };
+        let last = || t.looked.map_or(Ok((0.0, 0.0, 1.0)), |(n, zoom)| of(n, zoom).map(|f| f.0));
+        let Some(n) = on else { return last() };
+        if let Some((l, zoom)) = t.looked && l == n { return Ok(of(n, zoom)?.0) }
+        let (own, size) = of(n, 1.0)?;
+        let inside = |f: &(f64, f64, f64)| all.iter().filter(|p| { let (x, y) = (f.0 + p.0 / f.2 - own.0, f.1 + p.1 / f.2 - own.1); x >= -3.0 && y >= -3.0 && x <= size.0 + 3.0 && y <= size.1 + 3.0 }).count();
+        let ways = if t.pictured { [last()?, own] } else { [own, last()?] };
+        let best = if inside(&ways[1]) > inside(&ways[0]) { ways[1] } else { ways[0] };
+        if inside(&best) == 0 { return failed(format!("That place is not in {n}, which is {:.0} by {:.0}. Look at it on its own and count from the corner of that picture", size.0, size.1)) }
+        Ok(best)
     }
 
     // --- reading -----------------------------------------------------------------------
@@ -343,8 +431,15 @@ impl Pages {
             me.told(t, from, find, false)
         })
     }
+    /// What a model overlooks in the picture of a page it made itself.
+    fn flaws(&self, t: &Tab) -> Option<String> {
+        let all = self.run(t, &Self::main(t), "dive.flaws()").ok()?;
+        let all: Vec<String> = all.as_array()?.iter().map(text).collect();
+        (!all.is_empty()).then(|| format!("Wrong in how it looks, measured on the page. Correct it before you go on: {}.", all.join("; ")))
+    }
     fn told(&self, t: &mut Tab, from: Option<usize>, find: &str, only_new: bool) -> Result<String> {
         let mut notes: Vec<String> = std::mem::take(&mut t.notes);
+        notes.extend(t.fetches.values().map(|f| format!("{f} is being downloaded")));
         if let Some(q) = &t.question {
             notes.push(format!("The page asks: “{}”. Nothing else works until it is answered, with {{\"do\":\"answer\",\"yes\":true}}{}", q.text, if q.kind == "prompt" { " and \"text\"" } else { "" }));
             return Ok(notes.join("\n"));
@@ -361,6 +456,7 @@ impl Pages {
         out.push(format!("Page: {title}  {}", py::head(&url, 200)));
         if about["modal"] == true { out.push("A dialog is open. Only what is in it can be used now:".into()) }
         if about["ready"] != "complete" && lines.len() < 3 { out.push("(still loading)".into()) }
+        if url.starts_with("file:") && (new || !only_new) { out.extend(self.flaws(t)) }
         let words: Vec<String> = find.to_lowercase().split_whitespace().map(Into::into).collect();
         if !words.is_empty() {
             let hit = |l: &str| { let l = l.to_lowercase(); words.iter().all(|w| l.contains(w)) };
@@ -392,13 +488,13 @@ impl Pages {
     /// A picture of what is in view, or of one thing. One pixel in it is one pixel of the page, so places in it can be used as they are.
     pub fn look(&self, on: Option<&Value>) -> Result<Shot> {
         self.with(|me, t| {
-            let on = match on { Some(v) => Some(Self::which(t, v).ok_or_else(|| Fault::Failed(format!("There is no single “{}” on the page. Use its number", text(v))))?), None => None };
+            let on = match on { Some(v) => Some(me.on(t, v)?.ok_or_else(|| Fault::Failed(format!("There is no single “{}” on the page. Use its number", text(v))))?), None => None };
             me.catch_up(t);
             if t.question.is_some() { return failed("The page shows a question first. Read the page") }
             let mut ask = json!({"format": "jpeg", "quality": 72});
             let size = me.run(t, &Self::main(t), "dive.size()")?;
             let mut about = format!("The part of the page in view, {} by {}. Places are counted from its top left corner", size[0], size[1]);
-            t.looked = None;
+            (t.looked, t.pictured) = (None, true);
             if let Some(n) = on {
                 let s = me.spot(t, n, false)?;
                 let k = |k: &str| s[k].as_f64().unwrap_or(0.0);
@@ -435,6 +531,11 @@ impl Pages {
         if tabs.is_empty() || new { let t = self.open()?; tabs.push(t) }
         let Some(t) = tabs.last_mut() else { return failed("No page") };
         self.catch_up(t);
+        // opened a second time, a page would lose what was done on it and not saved
+        let same = |a: &str, b: &str| a.trim_end_matches('/') == b.trim_end_matches('/');
+        if same(&t.url, url) && t.question.is_none() {
+            return Ok(format!("This page is open already and stays as it is, with all that was done on it. To load it anew, use act with reload.\n{}", self.told(t, None, "", false)?));
+        }
         let got = self.browser.ask_until(&t.session, "Page.navigate", json!({"url": url}), 25.0, &|| self.stuck(t)).unwrap_or(Ok(json!({})))?;
         if let Some(e) = got["errorText"].as_str().filter(|e| !e.is_empty() && *e != "net::ERR_ABORTED") { return failed(format!("{url} did not open: {}", e.trim_start_matches("net::ERR_").replace('_', " ").to_lowercase())) }
         t.told = Default::default();
@@ -455,11 +556,34 @@ impl Pages {
         self.catch_up(t);
         self.told(t, None, "", false)
     }
+    /// What there is to draw with on the page: its controls in view, and the area of its canvas.
+    pub fn tools(&self) -> Result<(Vec<Element>, Option<Area>)> {
+        self.with(|me, t| {
+            let got = me.run(t, &Self::main(t), "dive.tools()")?;
+            let n = |v: &Value, i: usize| v[i].as_f64().unwrap_or(0.0) as i32;
+            let all = got["all"].as_array().into_iter().flatten().map(|e| Element::new(&text(&e[0]), &text(&e[1]), (n(e, 3), n(e, 4), n(e, 5), n(e, 6)), &text(&e[2]))).collect();
+            Ok((all, got["page"].is_array().then(|| (n(&got["page"], 0), n(&got["page"], 1), n(&got["page"], 2), n(&got["page"], 3)))))
+        })
+    }
+    /// Many small steps that were decided together, such as a drawing, without waiting for the page after each.
+    pub fn swift(&self, steps: &[Value]) -> Result {
+        self.with(|me, t| {
+            for s in steps {
+                me.catch_up(t);
+                if t.question.is_some() { return failed("the page asks something first") }
+                me.step(t, s)?;
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            me.settle(t, 0.06);
+            Ok(())
+        })
+    }
     pub fn at(&self) -> At {
         self.tabs.lock().last().map_or(Default::default(), |t| At { title: t.title.clone(), url: t.url.clone(), signed: t.signed })
     }
     /// What each step would do, before any of them happens.
     pub fn mean(&self, steps: &[Value]) -> Result<Vec<Vec<Meaning>>> {
+        let steps = &plain(steps);
         self.with(|me, t| {
             me.catch_up(t);
             me.means(t, steps)
@@ -470,10 +594,10 @@ impl Pages {
             let mut out: Vec<Vec<Meaning>> = vec![];
             let mut field = None; // where the cursor will be
             for s in steps {
-                let on = Self::which(t, &s["on"]);
+                let on = if matches!(s["do"].as_str(), Some("click" | "double" | "right")) { me.on(t, &s["on"]).unwrap_or(None) } else { Self::which(t, &s["on"]) };
                 let thing = |n: u64| me.spot(t, n, true).unwrap_or_default();
-                let as_is = |what, v: &Value, value: String| Meaning { what, role: text(&v["role"]), name: text(&v["name"]), value };
-                let enter = |v: &Value| if v.is_null() || text(&v["form"]).is_empty() { Meaning::default() } else { Meaning { what: "press", role: "button".into(), name: text(&v["form"]), value: "enter".into() } };
+                let as_is = |what, v: &Value, value: String| Meaning { what, role: text(&v["role"]), name: text(&v["name"]), value, with: if what == "press" { text(&v["with"]) } else { String::new() } };
+                let enter = |v: &Value| if v.is_null() || text(&v["form"]).is_empty() { Meaning::default() } else { Meaning { what: "press", role: "button".into(), name: text(&v["form"]), value: "enter".into(), with: text(&v["with"]) } };
                 let kind = s["do"].as_str().unwrap_or("");
                 let mut typed = None;
                 let last = match kind {
@@ -484,7 +608,11 @@ impl Pages {
                         };
                         field = Some(v.clone());
                         let role = text(&v["role"]);
-                        if kind == "right" || matches!(role.as_str(), "field" | "canvas" | "place" | "") { Meaning::default() } else { as_is(if matches!(role.as_str(), "checkbox" | "radio" | "switch") { "switch" } else { "press" }, &v, text(&v["href"])) }
+                        // named before it is there, after a wait for it
+                        if let Some(name) = s["on"].as_str().filter(|_| on.is_none() && s["x"].is_null()) {
+                            let name = dive_types::re!(r"(?i)^(?:button|link|tab|menu item|item|option) ").replace(name.trim(), "").replace(['"', '“', '”'], "");
+                            Meaning { what: "press", role: "button".into(), name, ..Meaning::default() }
+                        } else if kind == "right" || matches!(role.as_str(), "field" | "choice" | "list" | "canvas" | "place" | "") { Meaning::default() } else { as_is(if matches!(role.as_str(), "checkbox" | "radio" | "switch") { "switch" } else { "press" }, &v, text(&v["href"])) }
                     }
                     "type" => {
                         let v = on.map(thing).or(field.clone()).unwrap_or_else(|| me.run(t, &Self::main(t), "dive.cursor()").unwrap_or_default());
@@ -496,9 +624,14 @@ impl Pages {
                         let v = field.clone().unwrap_or_else(|| me.run(t, &Self::main(t), "dive.cursor()").unwrap_or_default());
                         if matches!(v["role"].as_str(), Some("button" | "link" | "menu item")) { as_is("press", &v, "enter".into()) } else { enter(&v) }
                     }
+                    "paste" => {
+                        let v = on.map(thing).or(field.clone()).unwrap_or_else(|| me.run(t, &Self::main(t), "dive.cursor()").unwrap_or_default());
+                        if v["password"] == true { return failed("Passwords are never pasted. The user has to sign in there once, in Dive's browser: Settings, Background, Sign in") }
+                        as_is("fill", &v, text(&s["text"]))
+                    }
                     "choose" => as_is("choose", &on.map(thing).unwrap_or_default(), option(s)),
                     "upload" => as_is("upload", &on.map(thing).unwrap_or_default(), text(&s["file"])),
-                    "answer" if yes(s) != Some(false) => Meaning { what: "answer", role: "button".into(), name: t.pressed.clone(), value: t.question.as_ref().map_or(String::new(), |q| q.text.clone()) },
+                    "answer" if yes(s) != Some(false) => Meaning { what: "answer", role: "button".into(), name: t.pressed.clone(), value: t.question.as_ref().map_or(String::new(), |q| q.text.clone()), with: String::new() },
                     _ => Meaning::default(),
                 };
                 out.push(typed.into_iter().chain([last]).collect());
@@ -521,8 +654,8 @@ impl Pages {
     }
     /// The place a step means: a number, or a place in the picture.
     fn place(&self, t: &Tab, n: &Value, x: &Value, y: &Value) -> Result<((f64, f64), String)> {
-        let on = Self::which(t, n);
-        if on.is_none() && !n.is_null() { return failed(format!("There is no single “{}” on the page. Use its number", text(n))) }
+        let on = self.on(t, n)?;
+        if on.is_none() && !n.is_null() { return failed(format!("There is no “{}” on the page now. Read the page and use a number from it", text(n))) }
         if let Some(n) = on.filter(|_| !x.is_number() || !y.is_number()) {
             let s = self.spot(t, n, false)?;
             let label = format!("{} “{}”", text(&s["role"]), text(&s["name"]));
@@ -617,6 +750,18 @@ impl Pages {
                 for combo in all.split_whitespace() { self.press(t, combo, times)?; }
                 Ok(format!("pressed {all}"))
             }
+            "paste" => {
+                if !s["on"].is_null() || s["x"].is_number() { let (at, _) = self.place(t, &s["on"], &s["x"], &s["y"])?; self.click(t, at, "left", 1, 0)?; }
+                let what = text(&s["text"]);
+                if !what.is_empty() {
+                    let mine = Copied { text: what, html: String::new(), at: dive_types::now() * 1000.0 };
+                    // a page that reads the clipboard itself finds it there as well
+                    let _ = evaluate(&self.browser, &t.session, &format!("{CLIP}; Object.assign(__clip, {{text: {}, html: '', at: {}}}); 1", js(&mine.text), mine.at));
+                    *self.copied.lock() = mine;
+                }
+                self.press(t, "ctrl+v", 1)?;
+                Ok("pasted".into())
+            }
             "choose" => {
                 let Some(n) = Self::which(t, &s["on"]) else { return failed("Say which one with \"on\"") };
                 let part = self.part(t, n)?;
@@ -650,33 +795,69 @@ impl Pages {
                 Ok(format!("scrolled {label}"))
             }
             "drag" => {
+                // a filter and a field to drag may have the same name
+                let mut s = std::borrow::Cow::Borrowed(s);
+                if let Some(name) = s["on"].as_str().filter(|n| n.parse::<u64>().is_err()) && let Ok(Value::Array(all)) = self.run(t, &Self::main(t), &format!("dive.grab({})", js(&name.replace(['"', '“', '”'], "")))) && all.len() == 1 { s.to_mut()["on"] = all[0].clone() }
+                let mut what = String::new();
                 let points: Vec<(f64, f64)> = match s["path"].as_array() {
                     Some(p) => {
                         let on = Self::which(t, &s["on"]);
-                        let (ax, ay) = self.point(t, on, 0.0, 0.0)?;
-                        let (bx, by) = self.point(t, on, 1.0, 1.0)?;
-                        p.iter().filter_map(|p| Some((ax + p[0].as_f64()? * (bx - ax), ay + p[1].as_f64()? * (by - ay)))).collect()
+                        let all: Vec<(f64, f64)> = p.iter().filter_map(|p| Some((p[0].as_f64()?, p[1].as_f64()?))).collect();
+                        let (left, top, zoom) = self.frame(t, on, &all)?;
+                        all.iter().map(|p| (left + p.0 / zoom, top + p.1 / zoom)).collect()
                     }
                     None => {
                         let to = if s["to"].is_array() { (&Value::Null, &s["to"][0], &s["to"][1]) } else { (&s["to"], &s["x2"], &s["y2"]) };
                         let end = if to.0.is_null() && !s["on"].is_null() && s["x"].is_number() { self.place(t, &s["on"], to.1, to.2)? } else { self.place(t, to.0, to.1, to.2)? };
-                        vec![self.place(t, &s["on"], &s["x"], &s["y"])?.0, end.0]
+                        let from = self.place(t, &s["on"], &s["x"], &s["y"])?;
+                        what = format!(" {} to {}", from.1, end.1);
+                        vec![from.0, end.0]
                     }
                 };
                 if points.len() < 2 { return failed("A drag needs a start and an end") }
                 self.drag(t, &points, held)?;
-                Ok("dragged".into())
+                Ok(format!("dragged{what}"))
             }
             "wait" => {
-                let (want, begun) = (text(&s["for"]), Instant::now());
-                let most = s["seconds"].as_f64().unwrap_or(if want.is_empty() { 2.0 } else { 30.0 }).clamp(0.1, 120.0);
+                let (want, begun) = (wanted(s), Instant::now());
+                let most = s["seconds"].as_f64().unwrap_or(if want.is_empty() { 2.0 } else { 30.0 }).clamp(0.1, 900.0);
+                let (n, words) = (Self::which(t, &s["on"]), text(if s["for"].is_null() { &s["on"] } else { &s["for"] }));
+                let part = n.map_or(Ok(Self::main(t)), |n| self.part(t, n))?;
+                let ask = match n { Some(n) => format!("dive.seen({n}, null)"), None => format!("dive.seen(0, {})", js(&words)) };
+                let mut last = Value::Null;
+                // the words may be a guess. When something else has come instead and stays, that is what they waited for
+                let (mut kept, mut still, mut next): (Option<Value>, Option<(Value, Instant)>, f64) = (None, None, 0.0);
                 while begun.elapsed().as_secs_f64() < most {
                     self.catch_up(t);
-                    if t.question.is_some() { break }
-                    if !want.is_empty() && self.run(t, &Self::main(t), &format!("dive.has({})", js(&want))).is_ok_and(|v| v == true) { return Ok(format!("“{want}” is there")) }
-                    std::thread::sleep(Duration::from_millis(100));
+                    if t.question.is_some() { return failed("the page asks something first") }
+                    if !want.is_empty() && let Ok(now) = self.run(t, &part, &ask) {
+                        let number = now["number"].as_f64();
+                        let met = match (s["over"].as_f64(), s["under"].as_f64()) {
+                            (None, None) => now["there"] == (s["gone"] != true),
+                            (over, under) => number.is_some_and(|n| over.is_none_or(|o| n > o) && under.is_none_or(|u| n < u)),
+                        };
+                        if met {
+                            // what has come can be named by the next step
+                            let main = Self::main(t);
+                            if let Ok((_, lines)) = self.lines(t, main, 0, 0) { t.told.2 = lines.into_iter().map(|l| l.0).collect() }
+                            return Ok(format!("{want}{} after {:.1} s", number.filter(|_| !(s["over"].is_null() && s["under"].is_null())).map_or(String::new(), |n| format!(", now {n},")), begun.elapsed().as_secs_f64()));
+                        }
+                        last = now;
+                    }
+                    if n.is_none() && !want.is_empty() && s["over"].is_null() && s["under"].is_null() && begun.elapsed().as_secs_f64() > next {
+                        next += 1.0;
+                        let now = self.run(t, &Self::main(t), "dive.shape()").unwrap_or_default();
+                        let first = kept.get_or_insert_with(|| now.clone());
+                        if *first == now { still = None } else {
+                            let since = still.take().filter(|s| s.0 == now).map_or_else(Instant::now, |s| s.1);
+                            if since.elapsed().as_secs_f64() > 5.0 { return failed(format!("{want} did not come true, but something else has changed on the page and stays")) }
+                            still = Some((now, since));
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(60));
                 }
-                if want.is_empty() { Ok(format!("waited {most} s")) } else { failed(format!("“{want}” did not come within {most} s")) }
+                if want.is_empty() { return Ok(format!("waited {most} s")) }
+                failed(format!("after {most} s it was not so that {want}{}", if last["text"].is_string() { format!(". It says now: {}", py::head(&text(&last["text"]), 160)) } else { ". There is nothing of that name on the page now".into() }))
             }
             "back" | "forward" => {
                 let all = self.browser.ask(&t.session, "Page.getNavigationHistory", json!({}))?;
@@ -694,14 +875,51 @@ impl Pages {
                 Ok(if yes { "said yes" } else { "said no" }.into())
             }
             "upload" => {
-                let Some(n) = Self::which(t, &s["on"]) else { return failed("Say which one with \"on\"") };
-                let part = self.part(t, n)?;
-                let world = self.browser.ask(&part.session, "Page.createIsolatedWorld", json!({"frameId": part.id, "worldName": "dive"}))?;
-                let node = self.browser.ask(&part.session, "Runtime.evaluate", json!({"expression": format!("dive.node({n})"), "contextId": world["executionContextId"]}))?;
-                self.browser.ask(&part.session, "DOM.setFileInputFiles", json!({"files": [text(&s["file"])], "objectId": node["result"]["objectId"]}))?;
+                let files = json!([text(&s["file"])]);
+                let on = self.on(t, &s["on"])?;
+                if let Some(n) = on && self.spot(t, n, false)?["type"] == "file" {
+                    let part = self.part(t, n)?;
+                    let world = self.browser.ask(&part.session, "Page.createIsolatedWorld", json!({"frameId": part.id, "worldName": "dive"}))?;
+                    let node = self.browser.ask(&part.session, "Runtime.evaluate", json!({"expression": format!("dive.node({n})"), "contextId": world["executionContextId"]}))?;
+                    self.browser.ask(&part.session, "DOM.setFileInputFiles", json!({"files": files, "objectId": node["result"]["objectId"]}))?;
+                    return Ok("gave it the file".into());
+                }
+                if on.is_some() || s["x"].is_number() { // a button that asks for one
+                    t.chooser = None;
+                    let (at, _) = self.place(t, &s["on"], &s["x"], &s["y"])?;
+                    self.click(t, at, "left", 1, 0)?;
+                    let begun = Instant::now();
+                    while t.chooser.is_none() && begun.elapsed().as_secs_f64() < 3.0 { std::thread::sleep(Duration::from_millis(30)); self.catch_up(t) }
+                }
+                t.notes.retain(|n| !n.starts_with("The page asks for a file"));
+                let Some((session, node)) = t.chooser.take() else { return failed("Nothing there asks for a file. Name the file field, or the button that asks for one") };
+                self.browser.ask(&session, "DOM.setFileInputFiles", json!({"files": files, "backendNodeId": node}))?;
                 Ok("gave it the file".into())
             }
-            other => failed(format!("There is no step called “{other}”. There are: click, double, right, hover, type, keys, choose, scroll, drag, wait, back, forward, reload, answer, upload")),
+            "pdf" => {
+                // as it will be on paper, which is narrower than the window
+                let own = t.url.starts_with("file:");
+                let paper = |on: bool| {
+                    let _ = self.browser.ask(&t.session, "Emulation.setEmulatedMedia", json!({"media": if on { "print" } else { "" }}));
+                    let _ = if on { self.browser.ask(&t.session, "Emulation.setDeviceMetricsOverride", json!({"width": 794, "height": 1123, "deviceScaleFactor": 1, "mobile": false})) } else { self.browser.ask(&t.session, "Emulation.clearDeviceMetricsOverride", json!({})) };
+                };
+                let wrong = own.then(|| { paper(true); std::thread::sleep(Duration::from_millis(120)); let f = self.flaws(t); paper(false); f }).flatten();
+                let got = self.browser.ask_for(&t.session, "Page.printToPDF", json!({"printBackground": true, "preferCSSPageSize": true}), 30.0)?;
+                use base64::Engine;
+                let bytes = base64::engine::general_purpose::STANDARD.decode(got["data"].as_str().unwrap_or("")).map_err(|e| Fault::Failed(e.to_string()))?;
+                let pages = bytes.windows(11).filter(|w| w.starts_with(b"/Type /Page") ).count().saturating_sub(bytes.windows(12).filter(|w| *w == b"/Type /Pages").count());
+                let _ = std::fs::create_dir_all(landing());
+                let id = format!("page-{}", std::process::id());
+                std::fs::write(landing().join(&id), &bytes).map_err(|e| Fault::Failed(e.to_string()))?;
+                let name = Some(text(&s["file"])).filter(|f| !f.is_empty()).map_or(t.title.clone(), |f| f.rsplit(['/', '\\']).next().unwrap_or("").trim_end_matches(".pdf").to_string());
+                let name = format!("{}.pdf", if name.trim().is_empty() { "page" } else { name.trim() });
+                let _ = std::fs::remove_file(self.folder.join(&name)); // made once more, it takes the place of the first
+                let size = dive_types::re!(r"/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]").captures(String::from_utf8_lossy(&bytes[..bytes.len().min(400_000)]).as_ref()).ok().flatten().and_then(|m| Some((m[1].parse::<f64>().ok()?, m[2].parse::<f64>().ok()?)))
+                    .map_or(String::new(), |(w, h)| format!(" of {:.0} x {:.0} mm", w * 25.4 / 72.0, h * 25.4 / 72.0));
+                let pages = match pages { 0 => String::new(), 1 => format!(", 1 page{size}"), n => format!(", {n} pages{size}") };
+                Ok(format!("{}{pages}{}", self.fetched(&id, &name).replace("Downloaded", "saved as PDF"), wrong.map_or(String::new(), |w| format!(". {w}"))))
+            }
+            other => failed(format!("There is no step called “{other}”. There are: click, double, right, hover, type, paste, keys, choose, scroll, drag, wait, back, forward, reload, answer, upload, pdf")),
         }
     }
     /// Carries something from one place to another, or draws through all points. Pages that take things over themselves need the drag of the browser, which Chromium tells us about.
@@ -741,6 +959,7 @@ impl Pages {
     }
     /// Steps one after the other, up to the first that does not work. Then what has changed. meant: what was decided about, so that nothing else happens in its place.
     pub fn act(&self, steps: &[Value], meant: &[Vec<Meaning>]) -> Result<String> {
+        let steps = &plain(steps);
         let mut tabs = self.tabs.lock();
         let Some(t) = tabs.last_mut() else { return failed("No page is open yet. Open one with go") };
         let (mut done, mut trouble): (Vec<String>, Option<String>) = (vec![], None);
@@ -750,7 +969,7 @@ impl Pages {
             if t.question.is_some() && s["do"] != "answer" { trouble = rest("the page asks something first"); break }
             if t.new && !matches!(s["do"].as_str(), Some("wait" | "scroll" | "reload" | "back" | "forward")) { trouble = rest("another page has come, with numbers of its own"); break }
             if let (Some(then), Ok(now)) = (meant.get(i), self.means(t, std::slice::from_ref(s))) {
-                let other = now[0].iter().find(|n| !matches!(n.what, "" | "fill") && !then.iter().any(|m| m.what == n.what && m.name == n.name && (n.what != "answer" || m.value == n.value)));
+                let other = now[0].iter().find(|n| !matches!(n.what, "" | "fill") && !then.iter().any(|m| m.what == n.what && m.name.eq_ignore_ascii_case(&n.name) && (n.what != "answer" || m.value == n.value)));
                 if let Some(o) = other { trouble = rest(&format!("it would now {} “{}”", if o.what == "answer" { "answer" } else { "press" }, if o.what == "answer" { &o.value } else { &o.name })); break }
             }
             match self.step(t, s) {
@@ -759,12 +978,21 @@ impl Pages {
             }
             if i + 1 < steps.len() {
                 // most steps change nothing the next one has to wait for
-                let quick = matches!(s["do"].as_str(), Some("type" | "hover" | "drag")) && s["enter"] != true;
+                let quick = matches!(s["do"].as_str(), Some("type" | "hover" | "drag" | "wait")) && s["enter"] != true;
                 if quick { std::thread::sleep(Duration::from_millis(15)) } else { self.settle(t, 0.03) }
             }
         }
         self.settle(t, 0.06);
+        let begun = Instant::now(); // small files are there a moment later
+        while !t.fetches.is_empty() && begun.elapsed().as_secs_f64() < 2.0 { std::thread::sleep(Duration::from_millis(50)); self.catch_up(t) }
         if let Ok(new) = evaluate(&self.browser, &t.session, COPIED) { newer(&new, &mut self.copied.lock()) } // a button of the page that copies
+        if let Some(at) = evaluate(&self.browser, &t.session, "__clip.printed").ok().and_then(|v| v.as_f64()).filter(|at| *at > t.printed) {
+            t.printed = at;
+            t.notes.push("The page wants to print. The step {\"do\":\"pdf\"} saves it as a file".into());
+        }
+        if let Ok(Value::Array(said)) = self.run(t, &Self::main(t), "dive.passed()") {
+            t.notes.extend(said.iter().map(|w| format!("Meanwhile the page said for a moment: “{}”", text(w))));
+        }
         self.opened(&mut tabs);
         let Some(t) = tabs.last_mut() else { return Ok("The page closed itself. No page is open now".into()) };
         if t.told.0.is_empty() { self.settle(t, 0.1) }

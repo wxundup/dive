@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>Letters</title>
+<style>.msg{padding:8px}.msg:hover:not(.sel){background:#eef}.card:hover{outline:1px solid}</style>
+<div id="list">
+<div class="msg" data-id="1"><input type="checkbox" aria-label="Select Invoice 12"><span>Ann Lee</span><div>Invoice 12</div></div>
+<div class="msg" data-id="2"><input type="checkbox" aria-label="Select Spring plan"><span>Bo Park</span><div>Spring plan</div></div>
+<div class="msg" data-id="3"><input type="checkbox" aria-label="Select Lunch"><span>Bo Park</span><div>Lunch</div></div>
+</div>
+<div class="card"><p>A card around a link</p><a href="#x">Read on</a></div>
+<p>Plain words that only a script listens to</p>
+<canvas id="line" width="200" height="100" style="position:absolute;left:600px;top:300px;background:#ddd"></canvas>
+<p id="open"></p><p>Oil price <b id="price">70</b></p><button id="sell">Sell</button><button id="save">Save list</button>
+<script>
+list.onclick = e => { const m = e.target.closest('.msg'); if (m && !e.target.matches('input')) document.getElementById('open').textContent = 'opened ' + m.dataset.id };
+document.querySelectorAll('p')[1].onmousedown = () => document.getElementById('open').textContent = 'heard';
+line.onclick = e => document.getElementById('open').textContent = `line ${Math.round(e.offsetX)},${Math.round(e.offsetY)}`;
+sell.onclick = () => document.getElementById('open').textContent = 'sold at ' + price.textContent;
+save.onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['a,b\n1,2\n'])); a.download = 'list.csv'; a.click(); };
+setTimeout(() => { let n = 70; setInterval(() => price.textContent = n = n > 95 ? 70 : n + 5, 150); }, 300);
+</script>
+<button id="up">Send a file in</button><input id="hid" type="file" style="display:none"><button onclick="window.print()">Print</button><button id="keep">Save as</button>
+<script>
+up.onclick = () => hid.click();
+hid.onchange = () => document.getElementById('open').textContent = 'got ' + hid.files[0].name;
+keep.onclick = async () => { if (window.showSaveFilePicker) await showSaveFilePicker(); else save.click(); };
+</script>

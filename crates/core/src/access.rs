@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 
 use dive_glass::cues::Cue;
 use dive_glass::numbers::{ninth, order, place};
-use dive_types::{Element, Fault, Result, View, failed, json};
+use dive_types::{Element, Fault, Result, Value, View, failed, json};
 use dive_words::access::{Around, At, By, Do, Edit, Frame, Part, Reading, Way, Where, at_once, begins, completed, quiet, titled, understand};
 use dive_words::intent::{hailed, silence_needed};
 use dive_words::plain::plain;
@@ -51,9 +51,26 @@ pub(crate) enum Said {
     Done,
     /// something to read, and nothing is left to do
     Tells(String),
+    /// the same with a card that stays for a while
+    Shows(&'static str, Value),
     /// waits for an answer: what is asked, and a hint
     Asks(String, String),
 }
+
+/// The answer to "what can I say", in the order in which they are needed.
+const HELP: [(&str, &str); 11] = [
+    ("Click", "click save\nshow numbers, then 12"),
+    ("Place", "show grid, then 1 to 9, then click"),
+    ("Drag", "drag 3 to 9\ndrag invoice to archive"),
+    ("Scroll", "scroll down\nkeep scrolling down, then stop"),
+    ("Keys", "press enter\npress control s"),
+    ("Write", "start dictation, then stop dictation"),
+    ("Correct", "scratch that\nreplace cat with dog"),
+    ("Apps", "switch to mail\nclose the window"),
+    ("Sound", "volume 40\npause the music"),
+    ("Repeat", "again\nundo that"),
+    ("Rest", "go to sleep, then wake up"),
+];
 
 #[derive(Clone, Debug)]
 enum Job {
@@ -778,6 +795,7 @@ impl Core {
                     self.show("say", &text, &hint, 20.0, &[]);
                     return Ok(());
                 }
+                Said::Shows(text, card) => self.show("say", text, "", 90.0, &[("card", card)]),
                 Said::Tells(text) => self.show("say", &text, "", (text.chars().count() as f64 * 0.07).clamp(2.5, 14.0), &[]),
                 Said::Done if self.mode_line().is_some() || writes(d) => self.idle(),
                 Said::Done if self.here(|h| h.shown()) && !touched => self.idle(),
@@ -821,7 +839,12 @@ impl Core {
                 return Ok(Said::Done);
             }
             Do::Wake => self.wake_up(),
-            Do::Help => return Ok(Said::Tells(self.help())),
+            Do::Help => {
+                // in the middle of something only what goes with it. Otherwise all there is, in groups
+                let plain = self.here(|h| !h.mode() && !h.goes() && h.grid.is_empty() && h.tags.is_empty());
+                let rows: Vec<[&str; 2]> = HELP.iter().map(|r| [r.0, r.1]).collect();
+                return Ok(if plain { Said::Shows("What you can say", json!({"title": "What you can say", "text": if self.hands_free() { "" } else { "Start with my name, or say “hands free on”." }, "view": {"kind": "table", "columns": ["", ""], "rows": rows}})) } else { Said::Tells(self.help()) });
+            }
             Do::Numbers(w) => return self.number(w),
             Do::More => return self.page(false),
             Do::Hide => self.hide(),

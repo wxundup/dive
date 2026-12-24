@@ -12,3 +12,14 @@
 t.addEventListener('copy',e=>{e.preventDefault();e.clipboardData.setData('text/plain','1\t2');e.clipboardData.setData('text/html','<table><tr><td>1<td>2</table>')});
 t.addEventListener('paste',e=>{e.preventDefault();cell.textContent='got '+e.clipboardData.getData('text/plain').replace('\t','|')+' '+e.clipboardData.types.length});
 </script>
+<button onclick="const t=document.createElement('div');t.className='toast';t.innerHTML='<span>Rendered teaser. It is in your library</span>';document.body.append(t);setTimeout(()=>t.remove(),500)">Render</button>
+<label>Region <select aria-label="Region"><option>All</option><option>East</option></select></label>
+<div id="f" style="cursor:grab;width:120px;user-select:none">Region</div><div id="z" style="width:200px;min-height:60px;border:1px solid"><h3>Rows</h3></div>
+<script>f.onmousedown=()=>addEventListener('mouseup',e=>{if(z.contains(document.elementFromPoint(e.clientX,e.clientY)))z.append('Region is in the rows')},{once:true})</script>
+<div id="bar"></div><p id="log">so far</p><ul id="list"></ul>
+<script>
+const names=['Red','Blue','Green'];let rows=['Ann','Ben'];
+function bar_(){bar.innerHTML=names.map(n=>`<button onclick="log.textContent+=' ${n}';bar_()">${n}</button>`).join('')}
+function list_(){list.innerHTML=rows.map(r=>`<li>${r} <button onclick="rows=rows.filter(x=>x!=='${r}');log.textContent+=' -${r}';list_()">Drop</button></li>`).join('')}
+bar_();list_();
+</script>

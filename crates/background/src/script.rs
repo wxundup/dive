@@ -202,7 +202,7 @@ fn known(list: &str, name: &str) -> bool {
 }
 const NODES: &str = "ScriptBlock NamedBlock Pipeline Command CommandParameter CommandExpression StringConstant Constant ExpandableString Variable Member InvokeMember ArrayLiteral Array Paren Sub StatementBlock Binary Unary \
     Hashtable Index AssignmentStatement IfStatement ForEachStatement ForStatement Type TypeConstraint Convert FileRedirection MergingRedirection SwitchStatement BreakStatement ContinueStatement TryStatement CatchClause";
-const TYPES: &str = "int int32 int64 long double decimal float string datetime timespan math bool array object hashtable ordered pscustomobject regex version cultureinfo io.path system.io.path system.math string[] int[] object[]";
+const TYPES: &str = "int int32 int64 long double decimal float string datetime timespan math bool array object hashtable ordered pscustomobject regex version cultureinfo io.path system.io.path text.encoding system.text.encoding system.math string[] int[] object[]";
 const METHODS: &str = "tostring split trim trimstart trimend substring startswith endswith contains toupper tolower adddays addhours addminutes addmonths addyears addseconds subtract padleft \
     padright indexof lastindexof containskey round floor ceiling max min abs sqrt pow truncate parse parseexact isnullorempty isnullorwhitespace join format getfilename \
     getfilenamewithoutextension getextension getdirectoryname equals compareto match matches ismatch escape add getenumerator tolongdatestring toshortdatestring tolocaltime touniversaltime";
@@ -531,12 +531,17 @@ impl<'a> Script<'a> {
                 told = vec![told.swap_remove(to)];
             }
             for (_, path, _) in told {
+                if name == "new-item" && kind.to_lowercase().starts_with('d') && path.as_deref().is_some_and(|p| self.is_there(p)) { continue }
                 self.writes(path)?;
             }
         }
         Ok(())
     }
 
+    /// Making a folder that is there already does nothing.
+    fn is_there(&self, folder: &str) -> bool {
+        !wild(folder) && place(folder, self.cwd).is_ok_and(|p| p.also.is_empty() && isdir(&p.full))
+    }
     fn looks(&self, path: &str) -> Way_ {
         if path.contains('[') {
             return doubt("a path in it is not plain"); // aut[h].json would get past the list of protected names
@@ -662,7 +667,9 @@ impl<'a> Script<'a> {
                     return doubt("where it copies to is not plain");
                 }
             }
+            let folder = name == "new-item" && bound.get("ItemType").and_then(|k| self.text(Some(k), 0)).is_some_and(|k| k.to_lowercase().starts_with('d'));
             for d in to {
+                if folder && self.text(Some(d), 0).is_some_and(|p| self.is_there(&p)) { continue }
                 self.writes(self.text(Some(d), 0))?;
             }
         }

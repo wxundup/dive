@@ -1,7 +1,10 @@
 // A clipboard of the job's own. What a page copies stays in here, and the clipboard of the user is never touched.
 (() => {
   if (window.__clip) return;
-  const mine = { text: '', html: '', at: 0, taken: null };
+  const mine = { text: '', html: '', at: 0, taken: null, printed: 0 };
+  // windows of the system that nobody would see or answer here. Without them a page downloads and uploads the plain way
+  for (const k of ['showSaveFilePicker', 'showOpenFilePicker', 'showDirectoryPicker']) try { delete window[k]; } catch { }
+  window.print = () => { mine.printed = Date.now(); };
   Object.defineProperty(window, '__clip', { value: mine });
   const put = (text, html) => { mine.text = String(text ?? ''); mine.html = String(html ?? ''); mine.at = Date.now(); };
   // where the cursor is, also in a frame of the same site. null: in a frame of another one

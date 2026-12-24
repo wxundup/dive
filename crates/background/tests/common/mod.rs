@@ -151,8 +151,11 @@ impl Case {
     }
     /// Puts the steps where the fake reads them and lets one job ask about each. Returns its end.
     pub fn table(&self, mode: &str, rows: &Value) -> Job {
+        self.table_for("Invented task t", mode, rows)
+    }
+    pub fn table_for(&self, task: &str, mode: &str, rows: &Value) -> Job {
         std::fs::write(format!("{}\\table.json", self.dir), rows.to_string()).unwrap();
-        let job = self.start_as(mode, "t", "sonnet", "");
+        let job = self.jobs.start(&format!("{task} [[fake:{mode}:t]]"), "sonnet", "", "").unwrap();
         std::fs::write(format!("{}\\results.txt", self.dir), &job.folder).unwrap();
         std::fs::write(format!("{}\\results.txt.done", self.dir), "").unwrap();
         self.ended(&job, 90.0)

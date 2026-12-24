@@ -411,10 +411,12 @@ rules! {
 pub struct Places {
     pub all: Vec<String>,
     pub words: String,
+    /// the sites they have open themselves, such as localhost:3000. Said by Dive, not by a page
+    pub open: Vec<String>,
 }
 impl Places {
     pub fn new(folders: &[&str]) -> Self {
-        Self { all: folders.iter().map(|f| f.to_string()).collect(), words: String::new() }
+        Self { all: folders.iter().map(|f| f.to_string()).collect(), ..Self::default() }
     }
     pub fn ours(&mut self, path: &str) -> bool {
         if self.all.iter().any(|d| within(path, d)) {
@@ -434,6 +436,20 @@ impl Places {
             return true;
         }
         false
+    }
+    /// Whether the task asks to change just this file of theirs, by its name. Some(false): it says a part of the name, which is worth a question.
+    pub fn theirs_to_change(&self, path: &str) -> Option<bool> {
+        if !PAPERS.contains(&ext(path).to_lowercase().as_str()) || RUNS.hit(path) || !inside(path, &HOME) && !self.words.to_lowercase().contains(&dirname(path).to_lowercase()) { return None }
+        if dive_words::asked::holds_back(&self.words) || !rule!(r"(?i)(?<!\bnot )(?<!\bnever )(?<!\bdon't )(?<!\bwithout )\b(?:add|append|change|clean|complete|correct|edit|enter|extend|fill|fix|insert|log|mark|move|paste|put|record|remove|rename|replace|set|sort|type|update|write)\b").surely(&self.words) { return None }
+        let split = |s: &str| s.to_lowercase().split(|c| !letter(c) || c == '_').filter(|w| !w.is_empty()).map(String::from).collect::<Vec<_>>();
+        let name = basename(path);
+        let (said, stem) = (split(&self.words), split(&name[..name.len() - ext(path).len()]));
+        if stem.is_empty() { return None }
+        // "from the sales sheet" says where to read
+        let plain = format!(" {} ", said.join(" "));
+        if ["from", "of"].iter().any(|w| ["", "my ", "the ", "our ", "this "].iter().any(|m| plain.contains(&format!(" {w} {m}{} ", stem.join(" "))))) { return None }
+        if stem.iter().all(|w| said.contains(w)) && stem.iter().any(|w| w.chars().count() > 3) { return Some(true) }
+        stem.iter().any(|w| w.chars().count() > 3 && w.chars().any(char::is_alphabetic) && said.contains(w)).then_some(false)
     }
     /// The first of the places the words can mean that is not ours. None when all are.
     pub fn strange<'a>(&mut self, p: &'a Place) -> Option<&'a str> {

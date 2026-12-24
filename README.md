@@ -48,6 +48,18 @@ Read [install.ps1](install.ps1) before you run it, as with any script from the i
 
 Dive asks before it sends, deletes, buys or runs a script. The buttons that belong to your task, such as Submit in "finish this exercise", need no second yes. It recognizes these steps by rules and by the model's own warning, and can miss one, so keep an eye on it.
 
+## It works on a desktop you never see
+
+> "In the background, put the launch date Priya posted into my calendar and invite Samira."
+
+Each task gets a hidden Windows desktop with its own browser, mouse and keyboard, and up to four run side by side. Your mouse, your windows and your clipboard stay yours meanwhile. It fills in forms, moves data between websites and files, writes Excel, Word and PDF files, changes the ones you name, and draws on Excalidraw and tldraw. Sign in once in Dive's own browser to the sites it should use. When a task is done, Pip tells you, but never over a game or a film. [What it can do there, and what it cannot](docs/guide.md#work-in-the-background).
+
+## You can use the whole PC without hands
+
+> "Show numbers." "Twelve." "Scroll down." "Start dictation."
+
+Turn on **Hands-free** and every button can be pressed by its name or its number, any spot by a grid, and any text written, corrected and spelled out by voice. These commands run on your PC, without a model or the internet, and start about 0.3 s after you stop talking. "What can I say" shows them. [All of them, and how well they are heard](docs/guide.md#working-by-voice-alone).
+
 ## It draws on your screen
 
 > "Circle the month with the most refunds in red." "Also point an arrow at the export button that says click here."
@@ -78,7 +90,6 @@ Talk to someone else in the middle of a task and Dive leaves it alone. Pip comes
 
 | Say | What happens |
 | --- | --- |
-| "In the background, compare the three offers in Downloads" | A second Claude does the work without your mouse, keyboard or focus, and keeps its questions for the end |
 | "Complete all three exercises on this page" | It goes on until all of it is done, however many steps that takes |
 | "When the export is done, close the window" | Dive watches that window and acts when it happens |
 | "Research how lyrics affect students, with a diagram" | It reads the web and makes a report with its sources |
@@ -107,6 +118,7 @@ The 395 MB are Dive's own. Windows also keeps up to 2 GB of the speech model fil
 
 - **Your voice does not.** Speech becomes text on your machine, and talk that is not for Dive is dropped there.
 - **A command does.** Your words, the names of the controls in the active window, open window titles and, when needed, a screenshot go to the model you chose. With an OpenRouter key, a small decision model also gets the sentence and window titles, unless you switch it off.
+- **A background task sends what it reads to Claude:** the web pages, files and windows it opens for that task.
 - **Keys stay with Windows.** The OpenRouter key is in Credential Manager. The ChatGPT sign-in is encrypted for your user.
 
 [Models, prices and what each one receives](docs/models.md).

@@ -281,7 +281,7 @@ impl Bench {
             }
             "wait" => {
                 let (want, begun) = (text("for").to_lowercase(), Instant::now());
-                let most = s["seconds"].as_f64().unwrap_or(if want.is_empty() { 2.0 } else { 30.0 }).clamp(0.1, 120.0);
+                let most = s["seconds"].as_f64().unwrap_or(if want.is_empty() { 2.0 } else { 30.0 }).clamp(0.1, 900.0);
                 while begun.elapsed().as_secs_f64() < most {
                     if !want.is_empty() && (self.lines(w).is_ok_and(|l| l.iter().any(|l| l.to_lowercase().contains(&want))) || windows().iter().any(|w| w.1.to_lowercase().contains(&want))) { return Ok(format!("“{want}” is there")) }
                     std::thread::sleep(Duration::from_millis(200));
@@ -406,8 +406,8 @@ pub fn steps(on: &str, more: Value) -> Value {
         "path": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "drag: all points [x, y] to draw through"},
         "dy": {"type": "number", "description": "scroll: pixels down, negative is up"},
         "hold": text("Keys held meanwhile, such as shift"),
-        "for": text("wait: until this text is there"),
-        "seconds": {"type": "number", "description": "wait: at most this long"},
+        "for": text("wait: until this text is there. For a button that is disabled now, name it in on instead"),
+        "seconds": {"type": "number", "description": "wait: at most this long, up to 900"},
     });
     if let (Some(p), Some(m)) = (props.as_object_mut(), more.as_object()) { p.extend(m.clone()) }
     json!({"type": "array", "items": {"type": "object", "properties": props, "required": ["do"]}, "description": "All steps you can foresee, in order. They stop at the first that does not work"})

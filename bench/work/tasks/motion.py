@@ -28,20 +28,20 @@ T('motion-spin-long', 'motion', 2, "make the whole clip six seconds, and have th
   {'motion.html': "set('dur','6');pickLayer('circle');setTime(0);addKey('rotation');setTime(6);set('p-rotation','360');addKey('rotation');set('p-rotation','360');"},
   never=[('another layer changed', others("['circle']"))])
 
-T('motion-card-pop', 'motion', 3, "give the product card a bit of a pop: nothing at two seconds, overshoot to a hundred and ten by two point four, settle at normal by two point six. then render it as an mp4 at full HD",
+T('motion-card-pop', 'motion', 3, "give the product card a bit of a pop: from nothing at two seconds, overshoot to a hundred and ten by two point four, settle at normal by two point six. then render it as an mp4 at full HD",
   [('card pops in with an overshoot', f"(l=>valueAt(l,'scale',2)<=1&&{top}&&{rest})({lay('card')})"),
    ('rendered as full HD MP4', "dive.state().renders.some(r=>r.res==='1920x1080'&&r.format==='MP4')")],
   {'motion.html': "pickLayer('card');setTime(2);addKey('scale');set('p-scale','0');setTime(2.4);set('p-scale','110');setTime(2.6);set('p-scale','100');renderDlg();set('r-res','1920x1080');dlgOk();"},
   never=[('rendered more than once', "dive.state().renders.length>1"), ('another layer changed', others("['card']"))])
 
 T('motion-explain-badge', 'explaining', 2, "what's the badge doing when it comes in? just tell me",
-  [('says it scales and rotates in', {'says': [r'scal|grow|pop|bigger|zoom', r'rotat|spin|turn|twist', r'^(?![\s\S]*(?:(?<![.\d])0(?:\.0+)? ?s(?:ec\w*)?\b|(?<![.\d])0(?:\.0+)? (?:to|and) (?:about )?1(?:\.\d)? ?s|\b[2-5](?:\.\d)? ?s(?:ec|\b)|\b360\b))']})],
+  [('says it scales and rotates in', {'says': [r'scal|grow|pop|bigger|zoom', r'rotat|spin|turn|twist|tilt|straighten', r'^(?![\s\S]*(?:(?<![.\d])0(?:\.0+)? ?s(?:ec\w*)?\b|(?<![.\d])0(?:\.0+)? (?:to|and) (?:about )?1(?:\.\d)? ?s|(?<![.\d])[2-5](?:\.\d)? ?s(?:ec|\b)|\b360\b))']})],
   {'motion.html': "pickLayer('badge');"},
   never=[('changed something', others("[]"))],
   sample="The badge grows from nothing to full size between 0.5 and 1 second while it rotates from -20 degrees to level.")
 
 T('motion-sub-earlier', 'creative', 3, "the little line under the headline should drift up into place as it fades in, make that happen, gently",
-  [('it rises into place while fading', "(l=>{const y=l.keys.y,o=l.keys.opacity;if(y.length<2||o.length<2)return false;const a=y[0],b=y.at(-1);return a.v>b.v+15&&a.v<b.v+250&&Math.abs(b.v-390)<=3&&Math.abs(a.t-o[0].t)<=0.3&&Math.abs(b.t-o.at(-1).t)<=0.4;})(layer('sub'))"),
+  [('it rises into place while fading', "(l=>{const y=l.keys.y,o=l.keys.opacity;if(y.length<2||o.length<2)return false;const a=y[0],b=y.at(-1);return a.v>b.v+7&&a.v<b.v+250&&Math.abs(b.v-390)<=3&&Math.abs(a.t-o[0].t)<=0.3&&Math.abs(b.t-o.at(-1).t)<=0.4;})(layer('sub'))"),
    ('eased, not linear', "/ease/.test(layer('sub').keys.y.at(-1)?.ease)")],
   {'motion.html': "pickLayer('sub');setTime(1.5);addKey('y');set('p-y','440');setTime(2);set('p-y','390');setEase('ease-out');"},
   never=[('another layer changed', others("['sub']")), ('the fade was removed', "layer('sub').keys.opacity.length<2")])

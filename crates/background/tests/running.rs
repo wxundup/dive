@@ -411,6 +411,31 @@ fn what_they_asked_for_needs_no_second_yes() {
     assert_eq!(c.asked.lock().unwrap().len(), 3);
 }
 
+/// A file of theirs is changed where it lies when the task names it, and stays as it was in the folder of the job. Else a copy is changed.
+#[test]
+fn files_of_theirs() {
+    let c = Case::with(Box::new(|_, _| true), 240.0);
+    let at = |name: &str| format!("{}\\{name}", c.out);
+    for name in ["house budget.xlsx", "sales.xlsx", "house rules.docx", "plan.txt"] { std::fs::write(at(name), "as it was").unwrap() }
+    let change = |name: &str| json!(["mcp__files__change_sheet", {"file_path": at(name), "cells": {"A1": 1}}]);
+    let make = |path: &str| json!(["mcp__files__make_sheet", {"file_path": path, "sheets": [{"rows": [[1]]}]}]);
+    let rows = json!([change("house budget.xlsx"), change("sales.xlsx"), ["mcp__files__change_document", {"file_path": at("house rules.docx"), "changes": []}], make("new.xlsx"), make(&at("sales.xlsx")), make(&at("new.docx")),
+        ["Read", {"file_path": at("sales.xlsx")}], ["Write", {"file_path": "<results>\\x.xlsx", "content": "a,b"}], ["mcp__files__read_document", {"file_path": at("sales.xlsx")}], ["Edit", {"file_path": at("plan.txt"), "old_string": "as", "new_string": "is"}]]);
+    let job = c.table_for("Add the numbers from sales to my house budget, and update the plan", "hooks", &rows);
+    assert_eq!(job.status, "done", "{}", job.result);
+    let hooks = c.events("hook");
+    let answer = |i: usize| { let a = &hooks[i]["answer"]["response"]["hookSpecificOutput"]; (a["permissionDecision"].as_str().unwrap_or("").to_string(), a["updatedInput"]["file_path"].as_str().unwrap_or("").to_string(), a["permissionDecisionReason"].as_str().unwrap_or("").to_string()) };
+    let own = |name: &str| format!("{}\\{name}", job.folder);
+    let (go, ask, no) = ("allow", "ask", "deny");
+    for (i, (how, to)) in [(go, at("house budget.xlsx")), (go, own("sales.xlsx")), (ask, String::new()), (go, own("new.xlsx")), (no, String::new()), (no, String::new()), (no, String::new()), (no, String::new()), (go, at("sales.xlsx")), (go, at("plan.txt"))].into_iter().enumerate() {
+        let a = answer(i);
+        assert_eq!((a.0.as_str(), a.1.to_lowercase()), (how, to.to_lowercase()), "step {i}: {}", a.2);
+    }
+    for (name, there) in [("before\\house budget.xlsx", true), ("before\\plan.txt", true), ("before\\house rules.docx", true), ("before\\sales.xlsx", false), ("sales.xlsx", true)] { assert_eq!(std::path::Path::new(&own(name)).is_file(), there, "{name}") }
+    assert_eq!(c.asked.lock().unwrap().iter().map(|a| a.1.split(" (").next().unwrap_or("").to_string()).collect::<Vec<_>>(), ["It wants to change “house rules.docx” in outside"]);
+    assert!(job.files.iter().any(|f| f.ends_with("house budget.xlsx")) && !job.files.iter().any(|f| f.contains("before")), "{:?}", job.files);
+}
+
 #[test]
 fn only_thinking_is_not_working() {
     let c = Case::with(Box::new(|_, _| false), 1.5);

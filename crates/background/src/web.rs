@@ -7,6 +7,17 @@ use crate::gate::{Stop, no};
 use crate::place::plain_host;
 use crate::text::normal;
 
+/// "My%20file.html" as it is meant.
+pub(crate) fn decoded(s: &str) -> String {
+    let b = s.as_bytes();
+    let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
+    while i < b.len() {
+        let hex = (b[i] == b'%').then(|| s.get(i + 1..i + 3)).flatten().and_then(|h| u8::from_str_radix(h, 16).ok());
+        out.push(hex.unwrap_or(b[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.into())
+}
 /// urllib.parse.urlsplit
 #[derive(Debug, Default, PartialEq)]
 pub struct Url {

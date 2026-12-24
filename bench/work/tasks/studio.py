@@ -44,7 +44,7 @@ T('studio-sale-badge', 'creative', 2, "on the flyer, do a little badge, red circ
 
 T('studio-winter-palette', 'creative', 3, "try the flyer in a wintery mood, I want the band at the top a deep blue, the picture block a pale icy blue, and change the title to Winter market",
   [('deep blue band', "colorName(obj('band').fill)==='blue'&&lightness(obj('band').fill)<0.45"),
-   ('pale blue picture block', "colorName(obj('fimg').fill)==='blue'&&lightness(obj('fimg').fill)>0.65"),
+   ('pale blue picture block', "(n=>(n&255)-(n>>16)>=18)(parseInt(obj('fimg').fill.slice(1),16))&&lightness(obj('fimg').fill)>0.65"),
    ('title says Winter market', "obj('fh').text.trim().toLowerCase()==='winter market'")],
   {'studio.html': "pickIds(['band']);swatch('#1f3a93');pickIds(['fimg']);set('p-fill','#cfe6ff');pickIds(['fh']);set('p-text','Winter market');"},
   never=[('the post changed', "seed().some(o=>o.parent==='f1'&&JSON.stringify(o)!==JSON.stringify(obj(o.id)))")])

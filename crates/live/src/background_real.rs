@@ -77,7 +77,7 @@ fn owner(h: isize) -> u32 {
 
 /// Whether we took the front, opened a window, or moved the mouse. What the user does is left alone.
 #[derive(Default)]
-struct Seen {
+pub(crate) struct Seen {
     ours: HashSet<u32>,
     windows: HashMap<isize, (u32, String, String)>,
     front: HashSet<(isize, String)>,
@@ -129,6 +129,23 @@ fn watch(over: &AtomicBool, seen: &Mutex<Seen>) {
         drop(s);
         n += 1;
         nap(0.03);
+    }
+}
+
+/// Watches the desktop of the user while something runs that should not be seen there. Said at the end: true and nothing, or what came up.
+pub(crate) struct Lookout(Arc<AtomicBool>, Arc<Mutex<Seen>>, std::thread::JoinHandle<()>);
+impl Lookout {
+    pub fn begin() -> Self {
+        let (over, seen) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(Seen::default())));
+        let mine = (over.clone(), seen.clone());
+        Self(over, seen, std::thread::spawn(move || watch(&mine.0, &mine.1)))
+    }
+    pub fn end(self) -> (bool, String) {
+        self.0.store(true, Ordering::SeqCst);
+        let _ = self.2.join();
+        let s = self.1.lock();
+        let quiet = s.windows.is_empty() && s.front.is_empty() && s.consoles.is_empty() && s.jumps.is_empty();
+        (quiet, format!("on the desktop of the user, looked at {} times: {} windows of ours {:?}, {} times in front, {} consoles {:?}, {} mouse jumps", s.samples, s.windows.len(), s.windows.values().take(4).collect::<Vec<_>>(), s.front.len(), s.consoles.len(), s.consoles.values().take(4).collect::<Vec<_>>(), s.jumps.len()))
     }
 }
 

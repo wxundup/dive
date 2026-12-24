@@ -22,6 +22,16 @@ fn what(m: &fancy_regex::Captures<'_, str>) -> String {
     m.name("what").map_or(String::new(), |w| w.as_str().into())
 }
 
+/// The address of the page in a browser window, when its bar shows all of it.
+fn page_address(view: &View) -> Option<String> {
+    dive_words::asked::page(&view.title)?;
+    let bar = view.elements.iter().find(|e| e.role == "edit" && hit(re!(r"(?i)^(?:address|search or enter address|search with .* or enter address|adress)"), &e.name))?;
+    let value = re!(r#"value=(['"])(\S+)\1"#).captures(bar.state.as_str()).ok()??[2].to_string();
+    if value.chars().count() >= 80 || !value.contains(['.', ':']) || hit(re!(r"^(?!https?:)[a-z-]+:(?!\d)"), &value) { return None }
+    let near = hit(re!(r"^(?:localhost|127\.|192\.168\.|10\.|\[)"), &value);
+    Some(if value.contains("://") { value } else { format!("{}://{value}", if near { "http" } else { "https" }) })
+}
+
 impl Core {
     /// Typed, so there is no doubt about the words or who they are for.
     pub fn submit(&self, text: &str) {
@@ -325,6 +335,9 @@ impl Core {
         let mut out = vec![];
         if let Some(view) = &view {
             out.push(format!("Window in front: {}", py::repr(&view.title)));
+            if let Some(url) = page_address(view) {
+                out.push(format!("Its address: {url}")); // the jobs read this line: what they have open may be opened
+            }
         }
         if !windows.is_empty() {
             out.push(format!("Open windows: {}", list(&windows)));
@@ -404,5 +417,20 @@ impl Core {
         if !self.closed() {
             self.say(&quiet::cap(&format!("it’s time: {condition}")), 20.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dive_types::Element;
+
+    #[test]
+    fn the_address_of_the_page_in_front() {
+        let of = |title: &str, value: &str| page_address(&View { title: title.into(), elements: vec![Element::new("edit", "Address and search bar", (0, 0, 9, 9), &format!("value='{value}' focused"))], ..View::default() });
+        assert_eq!(of("Orders - Google Chrome", "shop.example/orders?id=3").as_deref(), Some("https://shop.example/orders?id=3"));
+        assert_eq!(of("App - Thorium", "localhost:3000/x").as_deref(), Some("http://localhost:3000/x"));
+        assert_eq!(of("App - Thorium", "https://a.example").as_deref(), Some("https://a.example"));
+        for (title, value) in [("Notes - Notepad", "a.example"), ("New tab - Thorium", "red shoes"), ("Start - Thorium", "chrome://settings"), ("Long - Thorium", &"a.example/".repeat(9))] { assert_eq!(of(title, value), None, "{value}") }
     }
 }

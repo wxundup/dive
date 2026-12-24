@@ -125,6 +125,7 @@ function render(){
 function commit(fn){UNDO.push(JSON.stringify(D));if(UNDO.length>100)UNDO.shift();REDO=[];fn&&fn(D);render();}
 function undo(){if(!UNDO.length)return;REDO.push(JSON.stringify(D));D=JSON.parse(UNDO.pop());render();}
 function redo(){if(!REDO.length)return;UNDO.push(JSON.stringify(D));D=JSON.parse(REDO.pop());render();}
+function file(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text]));a.download=name;a.click();}
 function toast(msg,undoable){const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.innerHTML=`<span>${esc(msg)}</span>`+(undoable?'<button>Undo</button>':'');if(undoable)t.lastChild.onclick=()=>{undo();t.remove();};$('#toasts').append(t);setTimeout(()=>t.remove(),5000);}
 let DLG=null;
 function dialog(o){
@@ -259,7 +260,7 @@ function layerMenu(id,e){if(!V.sel.includes(id))pickIds([id]);menu(e.clientX,e.c
 function ctxCanvas(_,e){const h=hit(...pt(e));if(h)layerMenu(h.id,e);}
 function zoom(k){V.zoom=Math.max(.25,Math.min(4,+(V.zoom*k).toFixed(3)));render();}
 function zoomFit(){V.zoom=1;V.px=V.py=0;render();}
-function exportDlg(){const fs=D.items.filter(o=>o.type==='frame');dialog({title:'Export',body:`<div class="form"><label for="ex-f">Frame</label><select id="ex-f">${fs.map(f=>`<option value="${f.id}">${esc(f.name)}</option>`).join('')}</select><label for="ex-t">Format</label><select id="ex-t"><option>PNG</option><option>JPG</option><option>PDF</option><option>SVG</option></select><label for="ex-s">Scale</label><select id="ex-s"><option>1x</option><option>2x</option><option>3x</option></select></div>`,ok:'Export',on:()=>{const f=obj(val('ex-f'));V.exports.push({frame:f.name,format:val('ex-t'),scale:val('ex-s')});toast(`Exported ${f.name}.${val('ex-t').toLowerCase()}`);}});}
+function exportDlg(){const fs=D.items.filter(o=>o.type==='frame');dialog({title:'Export',body:`<div class="form"><label for="ex-f">Frame</label><select id="ex-f">${fs.map(f=>`<option value="${f.id}">${esc(f.name)}</option>`).join('')}</select><label for="ex-t">Format</label><select id="ex-t"><option>PNG</option><option>JPG</option><option>PDF</option><option>SVG</option></select><label for="ex-s">Scale</label><select id="ex-s"><option>1x</option><option>2x</option><option>3x</option></select></div>`,ok:'Export',on:()=>{const f=obj(val('ex-f'));V.exports.push({frame:f.name,format:val('ex-t'),scale:val('ex-s')});toast(`Exported ${f.name}.${val('ex-t').toLowerCase()} to your library`);}});}
 function prop(k,label,v){return `<label for="p-${k}">${label}</label><input id="p-${k}" data-change="setProp" data-k="${k}" value="${v}">`;}
 function view(){
   const s=sels(),o=s[0],e=V.editing&&obj(V.editing);

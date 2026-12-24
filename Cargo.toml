@@ -20,6 +20,7 @@ dive-glass = { path = "crates/glass" }
 dive-memory = { path = "crates/memory" }
 dive-reflex = { path = "crates/reflex" }
 dive-background = { path = "crates/background" }
+dive-office = { path = "crates/office" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 fancy-regex = "0.22"

@@ -473,7 +473,8 @@ fn again_after_the_agent_is_for_the_agent() {
 fn help_fits_what_is_on_show() {
     free(|r| {
         r.say("what can I say");
-        assert!(r.told().contains("show numbers"), "{}", r.told());
+        let rows = r.s.core.get(|s| s.state["card"]["view"]["rows"].to_string());
+        assert!(rows.contains("show numbers") && rows.contains("start dictation") && rows.contains("scroll down"), "all of it, as a list: {rows}");
         r.say("show grid");
         r.say("what can I say");
         assert!(r.told().contains("mark") && !r.told().contains("scroll down"), "{}", r.told());

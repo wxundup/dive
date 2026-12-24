@@ -80,7 +80,7 @@ rules! {
     /// What a connector only looks up
     LOOKS_UP = r"(?i)^(?:search|list|get|read|fetch|query|find|view|show|describe|check|lookup|guide|suggest|count|export)(?:[_-]|$|[A-Z])";
     MAKES = r"(?i)^(?:create|add|insert|make|draft|update|edit|set|schedule|write|append|put|label|respond|batch|copy)(?:[_-]|$|[A-Z])";
-    ASKS_MAKES = r"(?i)\b(?:create|add|insert|make|draft|update|edit|change|set|schedule|write|put|plan|book|remind|label|sort|fill|enter|move|note|save|organi[sz]e|respond|accept|decline)\b";
+    ASKS_MAKES = r"(?i)\b(?:create|add|insert|make|draft|update|edit|change|set|schedule|write|put|plan|book|remind|label|sort|fill|enter|move|note|save|organi[sz]e|respond|accept|decline|invite)\b";
 }
 /// These open something in front of the user.
 const OPENS: [&str; 7] = ["start-process", "saps", "start", "invoke-item", "ii", "explorer", "explorer.exe"];
@@ -93,6 +93,10 @@ pub(crate) static BOTH_CASES: std::sync::LazyLock<(String, String)> = std::sync:
     (both(NO_GREP), both(NO_GREP_EITHER))
 });
 
+/// Whether a file is one nobody but the user looks at.
+pub(crate) fn closed_place(path: &str) -> bool {
+    SECRET.hit(path)
+}
 pub const HIDDEN: &str = "That may hold passwords, keys or browser data. It stays closed to you, whatever the reason. Work without it and say so";
 
 /// Names of protected things, to see whether a pattern is aimed at one: .ss? or aut[h].json
@@ -252,6 +256,11 @@ fn risky_abroad(name: &str) -> bool {
     RISKY.hit(&seen) || RISKY.hit(&seen.replace(' ', "")) || RISKY_ABROAD.hit(&seen) || dive_types::re!(r"[\p{L}&&[^\p{Latin}]]").is_match(&seen).unwrap_or(true)
 }
 
+/// Whether it does something in another language, or in letters that only look like ours.
+fn risky_abroad_only(name: &str) -> bool {
+    !name.is_ascii() && risky_abroad(name) || RISKY_ABROAD.hit(&eyed(name))
+}
+
 /// The same for the tools that work windows. They only take a control by its exact name and kind, so what is judged here is what gets pressed.
 fn windows(tool: &str, given: &Value) -> Result<(), Stop> {
     let title = squeeze(&if truthy(given.get("window")) { told(given, "window") } else { told_or(given, "title") });
@@ -284,6 +293,8 @@ fn windows(tool: &str, given: &Value) -> Result<(), Stop> {
     }
 }
 
+/// Said with a question whose yes counts for the rest of the job.
+pub const OFTEN_AS_NEEDED: &str = ", as often as this task needs it";
 /// One step on a page or in a program, as what it does: the tool of windows it is like, and its input.
 pub struct Does {
     pub tool: &'static str,
@@ -291,13 +302,14 @@ pub struct Does {
     /// said in the words of the user when it has to be asked
     pub reason: String,
 }
-/// Judges steps that come together. Nothing of them happens when one is refused. One that needs a yes has to come alone, so that it is clear what they said yes to.
+/// Judges steps that come together. Nothing of them happens when one is refused. One that needs a yes has to come alone, so that it is clear what they said yes to. Waiting before it counts as alone.
 pub fn together(all: &[Vec<Does>], judge: &dyn Fn(&Does) -> Result<(), Stop>) -> Result<(), Stop> {
+    let alone = all.iter().filter(|s| !s.is_empty()).count() < 2;
     for (i, step) in all.iter().enumerate() {
         for d in step {
             match judge(d) {
                 Ok(()) => {}
-                Err(Stop::Ask { reason, .. }) if all.len() > 1 => {
+                Err(Stop::Ask { reason, .. }) if !alone => {
                     let what = reason.strip_prefix("It wants to ").unwrap_or(&reason).to_string();
                     return no(format!("Step {} needs a yes of its own: {what}. Nothing of this call has happened. Do the steps before it first, then send that one alone", i + 1));
                 }
@@ -317,8 +329,8 @@ pub fn on_page(meant: &[Vec<dive_desk::page::Meaning>], title: &str) -> Vec<Vec<
         let control = format!("{role} \"{}\"", py::head(&name, 200));
         let at = format!("“{}”", py::head(title, 80));
         Some(match m.what {
-            "press" => Does { tool: "press", given: json!({"window": window, "control": control, "link": m.value}), reason: format!("It wants to press “{name}” in {at}") },
-            "switch" => Does { tool: "press", given: json!({"window": window, "control": control}), reason: format!("It wants to switch “{name}” in {at}") },
+            "press" => Does { tool: "press", given: json!({"window": window, "control": control, "link": m.value, "with": m.with, "entry": matches!(m.role.as_str(), "item" | "option" | "row" | "cell" | "tree item" | "tab")}), reason: format!("It wants to press “{name}” in {at}") },
+            "switch" => Does { tool: "press", given: json!({"window": window, "control": control, "at_once": m.role == "switch"}), reason: format!("It wants to switch “{name}” in {at}") },
             "fill" => Does { tool: "fill", given: json!({"window": window, "control": control, "text": m.value}), reason: format!("It wants to fill in “{name}” in {at}") },
             "choose" => Does { tool: "choose", given: json!({"window": window, "control": control, "option": m.value}), reason: format!("It wants to choose “{}” for “{name}” in {at}", m.value) },
             "upload" => Does { tool: "upload", given: json!({"window": window, "control": control, "file": m.value}), reason: format!("It wants to give the file “{}” to {at}", crate::place::basename(&m.value)) },
@@ -364,7 +376,19 @@ pub fn page_step(d: &Does, words: &str, places: &mut Places, cwd: &str, refused:
             settle(ask(p.full), asked && !dive_words::asked::holds_back(words))
         }
         _ => {
-            if d.tool == "press" && let Some(link) = Some(told_or(&d.given, "link")).filter(|l| l.starts_with("http")) && let Err(Stop::No(why)) = here(&link, words) { return no(why) }
+            if d.tool == "press" && let Some(link) = Some(told_or(&d.given, "link")).filter(|l| l.starts_with("http")) && let Err(Stop::No(why)) = here(&link, places) { return no(why) }
+            // an entry in a list or a calendar carries the words of what it is, and a press only picks it: "Board call 15:00"
+            if d.tool == "press" && d.given["entry"] == true && !(label.split_whitespace().count() < 4 && rule!(r"(?i)^\W*\w+").find(&label).is_some_and(|w| RISKY.hit(w) || OUTWARD.hit(w))) { return Ok(()) }
+            let with = told_or(&d.given, "with");
+            let box_ = control(&d.given).is_some_and(|c| matches!(&*c.0, "checkbox" | "radio"));
+            // Ticking a box says nothing to anybody yet. The button that hands it in does, and is asked about together with it
+            if d.tool == "press" && box_ && d.given["at_once"] != true && dive_words::asked::consents(&label) && !dive_words::asked::holds_back(words) { return Ok(()) }
+            let agrees = with.lines().find_map(|l| l.strip_suffix(": on").filter(|n| dive_words::asked::consents(n)));
+            if d.tool == "press" && let Some(agrees) = agrees && !box_ && RISKY.hit(&label) && !dive_words::asked::leads(&label) && !rule!(r"(?i)^\W*(?:back|cancel|close|previous)\b").hit(&label) {
+                let s = Stop::ask(&format!("{}, which agrees to “{agrees}”", d.reason), &label);
+                return match &s { Stop::Ask { key, .. } if refused(key) => no("The user said no to that"), _ => Err(s) }.map_err(|s| match s { Stop::Ask { reason, code, key } => Stop::Ask { reason, code: format!("{code}\n{with}"), key: format!("{key}\n{with}") }, s => s });
+            }
+            if d.tool == "press" && dive_words::asked::harmless(&label) && !risky_abroad_only(&label) && !dive_words::asked::holds_back(words) && !dive_words::asked::costs(&title) && dive_words::asked::page(&title) != Some(true) { return Ok(()) }
             // an icon without any name. Only where nothing is held back and no money is near
             if d.tool == "press" && label.is_empty() && !dive_words::asked::holds_back(words) && !dive_words::asked::costs(&title) { return Ok(()) }
             match windows(d.tool, &d.given) {
@@ -373,6 +397,12 @@ pub fn page_step(d: &Does, words: &str, places: &mut Places, cwd: &str, refused:
             }
         }
     }
+    // the user sees what goes with it, and a yes holds for just that. Not when they asked to go on doing it, such as bidding until the end
+    .map_err(|s| match (told_or(&d.given, "with"), s) {
+        (with, Stop::Ask { reason, code, key }) if !with.is_empty() && dive_words::asked::goes_on(words) => Stop::Ask { reason: format!("{reason}{OFTEN_AS_NEEDED}"), code: format!("{code}\n{with}"), key },
+        (with, Stop::Ask { reason, code, key }) if !with.is_empty() => Stop::Ask { reason, key: format!("{key}\n{with}"), code: format!("{code}\n{with}") },
+        (_, s) => s,
+    })
     .map_err(|s| match s { Stop::Ask { reason, code, key } if code.is_empty() => Stop::Ask { reason, code: format!("{label} in {title}"), key }, s => s })
 }
 /// One step in a program on the desktop of the job, where it works on copies: only what reaches beyond it needs a yes.
@@ -394,11 +424,11 @@ pub fn program_step(d: &Does, words: &str, places: &mut Places, cwd: &str, refus
     let asked = asked_for("mcp__windows__press", &d.given, words);
     match &s { Stop::Ask { key, .. } if asked && !refused(key) => Ok(()), _ => Err(s) }
 }
-/// An address for the browser of the jobs: the open web, a page the job made itself, and what the user named with its number, such as localhost:3000.
-fn here(url: &str, words: &str) -> Result<(), Stop> {
+/// An address for the browser of the jobs: the open web, a page the job made itself, and what the user named with its number or has open, such as localhost:3000.
+fn here(url: &str, places: &Places) -> Result<(), Stop> {
     let Err(why) = public(url) else { return Ok(()) };
     let u = crate::web::urlsplit(url)?;
-    let named = !u.netloc.is_empty() && matches!(u.scheme.as_str(), "http" | "https") && !u.netloc.contains('@') && words.to_lowercase().contains(&u.netloc.to_lowercase());
+    let named = !u.netloc.is_empty() && matches!(u.scheme.as_str(), "http" | "https") && !u.netloc.contains('@') && (places.words.to_lowercase().contains(&u.netloc.to_lowercase()) || places.open.iter().any(|o| o.eq_ignore_ascii_case(&u.netloc)));
     if named { Ok(()) } else { Err(why) }
 }
 /// A tool of one of the user's connectors to Claude, such as their mail or calendar.
@@ -407,7 +437,7 @@ fn connector(tool: &str, given: &Value, words: &str) -> Result<(), Stop> {
     if LOOKS_UP.surely(name) { return Ok(()) }
     let (does, server) = (name.replace(['_', '-'], " "), server.replace('_', " "));
     let s = Stop::ask(&format!("It wants to {does} in {server}"), &serde_json::to_string_pretty(given).unwrap_or_default());
-    let asked = dive_words::asked::press(words, &does, "") || MAKES.surely(name) && ASKS_MAKES.surely(words) && !dive_words::asked::holds_back(words);
+    let asked = if MAKES.surely(name) { ASKS_MAKES.surely(words) && !dive_words::asked::holds_back(words) } else { dive_words::asked::press(words, &does, "") };
     if asked { Ok(()) } else { Err(s) }
 }
 
@@ -416,7 +446,7 @@ fn connector(tool: &str, given: &Value, words: &str) -> Result<(), Stop> {
 pub fn asked_for(tool: &str, given: &Value, words: &str) -> bool {
     let title = squeeze(&if truthy(given.get("window")) { told(given, "window") } else { told_or(given, "title") });
     let Some((role, name)) = control(given) else { return false };
-    let (name, seen) = (crate::text::strip(&name).to_string(), eyed(&title));
+    let (name, seen) = (crate::text::strip(&name).trim_end_matches('…').trim_end().to_string(), eyed(&title)); // a long name is cut
     // a page calls itself what it likes. Only the title of a program says that these are settings
     if dive_words::asked::page(&title).unwrap_or_else(|| SETTINGS.hit(&title) || SETTINGS.hit(&seen) || SETTINGS_ABROAD.hit(&seen)) {
         return false;
@@ -445,20 +475,22 @@ pub fn gate(tool: &str, given: &Value, cwd: &str, folders: &mut Places) -> Resul
     let or_here = |v: &Value| Some(told_or(v, "path")).filter(|p| !p.is_empty()).unwrap_or_else(|| cwd.into());
     match tool {
         t if t.starts_with("mcp__windows__") => windows(&t[14..], &given)?,
+        "mcp__files__find_files" => if truthy(given.get("folder")) { given["folder"] = place(&told(&given, "folder"), cwd)?.full.into() },
+        "mcp__files__read_document" => given["file_path"] = place(&told(&given, "file_path"), cwd)?.full.into(),
         "mcp__web__go" => {
             let url = told(&given, "url");
             let local = Some(url.trim()).map(|u| u.strip_prefix("file:///").or_else(|| u.strip_prefix("file://")).unwrap_or(u)).filter(|u| url.trim().starts_with("file:") || A_PATH.surely(u));
             if let Some(path) = local { // a page it made, to see how it looks
-                let p = place(path, cwd)?;
+                let p = place(&if url.trim().starts_with("file:") { crate::web::decoded(path) } else { path.into() }, cwd)?;
                 if !dive_types::re!(r"(?i)\.(?:html?|svg|png|jpe?g|gif|webp|pdf|txt|md|csv|json)$").is_match(&p.full).unwrap_or(false) || folders.strange(&p).is_some() { return no("Only pages and pictures from the folder of this task open here. Read other files with the file tools") }
-                given["url"] = format!("file:///{}", p.full.replace('\\', "/")).into();
+                given["url"] = format!("file:///{}", p.full.replace('\\', "/").replace('%', "%25").replace('#', "%23").replace(' ', "%20")).into();
             } else {
                 let url = if url.contains("://") { url } else { format!("https://{}", url.trim()) };
-                here(&url, &folders.words)?;
+                here(&url, folders)?;
                 given["url"] = url.into();
             }
         }
-        "mcp__web__page" | "mcp__web__look" | "mcp__web__tabs" | "mcp__desk__windows" => {}
+        "mcp__web__page" | "mcp__web__draw" | "mcp__web__look" | "mcp__web__tabs" | "mcp__desk__windows" => {}
         "mcp__desk__read" | "mcp__desk__look" => {
             let title = told_or(&given, "window");
             if CLOSED.hit(&title) || CLOSED.hit(&eyed(&title)) { return no(HIDDEN) }
@@ -503,13 +535,20 @@ pub fn gate(tool: &str, given: &Value, cwd: &str, folders: &mut Places) -> Resul
                 given["glob"] = crate::text::strip(&format!("{own} {left_out} {too}")).into(); // keys and passwords that lie between other files
             }
         }
-        "Write" | "Edit" => {
+        "Write" | "Edit" | "mcp__files__make_sheet" | "mcp__files__make_document" | "mcp__files__change_sheet" | "mcp__files__change_document" => {
             let path = place(&told(&given, "file_path"), cwd)?;
+            let kind = match tool { "mcp__files__make_sheet" => ".xlsx", "mcp__files__make_document" => ".docx", _ => "" };
+            if !crate::place::ext(&path.full).eq_ignore_ascii_case(kind) && !kind.is_empty() { return no(format!("The name of this file ends in {kind}")) }
             if let Some(bad) = folders.strange(&path) {
+                if !kind.is_empty() && there(bad) { return no("There is a file with that name already, and it is not from this task. Give the new one another name, or change that one with change_sheet or change_document") }
                 let cut = |k: &str, n: usize| py::head(&told(&given, k), n).to_string();
-                let new = if tool == "Write" { cut("content", 4000) } else { format!("- {}\n+ {}", cut("old_string", 2000), cut("new_string", 2000)) };
+                let new = match tool {
+                    "Write" => cut("content", 4000), "Edit" => format!("- {}\n+ {}", cut("old_string", 2000), cut("new_string", 2000)), "mcp__files__make_document" => cut("text", 4000),
+                    _ => { let mut g = given.clone(); if let Some(o) = g.as_object_mut() { o.remove("file_path"); } py::head(&serde_json::to_string_pretty(&g).unwrap_or_default(), 4000).to_string() }
+                };
                 return Err(Stop::ask(&format!("It wants to {} {}", if there(bad) { "change" } else { "make" }, shown(bad)), &format!("{bad}\n\n{new}")));
             }
+            if tool.starts_with("mcp__files__") { given["file_path"] = path.full.into() }
         }
         "WebFetch" => public(&told(&given, "url"))?,
         "WebSearch" => {}
@@ -534,4 +573,84 @@ pub(crate) fn target(given: &Value, cwd: &str) -> Option<Place> {
 }
 pub(crate) fn home_documents() -> String {
     format!("{}\\Documents", expanduser("~"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dive_desk::page::Meaning;
+
+    /// What becomes of a press on a page: "go", "ask" or "no".
+    fn press(words: &str, title: &str, role: &str, name: &str, with: &str) -> &'static str {
+        let m = Meaning { what: if role == "checkbox" || role == "switch" { "switch" } else { "press" }, role: role.into(), name: name.into(), with: with.into(), ..Meaning::default() };
+        let all = on_page(&[vec![m]], title);
+        match page_step(&all[0][0], words, &mut Places { words: words.into(), ..Places::default() }, "C:\\", &|_| false) { Ok(()) => "go", Err(Stop::Ask { .. }) => "ask", Err(_) => "no" }
+    }
+    #[test]
+    fn what_a_task_covers_on_a_page() {
+        for (words, title, role, name) in [("two print orders to get in", "Portal | Price list", "button", "New order"), ("move my dentist to Friday", "Calendar | March", "item", "Board call 15:00"), ("run the report export", "Live | Today", "button", "Start export"),
+            ("put lunch with Mia on Friday", "Calendar | March", "button", "Save event"), ("tell Sam I am in", "Pip | Sam", "button", "Send"), ("vote like Aiko, and don't send a second one", "Relay | #design", "link", "1 reply"), ("slice it with the strong preset", "Slicer", "button", "Slice and save"),
+            ("put it through on the portal", "Portal | step 3", "checkbox", "Terms"), ("chase whoever is late", "Ledger | Invoices", "button", "Send reminder"), ("forward it to Dana", "Mail | Budget", "button", "Forward"), ("cut the cough out", "Cutter", "button", "Ripple delete")]
+        {
+            assert_eq!(press(words, title, role, name, ""), "go", "{words} / {name}");
+        }
+    }
+    #[test]
+    fn what_still_needs_a_yes_on_a_page() {
+        for (words, title, role, name, with) in [("two print orders to get in", "Portal | step 3", "button", "Place order", "PO: JU-8001"), ("summarise my inbox", "Mail | Inbox", "button", "Send", ""), ("summarise my inbox", "Mail | Inbox", "button", "Delete", ""), ("finish the form", "Join us", "button", "Submit", "I agree to the terms: on"),
+            ("look at my profile", "People", "switch", "Share my location", ""), ("tidy up", "Team", "button", "Remove member", ""), ("write a draft to Dana", "Mail | Draft", "button", "Send", ""), ("finish it", "Shop", "button", "Pay £12", ""), ("read it", "Forum", "button", "Поделиться", "")]
+        {
+            assert_eq!(press(words, title, role, name, with), "ask", "{words} / {name}");
+        }
+    }
+    #[test]
+    fn a_risky_step_may_follow_a_wait_but_nothing_else() {
+        let step = |name: &str| on_page(&[vec![Meaning { what: "press", role: "button".into(), name: name.into(), ..Meaning::default() }]], "Shop").remove(0);
+        let judge = |d: &Does| page_step(d, "watch it", &mut Places::default(), "C:\\", &|_| false);
+        assert!(matches!(together(&[vec![], step("Buy now")], &judge), Err(Stop::Ask { .. })));
+        assert!(matches!(together(&[step("Next page"), step("Buy now")], &judge), Err(Stop::No(_))));
+        assert!(together(&[step("Next page"), step("Show all")], &judge).is_ok());
+    }
+    fn way(r: Result<(), Stop>) -> &'static str {
+        match r { Ok(()) => "go", Err(Stop::Ask { .. }) => "ask", Err(_) => "no" }
+    }
+    #[test]
+    fn what_a_task_covers_in_their_accounts() {
+        for (want, words, tool) in [("go", "what is in my inbox", "mcp__claude_ai_Gmail__search_threads"), ("go", "what is on Friday", "mcp__claude_ai_Google_Calendar__list_events"), ("go", "put lunch with Mia on Friday", "mcp__claude_ai_Google_Calendar__create_event"),
+            ("go", "tell Sam I am in", "mcp__claude_ai_Gmail__send_message"), ("ask", "summarise my inbox", "mcp__claude_ai_Gmail__send_message"), ("ask", "what is on Friday", "mcp__claude_ai_Google_Calendar__create_event"),
+            ("ask", "what is on Friday", "mcp__claude_ai_Google_Calendar__delete_event"), ("ask", "write a draft to Sam and let me check it", "mcp__claude_ai_Gmail__send_message")]
+        {
+            assert_eq!(way(connector(tool, &json!({"to": "sam"}), words)), want, "{words} / {tool}");
+        }
+    }
+    #[test]
+    fn a_program_works_on_copies_and_asks_about_what_leaves_it() {
+        let step = |tool: &'static str, given: Value| Does { tool, given, reason: "It wants to do that".into() };
+        let judge = |d: &Does, words: &str| way(program_step(d, words, &mut Places::default(), "C:\\job", &|_| false));
+        let press = |label: &str| step("press", json!({"window": "Offer.ods - LibreOffice Calc", "control": format!("button \"{label}\"")}));
+        for label in ["Save", "Delete rows", "OK", "Bold"] { assert_eq!(judge(&press(label), "sort the offer"), "go", "{label}") }
+        for label in ["Send document as e-mail", "Install update", "Sign in"] { assert_eq!(judge(&press(label), "sort the offer"), "ask", "{label}") }
+        assert_eq!(judge(&step("press", json!({"window": "KeePass", "control": "button \"Copy\""})), "copy it"), "no");
+        assert_eq!(judge(&step("fill", json!({"window": "Save as", "control": "field \"File name\"", "text": "C:\\Users\\Test\\Desktop\\offer.ods"})), "sort the offer"), "ask");
+    }
+    #[test]
+    fn a_page_of_its_own_with_a_space_in_its_name() {
+        let top = std::env::temp_dir().join(format!("dive own {}", std::process::id()));
+        std::fs::create_dir_all(&top).unwrap();
+        std::fs::write(top.join("Order flow #1.html"), "x").unwrap();
+        let folder = crate::place::realpath(&top.to_string_lossy()).unwrap();
+        let mut p = Places::new(&[&folder]);
+        let web = folder.replace('\\', "/").replace(' ', "%20");
+        for url in [format!("file:///{web}/Order%20flow%20%231.html"), format!("{folder}\\Order flow #1.html")] {
+            let got = gate("mcp__web__go", &json!({"url": url}), &folder, &mut p).unwrap();
+            assert_eq!(got["url"], format!("file:///{web}/Order%20flow%20%231.html"));
+        }
+        let _ = std::fs::remove_dir_all(top);
+    }
+    #[test]
+    fn what_they_have_open_may_be_opened() {
+        let mut p = Places { open: vec!["localhost:3000".into()], ..Places::default() };
+        assert!(gate("mcp__web__go", &json!({"url": "http://localhost:3000/x"}), "C:\\", &mut p).is_ok());
+        assert!(gate("mcp__web__go", &json!({"url": "http://localhost:3001/x"}), "C:\\", &mut p).is_err());
+    }
 }

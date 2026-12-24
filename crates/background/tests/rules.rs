@@ -108,6 +108,13 @@ fn nothing_that_runs_or_is_there_already() {
 }
 
 #[test]
+fn a_folder_that_is_there_already() {
+    let w = Where::new();
+    let make = |to: &str| w.how("PowerShell", json!({"command": format!("New-Item -ItemType Directory -Force -Path \"{to}\" | Out-Null; Test-Path \"{to}\"")}), &mut w.places(""));
+    assert_eq!((make(&w.notes), make(&format!("{}\\new", w.notes)), make(&format!("{}\\new", w.own))), ("free", "ask", "free"));
+}
+
+#[test]
 fn a_script_that_asks_opens_nothing() {
     let w = Where::new();
     let mut places = w.places("save sum.txt in my notes folder");

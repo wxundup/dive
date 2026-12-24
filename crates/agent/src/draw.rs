@@ -9,7 +9,7 @@ use dive_reflex as reflex;
 use dive_types::{Area, Hands, Picture, Result, Value, View, json, py};
 
 use crate::Agent;
-use crate::tools::{self, Tools};
+use crate::tools;
 use crate::patterns::*;
 use crate::pure::element;
 use crate::py::{R, at, full, list, need, num, place, rows, run, some, str_, strip, val, valued, word};
@@ -305,7 +305,7 @@ To run exactly the same code again, now or when they ask later: {{\"a\":\"reflex
         // any other drawing app: with its own tools, so that they can go on with it there
         if board.is_none() && a.get("on").is_none_or(|on| on != "screen") {
             let view = self.view()?;
-            if view.hwnd == self.eyes.front() && let Some(tools) = Tools::of(&view) {
+            if view.hwnd == self.eyes.front() && let Some(tools) = dive_glass::tools::Tools::of(&view.elements) {
                 let page = view.elements.iter().filter(|e| e.role == "document").max_by_key(|e| (e.r - e.l) as i64 * (e.b - e.t) as i64).map_or(self.under(&view)?.1, |e| wide(e.area()));
                 let free = tools::room(&view, page, k);
                 let items = match full(a, "flow") {
@@ -317,7 +317,7 @@ To run exactly the same code again, now or when they ask later: {{\"a\":\"reflex
             }
         }
         let mut items = if let Some(flow) = full(a, "flow") {
-            let items = valued(sketch::flow(flow, k, if board.as_ref().is_some_and(|b| b.kind == "tldraw") { 1.25 } else { 1.0 }, false))?;
+            let items = valued(sketch::flow(flow, k, if board.as_ref().is_some_and(|b| b.kind == "tldraw") { 1.25 } else if board.is_some() { 1.15 } else { 1.0 }, false))?;
             let (l, t, r, b) = match &board { Some(b) => b.free, None => self.under(&*self.view()?)?.1 };
             let edge = if board.is_some() { 24.0 * k } else { 90.0 * k };
             sketch::fit(&items, (l + edge, t + edge, r - edge, b - edge), 1.0)

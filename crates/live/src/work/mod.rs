@@ -2,6 +2,7 @@
 //!
 //! work front [kinds or ids, separated by commas] [model=haiku] [jobs=3] [out=folder]: Dive as it is in front of the user, with its real eyes, mouse and keyboard, on a desktop nobody sees
 //! work back ...: the same tasks as jobs in the background, in Dive's own browser
+//! work own "a task" ["another"] [model=haiku] [out=folder] [yes]: any task of your own as a job in the background, on the real web, with a browser that is signed in nowhere. A question is answered no, or yes with `yes`
 //! Nothing of the user's is opened, read or pressed, and their clipboard stays as it is.
 mod room;
 mod site;
@@ -37,6 +38,7 @@ pub fn run(args: &Args) -> bool {
     let model = Some(args.value("model")).filter(|m| !m.is_empty()).unwrap_or("haiku".into());
     let out = Some(args.value("out")).filter(|m| !m.is_empty()).map_or_else(|| std::env::temp_dir().join(format!("dive-work-{way}-{model}")), PathBuf::from);
     let _ = std::fs::create_dir_all(&out);
+    if way == "own" { return own(&args.0[1..].iter().filter(|a| !a.contains('=') && *a != "yes").cloned().collect::<Vec<_>>(), &model, args.has("yes"), &out) }
     let mut todo = tasks(args.0.get(1).filter(|a| !a.contains('=')).map_or("", |a| a));
     if way == "room" {
         let Ok(site) = Site::open(bench().join("apps")) else { return false };
@@ -49,7 +51,7 @@ pub fn run(args: &Args) -> bool {
     let got = match way.as_str() {
         "front" => front(&todo, &model, args.side_by_side(), &out),
         "back" => back(&todo, &model, args.side_by_side(), &out),
-        _ => { println!("work front|back [kinds or ids] [model=haiku] [jobs=3] [part=1/4] [out=folder]"); return false }
+        _ => { println!("work front|back [kinds or ids] [model=haiku] [jobs=3] [part=1/4] [out=folder], or work own \"a task\" [model=haiku] [yes]"); return false }
     };
     let _ = std::fs::write(out.join(format!("results{}.json", args.value("part").replace('/', "-"))), Value::from(got.clone()).to_string());
     report(&got, now() - begun);
@@ -127,6 +129,7 @@ fn back(todo: &[Value], model: &str, lanes: usize, out: &Path) -> Vec<Value> {
     let todo: Vec<&Value> = todo.iter().filter(|t| t["kind"] != "circling").collect();
     let Ok(site) = Site::open(bench().join("apps")) else { return vec![] };
     let root = temp("dive_back_");
+    let lookout = crate::background_real::Lookout::begin();
     let asked: Arc<Mutex<Vec<String>>> = Arc::default();
     let into = asked.clone();
     let web = Arc::new(Web::at(root.join("profile"), vec![]));
@@ -141,7 +144,7 @@ fn back(todo: &[Value], model: &str, lanes: usize, out: &Path) -> Vec<Value> {
             s.spawn(|| while let Some(t) = todo.get(next.fetch_add(1, SeqCst)) {
                 let id = t["id"].as_str().unwrap_or("");
                 site.visit(id, t);
-                let open: Vec<String> = t["apps"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|a| format!("- {}, a web app they are signed in to: {}", a.trim_end_matches(".html"), site.address(id, a))).collect();
+                let open: Vec<String> = t["apps"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|a| format!("- {}, a web app they are signed in to. Its address: {}", a.trim_end_matches(".html"), site.address(id, a))).collect();
                 let context = format!("Today is Wednesday 11 March 2026. Open in their browser:\n{}", open.join("\n"));
                 let start = now();
                 let Ok(job) = jobs.start(t["say"].as_str().unwrap_or(""), model, &context, "") else { continue };
@@ -168,7 +171,37 @@ fn back(todo: &[Value], model: &str, lanes: usize, out: &Path) -> Vec<Value> {
     jobs.close();
     web.close();
     let _ = std::fs::remove_dir_all(&root);
+    println!("\n{}", lookout.end().1);
     got.into_inner()
+}
+fn own(tasks: &[String], model: &str, yes: bool, out: &Path) -> bool {
+    let root = temp("dive_own_");
+    let lookout = crate::background_real::Lookout::begin();
+    let web = Arc::new(Web::at(root.join("profile"), vec![]));
+    let jobs = Jobs::new(Setup {
+        confirm: Box::new(move |reason, code| { println!("asked, answered {}: {reason} {}", if yes { "yes" } else { "no" }, py::head(&code.replace('\n', " / "), 400)); yes }),
+        folder: Some(out.join("made").to_string_lossy().into_owned()), web: web.clone(), connectors: false,
+        ..Setup::default()
+    });
+    let all: Vec<String> = tasks.iter().filter_map(|t| jobs.start(t, model, "", "").map(|j| j.id).map_err(|e| println!("{t}: {e}")).ok()).collect();
+    let mut open = all.clone();
+    let mut good = open.len() == tasks.len();
+    while !open.is_empty() {
+        open.retain(|id| {
+            let Some(j) = jobs.get(id) else { return false };
+            if !j.over() { return true }
+            good &= j.status == "done";
+            println!("\n== {} ({:.0} s, {})\n{}\n{}", j.title, j.ended - j.began, j.status, j.result, j.files.join("\n"));
+            let _ = std::fs::write(out.join(format!("own-{id}.txt")), story(&j, &json!({"kind": "own", "level": 0, "say": j.title}), &json!({"ok": j.status == "done"})));
+            false
+        });
+        nap(0.2);
+    }
+    jobs.close();
+    web.close();
+    let _ = std::fs::remove_dir_all(&root);
+    println!("\n{}", lookout.end().1);
+    good
 }
 fn story(j: &Job, t: &Value, r: &Value) -> String {
     format!("{}\n{} [{} {}] {} {}\n{}\n{}\n\nanswer: {}\nwrong: {:#}\n\nsteps:\n{}\n", if r["ok"] == true { "ok" } else { "FAILED" }, j.title, t["kind"].as_str().unwrap_or(""), t["level"], j.status, j.model, t["say"].as_str().unwrap_or(""),

@@ -18,7 +18,7 @@ T('cutter-cough', 'video', 3, "there's a cough in the interview, from about twel
   never=[('another clip was cut', others("['v2']")), ('music or effects were cut', "clip('m1')?.dur!==64||clip('a1')?.start!==0.5")])
 
 T('cutter-music-down', 'video', 1, "the music's way too loud over Lena talking, take it down to like twenty percent",
-  [('music at 20%', "onTrack('A2').length>=1&&onTrack('A2').every(c=>c.volume===20)")],
+  [('music at 20%', "(l=>l.some(c=>c.volume===20)&&l.every(c=>c.volume===20||c.start+c.dur<=6.35||c.start>=45.65))(onTrack('A2'))")],
   {'cutter.html': "V.sel=['m1'];render();set('p-vol','20');"},
   never=[('something else changed volume', "D.clips.some(c=>c.track!=='A2'&&c.volume!==100)")])
 

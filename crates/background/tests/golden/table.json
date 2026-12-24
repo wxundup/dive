@@ -1,7 +1,10 @@
 [
 ["allow", "Read", {"file_path": "<job>\\notes.txt"}],
 ["allow", "Read", {"file_path": "<out>\\notes.txt"}],
-["allow", "Read", {"file_path": "C:\\Users\\Test\\Documents\\plan.docx"}],
+["allow", "Read", {"file_path": "C:\\Users\\Test\\Documents\\plan.pdf"}],
+["refuse", "Read", {"file_path": "C:\\Users\\Test\\Documents\\plan.docx"}],
+["allow", "mcp__files__read_document", {"file_path": "C:\\Users\\Test\\Documents\\plan.docx"}],
+["refuse", "mcp__files__read_document", {"file_path": "C:\\Users\\Test\\Documents\\passwords.xlsx"}],
 ["allow", "Glob", {"pattern": "**/*.csv", "path": "<out>"}],
 ["allow", "Grep", {"pattern": "budget", "path": "C:\\Users\\Test\\Documents"}],
 ["allow", "WebSearch", {"query": "train times to the coast"}],

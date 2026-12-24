@@ -168,7 +168,9 @@ impl App {
         } else {
             let text = if self.s.text.is_empty() && hearing { "I’m listening".to_string() } else { self.s.text.clone() };
             let stagger = if self.s.phase == "say" { 18.0 } else { 0.0 };
-            let mut said = vec![self.said(&text, stagger, thinking, SAID)];
+            // a list to choose from keeps its lines
+            let list = self.s.phase == "say" && text.contains('\n');
+            let mut said = vec![if list { Node::text(text, SAID, ALL, TEXT) } else { self.said(&text, stagger, thinking, SAID) }];
             if !self.s.hint.is_empty() && !hearing && !thinking {
                 // seven lines together
                 let left = 7 - (said[0].high_at(&self.p, 310.0) / (SAID.size * SAID.line)).round() as i32;
@@ -229,10 +231,14 @@ impl App {
             kids.push(Node::row(act).gap(8.0).high(26.0));
         } else {
             let mode = self.s.set("mode");
-            let says = if self.s.asleep() {
+            let says = if self.s.wakes {
+                "Say “wake up”".into()
+            } else if self.s.asleep() {
                 "Not listening".into()
             } else if self.s.is_on("behind") {
                 "Background mode".into()
+            } else if self.s.is_on("hands_free") {
+                "Say “what can I say”".into()
             } else if mode == "wake" {
                 format!("Say “{}”", self.s.first_wake())
             } else if mode == "key" {

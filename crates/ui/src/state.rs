@@ -125,6 +125,8 @@ pub struct State {
     pub steps: Vec<Step>,
     pub tasks: Vec<Task>,
     pub listening: bool,
+    /// they said "go to sleep", so "wake up" works
+    pub wakes: bool,
     pub problem: bool,
     pub limits: Option<(Option<Used>, Option<Used>)>,
     pub cloud: bool,
@@ -149,11 +151,11 @@ pub struct State {
 impl Default for State {
     fn default() -> State {
         let settings = json!({"wake": [{"say": "Hey Dive", "heard": []}], "mode": "wake", "talk_key": "right ctrl", "idle_mark": false, "look": {"coat": "apricot", "ears": "paddle", "wear": "none"},
-            "fast": false, "background_model": "opus", "decider": "free", "memory": true});
+            "hands_free": false, "patience": "normal", "fast": false, "background_model": "opus", "decider": "free", "memory": true});
         let no = String::new;
         State {
             phase: "starting".into(), text: "Starting".into(), hint: no(), kind: no(), code: no(), heard: no(), card: None, since: None, began: None, running: false, idle_mark: true, steps: vec![], tasks: vec![],
-            listening: true, problem: false, limits: None, cloud: false, claude: false, chatgpt: ChatGpt::default(), notes: Map::new(), commands: vec![], keys: vec![], mics: vec![], overhear: false, teach: None,
+            listening: true, wakes: false, problem: false, limits: None, cloud: false, claude: false, chatgpt: ChatGpt::default(), notes: Map::new(), commands: vec![], keys: vec![], mics: vec![], overhear: false, teach: None,
             jobs: vec![], ink: false, fast_problem: no(), decider_problem: no(), about: vec![], habits: vec![], recent: vec![], settings: settings.as_object().cloned().unwrap_or_default(), count: 0,
         }
     }
@@ -215,7 +217,7 @@ impl State {
             "jobs" => self.jobs = list(m.get("jobs")).iter().map(|j| Job {
                 id: j.get("id").cloned().unwrap_or(Value::Null), title: text(j, "title"), status: text(j, "status"), step: text(j, "step"), began: Some(number(j, "began")).filter(|v| *v > 0.0), secs: number(j, "secs"),
             }).collect(),
-            "listening" => (self.listening, self.problem) = (yes(m.get("on")), yes(m.get("problem"))),
+            "listening" => (self.listening, self.problem, self.wakes) = (yes(m.get("on")), yes(m.get("problem")), yes(m.get("asleep"))),
             "teach" => self.teach = some(m, "say").map(|say| Teach { say, heard: words(m.get("heard")), of: number(m, "of") as i64 }),
             "ink" => self.ink = yes(m.get("on")),
             "overhear" => self.overhear = yes(m.get("on")),
@@ -246,7 +248,7 @@ impl State {
     }
     /// Not listening, and it could.
     pub fn asleep(&self) -> bool {
-        !self.listening && self.set("mode") != "key"
+        !self.listening && (self.set("mode") != "key" || self.is_on("hands_free"))
     }
 }
 /// "right ctrl" as "Right Ctrl"

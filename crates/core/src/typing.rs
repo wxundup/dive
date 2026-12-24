@@ -327,7 +327,7 @@ impl Core {
                 let choices = alternatives(&t.all[r.0..r.1], &t.other);
                 self.here(|h| h.choices.clone_from(&choices));
                 self.expects();
-                let list = choices.iter().enumerate().map(|(i, c)| format!("{}  {c}", i + 1)).collect::<Vec<_>>().join("     ");
+                let list = choices.iter().enumerate().map(|(i, c)| format!("{}  {c}", i + 1)).collect::<Vec<_>>().join("\n");
                 return Ok(if list.is_empty() { Said::Asks(format!("Say what “{}” should be, or “spell that”", &t.all[r.0..r.1]), String::new()) } else { Said::Asks(list, "Say a number, say it again, or “spell that”".into()) });
             }
             Edit::Case(case, p) => {

@@ -679,7 +679,13 @@ impl Core {
 
     pub(crate) fn listening_event(&self) -> Value {
         let asleep = self.asleep();
-        self.get(|s| json!({"type": "listening", "on": s.listening() && !asleep && s.mic_problem.is_none(), "problem": s.mic_problem}))
+        self.get(|s| {
+            let mut e = json!({"type": "listening", "on": s.listening() && !asleep && s.mic_problem.is_none(), "problem": s.mic_problem});
+            if asleep {
+                e["asleep"] = json!(true);
+            }
+            e
+        })
     }
 
     pub fn on_limits(&self, windows: Value) {

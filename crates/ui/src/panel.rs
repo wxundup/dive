@@ -555,6 +555,18 @@ impl App {
         out
     }
     /// All rows of the settings, and whether a little air goes before each.
+    /// A row that is only a switch. under: what to know while it is on.
+    fn switched(&mut self, key: &'static str, name: &'static str, under: &str) -> Node {
+        let (id, on) = (nth("row", key), self.s.is_on(key));
+        let sw = self.switch(id, on);
+        let mut n = self.plain_row(vec![text(name, NAME, TEXT).rest_whole(), sw]).fill(Color::NONE, 14.0);
+        (n.pad[0], n.pad[2]) = (0.0, 0.0);
+        let mut n = self.button(n, id, name, move |a| a.call("set", json!({ key: !on })));
+        (n.role, n.checked) = (Role::Switch, Some(on));
+        let mut kids = vec![n];
+        kids.extend(why(if on { under } else { "" }));
+        self.item(nth("item", key), false, kids)
+    }
     fn settings_rows(&mut self) -> Vec<(Node, bool)> {
         let owned = |all: &[Offer]| all.iter().map(|o| o.map(str::to_string)).collect::<Vec<_>>();
         let two = |a: &str, b: String| [a.to_string(), b, String::new(), String::new(), String::new()];
@@ -568,6 +580,9 @@ impl App {
         }
         let keys = self.s.keys.iter().map(|k| two(k, title(k))).collect();
         rows.push((self.choice("key", "Talk key", set(&self.s, "talk_key", ""), keys, "", "", "talk_key"), false));
+        rows.push((self.switched("hands_free", "Hands-free", "Say “what can I say” to see the commands"), false));
+        let pauses = vec![two("quick", "Go ahead quickly".into()), two("normal", "Normal".into()), two("more", "Give me more time".into())];
+        rows.push((self.choice("patience", "When I pause", set(&self.s, "patience", "normal"), pauses, "", "", "patience"), false));
         let (mic, mut mics) = (set(&self.s, "microphone", ""), vec![two("", "Windows default".into())]);
         mics.extend(self.s.mics.iter().map(|m| two(&m.0, m.1.clone())));
         if !mic.is_empty() && !mics.iter().any(|m| m[0] == mic) {
@@ -591,16 +606,8 @@ impl App {
         }
         if self.s.claude {
             rows.push((self.choice("behind", "Background model", set(&self.s, "background_model", "opus"), owned(&BEHIND), "", "", "background_model"), false));
-            let (id, on) = (nth("row", "fast"), self.s.is_on("fast"));
-            let sw = self.switch(id, on);
-            let mut n = self.plain_row(vec![text("Fast mode", NAME, TEXT).rest_whole(), sw]).fill(Color::NONE, 14.0);
-            (n.pad[0], n.pad[2]) = (0.0, 0.0);
-            let mut n = self.button(n, id, "Fast mode", move |a| a.call("set", json!({ "fast": !on })));
-            (n.role, n.checked) = (Role::Switch, Some(on));
-            let problem = self.s.fast_problem.clone();
-            let mut kids = vec![n];
-            kids.extend(why(if !on { "" } else if problem.is_empty() { "Paid with usage credits, not your plan" } else { &problem }));
-            rows.push((self.item(nth("item", "fast"), false, kids), false));
+            let problem = Some(self.s.fast_problem.clone()).filter(|p| !p.is_empty());
+            rows.push((self.switched("fast", "Fast mode", problem.as_deref().unwrap_or("Paid with usage credits, not your plan")), false));
         }
         let (decider, problem) = (set(&self.s, "decider", "free"), self.s.decider_problem.clone());
         let problem = if decider == "off" { String::new() } else { problem };

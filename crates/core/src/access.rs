@@ -893,8 +893,9 @@ impl Core {
                 if *on {
                     self.no_grid();
                     let there = self.text_now();
-                    self.idle();
-                    if let Ok(t) = there { self.here(|h| h.text = t) } else { return Ok(Said::Tells("Dictation is on. Click into a text field first".into())) }
+                    let Ok(t) = there else { return Ok(Said::Tells("Dictation is on. Click into a text field first".into())) };
+                    self.here(|h| h.text = t);
+                    return Ok(Said::Tells("Dictation is on. Say “stop dictation” to end".into()));
                 } else {
                     self.show("done", "Dictation ended", "", 1.5, &[]);
                 }
@@ -902,6 +903,9 @@ impl Core {
             Do::Type(text) => self.dictated(text, &[], "")?,
             Do::Spelling(on) => {
                 self.here(|h| (h.spelling, h.spelled) = (on.then_some(false), false));
+                if *on {
+                    return Ok(Said::Tells("Say the letters, or “stop spelling” to end".into()));
+                }
                 if self.mode_line().is_some() { self.idle() } else { self.show("done", "Spelling ended", "", 1.5, &[]) }
             }
             Do::SpellThat => return self.spell_that(),
@@ -959,7 +963,7 @@ impl Core {
             let all: &[&str] = if h.spelling.is_some() {
                 &["b as in bravo", "capital a", "double t", "dot", "at", "space", "scratch that", "stop spelling"]
             } else if h.dictating {
-                &["comma", "new line", "scratch that", "select <words>", "replace <words> with <words>", "correct that", "capitalise that", "spell that", "go to the end", "stop dictation"]
+                &["comma", "new line", "scratch that", "select happy birthday", "replace cat with dog", "correct cat", "capitalise that", "spell that", "go to the end", "stop dictation"]
             } else if h.goes() {
                 &["stop", "faster", "slower"]
             } else if !h.grid.is_empty() {
@@ -967,7 +971,7 @@ impl Core {
             } else if !h.tags.is_empty() {
                 &["a number", "double click 12", "right click 12", "drag 3 to 9", "scroll 5 down", "more numbers", "hide numbers"]
             } else {
-                &["show numbers", "click <name>", "show grid", "scroll down", "press enter", "switch to <window>", "start dictation", "again", "undo that", "go to sleep"]
+                &["show numbers", "click save", "show grid", "scroll down", "press enter", "switch to mail", "start dictation", "again", "undo that", "go to sleep"]
             };
             let list = all.iter().map(|s| format!("“{s}”")).collect::<Vec<_>>().join(", ");
             format!("Say {list}{}", if free || h.shown() || h.mode() || h.goes() { "" } else { ". Start with my name, or say “hands free on”" })

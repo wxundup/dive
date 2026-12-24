@@ -124,13 +124,19 @@ fn background_jobs() {
 }
 #[test]
 fn choices() {
-    for (row, pick, set) in [("Listen ", "To any command", json!({"mode": "open"})), ("Talk key", "F8", json!({"talk_key": "f8"})), ("Microphone", "Mic B", json!({"microphone": "Mic B, MME"})), ("Microphone", "Windows default", json!({"microphone": null})), ("Decisions", "Off", json!({"decider": "off"}))] {
+    for (row, pick, set) in [("Listen ", "To any command", json!({"mode": "open"})), ("Talk key", "F8", json!({"talk_key": "f8"})), ("Microphone", "Mic B", json!({"microphone": "Mic B, MME"})), ("Microphone", "Windows default", json!({"microphone": null})), ("Decisions", "Off", json!({"decider": "off"})), ("When I pause", "Give me more time", json!({"patience": "more"}))] {
         let mut s = in_settings(row);
         assert_eq!(presses(&mut s, pick), [("set", set)], "{row}");
         assert!(!names(&s).contains(&pick.to_string()), "it folds away");
     }
     let mut s = in_settings("");
     assert_eq!(presses(&mut s, "Fast mode"), [("set", json!({"fast": true}))]);
+    assert_eq!(presses(&mut s, "Hands-free"), [("set", json!({"hands_free": true}))]);
+    assert!(!all_words(&s).contains("what can I say"));
+    s.send(settings(json!({"settings": {"hands_free": true}})));
+    s.go(100.0);
+    assert!(all_words(&s).contains("Say “what can I say”"));
+    assert_eq!(presses(&mut s, "Hands-free"), [("set", json!({"hands_free": false}))]);
     assert_eq!(presses(&mut s, "Stop listening"), [("listen", json!(false))]);
     // one that is not plugged in is still named
     s.send(settings(json!({"settings": {"microphone": "Gone, MME"}})));

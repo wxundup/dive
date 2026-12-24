@@ -719,6 +719,8 @@ fn help_fits_what_is_on_show() {
 fn dictation() {
     free(|r| {
         r.say("start dictation");
+        assert_eq!(r.bar(), "say: Dictation is on. Say “stop dictation” to end");
+        r.wait(4.0);
         assert_eq!(r.bar(), "listening: Dictation");
         r.say("Dear Anna.");
         assert_eq!(r.pc.text(), "Dear Anna.");
@@ -890,6 +892,7 @@ fn spelling() {
         r.say("spell it capital k o v a c");
         assert_eq!(r.pc.text(), "My name is Kovac");
         r.say("start spelling");
+        r.wait(4.0);
         assert_eq!(r.bar(), "listening: Spelling");
         r.say("alpha bravo");
         r.say("double t dot com");

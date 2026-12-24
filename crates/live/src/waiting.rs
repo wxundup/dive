@@ -103,7 +103,7 @@ pub fn run(args: &Args) -> bool {
     let asked: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
     let (core, into) = (Arc::downgrade(&scene.core), asked.clone());
     // the pretend desktop has no such window, so it is put in here
-    scene.agent.set_on_when(move |what, then, _, _| {
+    scene.agent.set_on_when(move |what, then, _, _, _| {
         into.lock().push((what.into(), then.into()));
         match core.upgrade() {
             Some(core) => core.quiet.when(what, then, hwnd, "Holiday clip - Exporter"),

@@ -204,3 +204,66 @@ pub fn telling(command: &str) -> Vec<String> {
     let low = command.to_lowercase();
     re!(r"[a-z]{5,}").find_iter(&low).filter_map(|m| m.ok()).map(|m| m.as_str().to_string()).filter(|w| !EVERYDAY.contains(&w.as_str())).collect()
 }
+
+/// Is a part of this an instruction? "February won't match the bank. Work out why and sort it" is, and so is "the line should drift up, make that happen".
+pub fn told(command: &str) -> bool {
+    let work = |p: &str| dive_words::intent::instructs(p) || pat!(concat!(r"(?i)^(?:(?:please|now|just|also|can you|could you|would you|i want you to)\s+)*(?:accept|aim|align|archive|arrange|bill|bin|book|boost|bring|cancel|chase|crop|cut|decline|duplicate|ease|export|fade|flag|flip|get|give|group|increase|invite|label|line up|log|lower|",
+        r"mark|mask|match|merge|mirror|nudge|order|pay|pin|post|push|raise|react|reconcile|record|reject|remind|render|rotate|shift|shorten|sign|slide|sort|split|star|swap|tag|target|tidy|trim|vote|work out)\b|\b(?:should (?:be|have|go|come|drift|move|start|end|say|get|look)|needs? to|i (?:want|need)|i'd like)\b")).is_match(p);
+    re!(r"[.,;:!?]+\s|\s(?:and|so|then)\s").split(command).filter_map(|p| p.ok()).any(|p| work(strip(p)))
+}
+
+/// Where an app keeps what they are talking about, when the app has a page for it and they called it something else.
+pub fn place(command: &str, view: &View) -> String {
+    const KEPT: [(&str, &str); 6] = [
+        (r"(?i)\b(?:bill(?:ed|ing|s)?|invoic\w*|ow(?:e|es|ed|ing)|overdue|unpaid|late (?:paying|payers?|payments?)|has(?:n(?:'|’)t| not) paid|paid (?:us|me|invoice)|chase)\b", r"(?i)\A(?:sales )?(?:invoices|receivables|billing)\z"),
+        (r"(?i)\b(?:aim|target\w*|year olds|people (?:into|who (?:like|love)))\b", r"(?i)\A(?:audiences?|targeting)(?:…|\.\.\.)?\z"),
+        (r"(?i)\b(?:appointments?|meetings?|free (?:on|at|slot)|double[- ]booked)\b", r"(?i)\Acalendar\z"),
+        (r"(?i)\b(?:phone number|contact details|address book|birthday)\b", r"(?i)\A(?:contacts|people|customers|clients)\z"),
+        (r"(?i)\b(?:(?:had|have|made) a (?:call|chat|meeting)|spoke|talked|rang|log (?:a|the|this|that) (?:call|meeting|note))\b", r"(?i)\A(?:contacts|people)\z"),
+        (r"(?i)\b(?:refunds?|returns?|deliver(?:y|ies)|shipped|parcels?)\b", r"(?i)\Aorders\z"),
+    ];
+    let found = |name: &str| view.elements.iter().enumerate().find(|(_, e)| ["button", "link", "tab", "listitem", "menuitem", "treeitem"].contains(&e.role.as_str()) && dive_types::Re::new(name).is_ok_and(|r| r.is_match(e.name.trim()).unwrap_or(false)));
+    let title = view.title.to_lowercase();
+    KEPT.iter().filter(|k| dive_types::Re::new(k.0).is_ok_and(|r| r.is_match(command).unwrap_or(false))).filter_map(|k| found(k.1)).filter(|(_, e)| !title.contains(&e.name.trim().to_lowercase()) && !e.state.contains("selected"))
+        .map(|(i, e)| format!("\nThis app has a page of its own for that: {i} {}. Go there first", py::repr(e.name.trim()))).collect()
+}
+
+/// They asked about one thing by its name, and the answer was only guessed from the picture: it has numbers that stand nowhere on the screen, or tells how the thing moves. (its place in the list, its name)
+pub fn unread(command: &str, answer: &str, view: &View) -> Option<(usize, String)> {
+    let said = command.to_lowercase();
+    let has = |word: &str| said.split(|c: char| !c.is_alphanumeric()).any(|w| w == word);
+    let (i, e) = view.elements.iter().enumerate().find(|(_, e)| {
+        let name = e.name.trim();
+        ["listitem", "treeitem", "text"].contains(&e.role.as_str()) && name.len() > 3 && name.chars().all(char::is_alphabetic) && has(&name.to_lowercase()) && !e.state.contains("selected")
+    })?;
+    let numbers = |text: &str| re!(r"\d+(?:\.\d+)?").find_iter(text).filter_map(|m| m.ok()).filter_map(|m| m.as_str().parse::<f64>().ok()).collect::<Vec<_>>();
+    let known: Vec<f64> = numbers(command).into_iter().chain(view.elements.iter().flat_map(|e| numbers(&format!("{} {}", e.name, e.state)))).collect();
+    let moves = pat!(r"(?i)\b(?:what|how)\b.*\b(?:doing|animat\w*|mov(?:e|es|ing)|com(?:e|es|ing) in|go(?:es|ing) out)\b").is_match(command);
+    (moves || numbers(answer).iter().any(|n| !known.contains(n))).then(|| (i, e.name.trim().to_string()))
+}
+
+/// The first name of somebody that fits several, or that is only the start of another one: Sam is Sam Ortiz or Sam Okafor, and not Samira. "The Nimbus charges" are no person.
+pub fn who(command: &str, view: &View) -> String {
+    const NOT_A_NAME: [&str; 22] = ["Dive", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December", "Google", "Excel"];
+    let mut out = String::new();
+    let mut seen: Vec<&str> = vec![];
+    for m in re!(r"(?<=[a-z,;:] )(?<!\b[Tt]he )[A-Z][a-z]{2,}\b").find_iter(command).filter_map(|m| m.ok()) {
+        let said = m.as_str();
+        if NOT_A_NAME.contains(&said) || seen.contains(&said) { continue }
+        seen.push(said);
+        let (mut fits, mut others): (Vec<(usize, &str)>, Vec<&str>) = (vec![], vec![]);
+        for (i, e) in view.elements.iter().enumerate().filter(|(_, e)| e.role != "document" && e.role != "text") {
+            let name = e.name.as_str();
+            let mut words = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
+            let first = words.next().unwrap_or("");
+            if first == said && words.next().is_none_or(|w| w.starts_with(char::is_uppercase)) { if !fits.iter().any(|f| f.1 == name) { fits.push((i, name)) } }
+            else if first.len() > said.len() && first.starts_with(said) && first != format!("{said}s") && !others.contains(&name) { others.push(name) }
+        }
+        if fits.is_empty() || fits.len() > 6 || fits.len() < 2 && others.is_empty() { continue }
+        let list = |names: Vec<String>| names.join(", ");
+        out += &format!("\n\"{said}\" on this screen: {}", list(fits.iter().map(|(i, n)| format!("{i} {}", py::repr(py::head(n, 60)))).collect()));
+        if fits.len() > 1 { out += ". If what they said does not show which one, open each and see" }
+        if !others.is_empty() { out += &format!(". Somebody else: {}", list(others.iter().take(4).map(|n| py::repr(py::head(n, 60))).collect())) }
+    }
+    out
+}

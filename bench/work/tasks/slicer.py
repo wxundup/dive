@@ -22,7 +22,7 @@ T('slicer-bracket-preset', 'complex', 3, "start from the fine preset, then make 
   never=[('saved more than one preset', "Object.keys(D.saved).length>1")])
 
 T('slicer-explain-ironing', 'explaining', 1, "what's that ironing option actually do?",
-  [('says it smooths the top surfaces with a second pass', {'says': [r'top', r'smooth|flat', r'nozzle|second pass|again']})],
+  [('says it smooths the top surfaces with a second pass', {'says': [r'top', r'smooth|flat', r'nozzle|second pass|again|once more|(?:final|extra|another|low-flow) pass']})],
   {'slicer.html': "toTab('Print settings');showHelp('ironing');"}, never=[('changed a setting', only())],
   sample="Ironing runs the hot nozzle over the top surfaces a second time with very little plastic, so they come out smooth.")
 

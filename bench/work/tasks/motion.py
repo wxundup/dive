@@ -35,7 +35,7 @@ T('motion-card-pop', 'motion', 3, "give the product card a bit of a pop: nothing
   never=[('rendered more than once', "dive.state().renders.length>1"), ('another layer changed', others("['card']"))])
 
 T('motion-explain-badge', 'explaining', 2, "what's the badge doing when it comes in? just tell me",
-  [('says it scales and rotates in', {'says': [r'scal|grow|pop|bigger|zoom', r'rotat|spin|turn|twist', r'half a second|0?\.5|first second|one second']})],
+  [('says it scales and rotates in', {'says': [r'scal|grow|pop|bigger|zoom', r'rotat|spin|turn|twist', r'^(?![\s\S]*(?:(?<![.\d])0(?:\.0+)? ?s(?:ec\w*)?\b|(?<![.\d])0(?:\.0+)? (?:to|and) (?:about )?1(?:\.\d)? ?s|\b[2-5](?:\.\d)? ?s(?:ec|\b)|\b360\b))']})],
   {'motion.html': "pickLayer('badge');"},
   never=[('changed something', others("[]"))],
   sample="The badge grows from nothing to full size between 0.5 and 1 second while it rotates from -20 degrees to level.")

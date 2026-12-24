@@ -46,7 +46,9 @@ fn run(text: &str) -> Option<Vec<Value>> {
 #[test]
 fn numbers() {
     for (said, want) in [("thirty seven times forty three point four", "37 times 43.4"), ("play twenty forty eight", "play 2048"), ("two hundred fifty six", "256"), ("one thousand two hundred and thirty four", "1234"), ("nineteen eighty four", "1984"),
-        ("twenty oh five", "2005"), ("seven point five", "7.5"), ("one of the files", "one of the files"), ("two or three", "two or three"), ("nine one one", "nine one one"), ("three four", "three four")] {
+        ("twenty oh five", "2005"), ("seven point five", "7.5"), ("one of the files", "one of the files"), ("two or three", "two or three"), ("nine one one", "nine one one"), ("three four", "three four"),
+        ("mobile oh seven seven double oh, nine hundred six one five, they're in Faversham", "mobile 07700900615, they're in Faversham"), ("PO J U eight double oh one", "PO J U 8001"), ("call five five five one two one two", "call 5551212"),
+        ("the PIN is triple nine four", "the PIN is 9994"), ("oh one more thing", "oh one more thing"), ("double oh seven", "007"), ("oh two hundred of them", "oh 200 of them")] {
         assert_eq!(plain::digits(said), want);
     }
 }

@@ -209,6 +209,9 @@ pub fn hailed(text: &str) -> (u8, String) {
     };
     let (mut rest, first) = (clean(&text[b..]), hits[0]);
     let many = hits.len() > 1;
+    if !many && !rest.is_empty() && !requests(&rest) && FREE.is_match(&clean(&text[..a])) {
+        return (0, clean(text)); // "write hey Dive in the box" are words to write
+    }
     let slice = |from: usize, to: usize| text.get(from..to).unwrap_or("");
     if rest.is_empty() || many && !fits(&rest) {
         // "open Notepad, hey Dive", or "write hey Dive in the box"
@@ -318,7 +321,13 @@ pub fn decide(text: &str, state: State) -> (&'static str, String) {
         return ("ignore", rest);
     }
     if running || asking || window {
-        if CHANGE.is_match(&rest) || COMMAND.is_match(&rest) || ADDS.is_match(&rest) || ASKS.is_match(&rest) {
+        let one = |s: &str| CHANGE.is_match(s) || COMMAND.is_match(s) || ADDS.is_match(s) || ASKS.is_match(s) || instructs(s);
+        // "hmm, no, make it C" and "oh, and the launch one a thumbs up" go on from what was just done. Who they are for is decided after this
+        if p!(r"(?i)^(?:(?:okay|ok|well)\b[,. ]*)?(?:(?:h+m+|no|nope|oh|ah|uh|um|wait|hold on|actually|sorry|and|also|but)\b[,. ]*)+\w+\W+\w").is_match(&rest) {
+            return ("command", rest);
+        }
+        // the reason often comes first: "ah no wait, I'm away on Sunday. Tell her Saturday instead"
+        if one(&rest) || rest.split(['.', '?', '!', ';']).skip(1).any(|s| split_space(s).count() > 1 && one(s.trim())) {
             return ("command", rest);
         }
         if window && question && split_space(&rest).count() <= 25 {

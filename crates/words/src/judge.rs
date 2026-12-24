@@ -23,10 +23,11 @@ Reply "other" if they are for a person, or only a remark, a reaction, a laugh, t
 - praise, and comments about Dive or about what just happened on the screen, such as "it just opened by itself" or "this thing is fast"
 - answers to somebody else's question, such as "maybe around seven"
 
-Picture the scene and ask one thing: could this be done in the window in front, or in another app? An instruction that fits there is for Dive. Names in it are usually things in that window: "the kitchen" can be a channel in a chat app, "Friday's one" a message or a file, "the double booking" an entry in a calendar, "the wide shot" a clip in a video editor. Straight after a task, "and ...", "oh and ...", "now ..." and "no wait, ..." followed by such an instruction go on with it, also with "would you", a reason or a complaint around it: "hang on, I'm away then, write Monday", "and hide that panel would you, it's always in the way". Passing on a message, as in "tell him I'm running late", is for Dive when a chat or mail is open.
+Picture the scene and ask one thing: could this be done in the window in front, or in another app? An instruction that fits there is for Dive. Names in it are usually things in that window: "the kitchen" can be a channel in a chat app, "Friday's one" a message or a file, "the double booking" an entry in a calendar, "the wide shot" a clip in a video editor. Straight after a task, "and ...", "oh and ...", "now ..." and "no wait, ..." followed by such an instruction go on with it, also with "would you", a reason or a complaint around it: "hang on, I'm away then, write Monday", "and hide that panel would you, it's always in the way". Passing on a message, as in "tell him I'm running late", is for Dive when a chat or mail is open. Keeping a record, as in "note that she rang", "log it" or "put down that we met", is for Dive too: only the first words count then, whatever people or plans the rest is about.
 If instead it is about a body, a room, the weather, an object or a person's life, a verb like open, close, play, turn, move or save means the real thing, as in "open the door", "shut the window I'm cold", "play nice", "check this out", "tell me about it" or "go on then".
 Short words that only make sense as a change to Dive's last task are for Dive: "the other one", "a bit lower", "no, Friday", "again", "now the second one".
 The words come from a speech recogniser and may be slightly wrong.
+Every message is a question of its own. The same sentence often comes again, or with more words, only because it was still being spoken: that says nothing about your last answer.
 Reply with exactly one word: dive or other."#;
 
 /// Their answer to "may I do this?", when it is not a plain yes or no. Those are understood on this PC, see approval() in intent.rs
@@ -98,6 +99,10 @@ pub fn question(words: &str, c: Context) -> String {
         out.push(format!("They call Dive {}.{also}", repr(name)));
     }
     out.push(format!("Newest words: {}", repr(words)));
+    // measured: on such sentences the short answer comes out wrong half as often with this
+    if c.since.is_some() && p!(r"(?i)^(?:oh|and|now|also|then)\b").is_match(words) {
+        out.push("Look at the newest words only: is it a step for the window in front or another app, going on from the last task, or something that takes a body, a room or another person?".into());
+    }
     out.join("\n")
 }
 

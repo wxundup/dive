@@ -90,10 +90,15 @@ fn hands_as_python() {
     let h = Hands::with(Box::new(Shared(Arc::default())), apps);
     for c in list(&g["find"]) {
         let n = s(&c[0]);
-        check(json!([n, h.find_app(n, false), h.find_app(n, true), h.near(n)]), c, &n);
+        check(json!([n, h.find_app(n, false), h.find_app(n, true)]), &json!([c[0], c[1], c[2]]), &n);
+        let (near, want) = (h.near(n), list(&c[3]).iter().map(s).collect::<Vec<_>>()); // a name is told once now, so there is room for more of them
+        assert!(near.len() >= want.len() && near.iter().zip(&want).all(|(a, b)| a == b) && (1..near.len()).all(|i| !near[..i].contains(&near[i])), "{n}: {near:?} {want:?}");
     }
     let text = |v: &Value| v.as_str().map(String::from);
-    std::thread::scope(|all| for c in list(&g["input"]) {
+    // RECORD=1 writes down what is sent to Windows now. Look at the differences first
+    let (record, now) = (std::env::var_os("RECORD").is_some(), Mutex::new(g.clone()));
+    let now = &now;
+    std::thread::scope(|all| for (i, c) in list(&g["input"]).iter().enumerate() {
         all.spawn(move || {
             let fake: Arc<Fake> = Arc::new(Fake { at: Mutex::new((700, 400)), ..Default::default() });
             let h = Hands::with(Box::new(Shared(fake.clone())), vec![]);
@@ -108,6 +113,7 @@ fn hands_as_python() {
                 "drag" => h.drag(&list(&a[0]).iter().map(|p| (f(&p[0]), f(&p[1]))).collect::<Vec<_>>(), s(&a[1]), text(&a[2]).as_deref()),
                 _ => h.glide(f(&a[0]), f(&a[1])),
             };
+            if record { return now.lock()["input"][i][2]["log"] = Value::Array(fake.log.lock().clone()) }
             check(Value::Array(fake.log.lock().clone()), &c[2]["log"], &(&c[0], a));
             check(json!(r.err().map(|e| e.to_string())), &c[2]["no"], &(&c[0], a));
             // what belongs together goes to Windows together
@@ -115,6 +121,7 @@ fn hands_as_python() {
             match s(&c[0]) { "keys" | "click" => assert!(batches.len() <= 1, "{c}"), "type" => assert_eq!(batches.len(), s(a).chars().count().div_ceil(40)), _ => {} }
         });
     });
+    if record { std::fs::write(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/hands.json"), now.lock().to_string()).unwrap() }
 }
 
 #[test]

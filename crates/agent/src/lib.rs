@@ -34,7 +34,8 @@ use talks::Talk;
 type Board = dive_desk::canvas::Board<draw::Lent, draw::Ours>;
 type Brief = Arc<dyn Fn() -> String + Send + Sync>;
 type Harmful = Arc<dyn Fn(&Value, &View, &str) -> bool + Send + Sync>;
-type OnWhen = Arc<dyn Fn(&str, &str, isize, &str) -> Result + Send + Sync>;
+/// The condition, what to do then, the window and its title, and words that show up in it when it is true.
+type OnWhen = Arc<dyn Fn(&str, &str, isize, &str, &str) -> Result + Send + Sync>;
 type OnResearch = Arc<dyn Fn(&str, &str, bool) + Send + Sync>;
 type OnWake = Arc<dyn Fn(&str, bool) -> Option<String> + Send + Sync>;
 
@@ -153,6 +154,12 @@ struct State {
     last_box: Option<Area>,
     /// what Dive typed last, and in which command
     typed: (String, f64),
+    /// it may not all be on the screen yet
+    arriving: bool,
+    /// what they added while a step waited, and the model was told at once
+    heeded: String,
+    /// buttons they said yes to in this command
+    sure: Vec<String>,
     budget: i64,
 
     // --- set by Core ---
@@ -292,7 +299,7 @@ impl Agent {
         self.st(|s| s.harmful = Some(Arc::new(f)));
     }
     /// (condition, then, window, its title)
-    pub fn set_on_when(&self, f: impl Fn(&str, &str, isize, &str) -> Result + Send + Sync + 'static) {
+    pub fn set_on_when(&self, f: impl Fn(&str, &str, isize, &str, &str) -> Result + Send + Sync + 'static) {
         self.st(|s| s.on_when = Some(Arc::new(f)));
     }
     /// (question, then, instead)

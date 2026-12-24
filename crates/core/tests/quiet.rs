@@ -557,3 +557,46 @@ fn a_tap_allows_and_holding_it_is_for_talking() {
         assert_eq!(result(), Some(json!("done")));
     });
 }
+
+/// Without a decision model: who is busy with something else and names real work wants it done out of their way. A quick thing for the screen stays in front of them.
+#[test]
+fn next_to_what_they_do() {
+    for yes in [
+        "while I'm in a match, sort out my invoices", "while I play go through my mail and list what needs an answer", "Find me three quiet hotels in Porto while I finish this drawing", "I'm off to lunch, meanwhile put together the monthly report",
+        "research standing desks without touching my mouse", "fill in the expense form on your own desktop", "while I'm in the shower can you compare the two phone plans", "in the meantime write up the meeting notes", "organise my downloads folder, don't use my screen",
+        "Okay so while we eat, collect the prices of the five laptops",
+    ] {
+        assert!(quiet::beside(yes), "{yes}");
+    }
+    for no in [
+        "mute Discord while I'm on the call", "scroll down slowly while I read", "play something calm while I work", "make the picture bigger without moving the text", "move this window out of my way", "wait while I check", "write this down while I talk",
+        "while I'm here make a new folder", "make a note on the side", "type what I say while I dictate", "translate this sentence", "while we're at it make the title bold", "what did she say while I was away",
+    ] {
+        assert!(!quiet::beside(no), "{no}");
+    }
+}
+
+#[test]
+fn signs_in_for_the_background() {
+    for (text, site) in [
+        ("let me sign in to Notion for the background", "Notion"), ("sign in to Gmail in your browser", "Gmail"), ("log me in to google calendar for background work", "google calendar"), ("sign in for the background", ""), ("can you log into slack on your own desktop", "slack"),
+    ] {
+        let m = quiet::SIGN_IN.captures(text).unwrap_or_else(|| panic!("{text}"));
+        assert_eq!(m.name("site").map_or("", |s| s.as_str()), site, "{text}");
+    }
+    for no in ["sign in to Gmail", "log in with my work account", "sign in and open the report"] {
+        assert!(!quiet::SIGN_IN.is_match(no), "{no}");
+    }
+    assert!(quiet::YOUR_BROWSER.is_match("open your browser") && !quiet::YOUR_BROWSER.is_match("open the browser"));
+    for (site, url) in [("", "about:blank"), ("Gmail", "https://mail.google.com"), ("hubspot", "https://www.hubspot.com"), ("app.example.org", "https://app.example.org"), ("Notion.", "https://www.notion.so")] {
+        assert_eq!(quiet::address(site), url);
+    }
+}
+
+#[test]
+fn presses_only_what_is_there() {
+    let page = "text \"Courier delivery slots open every few minutes\"\nbutton \"Refresh\"\n";
+    assert!(!quiet::pressable("click the delivery slot button", page));
+    assert!(quiet::pressable("click the delivery slot button", &format!("{page}button \"Claim 14:00 slot\"")));
+    assert!(quiet::pressable("click it", page) && quiet::pressable("close the window", page));
+}

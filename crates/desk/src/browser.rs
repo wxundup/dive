@@ -50,13 +50,20 @@ pub struct Cage(Held);
 impl Cage {
     pub fn new() -> windows::core::Result<Self> {
         unsafe {
-            let job = Held(CreateJobObjectW(None, windows::core::PCWSTR::null())?);
-            let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_PRIORITY_CLASS;
-            info.BasicLimitInformation.PriorityClass = BELOW_NORMAL_PRIORITY_CLASS.0; // what they do on the PC goes first
-            SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, (&raw const info).cast(), size_of_val(&info) as u32)?;
-            Ok(Self(job))
+            let cage = Self(Held(CreateJobObjectW(None, windows::core::PCWSTR::null())?));
+            cage.rank(BELOW_NORMAL_PRIORITY_CLASS)?; // what they do on the PC goes first
+            Ok(cage)
         }
+    }
+    fn rank(&self, class: PROCESS_CREATION_FLAGS) -> windows::core::Result<()> {
+        let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_PRIORITY_CLASS;
+        info.BasicLimitInformation.PriorityClass = class.0;
+        unsafe { SetInformationJobObject(self.0.0, JobObjectExtendedLimitInformation, (&raw const info).cast(), size_of_val(&info) as u32) }
+    }
+    /// As fast as what they work with themselves, for tests where it stands for that.
+    pub fn as_usual(&self) -> windows::core::Result<()> {
+        self.rank(NORMAL_PRIORITY_CLASS)
     }
     pub fn take(&self, process: HANDLE) -> windows::core::Result<()> {
         unsafe { AssignProcessToJobObject(self.0.0, process) }
@@ -127,6 +134,10 @@ impl Browser {
         let me = Self { pen: Mutex::new(write), line: shared, next: 1.into(), _cage: cage, _desk: desk, process, exe };
         me.ask_for("", "Browser.getVersion", json!({}), 20.0).map_err(|e| say(&e))?;
         Ok(me)
+    }
+    /// See Cage::as_usual.
+    pub fn as_usual(&self) -> Result {
+        self._cage.as_usual().map_err(|e| Fault::Failed(e.message()))
     }
     pub fn alive(&self) -> bool {
         !self.line.gone.load(SeqCst) && unsafe { WaitForSingleObject(self.process.0, 0) } == WAIT_TIMEOUT

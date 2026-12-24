@@ -155,8 +155,8 @@ document.addEventListener('mousedown',e=>{if(MENU&&!MENU.contains(e.target))clos
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){if(MENU)return closeMenu();if(DLG)return closeDlg();}
   const typing=e.target.matches('input,textarea,select,[contenteditable]')&&!['checkbox','radio','range','color'].includes(e.target.type);
-  if(e.key==='Enter'&&DLG&&e.target.matches('input')){e.preventDefault();return dlgOk();}
   if(e.key==='Enter'&&e.target.dataset.enter&&!e.shiftKey){e.preventDefault();return run(e.target.dataset.enter,e,e.target);}
+  if(e.key==='Enter'&&DLG&&e.target.matches('input')){e.preventDefault();return dlgOk();}
   const k=(e.ctrlKey||e.metaKey?'ctrl+':'')+(e.shiftKey?'shift+':'')+(e.altKey?'alt+':'')+(e.key===' '?'space':e.key.toLowerCase());
   const f=APP&&APP.keys&&APP.keys[k];
   if(f&&(!typing||k==='ctrl+enter'||k==='ctrl+s'||k==='ctrl+k')&&!(DLG&&k!=='ctrl+enter')){e.preventDefault();f(e);}
@@ -264,7 +264,7 @@ function write(){if(!V.edit)return;V.edit=false;const a=ref(V.sel[0],V.sel[1]);i
 function endEdit(_,e){if(!V.edit)return;write();focusGrid();if(e&&e.key==='Enter')move(0,1);else render();}
 document.addEventListener('focusout',e=>{if(e.target.id==='fx'&&V.edit==='fx')setTimeout(()=>{if(V.edit==='fx'){write();render();}});});
 document.addEventListener('keydown',e=>{
-  if(e.target.matches('input,select,textarea')){if(e.target.id==='cell'&&e.key==='Tab'){e.preventDefault();write();move(1,0);}if(e.target.id==='cell'&&e.key==='Escape'){V.edit=false;render();}return;}
+  if(e.target.matches('input,select,textarea')){if(e.target.id==='name'&&e.key==='Enter')setTimeout(()=>{if(document.activeElement?.id==='name')focusGrid();});if(e.target.id==='cell'&&e.key==='Tab'){e.preventDefault();write();move(1,0);}if(e.target.id==='cell'&&e.key==='Escape'){V.edit=false;render();}return;}
   if(!DLG&&!e.ctrlKey&&!e.metaKey&&e.key.length===1){e.preventDefault();startEdit(e.key);}
 });
 function clearSel(){const [c1,r1,c2,r2]=box();commit(()=>{for(let r=r1;r<=r2;r++)for(let c=c1;c<=c2;c++)setCell(ref(c,r),'');});}

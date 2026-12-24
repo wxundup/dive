@@ -186,7 +186,7 @@ fn powershell(given: &Value, cwd: &str, folders: &mut Places) -> Result<(), Stop
     }
     let whole = std::iter::once(script.as_str()).chain(files.iter().map(|f| f.1.as_str())).collect::<Vec<_>>().join("\n");
     let refused = |bad: &str| no(format!("Dive does not run scripts with {}. Find a plain way without it", py::repr(crate::text::strip(bad))));
-    let hands = |bad: &str| no(format!("{} would disturb the user. In the background there is no mouse, keyboard, focus, window or sound. Use the windows tools instead", py::repr(bad)));
+    let hands = |bad: &str| no(format!("{} would disturb the user. PowerShell has no mouse, keyboard, focus, window or sound here. On your own desktop you have them: the web tools for pages, the desk tools for programs", py::repr(bad)));
     let bare = rule!(r"[\w.-]+\.(?:cmd|bat)\b").sub(&script, "");
     if let Some(bad) = REFUSED.find(&bare).or_else(|| files.iter().find_map(|f| REFUSED.find(&f.1))) {
         return refused(bad);
@@ -205,7 +205,7 @@ fn powershell(given: &Value, cwd: &str, folders: &mut Places) -> Result<(), Stop
     let mut why = "it could not be read".to_string();
     if let Some(facts) = script::parse(&script)? {
         if facts.runs.iter().any(|r| OPENS.contains(&&*r.name.to_lowercase())) {
-            return no("Nothing is opened in the background, because it would come up in front of the user. Name the file in your final answer instead");
+            return no("That would come up in front of the user. Open it on your own desktop instead: web go for a page, a picture or a drawing, desk open for a program or another file. What the user should see, name in your final answer");
         }
         let kept = folders.all.len();
         match Script::new(&facts, cwd, folders).check() {

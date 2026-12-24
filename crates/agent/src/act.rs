@@ -144,13 +144,26 @@ impl Agent {
         self.eyes.name_at(x as i32, y as i32)
     }
 
+    /// Waits until the cursor is in the field that was just clicked. What the last field did when it was left can take the cursor away again: "select all" would then take in the whole page, and letters would be its shortcuts.
+    fn into_field(&self, (x, y): (f64, f64)) -> R {
+        for again in 0..3 {
+            if again > 0 { self.hands.click(x, y, "left", 1, None)? }
+            let mut there = None;
+            for wait in [0.03, 0.04, 0.06] {
+                self.hands.pause(wait)?;
+                there = self.eyes.cursor_at(x as i32, y as i32);
+                if there == Some(true) { return Ok(()) }
+            }
+            if there.is_none() { return Ok(()) } // this app does not say
+        }
+        val("the cursor does not go into that field. Look at the screen now")
+    }
     /// Puts a control at a value: straight away where the control allows it, and otherwise as a person would.
     fn put(&self, x: f64, y: f64, role: &str, value: &str) -> R {
         let h = &*self.hands;
         let write = |then: &str| -> R {
             h.click(x, y, "left", 1, None)?;
-            h.pause(0.05)?;
-            if role != "combobox" { h.keys("ctrl+a")? }
+            if role == "combobox" { h.pause(0.05)? } else { self.into_field((x, y))?; h.keys("ctrl+a")? }
             h.type_text(value.trim_end_matches('%'))?;
             if !then.is_empty() { h.keys(then)? }
             Ok(())
@@ -177,7 +190,8 @@ impl Agent {
         match role {
             _ if no.to_string().contains("Its choices:") => Err(no.into()),
             "combobox" => write("enter"),
-            "edit" | "number" if number => write("tab"), // leaving the field is what makes it count
+            "edit" if number => write("tab"), // leaving the field is what makes it count
+            "number" => write("tab"), // also the letters of AM and PM
             _ => Err(no.into()),
         }
     }
@@ -191,21 +205,44 @@ impl Agent {
         let Some((x, y)) = field(&view).or_else(|| field(&self.look())) else { return val("there is no field for the address of a cell here. Click the cell, then type") };
         let h = &*self.hands;
         let go = |row: usize| -> R {
+            let cell = format!("{column}{row}");
+            let is_there = self.eyes.text_in(Some((x as i32, y as i32))).is_some_and(|t| t.trim().eq_ignore_ascii_case(&cell));
+            if is_there && self.eyes.text_in(None).is_none_or(|t| t.is_empty()) { return Ok(()) } // and the cursor is in no other field
             h.click(x, y, "left", 1, None)?;
             h.pause(0.03)?;
             h.keys("ctrl+a")?;
-            h.type_text(&format!("{column}{row}\n"))?;
-            Ok(h.pause(0.05)?)
+            h.type_text(&format!("{cell}\n"))?;
+            h.pause(0.05)?;
+            let begun = self.now(); // the cursor leaves the address field a moment later. What is typed before that ends up in there
+            while self.now() - begun < 1.0 && self.eyes.text_in(None).is_some_and(|t| t.trim().eq_ignore_ascii_case(&cell)) { h.pause(0.02)? }
+            Ok(())
         };
+        // the page works through the letters one by one. The address moves on when the last one is in
+        let through = |row: usize| self.arrives(Some((x, y)), 4.0, &|now| now.trim_start_matches(|c: char| !c.is_ascii_digit()).parse() == Ok(row + 1));
         let text = text.replace('\r', "");
         let text = text.trim_end_matches('\n');
         if !text.contains('\t') {
             go(row)?;
-            return Ok(h.type_text(&format!("{text}\n"))?);
+            h.type_text(&format!("{text}\n"))?;
+            return through(row + text.matches('\n').count());
         }
         for (n, line) in text.split('\n').enumerate() { // Enter does not go back to the first column everywhere
             go(row + n)?;
             h.type_text(&format!("{line}\n"))?;
+            through(row + n)?;
+        }
+        Ok(())
+    }
+    /// Until a field says what it should, or has stopped changing without it. Then nobody looks at half of what was typed.
+    pub(crate) fn arrives(&self, at: Option<(f64, f64)>, longest: f64, there: &dyn Fn(&str) -> bool) -> R {
+        let at = at.map(|(x, y)| (x as i32, y as i32));
+        let (begun, mut before, mut since) = (self.now(), None, self.now());
+        while self.now() - begun < longest {
+            let Some(now) = self.eyes.text_in(at) else { break };
+            if there(&now) { return Ok(()) }
+            if before.as_ref() != Some(&now) { (before, since) = (Some(now), self.now()) }
+            if self.now() - since > (longest / 3.0).min(0.7) { break }
+            self.hands.pause(0.02)?;
         }
         Ok(())
     }
@@ -240,11 +277,16 @@ impl Agent {
             let edit = || -> R<bool> { Ok(match (&view, some(a, "id")) { (Some(v), Some(id)) => element(v, id)?.role == "edit", _ => false }) };
             // nothing is sent by writing it. Ask at the step that does it, when they can see what it is
             let harmless = if kind == "type" { !or_empty(a, "text").contains('\n') } else { kind == "click" && edit()? };
-            if !harmless { return Ok(Some(str_(risk))) }
+            if !harmless {
+                let (risk, sure) = (str_(risk), self.st(|s| s.sure.clone()));
+                // one yes counts for all the others of the same kind in this command, as long as it can be undone
+                return Ok(Some(risk).filter(|r| label.is_empty() || !sure.contains(&label) || !ONE_YES.is_match(r) || EACH_YES.is_match(r)))
+            }
             self.st(|s| s.warned = str_(risk));
         }
         if kind == "click" && point.is_some() && let Some(view) = &view {
-            if !covered && RISKY.is_match(&label) { return Ok(Some(format!("Click “{label}”"))) }
+            let sure = ONE_YES.is_match(&label) && !EACH_YES.is_match(&label) && self.st(|s| s.sure.contains(&label));
+            if !covered && !sure && RISKY.is_match(&label) { return Ok(Some(format!("Click “{label}”"))) }
             if let Some(harmful) = self.st(|s| s.harmful.clone())
                 && !label.is_empty()
                 && (MAY_COST.is_match(&label) || COSTLY_PLACE.is_match(&view.title))
@@ -281,8 +323,13 @@ impl Agent {
             self.hands.check()?;
             self.rest(rung, 0.01);
         }
-        let parts = self.st(|s| s.parts.join(" "));
-        if parts.is_empty() { Ok(()) } else { run(format!("held back, because the user first added: {}. Write it again only if they still want it", py::repr(&parts))) }
+        // from here on these words belong to what is being done. Left where they were, they would hold the step back again and again, and be done once more after it
+        let parts = self.st(|s| {
+            let parts = std::mem::take(&mut s.parts).join(" ");
+            if !parts.is_empty() { s.heeded = strip(&format!("{} {parts}", s.heeded)).into() }
+            parts
+        });
+        if parts.is_empty() { Ok(()) } else { run(format!("held back, because the user first went on: {}. That is part of the same request, so do it as well. If it leaves this step as it is, write the step again now", py::repr(&parts))) }
     }
 
     /// Marks the control on the screen that this is about. Typing without a place goes to the last one, or the one with the cursor in it.
@@ -362,6 +409,10 @@ impl Agent {
             self.let_them_finish()?;
             self.show("ask", point);
             let yes = (self.confirm)(&reason, "");
+            if yes && let Some(p) = point.filter(|_| kind == "click") {
+                let label = self.name_at(p).unwrap_or_default();
+                self.st(|s| s.sure.push(label));
+            }
             if !yes { self.st(|s| s.refused = reason) }
             self.cue("clear");
             if !yes { return Err(E::Stop) }
@@ -392,6 +443,7 @@ impl Agent {
                 if let Some((x, y)) = point {
                     h.click(x, y, "left", 1, None)?;
                     h.pause(0.02)?;
+                    if self.st(|s| s.view.clone()).is_some_and(|v| v.elements.iter().any(|e| ["edit", "number"].contains(&e.role.as_str()) && holds(e, (x, y)))) { self.into_field((x, y))? }
                 }
                 // in a table that would select every cell, and typing replaces the one that is chosen anyway
                 let table = point.is_some_and(|p| self.st(|s| s.view.clone()).is_some_and(|v| v.elements.iter().filter(|e| e.role != "text" && holds(e, p)).min_by_key(|e| space(e)).is_some_and(|e| e.role == "cell")));
@@ -399,7 +451,7 @@ impl Agent {
                 self.st(|s| s.clicked = None);
                 let text = str_(need(a, "text")?);
                 h.type_text(&text)?;
-                self.st(|s| s.typed = (text, s.t0));
+                self.st(|s| (s.typed, s.arriving) = ((text, s.t0), true));
             }
             "key" => {
                 let k = text(a, "k")?;
@@ -445,7 +497,11 @@ impl Agent {
                 let value = str_(need(a, "value")?);
                 let role = match some(a, "id") {
                     Some(id) => element(&*self.view()?, id)?.role.clone(),
-                    None => self.view()?.elements.iter().filter(|e| holds(e, (x, y)) && ["edit", "number", "combobox", "slider"].contains(&e.role.as_str())).min_by_key(|e| space(e)).map(|e| e.role.clone()).unwrap_or_default(),
+                    None => {
+                        let there = |v: &dive_types::View| v.elements.iter().filter(|e| holds(e, (x, y)) && ["edit", "number", "combobox", "slider"].contains(&e.role.as_str())).min_by_key(|e| space(e)).map(|e| e.role.clone());
+                        let known = there(&*self.view()?);
+                        known.or_else(|| there(&self.look())).unwrap_or_default() // the picture was there before the list
+                    }
                 };
                 self.put(x, y, &role, &value)?;
             }
@@ -552,7 +608,7 @@ impl Agent {
                 let hwnd = if full(a, "title").is_some() { self.window(a)? } else { self.eyes.front() };
                 if hwnd == 0 { return run(NO_WINDOW) }
                 let Some(on_when) = self.st(|s| s.on_when.clone()) else { return run("that cannot be done here") };
-                on_when(py::head(&what, 300), py::head(&then, 600), hwnd, &self.eyes.title(hwnd))?;
+                on_when(py::head(&what, 300), py::head(&then, 600), hwnd, &self.eyes.title(hwnd), py::head(&one_line(&or_empty(a, "shows")), 80))?;
                 self.st(|s| s.said = "I’m watching for it".into());
             }
             "wake" => {

@@ -133,3 +133,15 @@ fn also_called_skydive() {
     check(&[("Hey Skydive, what's on my screen", "command"), ("Skydive is really good at that", "ignore"), ("we should go and skydive this summer", "ignore"), ("skydiving looks fun", "ignore")], State::default());
     assert!(!intent::fits("skydiving looks fun"));
 }
+
+/// While a conversation is open, the reason often comes before the instruction, and a correction begins with a sigh. Who it is for is decided after this.
+#[test]
+fn goes_on_after_a_task() {
+    let open = |t: &str| decide(t, State { mode: "wake", window: true, ..State::default() }).0;
+    for t in ["Ah no wait, I'm at mum's Sunday. Tell Samira Saturday instead", "Hmm, no, make it C. change what you wrote", "Oh and give the launch date one a thumbs up", "And put down that I had a call with them about it today", "also the second one please"] {
+        assert_eq!(open(t), "command", "{t}");
+    }
+    for t in ["haha yeah", "that was close", "hmm", "okay, that is a pity"] {
+        assert_eq!(open(t), "ignore", "{t}");
+    }
+}

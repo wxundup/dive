@@ -22,7 +22,7 @@ T('board-order-flow', 'diagrams', 2, "can you sketch how an order goes through u
    ('reads in one direction', js(flow, f"{BEFORE}(a,b)&&{BEFORE}(b,c)&&{BEFORE}(c,d)"))],
   {'board.html': boxes(['Customer orders', 'We check it', 'Print', 'Delivery']) + "connect(n0,n1);connect(n1,n2);connect(n2,n3);"})
 
-dec = [('q', 'approved|proof.*[?]|^proof ok'), ('p', '^print'), ('d', 'design|redo|revis')]
+dec = [('q', 'approved|proof.*[?]|^proof ok'), ('p', '^(?!.*design).*print'), ('d', 'design|redo|revis')]
 T('board-proof-decision', 'diagrams', 2, "draw a little flowchart, is the proof approved? if yes it goes to print, if not it goes back to design",
   [('a diamond asks about the proof', js(dec, "q.type==='diamond'")),
    ('both branches leave the diamond', js(dec, "linked(q,p)&&linked(q,d)")),

@@ -253,6 +253,10 @@ impl Jobs {
             None => false,
         }
     }
+    /// Shows the user the browser of the jobs, so that they can sign in where the jobs shall work for them.
+    pub fn sign_in(&self, url: &str) -> dive_types::Result {
+        self.0.set.web.sign_in(url)
+    }
     /// Ends everything this started, and nothing else.
     pub fn close(&self) {
         let works: Vec<_> = {
@@ -270,6 +274,7 @@ impl Jobs {
         if self.0.all.lock().iter().any(|w| w.running.load(SeqCst)) {
             crate::script::end_reader();
         }
+        self.0.set.web.close();
     }
 }
 impl Drop for Jobs {

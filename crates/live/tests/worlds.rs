@@ -7,7 +7,7 @@ use dive_live::session::{Scene, Setting};
 use dive_types::{Brain, Check, Result};
 use parking_lot::Mutex;
 
-/// Answers every question of the main conversation with the same action lines, and everything else with "no".
+/// Answers every question of the main conversation with the same action lines, the last look at the result with "done", and everything else with "no".
 struct Scripted {
     kind: String,
     lines: Vec<String>,
@@ -22,8 +22,8 @@ impl Brain for Scripted {
     fn turns(&self) -> usize { 0 }
     fn used(&self) -> f64 { 0.0 }
     fn warm(&self, _: f64) -> bool { true }
-    fn ask(&self, _: &str, _: &[String], _: bool, _: Check) -> Result {
-        *self.left.lock() = self.lines.iter().rev().cloned().collect();
+    fn ask(&self, text: &str, _: &[String], _: bool, _: Check) -> Result {
+        *self.left.lock() = if !text.contains("already went out") { self.lines.iter().rev().cloned().collect() } else { vec!["{\"a\":\"done\"}\n".into()] };
         Ok(())
     }
     fn next(&self, _: Check) -> Result<Option<String>> { Ok(self.left.lock().pop()) }

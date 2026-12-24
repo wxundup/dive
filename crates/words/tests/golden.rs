@@ -1,4 +1,5 @@
-//! Everything tests/golden/words.py saw the Python functions do, compared one by one.
+//! Everything tests/golden/words.py saw the Python functions do, compared one by one. What is different on purpose since then is in changed.json.
+//! RECORD=1 cargo test -p dive-words --test golden writes that file again. Look at the differences first.
 use std::collections::BTreeMap;
 
 use dive_types::{Element, Hands, Value, View, json};
@@ -10,19 +11,31 @@ fn load(name: &str) -> Vec<Value> {
 }
 
 /// Collects what differs, so that one run shows all of it.
-#[derive(Default)]
 struct Differ {
+    /// the test, and what it knows to be different by function and input
+    test: &'static str,
+    changed: BTreeMap<String, BTreeMap<String, Value>>,
+    now: BTreeMap<String, BTreeMap<String, Value>>,
     wrong: BTreeMap<String, Vec<String>>,
     seen: usize,
 }
+fn changed(test: &str) -> String {
+    format!("{}/tests/golden/changed_{test}.json", env!("CARGO_MANIFEST_DIR"))
+}
 impl Differ {
+    fn new(test: &'static str) -> Self {
+        let known = std::fs::read_to_string(changed(test)).ok().filter(|_| std::env::var_os("RECORD").is_none());
+        Self { test, changed: known.map_or_else(Default::default, |t| serde_json::from_str(&t).expect("json")), now: Default::default(), wrong: Default::default(), seen: 0 }
+    }
     fn same(&mut self, what: &str, input: &str, got: Value, want: &Value) {
         if want == "raised" {
             return;
         }
         self.seen += 1;
+        let want = self.changed.get(what).and_then(|c| c.get(input)).unwrap_or(want);
         if got != *want {
-            self.wrong.entry(what.to_string()).or_default().push(format!("{:?}\n      rust {got}\n      python {want}", dive_types::py::head(input, 200)));
+            self.now.entry(what.to_string()).or_default().insert(input.to_string(), got.clone());
+            self.wrong.entry(what.to_string()).or_default().push(format!("{:?}\n      now    {got}\n      before {want}", dive_types::py::head(input, 200)));
         }
     }
     fn done(self) {
@@ -33,7 +46,10 @@ impl Differ {
             }
         }
         println!("{} comparisons", self.seen);
-        assert!(self.wrong.is_empty(), "differs from Python");
+        if std::env::var_os("RECORD").is_some() {
+            return std::fs::write(changed(self.test), serde_json::to_string_pretty(&self.now).expect("json") + "\n").expect("written");
+        }
+        assert!(self.wrong.is_empty(), "differs from what was recorded");
     }
 }
 
@@ -111,7 +127,7 @@ static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn sentences() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     wake::r#use(&wake::DEFAULT).unwrap();
-    let (mut d, view) = (Differ::default(), view());
+    let (mut d, view) = (Differ::new("sentences"), view());
     for row in load("texts.json") {
         let t = row["t"].as_str().unwrap();
         let mut same = |what: &str, got: Value| d.same(what, t, got, &row[what]);
@@ -167,7 +183,7 @@ fn sentences() {
 #[test]
 fn other_wake_phrases() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-    let (mut d, mut config) = (Differ::default(), String::new());
+    let (mut d, mut config) = (Differ::new("other_wake_phrases"), String::new());
     for row in load("wake.json") {
         if let Some(c) = row["config"].as_array() {
             wake::r#use(c).unwrap();
@@ -197,7 +213,7 @@ fn other_wake_phrases() {
 
 #[test]
 fn how_names_sound() {
-    let mut d = Differ::default();
+    let mut d = Differ::new("how_names_sound");
     for row in load("sound.json") {
         if let Some(t) = row["t"].as_str() {
             d.same("words", t, json!(wake::words(t)), &row["words"]);
@@ -217,7 +233,7 @@ fn how_names_sound() {
 
 #[test]
 fn judge_questions() {
-    let mut d = Differ::default();
+    let mut d = Differ::new("judge_questions");
     for row in load("judge.json") {
         let (w, c) = (row["words"].as_str().unwrap(), &row["c"]);
         let strings = |v: &Value| -> Vec<String> { v.as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect() };

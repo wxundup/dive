@@ -86,3 +86,13 @@ fn words_fit_their_boxes() {
         }
     }
 }
+
+#[test]
+fn a_question_is_asked_once() {
+    let items = sketch::flow(&json!({"nodes": ["Start", "Is the proof approved?", {"text": "Approved?", "shape": "diamond"}, "Print", "Back to design"], "links": [[0, 1], [1, 2], [2, 3, "yes"], [2, 4, "no"]]}), 1.0, 1.0, false).unwrap();
+    let nodes: Vec<(&str, String)> = items.iter().filter(|i| i.node.is_some()).map(|i| (i.t, i.text.clone().unwrap_or_default().replace('\n', " "))).collect();
+    assert_eq!(nodes, [("rect", "Start".to_string()), ("diamond", "Is the proof approved?".into()), ("rect", "Print".into()), ("rect", "Back to design".into())]);
+    // a question with two ways out is a diamond, also when the model forgot to say so. One with a single way on stays as it is
+    let items = sketch::flow(&json!({"nodes": ["In stock?", "Send", "Tell them", "All fine?"], "links": [[0, 1, "yes"], [0, 2, "no"], [1, 3]]}), 1.0, 1.0, false).unwrap();
+    assert_eq!(items.iter().filter(|i| i.t == "diamond").count(), 1);
+}

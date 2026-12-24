@@ -67,7 +67,7 @@ impl Site {
     fn serve(&self, mut caller: TcpStream) -> std::io::Result<()> {
         caller.set_read_timeout(Some(Duration::from_secs(20)))?;
         let mut from = BufReader::new(caller.try_clone()?);
-        loop {
+        {
             let mut line = String::new();
             if from.read_line(&mut line)? == 0 { return Ok(()) }
             let mut parts = line.split_whitespace();
@@ -87,8 +87,10 @@ impl Site {
             } else {
                 self.page(name, app).map_or(("404 Not Found", "There is no such page".into()), |p| ("200 OK", p))
             };
-            write!(caller, "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n{answer}", answer.len())?;
+            write!(caller, "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{answer}", answer.len())?;
             caller.flush()?;
+            // Programs started meanwhile may hold this line too. Kept open and forgotten here, it would swallow what the page tells next
+            caller.shutdown(std::net::Shutdown::Write)
         }
     }
     fn page(&self, name: &str, app: &str) -> Option<String> {

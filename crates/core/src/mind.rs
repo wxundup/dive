@@ -156,6 +156,8 @@ pub trait Work: Send + Sync {
     fn set_fast(&self, on: bool);
     fn closed(&self) -> bool;
     fn close(&self);
+    /// Shows the browser of the jobs, for signing in somewhere.
+    fn sign_in(&self, _url: &str) -> Result<()> { dive_types::failed("Background work needs Claude Code") }
 }
 impl Work for Jobs {
     fn all(&self) -> Vec<Job> { self.all() }
@@ -166,6 +168,7 @@ impl Work for Jobs {
     fn set_fast(&self, on: bool) { self.set_fast(on) }
     fn closed(&self) -> bool { self.closed() }
     fn close(&self) { self.close() }
+    fn sign_in(&self, url: &str) -> Result<()> { self.sign_in(url) }
 }
 /// Makes it from what quiet.rs wants to hear about the jobs.
 pub type Works = Box<dyn FnOnce(dive_background::Setup) -> Arc<dyn Work> + Send>;

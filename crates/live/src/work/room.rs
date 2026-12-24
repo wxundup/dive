@@ -95,6 +95,26 @@ impl Fingers {
         page::clipboard(&self.rack.browser, &[&session], what, &mut self.rack.copied.lock())
     }
 }
+/// A place in the page in front.
+struct Spot<'a> { browser: &'a Browser, page: String, x: f64, y: f64 }
+impl Spot<'_> {
+    fn send(&self, mut event: Value) -> Result {
+        (event["x"], event["y"]) = (json!(self.x), json!(self.y));
+        self.browser.ask(&self.page, "Input.dispatchMouseEvent", event).map(|_| ())
+    }
+}
+/// A real mouse stays where it is. Windows knows of no mouse on this desktop and tells a page at once that it left, so within a page the browser itself plays the mouse.
+impl Fingers {
+    fn in_page(&self, x: f64, y: f64) -> Option<Spot<'_>> {
+        if apart::root_at(x as i32, y as i32) != apart::front() { return None } // an open list lies over the page
+        let (page, b) = (self.rack.front()?, &self.rack.browser);
+        let at = b.ask(&page, "Runtime.evaluate", json!({"expression": "[screenX + (outerWidth - innerWidth) / 2, screenY + outerHeight - innerHeight - Math.max(0, (outerWidth - innerWidth) / 2)]", "returnByValue": true})).ok()?;
+        let [left, top] = [0, 1].map(|i| at["result"]["value"][i].as_f64());
+        let (x, y) = (x - left?, y - top?);
+        (x >= 0.0 && y >= 0.0).then_some(Spot { browser: b, page, x, y })
+    }
+    fn rest(&self, p: &Spot) -> Result { p.send(json!({"type": "mouseMoved"})) }
+}
 impl Hands for Fingers {
     fn begin(&self) { self.mouse.begin() }
     fn check(&self) -> Result { self.mouse.check() }
@@ -106,9 +126,22 @@ impl Hands for Fingers {
     fn keys(&self, combo: &str) -> Result { self.clip(combo, || self.mouse.keys(combo)) }
     fn press(&self, combo: &str, times: u32, ms: u32) -> Result { self.clip(combo, || self.mouse.press(combo, times, ms)) }
     fn type_text(&self, text: &str) -> Result { self.mouse.type_text(text) }
-    fn click(&self, x: f64, y: f64, button: &str, count: u32, hold: Option<&str>) -> Result { self.mouse.click(x, y, button, count, hold) }
+    fn click(&self, x: f64, y: f64, button: &str, count: u32, hold: Option<&str>) -> Result {
+        self.check()?;
+        let Some(p) = self.in_page(x, y) else { return self.mouse.click(x, y, button, count, hold) };
+        self.rest(&p)?;
+        nap(0.02); // a frame, in which the page shows what belongs under the mouse
+        let keys = hold.unwrap_or("").to_lowercase().split('+').map(|k| match k.trim() { "alt" => 1, "ctrl" => 2, "win" => 4, "shift" => 8, _ => 0 }).sum::<i32>();
+        for n in 1..=count.clamp(1, 3) {
+            for kind in ["mousePressed", "mouseReleased"] { p.send(json!({"type": kind, "button": button, "buttons": if kind == "mousePressed" { match button { "right" => 2, "middle" => 4, _ => 1 } } else { 0 }, "clickCount": n, "modifiers": keys}))? }
+        }
+        Ok(())
+    }
     fn glide(&self, x: f64, y: f64) -> Result { self.mouse.glide(x, y) }
-    fn move_to(&self, x: f64, y: f64) -> Result { self.mouse.move_to(x, y) }
+    fn move_to(&self, x: f64, y: f64) -> Result {
+        self.check()?;
+        match self.in_page(x, y) { Some(p) => self.rest(&p), None => self.mouse.move_to(x, y) }
+    }
     fn own_escape(&self) -> f64 { self.mouse.own_escape() }
     fn drag(&self, points: &[(f64, f64)], button: &str, hold: Option<&str>) -> Result { self.mouse.drag(points, button, hold) }
     fn scroll(&self, x: f64, y: f64, amount: i32) -> Result { self.mouse.scroll(x, y, amount) }
@@ -150,6 +183,8 @@ impl Eyes for Sight {
     fn wait_ready(&self, check: Check, longest: f64) -> Result { Eyes::wait_ready(&self.0, check, longest) }
     fn name_at(&self, x: i32, y: i32) -> Option<String> { Eyes::name_at(&self.0, x, y) }
     fn set_value(&self, x: i32, y: i32, value: &str) -> Result<String> { Eyes::set_value(&self.0, x, y, value) }
+    fn text_in(&self, at: Option<(i32, i32)>) -> Option<String> { Eyes::text_in(&self.0, at) }
+    fn cursor_at(&self, x: i32, y: i32) -> Option<bool> { Eyes::cursor_at(&self.0, x, y) }
     fn grab(&self, area: Area) -> Picture { Eyes::grab(&self.0, area) }
     fn screens(&self) -> Vec<Area> { Eyes::screens(&self.0) }
     fn screen_of(&self, hwnd: isize) -> usize { Eyes::screen_of(&self.0, hwnd) }
@@ -178,6 +213,7 @@ pub fn serve(site: Arc<Site>, tasks: &[Value], model: &str, out: PathBuf) -> boo
     }
     let folder = temp("dive_room_");
     let browser = match Browser::start(&apart::name(), &folder.join("profile"), &[]) { Ok(b) => b, Err(e) => { eprintln!("{e}"); return false } };
+    let _ = browser.as_usual(); // it stands for the user's own
     let rack = Arc::new(Rack { browser, open: Mutex::default(), copied: Mutex::default() });
     let _ = rack.browser.ask("", "Browser.setDownloadBehavior", json!({"behavior": "allow", "downloadPath": folder.join("got")}));
     // the window it starts with is not part of the scene
@@ -241,7 +277,7 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
     let words: Vec<&str> = std::iter::once(&task["say"]).chain(task["then"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect();
     let limit = if task["kind"] == "realtime" { 170.0 } else { 120.0 };
     let (start, mut took, mut asked) = (now(), vec![], vec![]);
-    let said = |scene: &Scene| scene.core.get(|s| s.history.iter().rev().filter_map(|h| h["result"].as_str().map(str::to_string)).collect::<Vec<_>>().join("\n"));
+    let said = |scene: &Scene| scene.core.get(|s| s.history.iter().rev().filter_map(|h| h["result"].as_str().map(str::to_string)).chain(scene.agent.card().map(|c| c.to_string())).collect::<Vec<_>>().join("\n"));
     let boxes = || drawn.lock().iter().flat_map(|c| c.marks.iter().filter_map(boxed).collect::<Vec<_>>()).collect::<Vec<_>>();
     let mut done = super::site::check(task, &site.told(&id), "", &[]);
     for (i, text) in words.iter().enumerate() {
@@ -250,12 +286,17 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
         asked.extend(settle(&scene, left(limit)));
         took.push(now() - at);
         if i + 1 < words.len() { continue }
-        // a page tells what it has a moment later, and some things are only done when their time has come
+        // a page tells what it has a moment later, on a busy PC much later, and some things are only done when their time has come
+        let mut rested = 0.0;
         loop {
+            // the browser's own mouse tells the page nothing about where it is on the screen, a real one does
+            if !boxes().is_empty() { for p in [(900.0, 700.0), (905.0, 705.0)] { let _ = fingers.mouse.move_to(p.0, p.1); nap(0.03); } }
             nap(0.4);
             done = super::site::check(task, &site.told(&id), &said(&scene), &boxes());
             let waits = !scene.core.quiet.watches().is_empty() || !scene.core.quiet.work.live().is_empty() || scene.busy();
-            if done.wrong.is_empty() || !waits || now() - at > limit { break }
+            if waits { rested = 0.0 } else if rested == 0.0 { rested = now() }
+            if done.wrong.is_empty() || !waits && now() - rested > 4.0 || now() - at > limit { break }
+            if !waits { continue }
             asked.extend(settle(&scene, 2.0));
             took[i] = now() - at;
         }
@@ -268,6 +309,7 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
     let _ = std::fs::write(out.join(format!("{id}.txt")), format!("{}\n{id} [{} {}] in front: {first}\n{}\n\nanswers:\n{}\n\nasked: {asked:?}\nwrong: {:#?}\n\nsteps:\n{}\n\nshown:\n{}\n\ntalk:\n{}\n",
         if ok { "ok" } else { "FAILED" }, task["kind"].as_str().unwrap_or(""), task["level"], words.join("\n"), said(&scene), done.wrong, steps.join("\n"), shown.join("\n"), lines.join("\n")));
     if !ok {
+        let _ = std::fs::write(out.join(format!("{id}.json")), json!(site.told(&id)).to_string()); // what the pages said they have
         let mut last = View { shot: Some(Arc::new(screen::grab(screen::screens()[0]))), ..View::default() };
         if let Ok(jpeg) = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, last.picture(1568)) { let _ = std::fs::write(out.join(format!("{id}.jpg")), jpeg); }
     }

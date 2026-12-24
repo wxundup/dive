@@ -198,7 +198,8 @@ To run exactly the same code again, now or when they ask later: {{\"a\":\"reflex
             "oval" | "ring" => "circle", "rectangle" | "rect" => "box", "strikethrough" => "strike", "line" => "underline", "tick" => "check", "x" => "cross",
             other => other,
         };
-        if full(a, "points").is_some() && !["arrow", "path"].contains(&shape) { shape = "arrow" }
+        let outline = full(a, "points").is_some() && full(a, "shape").is_some() && !["arrow", "path", "text"].contains(&shape); // a circle from corner to corner
+        if full(a, "points").is_some() && !outline && !["arrow", "path"].contains(&shape) { shape = "arrow" }
         if !["circle", "box", "underline", "strike", "highlight", "arrow", "path", "check", "cross", "number", "text"].contains(&shape) { return val(format!("unknown shape {shape}")) }
         let view = self.view()?;
         let (hwnd, area) = self.under(&view)?;
@@ -219,6 +220,11 @@ To run exactly the same code again, now or when they ask later: {{\"a\":\"reflex
         } else if let Some(points) = full(a, "points") {
             let points = list(points, 400)?.iter().map(|p| place(p).and_then(|(x, y)| self.spot(&view, x, y))).collect::<R<Vec<_>>>()?;
             if points.len() < 2 { return val("points needs two places") }
+            if outline {
+                let edge = |f: fn(f64, f64) -> f64, of: fn(&(f64, f64)) -> f64| points.iter().map(of).reduce(f).unwrap_or(0.0);
+                let around = (edge(f64::min, |p| p.0), edge(f64::min, |p| p.1), edge(f64::max, |p| p.0), edge(f64::max, |p| p.1));
+                return self.paint(a, vec![Mark { area: Some(around), ..style }], Some(hwnd), strip(&format!("{shape} {about}")).into(), None);
+            }
             return self.paint(a, vec![Mark { points, ..style }], Some(hwnd), strip(&format!("{shape} {about}")).into(), None);
         } else if some(a, "id").is_some() || some(a, "on").is_some() {
             let e = match some(a, "on") { Some(on) => self.named_control(on)?, None => element(&view, need(a, "id")?)?.clone() };
@@ -257,6 +263,10 @@ To run exactly the same code again, now or when they ask later: {{\"a\":\"reflex
         for mut it in items.map_or(Ok(vec![]), |v| list(v, usize::MAX))? {
             if !it.is_object() { return val("each item is an object with t and its places") }
             let spot = |x: &Value, y: &Value| -> R<Value> { let (x, y) = self.spot(&view, num(x)?, num(y)?)?; Ok(json!([x, y])) };
+            if let (Some(x), Some(y), Some(r)) = (some(&it, "cx"), some(&it, "cy"), some(&it, "r").or_else(|| some(&it, "rx"))) { // by its middle, as in SVG. Models get several of them in line that way
+                let (x, y, rx, ry) = (num(x)?, num(y)?, num(r)?, some(&it, "ry").map_or(num(r), num)?);
+                for (k, v) in [("x", x - rx), ("y", y - ry), ("w", 2.0 * rx), ("h", 2.0 * ry)] { it[k] = json!(v) }
+            }
             if let Some(points) = full(&it, "points").or_else(|| full(&it, "path")) {
                 it["points"] = list(points, usize::MAX)?.iter().map(|p| { let (x, y) = place(p)?; spot(&json!(x), &json!(y)) }).collect::<R<Value>>()?;
             } else if some(&it, "x2").is_some() {

@@ -357,6 +357,36 @@ impl Uia {
         }
     }
 
+    fn text_in(&self, at: Option<(i32, i32)>) -> windows::core::Result<String> {
+        unsafe {
+            let e = match at { Some((x, y)) => self.auto.ElementFromPoint(POINT { x, y })?, None => self.auto.GetFocusedElement()? };
+            if e.CurrentIsPassword()?.as_bool() { return Err(windows::Win32::Foundation::E_ACCESSDENIED.into()) }
+            Ok(String::from_utf16_lossy(&e.GetCurrentPattern(UIA_ValuePatternId)?.cast::<IUIAutomationValuePattern>()?.CurrentValue()?))
+        }
+    }
+
+    /// Whether the cursor is in the field at this place. An error where no field can be read.
+    fn cursor_at(&self, x: i32, y: i32) -> windows::core::Result<bool> {
+        unsafe {
+            let field = self.auto.ElementFromPoint(POINT { x, y })?;
+            let kind = field.CurrentControlType()?;
+            if kind != UIA_EditControlTypeId && kind != UIA_SpinnerControlTypeId { return Err(windows::Win32::Foundation::E_FAIL.into()) }
+            if field.CurrentHasKeyboardFocus().is_ok_and(|b| b.as_bool()) { return Ok(true) }
+            let Ok(focus) = self.auto.GetFocusedElement() else { return Ok(false) };
+            let up = self.auto.ControlViewWalker()?;
+            for (from, to) in [(&field, &focus), (&focus, &field)] {
+                let mut e = from.clone();
+                for _ in 0..4 {
+                    if self.auto.CompareElements(&e, to)?.as_bool() { return Ok(true) }
+                    let Ok(p) = up.GetParentElement(&e) else { break };
+                    if p.CurrentControlType().is_ok_and(|k| k == UIA_DocumentControlTypeId || k == UIA_WindowControlTypeId || k == UIA_PaneControlTypeId) { break }
+                    e = p;
+                }
+            }
+            Ok(false)
+        }
+    }
+
     fn put_value(&self, x: i32, y: i32, value: &str) -> Result<String> {
         const NO: &str = "this control does not take a value directly";
         let no = |_| Fault::Failed(NO.into());
@@ -441,13 +471,15 @@ pub struct Eyes {
     points: Worker,
     /// windows, and how often in a row they did not answer. 0: read before
     met: Mutex<Vec<(isize, u32)>>,
+    /// the last look: window, its controls, a coarse copy of the picture, and how often in a row only the picture had changed
+    last: Mutex<(isize, u64, Vec<u8>, u32)>,
 }
 impl Default for Eyes {
     fn default() -> Self { Self::new() }
 }
 impl Eyes {
     pub fn new() -> Self {
-        Self { controls: Worker::new("controls"), points: Worker::new("points"), met: Mutex::new(vec![]) }
+        Self { controls: Worker::new("controls"), points: Worker::new("points"), met: Mutex::new(vec![]), last: Mutex::default() }
     }
     /// The controls of a window as far as they are in this area. None when it took longer than that many seconds.
     pub fn read(&self, hwnd: isize, on: Area, wait: f64) -> Option<Vec<Element>> {
@@ -463,6 +495,12 @@ impl Eyes {
         let value = value.to_string();
         self.points.ask(move |u| u.put_value(x, y, &value)).recv_timeout(Duration::from_secs(2)).unwrap_or_else(|_| failed("this control did not answer"))
     }
+    pub fn text_in(&self, at: Option<(i32, i32)>) -> Option<String> {
+        self.points.ask(move |u| u.text_in(at)).recv_timeout(Duration::from_millis(400)).ok()?.ok()
+    }
+    pub fn cursor_at(&self, x: i32, y: i32) -> Option<bool> {
+        self.points.ask(move |u| u.cursor_at(x, y)).recv_timeout(Duration::from_millis(400)).ok()?.ok()
+    }
     /// The screen with the active window, or another one with the window in front there. windows: (hwnd, title), front first.
     pub fn look(&self, wait: f64, screen: Option<usize>, windows: &[(isize, String)]) -> View {
         let (active, all) = (front(), screens());
@@ -473,15 +511,32 @@ impl Eyes {
             windows.iter().map(|w| w.0).find(|w| !unsafe { IsIconic(h(*w)) }.as_bool() && screen_of(*w) == screen).unwrap_or(0)
         };
         let (started, clock) = (now(), Instant::now());
-        // the first answer of a large page takes a second or more, because the browser only now begins to describe it
-        let wait = if hwnd == 0 || self.met.lock().iter().any(|m| m.0 == hwnd && (m.1 == 0 || m.1 > 2)) { wait } else { wait.max(1.6) };
+        // a busy app or a large page takes a second or more. A look without controls costs far more than that, so only an app that never answers gets less time
+        let failed = self.met.lock().iter().find(|m| m.0 == hwnd).map(|m| m.1);
+        let wait = match failed { _ if hwnd == 0 => wait, Some(0) => wait.max(3.0), None | Some(1..=2) => wait.max(1.6), _ => wait };
+        while hwnd != 0 && self.controls.busy() && clock.elapsed().as_secs_f64() < wait { std::thread::sleep(Duration::from_millis(5)) }
         // no third in line behind an app that does not answer: this look goes without controls
         let controls = (hwnd != 0 && !self.controls.busy()).then(|| self.controls.ask(move |u| u.controls(hwnd, mon)));
         let chosen = (hwnd != 0 && hwnd == active && !self.points.busy()).then(|| self.points.ask(|u| u.selected().unwrap_or_default()));
         let shot = grab(mon);
         let scale = (WIDTH as f64 / shot.w as f64).min(1568.0 / shot.h as f64).min(1.0);
         let left = || Duration::from_secs_f64((wait - clock.elapsed().as_secs_f64()).max(0.01));
-        let elements = controls.and_then(|c| c.recv_timeout(left()).ok()).unwrap_or_default();
+        let mut elements = controls.and_then(|c| c.recv_timeout(left()).ok()).unwrap_or_default();
+        if !elements.is_empty() { // a browser tells of a menu or a dialog a moment after it can be seen
+            let coarse: Vec<u8> = (0..160 * 90).map(|i| { let [r, g, b] = shot.at((i % 160) * shot.w / 160, (i / 160) * shot.h / 90); gray(&[b, g, r, 0]) }).collect();
+            let of = |all: &[Element]| { use std::hash::{Hash, Hasher}; let mut s = std::hash::DefaultHasher::new(); for e in all { (&e.role, &e.name, &e.state, e.l, e.t).hash(&mut s) } s.finish() };
+            let before = std::mem::take(&mut *self.last.lock());
+            let mut now = of(&elements);
+            let late = before.0 == hwnd && before.1 == now && before.3 < 3 && changed(&coarse, &before.2); // a film changes all the time and brings no controls
+            for _ in 0..if late { 3 } else { 0 } {
+                std::thread::sleep(Duration::from_millis(80));
+                let again = self.controls.ask(move |u| u.controls(hwnd, mon)).recv_timeout(Duration::from_secs_f64(wait)).unwrap_or_default();
+                if again.is_empty() || of(&again) == now { continue }
+                (now, elements) = (of(&again), again);
+                break;
+            }
+            *self.last.lock() = (hwnd, now, coarse, if before.0 != hwnd || now != before.1 { 0 } else if late { before.3 + 1 } else { before.3 });
+        }
         {
             let mut met = self.met.lock();
             let failed = met.iter().position(|m| m.0 == hwnd).map_or(0, |i| met.remove(i).1);
@@ -549,6 +604,8 @@ impl dive_types::Eyes for Eyes {
     /// Empty when unreadable. The method of the same name on this type tells that apart from a control without a name.
     fn name_at(&self, x: i32, y: i32) -> Option<String> { self.name_at(x, y) }
     fn set_value(&self, x: i32, y: i32, value: &str) -> Result<String> { self.set_value(x, y, value) }
+    fn text_in(&self, at: Option<(i32, i32)>) -> Option<String> { self.text_in(at) }
+    fn cursor_at(&self, x: i32, y: i32) -> Option<bool> { self.cursor_at(x, y) }
     fn grab(&self, area: Area) -> Picture { grab(area) }
     fn screens(&self) -> Vec<Area> { screens() }
     fn screen_of(&self, hwnd: isize) -> usize { screen_of(hwnd) }

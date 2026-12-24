@@ -271,6 +271,10 @@ pub trait Eyes: Send + Sync {
     /// None when the app does not say.
     fn name_at(&self, x: i32, y: i32) -> Option<String>;
     fn set_value(&self, x: i32, y: i32, value: &str) -> Result<String>;
+    /// The text a field at this place holds now, or without a place the one that has the cursor. None when the app does not say.
+    fn text_in(&self, _at: Option<(i32, i32)>) -> Option<String> { None }
+    /// Whether the cursor is in the text field at this place. None when that cannot be told.
+    fn cursor_at(&self, _x: i32, _y: i32) -> Option<bool> { None }
     fn grab(&self, area: Area) -> Picture;
     fn screens(&self) -> Vec<Area>;
     /// Counted from 1.

@@ -1,4 +1,5 @@
-//! The same answers as the Python version on the inputs of tests/golden/glass.py.
+//! The same answers as when they were last recorded. The first ones came from the Python version, on the inputs of tests/golden/glass.py.
+//! RECORD=1 cargo test -p dive-glass --test golden records them again. Look at the differences first.
 use dive_glass::sketch::{self, Area, Item, Spot};
 use dive_glass::{cues, dice::Random, glass, surface};
 use dive_types::{Fault, Value, json};
@@ -36,8 +37,8 @@ fn same(a: &Value, b: &Value) -> bool {
 fn as_python() {
     sketch::RULER.set(|text, size| size * text.chars().map(|c| 3 + c as u32 % 7).sum::<u32>() as f64 / 10.0);
     let all = load("glass");
-    let mut bad = 0;
-    for c in &all {
+    let (mut bad, mut now) = (0, all.clone());
+    for (i, c) in all.iter().enumerate() {
         let a = |i: usize| &c["in"][i];
         let n = |i: usize| c["in"][i].as_u64().unwrap() as usize;
         let list = |o: Vec<Item>| Value::from(o.iter().map(show).collect::<Vec<_>>());
@@ -67,12 +68,14 @@ fn as_python() {
         };
         if !fine {
             bad += 1;
+            if let Ok(v) = &got { now[i]["ok"] = v.clone() }
             if bad <= 5 {
                 let cut = |s: String| s.chars().take(400).collect::<String>();
-                println!("{} {}\n  rust   {}\n  python {}", c["f"], cut(c["in"].to_string()), cut(format!("{got:?}")), cut(c.get("ok").or(c.get("error")).unwrap().to_string()));
+                println!("{} {}\n  now    {}\n  before {}", c["f"], cut(c["in"].to_string()), cut(format!("{got:?}")), cut(c.get("ok").or(c.get("error")).unwrap().to_string()));
             }
         }
     }
+    if std::env::var_os("RECORD").is_some() { return std::fs::write(format!("{}/tests/golden/glass.json", env!("CARGO_MANIFEST_DIR")), Value::from(now).to_string()).unwrap() }
     assert_eq!(bad, 0, "of {}", all.len());
 }
 

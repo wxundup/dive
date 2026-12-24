@@ -88,6 +88,7 @@ fn front(todo: &[Value], model: &str, lanes: usize, out: &Path) -> Vec<Value> {
             s.spawn(move || {
                 while next.load(SeqCst) < todo.len() {
                     let Ok(cage) = dive_desk::browser::Cage::new() else { return };
+                    let _ = cage.as_usual();
                     let child = Command::new(exe).args(["--on-desk", &format!("{}-work-{}-{lane}", dive_desk::apart::NAME, std::process::id())]).arg(exe).args(["work", "room", &format!("model={model}"), &format!("out={}", out.display())])
                         .stdin(Stdio::piped()).stdout(Stdio::piped()).creation_flags(0x0800_0000).spawn();
                     let Ok(mut child) = child else { return };

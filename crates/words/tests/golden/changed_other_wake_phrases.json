@@ -1,0 +1,62 @@
+{
+  "decide": {
+    "write hey Jar vis in the box [{\"say\":\"Hey Jarvis\",\"heard\":[]}]": [
+      "ignore",
+      "write hey Jar vis in the box"
+    ],
+    "write hey Zorblax in the box [{\"say\":\"Hey Dive\",\"heard\":[]},{\"say\":\"Zorblax\",\"heard\":[\"zor blacks\",\"so black\"]}]": [
+      "ignore",
+      "write hey Zorblax in the box"
+    ],
+    "write hey Zoë in the box [{\"say\":\"Ok Zoë\",\"heard\":[]},{\"say\":\"Jarvis\",\"heard\":[\"service\"]}]": [
+      "ignore",
+      "write hey Zoë in the box"
+    ],
+    "write hey computer science in the box [{\"say\":\"Computer\",\"heard\":[\"com pewter\",\"hey computa\"]}]": [
+      "ignore",
+      "write hey computer science in the box"
+    ],
+    "write hey die of in the box [{\"say\":\"Hey Dive\",\"heard\":[]},{\"say\":\"Zorblax\",\"heard\":[\"zor blacks\",\"so black\"]}]": [
+      "ignore",
+      "write hey die of in the box"
+    ],
+    "write hey zorblacks in the box [{\"say\":\"Hey Dive\",\"heard\":[]},{\"say\":\"Zorblax\",\"heard\":[\"zor blacks\",\"so black\"]}]": [
+      "ignore",
+      "write hey zorblacks in the box"
+    ],
+    "write hey İrem in the box [{\"say\":\"yo, İrem\",\"heard\":[]}]": [
+      "ignore",
+      "write hey İrem in the box"
+    ]
+  },
+  "hailed": {
+    "write hey Jar vis in the box [{\"say\":\"Hey Jarvis\",\"heard\":[]}]": [
+      0,
+      "write hey Jar vis in the box"
+    ],
+    "write hey Zorblax in the box [{\"say\":\"Hey Dive\",\"heard\":[]},{\"say\":\"Zorblax\",\"heard\":[\"zor blacks\",\"so black\"]}]": [
+      0,
+      "write hey Zorblax in the box"
+    ],
+    "write hey Zoë in the box [{\"say\":\"Ok Zoë\",\"heard\":[]},{\"say\":\"Jarvis\",\"heard\":[\"service\"]}]": [
+      0,
+      "write hey Zoë in the box"
+    ],
+    "write hey computer science in the box [{\"say\":\"Computer\",\"heard\":[\"com pewter\",\"hey computa\"]}]": [
+      0,
+      "write hey computer science in the box"
+    ],
+    "write hey die of in the box [{\"say\":\"Hey Dive\",\"heard\":[]},{\"say\":\"Zorblax\",\"heard\":[\"zor blacks\",\"so black\"]}]": [
+      0,
+      "write hey die of in the box"
+    ],
+    "write hey zorblacks in the box [{\"say\":\"Hey Dive\",\"heard\":[]},{\"say\":\"Zorblax\",\"heard\":[\"zor blacks\",\"so black\"]}]": [
+      0,
+      "write hey zorblacks in the box"
+    ],
+    "write hey İrem in the box [{\"say\":\"yo, İrem\",\"heard\":[]}]": [
+      0,
+      "write hey İrem in the box"
+    ]
+  }
+}

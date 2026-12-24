@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use dive_types::{Hands, Value, View, json};
 
 use crate::intent::STEP;
-use crate::pat::{split_space, strip, strip_of};
+use crate::pat::{Pat, split_space, strip, strip_of};
 
 const ONES: [&str; 20] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
 const TENS: [&str; 8] = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
@@ -109,8 +109,48 @@ pub(crate) fn whole(words: &[&str]) -> Option<i64> {
     Some(total + part)
 }
 
+/// A number that is read out digit by digit, such as a phone or an order number: "oh seven seven double oh, nine hundred six one five" is "07700900615".
+fn read_out(text: &str) -> String {
+    const ONE: &str = "zero|oh|one|two|three|four|five|six|seven|eight|nine";
+    static RUN: LazyLock<Pat> = LazyLock::new(|| {
+        let tens = "ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety";
+        let part = format!(r"(?:(?:double|triple) (?:{ONE})|(?:{ONE}) hundred|(?:{ONE})|(?:{tens})(?:[ -](?:{ONE}))?)");
+        Pat::new(format!(r"(?i)\b{part}(?:[, -]+{part})+\b(?! (?:hundred|thousand|million))"))
+    });
+    RUN.replace_with(text, |said| {
+        let low = said.to_lowercase();
+        let words: Vec<&str> = low.split([' ', ',', '-']).filter(|w| !w.is_empty()).collect();
+        let one = |w: &str| if w == "oh" { Some(0) } else { ones(w).filter(|n| *n < 10) };
+        let single = words.iter().filter(|w| one(w).is_some()).count();
+        if !words.iter().any(|w| ["double", "triple", "oh", "zero"].contains(w)) && single < 5 { return said.to_string() }
+        // "oh thirty seven times", "minus nineteen eighty four oh look": those are no zeros
+        if words[0] == "oh" && one(words[1]).is_none() && !["double", "triple"].contains(&words[1]) { return said.to_string() }
+        if words.len() > 1 && words[words.len() - 1] == "oh" && one(words[words.len() - 2]).is_none_or(|_| words.len() > 2 && one(words[words.len() - 3]).is_none()) { return said.to_string() }
+        let (mut out, mut i, mut parts) = (String::new(), 0, 0);
+        while i < words.len() {
+            let next = words.get(i + 1).copied().unwrap_or("");
+            parts += 1;
+            let (digits, used) = match (words[i], one(words[i])) {
+                ("double", _) => (one(next).unwrap_or(0).to_string().repeat(2), 2),
+                ("triple", _) => (one(next).unwrap_or(0).to_string().repeat(3), 2),
+                (_, Some(n)) if next == "hundred" => (format!("{n}00"), 2),
+                (_, Some(n)) => (n.to_string(), 1),
+                (w, None) => match (whole(&[w]), one(next)) {
+                    (Some(t), Some(n)) if t >= 20 && t % 10 == 0 && n > 0 => ((t + n).to_string(), 2),
+                    (Some(t), _) => (t.to_string(), 1),
+                    _ => return said.to_string(),
+                },
+            };
+            out += &digits;
+            i += used;
+        }
+        if parts > 2 || words.iter().any(|w| ["double", "triple"].contains(w)) { out } else { said.to_string() }
+    }).into_owned()
+}
+
 /// The same words with the numbers as digits: "thirty seven times forty three point four" is "37 times 43.4". Small numbers on their own stay words.
 pub fn digits(text: &str) -> String {
+    let text = &read_out(text);
     SPOKEN
         .replace_with(text, |said| {
             let lower = said.to_lowercase();

@@ -105,10 +105,11 @@ fn functions() {
 #[test]
 fn talks() {
     let all = golden("talks");
+    let mut now = all.clone();
     assert_eq!(all["start"].as_f64(), Some(START));
     let (only, fast) = (std::env::var("TALK").unwrap_or_default(), Arc::new(all["fast"].clone()));
     let (mut bad, mut n, mut events) = (vec![], 0, 0);
-    for x in all["talks"].as_array().unwrap() {
+    for (at, x) in all["talks"].as_array().unwrap().iter().enumerate() {
         let (talk, name) = (&x["talk"], x["talk"]["name"].as_str().unwrap());
         if !name.contains(&only) {
             continue;
@@ -132,20 +133,32 @@ fn talks() {
             let rust = std::fs::read_to_string(s.folder.join(file)).map(|t| dated(&t).replace(r#""idle_mark":true,"#, "")).unwrap_or_default(); // staying on show was the default then, so the stage asks for it
             let written = |t: &str| (re!(r"\d+(?:\.\d+)?(?:e-?\d+)?").replace_all(t, "#").into_owned(), serde_json::from_str::<Value>(t).unwrap_or_default());
             let ((p, pv), (r, rv)) = (written(python.as_str().unwrap()), written(&rust));
+            now["talks"][at]["files"][file] = json!(rust);
             if wrong.is_none() && (python.as_str().unwrap().contains("\r\n") && p != r || !same(&pv, &rv)) {
                 wrong = Some(format!("    {file}\n    python {p}\n    rust {r}"));
             }
         }
         let missing = std::mem::take(&mut *s.w.missing.lock());
+        for m in &missing {
+            now["fast"][m] = Value::Null; // nothing is done at once for these words
+        }
         s.close();
         if wrong.is_none() && !missing.is_empty() {
             wrong = Some(format!("    asked for actions Python never asked for: {missing:?}"));
+        }
+        if wrong.is_none() {
+            now["talks"][at] = x.clone();
+        } else {
+            now["talks"][at]["log"] = json!(log);
         }
         if let Some(why) = wrong {
             bad.push(format!("{name}: {}\n{why}", talk["steps"]));
         }
     }
     println!("{n} talks, {events} events, {} differ", bad.len());
+    if std::env::var_os("RECORD").is_some() {
+        return std::fs::write(format!("{}/tests/golden/talks.json", env!("CARGO_MANIFEST_DIR")), now.to_string()).unwrap();
+    }
     let shown: usize = std::env::var("SHOW").ok().and_then(|s| s.parse().ok()).unwrap_or(5);
     assert!(bad.is_empty(), "{} of {n} differ\n{}", bad.len(), bad.iter().take(shown).cloned().collect::<Vec<_>>().join("\n"));
 }

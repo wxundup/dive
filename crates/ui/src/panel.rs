@@ -431,6 +431,18 @@ impl App {
             kids
         })
     }
+    /// Background tasks have a browser of their own, which they never see. This shows it, so that they can sign in there.
+    fn browser_row(&mut self) -> Node {
+        self.setting("browser", "Background browser", String::new(), "", |a| {
+            vec![
+                note("Background tasks work in this browser, out of your sight. Sign in once to each site where they should work for you, then close it.", false),
+                a.act_row(nth("browser", "open"), "arrow-square-out-bold", "Open it to sign in", |a| {
+                    a.close();
+                    a.call("browser_sign_in", json!(""));
+                }),
+            ]
+        })
+    }
     /// The real one above shows every choice at once.
     fn character_row(&mut self) -> Node {
         let look = self.look_now();
@@ -591,6 +603,7 @@ impl App {
         }
         if self.s.claude {
             rows.push((self.choice("behind", "Background model", set(&self.s, "background_model", "opus"), owned(&BEHIND), "", "", "background_model"), false));
+            rows.push((self.browser_row(), false));
             let (id, on) = (nth("row", "fast"), self.s.is_on("fast"));
             let sw = self.switch(id, on);
             let mut n = self.plain_row(vec![text("Fast mode", NAME, TEXT).rest_whole(), sw]).fill(Color::NONE, 14.0);

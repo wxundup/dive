@@ -152,8 +152,8 @@ document.addEventListener('mousedown',e=>{if(MENU&&!MENU.contains(e.target))clos
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){if(MENU)return closeMenu();if(DLG)return closeDlg();}
   const typing=e.target.matches('input,textarea,select,[contenteditable]')&&!['checkbox','radio','range','color'].includes(e.target.type);
-  if(e.key==='Enter'&&DLG&&e.target.matches('input')){e.preventDefault();return dlgOk();}
   if(e.key==='Enter'&&e.target.dataset.enter&&!e.shiftKey){e.preventDefault();return run(e.target.dataset.enter,e,e.target);}
+  if(e.key==='Enter'&&DLG&&e.target.matches('input')){e.preventDefault();return dlgOk();}
   const k=(e.ctrlKey||e.metaKey?'ctrl+':'')+(e.shiftKey?'shift+':'')+(e.altKey?'alt+':'')+(e.key===' '?'space':e.key.toLowerCase());
   const f=APP&&APP.keys&&APP.keys[k];
   if(f&&(!typing||k==='ctrl+enter'||k==='ctrl+s'||k==='ctrl+k')&&!(DLG&&k!=='ctrl+enter')){e.preventDefault();f(e);}
@@ -239,7 +239,7 @@ function layerMenu(id,e){V.layer=id;render();menu(e.clientX,e.clientY,[['Show ke
 function ctxTimeline(_,e,el){const [x,y]=at(e,el),r=rows()[Math.floor((y-TOP+V.scroll)/ROW)];if(!r)return;V.layer=r.l.id;render();menu(e.clientX,e.clientY,[['Delete keyframe',delKey,'Del',!V.key],...EASE.map(([k,n])=>[n,()=>setEase(k),'',!V.key]),'-',['Shift layer keyframes…',shiftDlg]]);}
 function renderDlg(){dialog({title:'Render video',body:'<div class="form"><label for="r-name">File name</label><input id="r-name" value="spring-teaser"><label for="r-res">Resolution</label><select id="r-res"><option>1280x720</option><option>1920x1080</option><option>1080x1080</option></select><label for="r-fmt">Format</label><select id="r-fmt"><option>MP4</option><option>WebM</option><option>GIF</option></select></div>',ok:'Render',on:()=>{if(!val('r-name').trim())return invalid('r-name','Name the file');V.renders.push({name:val('r-name').trim(),res:val('r-res'),format:val('r-fmt')});toast('Rendered '+val('r-name'));}});}
 function view(){
-  const l=layer(V.layer),k=V.key&&l&&Object.values(l.keys).flat().find(k=>k.t===V.key.t);
+  const l=layer(V.layer),k=V.key&&l&&(V.key.all?Object.values(l.keys).flat():l.keys[V.key.prop]||[]).find(k=>k.t===V.key.t);
   return `${menuBar('Motion')}<div class="tool"><button data-act="play">${ic(V.playing?'pause':'play')}${V.playing?'Pause':'Play'}</button><label class="row">Time <input id="time" value="${V.t.toFixed(1)}" data-change="setTimeField" style="width:60px">s</label><label class="row">Duration <input id="dur" value="${D.duration}" data-change="setDuration" style="width:54px">s</label><span class="sep"></span><label class="row">Easing <select id="ease" data-change="setEase" ${V.key?'':'disabled'}>${EASE.map(([v,n])=>`<option value="${v}" ${k?.ease===v?'selected':''}>${n}</option>`).join('')}</select></label>${ib('trash','delKey','Delete keyframe (Del)')}<button data-act="shiftDlg">Shift keyframes</button>${ib('undo','undo','Undo (Ctrl+Z)')}${ib('redo','redo','Redo')}<span class="sp"></span><button class="pri" data-act="renderDlg">Render</button></div>
 <div class="wrap"><nav class="layers scroll" aria-label="Layers">${[...D.layers].reverse().map(x=>`<div class="item ${V.layer===x.id?'sel':''}" data-act="pickLayer:${x.id}" data-ctx="layerMenu:${x.id}"><span style="width:10px;height:10px;background:${x.color}"></span><span class="fill">${esc(x.name)}</span>${ib('eye','toggleVis:'+x.id,x.visible?'Hide':'Show',x.visible?'':'style="opacity:.3"')}</div>`).join('')}</nav>
 <div class="stage"><canvas id="preview"></canvas></div>

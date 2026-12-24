@@ -29,6 +29,18 @@ pats! {
     pub MAYBE = r"(?i)\bbackground\b|\bmeanwhile\b|\bon the side\b|\bwhile (?:i|i'm|im|we)\b|\b(?:quietly|silently|by yourself|on your own)\b|\bwithout (?:me|touching|using|taking|moving)\b|\bout of my way\b";
     pub PLAIN = r"(?i)^(?:(?:and|also|then|so|okay|ok|now|please|can you|could you)[, ]+)*(?:in|on|as) (?:the |a )?background(?: (?:job|task))?\b[ ,:]*(?=\w+ \w+)|\b(?:in|to|into|on) the background\W*$|\bin the background (?:while|so|and)\b|\bas a background (?:job|task)\b|\b(?:use|with|in) (?:the )?background mode (?:to|for|and)\b";
     pub NOT_WORK = r"(?i)\b(?:play|pause|music|song|playlist|radio|video|podcast|picture|photo|image|slide|wallpaper|desktop|colou?r|blur\w*|remove the|change the|noise|apps?|tabs?|running|runs)\b[^.?!]*\bbackground\b|\bbackground (?:colou?r|image|picture|noise|music|apps?|process\w*|is|of)\b";
+    /// "let me sign in to Notion for the background", "sign in to Gmail in your browser"
+    pub SIGN_IN = concat!(r"(?i)^(?:(?:please|okay|ok|now|and|so|hey|can you|could you|let me|let's|i want to|i'd like to|i need to|i'll|help me)[, ]+)*(?:sign|log)(?: me)?[ -]?in(?:to)?(?: (?:to |at |on )?(?P<site>\S+(?: \S+){0,2}?))?",
+        r" (?:for|in|on|with|so) (?:the |your |my |dive's )?(?:own |hidden |background )*(?:background|browser|desktop|jobs?|tasks?|work)(?: (?:jobs?|tasks?|work|browser|desktop))?\W*$");
+    pub YOUR_BROWSER = r"(?i)^(?:(?:please|okay|ok|now|and|can you|could you|let me|show me)[, ]+)*(?:open |show |see )?(?:me )?(?:your own|your|dive's(?: own)?|the background|the hidden) browser\W*$";
+    /// they are busy with something else, or want to be left alone, and say so. With WORK it needs no model to know what that means
+    pub BUSY = concat!(r"(?i)\bwhile (?:i|i'm|im|i am|we|we're) (?!(?:say|talk|speak|tell|dictate|watch you|here|at it|on (?:this|it|here)|in (?:this|here)|look(?:ing)? at (?:this|it)|read (?:it|this|that) (?:out|aloud))\b)\w+|\bmeanwhile\b|\bin the meantime\b|",
+        r"\b(?:on|in) (?:your own|a separate|a second|a hidden|the hidden|an invisible) (?:desktop|screen|window|browser)\b|\bwithout (?:touching|using|taking(?: over)?|moving) my (?:mouse|cursor|keyboard|screen|desktop|pc|computer)\b|\bwithout (?:disturbing|bothering|interrupting) (?:me|what i)\b|",
+        r"\b(?:don't|do not|dont) (?:touch|use|move|take(?: over)?) my (?:mouse|cursor|keyboard|screen|desktop|pc|computer)\b|\b(?:don't|do not|dont) (?:disturb|bother|interrupt) me\b");
+    /// what takes a while and needs no eyes on the user's own screen
+    pub WORK = concat!(r"(?i)^(?:(?:and|also|then|so|okay|ok|now|please|can you|could you|would you|i want you to|i need you to|i'd like you to|let's|go|go and|go ahead and)[, ]+)*",
+        r"(?:find out|find me|research|look up|look into|look for|compare|write (?:me |up )|draft|prepare|put together|make (?:me |a |an |the )|create|build|design|fill (?:in|out)|go through|work through|work on|sort (?:out|through)|clean up|tidy|organi[sz]e|collect|gather|summari[sz]e|sum up|",
+        r"check (?:which|what|whether|if|all|every|the|my)|figure out|work out|do (?:my|the|all)|finish|reconcile|translate|transcribe|convert|update|download|book|answer (?:my|all|the)|reply to (?:my|all|the)|plan|calculate|analy[sz]e|copy|move|transfer|export|test|get (?:me|all)|pull)\b");
     pub MODE_ON = format!(r"(?i)^{MODE}(?:background|silent|quiet) mode(?: (?:on|now|please|for now|from now on))*\W*$");
     pub MODE_OFF = format!(r"(?i)^{MODE}(?:normal|regular|live|main|skydive|usual|standard) mode(?: (?:on|now|please|again))*\W*$|^(?:(?:please|okay|ok|now|and|can you)[, ]+)*(?:leave|exit|stop|end|quit|disable|turn off|switch off|get out of|come out of|no more) (?:the )?(?:background|silent|quiet) mode\b|\b(?:background|silent|quiet) mode off\b");
     pub STOP_JOB = format!(r"(?i)^(?:(?:please|okay|ok|now|and|can you|actually|no)[, ]+)*(?:stop|cancel|kill|end|abort|quit|drop|forget)(?: working on| with| about)? {JOB}\W*$");
@@ -36,6 +48,7 @@ pats! {
     pub TELL_JOB = format!(r"(?is)^(?:(?:please|okay|ok|now|and|also|can you)[, ]+)*(?:tell|ask|let|have|for|to|add to|with) {JOB}(?: (?:that|to|know))?[ ,:]+(?P<what>.+)$|^(?P<what2>.+?),? (?:for|to) {JOB}\W*$");
     /// nothing to do but say so
     pub TELL_ME = r"(?i)^\W*(?:(?:tell|let|notify|alert|warn|remind|inform|ping)\b|say\b|$)";
+    pub JUST_PRESS = r"(?i)^(?:please )?(?:click|press|hit|tap|push|claim|take|grab)\b(?:(?!\b(?:and|then|unless|if|but|or)\b)[^.,;])*$";
     pub CALLED_OFF = r"(?i)\b(?:stop|cancel|forget|call off|never ?mind|quit|no need to|don't|do not|dont)\b[^.?!]*\b(?:wait(?:ing)?|watch(?:ing)?|conditions?|timer|keep an eye|look(?:ing)? out)\b";
     pub NOT_ANY_MORE = r"(?i)^(?:(?:no|okay|ok|actually|wait|please|oh)[, ]+)*(?:don't|do not|dont|no need to) (?P<verb>\w+)\b.*\b(?:any ?more|after all|when|once|then)\b";
     /// something has to come: what is there already does not count
@@ -112,6 +125,35 @@ pub fn due(condition: &str, now: f64) -> Option<f64> {
     Some(at)
 }
 
+/// When all there is to do is to press something, it has to be there. A model sometimes takes the words about a button for the button.
+pub fn pressable(then: &str, shown: &str) -> bool {
+    if !JUST_PRESS.is_match(then) { return true }
+    let words: Vec<String> = then.split(|c: char| !c.is_alphanumeric()).skip(1).filter(|w| w.chars().count() > 3 && !["button", "that", "this", "when", "once"].contains(w)).map(str::to_lowercase).collect();
+    words.is_empty() || shown.lines().filter(|l| l.starts_with("button") || l.starts_with("link")).any(|l| { let l = l.to_lowercase(); 2 * words.iter().filter(|w| l.contains(w.as_str())).count() >= words.len() })
+}
+
+/// Where a site that they name signs people in. What is not known here is tried as name.com, which the user sees and can put right.
+pub fn address(site: &str) -> String {
+    const KNOWN: [(&str, &str); 19] = [("gmail", "mail.google.com"), ("google", "accounts.google.com"), ("google mail", "mail.google.com"), ("google calendar", "calendar.google.com"), ("google drive", "drive.google.com"), ("google docs", "docs.google.com"),
+        ("google sheets", "sheets.google.com"), ("outlook", "outlook.live.com/mail"), ("hotmail", "outlook.live.com/mail"), ("teams", "teams.microsoft.com"), ("whatsapp", "web.whatsapp.com"), ("telegram", "web.telegram.org"), ("twitter", "x.com"), ("notion", "www.notion.so"),
+        ("discord", "discord.com/app"), ("slack", "app.slack.com"), ("icloud", "www.icloud.com"), ("proton", "mail.proton.me"), ("zoom", "zoom.us")];
+    let site = site.trim().trim_end_matches(['.', '!', '?', ',']).to_lowercase();
+    if site.is_empty() { return "about:blank".into() }
+    if let Some((_, there)) = KNOWN.iter().find(|k| k.0 == site) { return format!("https://{there}") }
+    let bare: String = site.trim_start_matches("https://").trim_start_matches("http://").chars().filter(|c| c.is_ascii_alphanumeric() || ".-/".contains(*c)).collect();
+    if bare.contains('.') { format!("https://{bare}") } else { format!("https://www.{bare}.com") }
+}
+
+/// "While I'm in a match, sort out my invoices": something of its own to do, next to what they do themselves. Either part may come first.
+pub fn beside(text: &str) -> bool {
+    let text = text.replace('’', "'");
+    let Some(busy) = BUSY.find(&text) else { return false };
+    if WORK.is_match(&text) { return true }
+    let after = &text[busy.end()..];
+    // "while I'm in the shower, ..." ends at the comma. Without one it ends where the work begins
+    after.match_indices([' ', ',', '.']).any(|(i, _)| WORK.is_match(after[i + 1..].trim_start()) && (after[..i].split_whitespace().count() > 0 || after[i..].starts_with([',', '.']) || i == 0))
+}
+
 /// One condition that is looked at again and again, in one window, until it is true.
 #[derive(Clone)]
 pub struct Watch {
@@ -125,6 +167,8 @@ pub struct Watch {
     pub due: Option<f64>,
     pub title: String,
     pub began: f64,
+    /// words that show up in the window when it is true. Looking for them takes no model
+    pub shows: Vec<String>,
     over: Arc<AtomicBool>,
 }
 
@@ -170,7 +214,7 @@ impl Quiet {
         if NOT_WORK.is_match(text) {
             return false;
         }
-        PLAIN.is_match(text) || MAYBE.is_match(text) && text.split_whitespace().count() > 3 && quiet() > 0.7
+        PLAIN.is_match(text) || beside(text) || MAYBE.is_match(text) && text.split_whitespace().count() > 3 && quiet() > 0.7
     }
 
     /// Deals with a command that is for the background, or about it. False: it is for the live Dive.
@@ -192,6 +236,14 @@ impl Quiet {
             return self.mode(&core, true);
         }
         if !along && !core.get(|s| s.running) && self.unwait(text) {
+            return true;
+        }
+        if YOUR_BROWSER.is_match(text) {
+            self.sign_in("");
+            return true;
+        }
+        if let Some(m) = SIGN_IN.captures(text) {
+            self.sign_in(m.name("site").map_or("", |s| s.as_str()));
             return true;
         }
         let (live, waits) = (self.work.live(), self.watches());
@@ -232,6 +284,15 @@ impl Quiet {
         let job = self.start(text);
         *self.whole.lock() = job.filter(|_| !last).map(|j| j.id);
         true
+    }
+
+    /// Shows the browser that the jobs use, where they sign in once and then close it. site: a name or an address, or nothing.
+    pub fn sign_in(&self, site: &str) {
+        let Some(core) = self.core.upgrade() else { return };
+        match self.work.sign_in(&address(site)) {
+            Ok(()) => core.say("This is my own browser. Sign in where I should work for you, then close it", 6.0),
+            Err(e) => core.say(&e.to_string(), 0.0),
+        }
     }
 
     fn mode(&self, core: &Core, on: bool) -> bool {
@@ -384,11 +445,15 @@ impl Quiet {
     // --- waiting for something to happen --------------------------------------------
     /// Does `then`, in words, once the condition is true in that window.
     pub fn when(&self, condition: &str, then: &str, hwnd: isize, title: &str) -> Result {
+        self.when_shows(condition, then, hwnd, title, "")
+    }
+    /// shows: words of a button or text that is not there yet. Once it is, this is true at that moment.
+    pub fn when_shows(&self, condition: &str, then: &str, hwnd: isize, title: &str, shows: &str) -> Result {
         let Some(core) = self.core.upgrade() else { return Err(Fault::Stopped) };
         let now = core.now();
         let w = Watch {
             id: format!("{:08x}", rand::random::<u32>()), condition: condition.into(), then: if TELL_ME.is_match(then) { String::new() } else { then.into() }, hwnd, name: title.into(), due: due(condition, now),
-            title: format!("When {}", WHEN.replace(condition, "")), began: now, over: Arc::default(),
+            title: format!("When {}", WHEN.replace(condition, "")), began: now, shows: shows.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(Into::into).collect(), over: Arc::default(),
         };
         {
             let mut all = self.watches.lock();
@@ -404,6 +469,8 @@ impl Quiet {
 
     fn wait(&self, core: &Core, w: &Watch) {
         let hit = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.happens(core, w))).unwrap_or(Err(""));
+        // it may be gone again in a moment, so a button that is only to be pressed is pressed without asking a model
+        let then = match &hit { Ok(Some(name)) if JUST_PRESS.is_match(&w.then) => format!("click {name}"), _ => w.then.clone() };
         let mine = {
             let mut all = self.watches.lock();
             let before = all.len();
@@ -415,28 +482,45 @@ impl Quiet {
         } else if let Err(why) = hit {
             core.say(&format!("I stopped waiting for this: {}{}", w.condition, if why.is_empty() { String::new() } else { format!(". {}", cap(why)) }), 20.0);
         } else {
-            core.came_true(&w.condition, &w.then, w.hwnd);
+            core.came_true(&w.condition, &then, w.hwnd);
         }
     }
 
-    /// Looks until it is true. Err: it is given up, with the reason if there is one to tell.
-    fn happens(&self, core: &Core, w: &Watch) -> std::result::Result<(), &'static str> {
+    /// Looks until it is true. The name of the control that showed up, if that was the sign. Err: it is given up, with the reason if there is one to tell.
+    fn happens(&self, core: &Core, w: &Watch) -> std::result::Result<Option<String>, &'static str> {
         let over = || w.over.load(SeqCst);
         if let Some(due) = w.due {
             core.until(due, over);
-            return if over() || core.closed() { Err("") } else { Ok(()) };
+            return if over() || core.closed() { Err("") } else { Ok(None) };
         }
         let mut read = (core.pc.reader)();
         let (mut before, mut same, mut again, mut start, mut claude) = (None, 0, 0.0, None::<HashSet<String>>, 0.0);
-        let mut wait = 0.5;
+        // with a sign to look for, a model looks later: the one that asked for this has just seen that it is not there
+        let (mut wait, mut old, mut judge) = (0.5, None::<HashSet<String>>, core.now() + SLOWER);
         loop {
             if core.until(core.now() + wait, over) || core.closed() || core.now() - w.began > LONGEST {
                 return Err("");
             }
             wait = if core.decider.on() { deciding::WATCH * self.watches.lock().len().max(1) as f64 } else { SLOWER };
+            let reading = core.now();
             let mut shown = read(w.hwnd, &w.name);
             if !(core.pc.is_window)(w.hwnd) {
-                return if CLOSES.is_match(&w.condition) { Ok(()) } else { Err("its window was closed") };
+                return if CLOSES.is_match(&w.condition) { Ok(None) } else { Err("its window was closed") };
+            }
+            if !w.shows.is_empty() {
+                let now: HashSet<String> = shown.lines().map(Into::into).collect();
+                let has = |l: &str| { let l = l.to_lowercase(); w.shows.iter().all(|word| l.contains(word)) };
+                let presses = |l: &str| l.starts_with("button") || l.starts_with("link");
+                let mut fresh: Vec<&String> = old.iter().flat_map(|old| now.iter().filter(|l| !old.contains(*l) && has(l))).collect();
+                fresh.sort_by_key(|l| !presses(l));
+                // a line of text can be news by itself, but not when the thing they want pressed is not there yet
+                if let Some(new) = fresh.first().filter(|l| presses(l) || pressable(&w.then, &shown)) {
+                    return Ok(new.split_once(" \"").and_then(|x| x.1.rsplit_once('"')).filter(|_| presses(new)).map(|x| x.0.into()));
+                }
+                old = Some(now);
+                let slow = std::mem::replace(&mut wait, (3.0 * (core.now() - reading)).clamp(0.25, 2.0)); // a large page does not keep the PC busy
+                if core.now() < judge { continue }
+                judge = core.now() + slow; // and now and then a model looks too, in case the words are others
             }
             if CHANGES.is_match(&w.condition) {
                 let Some(start) = &start else {
@@ -457,8 +541,8 @@ impl Quiet {
             same = if alike { same + 1 } else { 0 };
             before = Some(shown);
             again = core.now() + 15.0 * 4f64.powi(same.min(4)); // the same window is judged again, ever less often: a wrong no must not stay for good
-            if truth {
-                return Ok(());
+            if truth && pressable(&w.then, before.as_deref().unwrap_or("")) {
+                return Ok(None);
             }
         }
     }

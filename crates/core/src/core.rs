@@ -452,7 +452,7 @@ impl Core {
                         folder: o.folder.clone(), model: model.clone(), account: Some(account.clone()), fast, hands: hands.clone(), eyes: eyes.clone(), brains: o.brains, pc: agent_pc,
                     });
                     agent.set_harmful(back!(|c, a, view, title| c.harmful(a, view, title), false));
-                    agent.set_on_when(back!(|c, condition, then, hwnd, title| c.quiet.when(condition, then, hwnd, title), Err(Fault::Stopped)));
+                    agent.set_on_when(back!(|c, condition, then, hwnd, title, shows| c.quiet.when_shows(condition, then, hwnd, title, shows), Err(Fault::Stopped)));
                     agent.set_on_research(back!(|c, question, then, instead| c.research(question, then, instead), ()));
                     agent.set_on_wake(back!(|c, say, add| c.call_me(say, add), None));
                     agent.commands.on_change(back!(|c| c.send(c.settings_event()), ()));
@@ -727,6 +727,7 @@ impl Core {
             "open_report" => self.open_report(&text(&value)),
             "background" => self.background(&text(&value)),
             "stop_job" => self.quiet.stop(&text(&value)),
+            "browser_sign_in" => self.quiet.sign_in(&text(&value)),
             "open_job" => self.open_job(&text(&value)),
             "forget_fact" => self.forget_fact(&text(&value)),
             "forget_all" => self.forget_all(),

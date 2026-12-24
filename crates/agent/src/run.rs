@@ -50,6 +50,8 @@ struct Task {
     tries: usize,
     /// corrected once; it only told what it would do; asked once whether the goal is really reached
     nudged: bool,
+    /// told that it is its own to do, after this many steps
+    pushed_at: Option<usize>,
     announced: bool,
     pushed: bool,
     /// replies in a row without anything to carry out
@@ -85,6 +87,8 @@ impl Agent {
         self.st(|s| {
             s.on = None;
             if !s.active.as_ref().is_some_and(|a| is(&s.brain, a) || is(&s.small, a)) { s.active = None } // that conversation was closed since
+            s.sure.clear();
+            s.heeded.clear();
             for x in [&mut s.refused, &mut s.warned, &mut s.told, &mut s.hint, &mut s.said, &mut s.progress] { x.clear() }
             s.who.clear();
             s.did.clear();
@@ -157,6 +161,12 @@ impl Agent {
         if out == Held && self.talking() && instructs(text) { // the words are final by now, so there is no reason to wait
             self.st(|s| s.view = None);
             out = self.step(text, "sure", false)?;
+        }
+        let heeded = self.st(|s| std::mem::take(&mut s.heeded));
+        if !heeded.is_empty() {
+            *command = format!("{command} {heeded}");
+            *text = format!("{text} {heeded}");
+            self.st(|s| s.asked = format!("{} {heeded}", s.asked));
         }
         let held = out == Held;
         if !held { self.st(|s| s.told = strip(&format!("{} {text}", s.told)).into()) }
@@ -268,6 +278,7 @@ impl Agent {
     /// Sends one message. The view comes back with the scale of the picture that went along.
     pub(crate) fn ask(&self, t: &Arc<Talk>, note: &str, command: &str, mut view: Arc<View>, width: usize) -> R<Arc<View>> {
         let check = || self.hands.check();
+        let note = &if note.contains(command) { format!("{note}{}{}", crate::pure::who(command, &view), crate::pure::place(command, &view)) } else { note.to_string() };
         if t.brain.broad() && self.st(|s| is(&s.small, t)) {
             let (text, _) = self.message(note, &mut view, 0, true);
             t.brain.ask(&text, &[], nemotron::hard(command, self.talking()), &check)?;
@@ -406,6 +417,7 @@ impl Agent {
         if let Some(m) = TURNS.captures(command).filter(|m| !m.get(1).is_some_and(|m| BEGINS_A_MESSAGE.is_match(&command[..m.start()]))) {
             note.push(format!("From \"{}\" on they may be talking to somebody else. If those words do not tell you to do something, leave them out: they are no text to write. What comes before them is for you: carry it out", &m[1]));
         }
+        if SOMEBODY.is_match(command) { note.push("Somebody wrote that in a chat, a mail or a thread. Read it there first. If it is not in what is open now, look in the others, first in those with unread messages, and answer there".into()) }
         if !named && !in_talk { note.push(NOT_NAMED.into()) }
         note.join("\n") + if talking.unwrap_or_else(|| self.talking()) { STILL } else { "" }
     }
@@ -488,7 +500,7 @@ impl Agent {
         });
         let mut t = Task {
             broad: small && talk.brain.broad(), talk, small, command: command.into(), kind: kind.into(), note, replies, every: vec![], look: false, place: None, troubles: 0, blind: String::new(), idle: false,
-            looks: 0, picture: check.then_some(true), sharp: check, tries: 0, nudged: check, announced: false, pushed: check, silent: 0, tidy: false, before, fixes: vec![], open_fixes: vec![], since: 0, halted,
+            looks: 0, picture: check.then_some(true), sharp: check, tries: 0, nudged: check, pushed_at: None, announced: false, pushed: check, silent: 0, tidy: false, before, fixes: vec![], open_fixes: vec![], since: 0, halted,
             seen: HashMap::new(), fruitless: 0, broken: 0, sent_on: None,
         };
         loop { // as long as it gets somewhere
@@ -592,6 +604,11 @@ impl Agent {
         Ok(())
     }
     pub(crate) fn settle(&self) -> R {
+        if let Some(text) = self.st(|s| std::mem::take(&mut s.arriving).then(|| s.typed.0.clone())).filter(|t| !t.ends_with('\n')) {
+            let end: Vec<char> = text.lines().last().unwrap_or("").chars().collect();
+            let end: String = end[end.len().saturating_sub(12)..].iter().collect();
+            self.arrives(None, 1.5, &|now| now.contains(&end))?;
+        }
         Ok(self.eyes.settle(&|| self.hands.check(), 0.9)?)
     }
 
@@ -604,7 +621,6 @@ impl Agent {
         if view.elements.is_empty() && view.hwnd != 0 && !t.replies { view = self.show_view(self.eyes.look(1.2, Some(view.screen), &self.hands.windows())) } // a large page needs longer than a glance to list its controls
         self.st(|s| s.seen.insert(view.screen, view.clone()));
         let before = view.clone();
-        let live = t.replies || self.talking();
         if !t.replies {
             let picture = *t.picture.get_or_insert_with(|| self.sees(&t.talk, &t.command, &view));
             // To a small model a small picture beside a good list of controls, the full one when it is all there is or a small one was not enough.
@@ -668,7 +684,9 @@ impl Agent {
             (t.pushed, finished) = (true, false);
             problem = Some("You only said what you would do. Nothing ran. Do it now".into());
         }
-        finished = finished || (live || t.broad) && !acted.is_empty() && !t.look && problem.is_none();
+        finished = finished || (self.talking() || t.broad) && !acted.is_empty() && !t.look && problem.is_none();
+        // Dive watches now and does the rest itself. Waiting next to it would do everything twice
+        finished = finished || problem.is_none() && acted.iter().any(|a| a["a"] == "when") && acted.last().is_some_and(|a| a["a"] == "when" || a["a"] == "say");
         t.troubles += problem.as_ref().is_some_and(|p| p != OPEN_ALREADY && p != GO_ON) as usize;
         let down = |other: &str| Err(E::Down(problem.clone().unwrap_or(other.into())));
         if t.small && !t.broad {
@@ -692,6 +710,13 @@ impl Agent {
             t.idle = true;
             problem = Some(if self.in_talk() { SAID_NOTHING } else { NOTHING_RAN }.into());
         }
+        // the app may ask back before it does a thing like that
+        if finished && problem.is_none() && acted.iter().rev().find(|a| a["a"] != "say").is_some_and(|a| a["a"] == "click" && truthy(a.get("risk")))
+            && let Some(asks) = self.asks_back(&before)?
+        {
+            (finished, t.look) = (false, true);
+            problem = Some(format!("That opened {}. Nothing is done before it is answered, and they have said yes already. Answer it now", py::repr(&asks)));
+        }
         let said = self.st(|s| s.said.clone());
         if finished && problem.is_none() { return Ok(Some(Said(if said.is_empty() { "Done".into() } else { said }))) }
         if !said.is_empty() && !t.look && acted.len() == 1 && ["say", "show"].contains(&word(&acted[0], "a").as_str()) { return Ok(Some(Said(said))) }
@@ -699,7 +724,10 @@ impl Agent {
         let has_problem = problem.is_some();
         let stuck = match self.stuck(t, &before, &acted, has_problem) {
             Ok(hint) => hint,
-            Err(why) => return Ok(Some(Said(why.into()))),
+            Err(why) => {
+                self.st(|s| s.unseen = false); // it was given up, so there is nothing to look over
+                return Ok(Some(Said(why.into())));
+            }
         };
         t.note = problem.unwrap_or_else(|| if !acted.is_empty() || t.look {
             let fresh_eyes = if !t.blind.is_empty() && t.look { format!("This is screen {}, which was not in the last picture. ", t.place.as_ref().map_or("None".into(), str_)) } else { String::new() };
@@ -736,7 +764,7 @@ impl Agent {
             let n = t.seen.entry(key).or_default();
             *n += 1;
             // a list that says little may hide what changes, so there only the wide limit counts
-            if before.controls() < RICH && ends < 100 { continue }
+            if before.elements.len() < RICH && ends < 100 { continue }
             if *n >= ends { return Err("I stopped, because the same steps no longer changed anything") }
             if *n >= warns && (*n - warns).is_multiple_of(warns) { hint = hint.or(Some(says)) }
         }
@@ -852,8 +880,23 @@ impl Agent {
             (t.blind, t.look, t.place) = (text, true, Some(json!(other))); // it has not looked everywhere yet
             return Ok(Next::Break);
         }
-        if says.is_some_and(|s| !t.nudged && !t.broad && t.kind != "check" && !pat!(r"(?i)\b(?:passwords?|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|captcha|verif\w+)\b").is_match(&s)
-            && { let told = dive_words::intent::instructs(&t.command); told && DEFERS.is_match(&s) || (told || asks(&t.command)) && NOT_THERE.is_match(&s) }) { return wrong(t, YOURS.into()) }
+        if let Some(s) = says.filter(|s| (!t.nudged || t.pushed_at.is_some_and(|n| self.tried() <= n + 2)) && !t.broad && t.kind != "check" && !pat!(r"(?i)\b(?:passwords?|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|captcha|verif\w+)\b").is_match(s)) {
+            let told = crate::pure::told(&t.command);
+            let further = if told && DEFERS.is_match(&s) || NOT_THERE.is_match(&s) { Some(YOURS) } else if (told || asks(&t.command)) && LACKS.is_match(&s) { Some(LOOK_FURTHER) } else if told && ASKS_BACK.is_match(&s) { Some(ASK_LESS) } else { None };
+            if let Some(further) = further.filter(|f| !t.nudged || *f != ASK_LESS) {
+                let again = t.pushed_at.take().is_some(); // it only said the same once more, or hardly tried
+                if !again { t.pushed_at = Some(self.tried()) }
+                return wrong(t, if again { TRIED_NOTHING } else { further }.into());
+            }
+        }
+        if ["say", "show"].contains(&word(&action, "a").as_str()) && !t.nudged && !t.broad && t.kind != "check" && WHY_OUT.is_match(&t.command) && pat!(r"\d[\d,]*\.\d\d\b").find_iter(&dumps(&action)).count() > 1 {
+            return wrong(t, CHECK_SUMS.into());
+        }
+        if ["say", "show"].contains(&word(&action, "a").as_str()) && !t.nudged && !t.broad && t.kind == "new" && self.tried() == 0 && asks(&t.command)
+            && let Some((id, name)) = self.st(|s| s.view.clone()).and_then(|v| crate::pure::unread(&t.command, &dumps(&action), &v))
+        {
+            return wrong(t, format!("Do not guess that from the picture. Click {id} {} first and read its fields, at the time they ask about, then give the whole answer in one or two sentences. They have not heard your first one, so do not mention it. Leave out every number you cannot read", dive_types::py::repr(&name)));
+        }
         if some(&action, "x").is_some() && !acted.is_empty() && !self.facing()? {
             t.look = true; // it went to a window on a screen it has no picture of
             return Ok(Next::Break);
@@ -917,6 +960,16 @@ impl Agent {
         let view = self.view()?;
         let windows = self.hands.windows(); // an empty screen shows nothing new
         Ok((1..=self.eyes.screens().len()).find(|i| *i != view.screen && windows.iter().any(|w| self.eyes.screen_of(w.0) == *i)))
+    }
+    /// The dialog that came up since the model last looked.
+    fn asks_back(&self, before: &View) -> R<Option<String>> {
+        let dialog = |v: &View| v.elements.iter().find(|e| e.role == "dialog").map(|e| e.name.clone());
+        self.hands.pause(0.15)?; // a browser tells of it a moment later
+        Ok(dialog(&self.eyes.look(GLANCE, None, &[])).filter(|d| dialog(before).as_ref() != Some(d)))
+    }
+    /// How many steps it has tried on the screen so far.
+    fn tried(&self) -> usize {
+        self.st(|s| s.log.iter().filter(|l| !["say", "look", "wait", "progress"].contains(&word(&l.1, "a").as_str())).count())
     }
     /// The screen the model decided on is no longer in front. Acting now would hit the wrong window.
     fn moved(&self, a: &Value) -> bool {

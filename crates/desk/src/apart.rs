@@ -262,6 +262,16 @@ pub fn activate(hwnd: isize) {
     }
 }
 
+/// Windows asks this before a click. An open list says no: brought to the front, it would close before the click arrives.
+fn wants_front(w: isize, hit: i32, message: u32) -> bool {
+    let mut answer = 0;
+    unsafe {
+        let root = GetAncestor(h(w), GA_ROOT);
+        SendMessageTimeoutW(h(w), WM_MOUSEACTIVATE, WPARAM(root.0 as usize), LPARAM((message << 16 | hit as u16 as u32) as i32 as isize), SMTO_ABORTIFHUNG, 200, Some(&mut answer));
+    }
+    !matches!(answer as u32, MA_NOACTIVATE | MA_NOACTIVATEANDEAT)
+}
+
 impl Posted {
     fn button(&self, message: (u32, u32, u32), hit_message: u32, bit: u32, up: bool) {
         let (down_m, up_m, double_m) = message;
@@ -281,7 +291,7 @@ impl Posted {
         let count = match p.last { Some((t, at, b, n)) if b == bit && n < 2 && t.elapsed() < Duration::from_millis(450) && (at.0 - x).abs() < 5 && (at.1 - y).abs() < 5 => n + 1, _ => 1 };
         p.last = Some((Instant::now(), (x, y), bit, count));
         let keys = p.buttons | bit | mods(&p.down);
-        activate(w);
+        if wants_front(w, hit, message.0) { activate(w) }
         if hit != HTCLIENT as i32 {
             drop(p);
             match hit as u32 {
@@ -300,6 +310,8 @@ impl Posted {
             let _ = ScreenToClient(h(w), &mut c);
             count == 2 && GetClassLongPtrW(h(w), GCL_STYLE) as u32 & CS_DBLCLKS.0 != 0
         };
+        // Windows takes the mouse away again right after it moved, because the real one is elsewhere. So a button that only shows under the mouse gets both at once
+        post(w, WM_MOUSEMOVE, (keys & !bit) as usize, place(c.x, c.y));
         post(w, if twice { double_m } else { down_m }, keys as usize, place(c.x, c.y));
     }
     fn moved(&self, x: i32, y: i32) {
@@ -361,6 +373,10 @@ fn with_state(w: isize, down: &[u16], send: impl FnOnce()) {
 }
 fn mods(down: &[u16]) -> u32 {
     (if down.contains(&0x10) { 4 } else { 0 }) | if down.contains(&0x11) { 8 } else { 0 }
+}
+/// The whole window at a point.
+pub fn root_at(x: i32, y: i32) -> isize {
+    unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT).0 as isize }
 }
 /// The window at a point, and which part of it: HTCLIENT is the inside.
 fn under(x: i32, y: i32) -> Option<(isize, i32)> {

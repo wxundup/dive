@@ -101,10 +101,9 @@ fn as_key(ch: char, layout: HKL, caps: bool) -> Option<Vec<INPUT>> {
     Some(if shift == 0 { press.into() } else { [key(0x10, false)].into_iter().chain(press).chain([key(0x10, true)]).collect() })
 }
 /// The same for a whole text: also the first letter after each Enter and Tab, which goes into the next cell or field.
-fn typed_with_keys(text: &str, first: bool) -> Vec<INPUT> {
+fn typed_with_keys(text: &str, first: bool, caps: bool) -> Vec<INPUT> {
     let front = crate::screen::front();
     let layout = unsafe { GetKeyboardLayout(GetWindowThreadProcessId(HWND(front as *mut _), None)) };
-    let caps = unsafe { GetKeyState(0x14) } & 1 != 0;
     let (mut out, mut starts) = (vec![], first);
     for part in text.split_inclusive(['\n', '\t']) {
         let first = part.chars().next().filter(|_| starts).and_then(|c| Some((c, as_key(c, layout, caps)?)));
@@ -126,6 +125,7 @@ pub trait Device: Send + Sync {
     fn cursor(&self) -> (i32, i32);
     fn set_cursor(&self, x: i32, y: i32);
     fn down(&self, vk: i32) -> bool;
+    fn caps(&self) -> bool { false }
     /// Whether Windows took all of them.
     fn send(&self, items: &[INPUT]) -> bool;
     /// left, top, width and height of all screens together
@@ -136,6 +136,7 @@ impl Device for Real {
     fn cursor(&self) -> (i32, i32) { win::cursor() }
     fn set_cursor(&self, x: i32, y: i32) { unsafe { let _ = SetCursorPos(x, y); } }
     fn down(&self, vk: i32) -> bool { unsafe { GetAsyncKeyState(vk) as u16 & 0x8000 != 0 } }
+    fn caps(&self) -> bool { unsafe { GetKeyState(0x14) & 1 != 0 } }
     fn send(&self, items: &[INPUT]) -> bool { unsafe { SendInput(items, size_of::<INPUT>() as i32) as usize == items.len() } }
     fn desktop(&self) -> (i32, i32, i32, i32) {
         let [l, t, w, h] = [SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN].map(|n| unsafe { GetSystemMetrics(n) });
@@ -301,7 +302,7 @@ impl Hands {
             self.check()?;
             let part = py::head(rest, 40);
             rest = &rest[part.len()..];
-            self.send(&typed_with_keys(part, starts))?;
+            self.send(&typed_with_keys(part, starts, self.device.caps()))?;
             starts = part.ends_with(['\n', '\t']);
             self.nap(0.004, false);
         }

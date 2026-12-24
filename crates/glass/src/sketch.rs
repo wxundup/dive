@@ -235,8 +235,8 @@ fn middle(a: Area) -> Spot {
 
 /// A flowchart, laid out in rows so that lines run one way. roomy: more space around the words, for wider letters. {"nodes": ["Start", {"text": "New?", "shape": "diamond"}], "links": [[0, 1], [1, 2, "yes"]], "way": "down" or "right"}.
 pub fn flow(chart: &Value, k: f64, roomy: f64, tight: bool) -> Result<Vec<Item>> {
-    let nodes: Vec<Value> = first(list(get(chart, "nodes")), 40).iter().map(|n| if n.is_object() { n.clone() } else { json!({ "text": say(n) }) }).collect();
-    let many = nodes.len();
+    let mut nodes: Vec<Value> = first(list(get(chart, "nodes")), 40).iter().map(|n| if n.is_object() { n.clone() } else { json!({ "text": say(n) }) }).collect();
+    let mut many = nodes.len();
     if many == 0 {
         return failed("a flow needs nodes");
     }
@@ -254,6 +254,8 @@ pub fn flow(chart: &Value, k: f64, roomy: f64, tight: bool) -> Result<Vec<Item>>
         let alone: Vec<_> = (1..many).filter(|i| !links.iter().any(|e| e.0 == *i || e.1 == *i)).map(|i| (i - 1, i, String::new())).collect();
         links.extend(alone);
     }
+    ask_once(&mut nodes, &mut links);
+    many = nodes.len();
     let named = links.iter().any(|e| !e.2.is_empty());
     let (right, size) = (say(chart.get("way").unwrap_or(&json!("down"))).starts_with('r'), 16.0);
     let kind = |n: &Value| n.get("shape").and_then(|s| shape(&say(s).to_lowercase()));
@@ -390,6 +392,30 @@ fn ring(many: usize, links: &[(usize, usize, String)]) -> Option<Vec<usize>> {
         out.push(e.1);
     }
     links.iter().any(|e| (e.0, e.1) == (out[many - 1], 0)).then_some(out)
+}
+/// A question is one diamond. Models like to write it in a box first and then once more, shorter, in the diamond after it.
+fn ask_once(nodes: &mut Vec<Value>, links: &mut Vec<(usize, usize, String)>) {
+    let text = |n: &Value| n.get("text").map(say).unwrap_or_default();
+    let words = |n: &Value| text(n).to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect::<Vec<_>>();
+    let diamond = |n: &Value| n.get("shape").is_some_and(|s| shape(&say(s).to_lowercase()) == Some("diamond"));
+    for a in (0..nodes.len()).rev() {
+        let mut from = links.iter().filter(|l| l.0 == a);
+        let (Some(only), None) = (from.next(), from.next()) else { continue };
+        let b = only.1;
+        let short = words(&nodes[b]);
+        if a == b || diamond(&nodes[a]) || !diamond(&nodes[b]) || !text(&nodes[a]).trim().ends_with('?') || links.iter().any(|l| l.1 == b && l.0 != a) || !short.iter().all(|w| words(&nodes[a]).contains(w)) { continue }
+        nodes[b]["text"] = json!(text(&nodes[a]));
+        links.retain(|l| l.0 != a);
+        for l in links.iter_mut() {
+            if l.1 == a { l.1 = b }
+            for i in [&mut l.0, &mut l.1] { if *i > a { *i -= 1 } }
+        }
+        nodes.remove(a);
+    }
+    for (i, n) in nodes.iter_mut().enumerate() {
+        let plain = n.get("shape").is_none_or(|s| !truthy(s));
+        if plain && text(n).trim().ends_with('?') && links.iter().filter(|l| l.0 == i).count() > 1 { n["shape"] = json!("diamond") }
+    }
 }
 /// Boxes on a circle, the first at the top, and arrows from each to the next.
 fn round(order: &[usize], nodes: &[Value], boxes: &[(Spot, Vec<String>, bool)], links: &[(usize, usize, String)]) -> Vec<Item> {

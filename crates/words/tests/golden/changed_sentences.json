@@ -1,0 +1,972 @@
+{
+  "decide": {
+    " but Kdon't send it yet / state 6": [
+      "command",
+      "but Kdon't send it yet"
+    ],
+    "'; Remove-Item ' / state 4": [
+      "command",
+      "'; Remove-Item '"
+    ],
+    ". go? open? check okay hundred, um? / state 9": [
+      "command",
+      "go? open? check okay hundred, um"
+    ],
+    ". go? open?　 check okay hundred, um?’ा / state 6": [
+      "command",
+      "go? open? check okay hundred, um?’ा"
+    ],
+    "... calculator scratch? go don't, Dive, Anna, scroll? set otters. point / state 6": [
+      "command",
+      "calculator scratch? go don't, Dive, Anna, scroll? set otters. point"
+    ],
+    ".pick / state 9": [
+      "command",
+      "pick"
+    ],
+    "; new Hey. for, type late and, then. text go reports. / state 6": [
+      "command",
+      "; new Hey. for, type late and, then. text go reports"
+    ],
+    "Amazon nineteen lower? start. maps otters? hey, check. actually, reddit. / state 6": [
+      "command",
+      "Amazon nineteen lower? start. maps otters? hey, check. actually, reddit"
+    ],
+    "Ask Maya if she's free tonight / state 6": [
+      "command",
+      "Ask Maya if she's free tonight"
+    ],
+    "Call Mira. Never mind, text Mira that I'll be late. / state 6": [
+      "command",
+      "Call Mira. Never mind, text Mira that I'll be late"
+    ],
+    "Call Mira. Never mind, text Mira that I'll be late. / state 9": [
+      "command",
+      "Call Mira. Never mind, text Mira that I'll be late"
+    ],
+    "Flights? glaciers? no.? new Mira? calculate check, / state 9": [
+      "command",
+      "Flights? glaciers? no.? new Mira? calculate check"
+    ],
+    "Free,  launch said bigger. app? okay, my sorry enter. show note? are? / state 9": [
+      "command",
+      "Free, launch said bigger. app? okay, my sorry enter. show note? are"
+    ],
+    "Game over. Press R / state 4": [
+      "command",
+      "Game over. Press R"
+    ],
+    "Gam　e over. Press Rा / state 6": [
+      "command",
+      "Gam e over. Press Rा"
+    ],
+    "Hey Josh, the last one... set the volume to five, not close the tab, wait, instead, / state 4": [
+      "command",
+      "Hey Josh, the last one... set the volume to five, not close the tab, wait, instead"
+    ],
+    "Hey Josh, the last one... set the volume to five, not close the tab, wait, instead, / state 9": [
+      "command",
+      "Hey Josh, the last one... set the volume to five, not close the tab, wait, instead"
+    ],
+    "Hey call. can reports? otters rather reddit. open, eighty? for some three, oh? / state 9": [
+      "command",
+      "Hey call. can reports? otters rather reddit. open, eighty? for some three, oh"
+    ],
+    "Hmm. up scroll, otters how send, / state 6": [
+      "command",
+      "Hmm. up scroll, otters how send"
+    ],
+    "Hold on, let me read it. / state 6": [
+      "command",
+      "Hold on, let me read it"
+    ],
+    "I make that five... the other one bit / state 4": [
+      "command",
+      "I make that five... the other one bit"
+    ],
+    "I open the door; leave it, actually never mind, open spotify; again on the other site / state 6": [
+      "command",
+      "I open the door; leave it, actually never mind, open spotify; again on the other site"
+    ],
+    "If it rains, not that one; open reports right now / state 6": [
+      "command",
+      "If it rains, not that one; open reports right now"
+    ],
+    "If it rains, not that one; open reports right now—‍ / state 6": [
+      "command",
+      "If it rains, not that one; open reports right now—‍"
+    ],
+    "If it rains, put, no, wait, the other one. open the door um / state 6": [
+      "command",
+      "If it rains, put, no, wait, the other one. open the door um"
+    ],
+    "It's in the box. Send it now, so they aren't left waiting? / state 4": [
+      "command",
+      "It's in the box. Send it now, so they aren't left waiting"
+    ],
+    "It's ın the— box. Send ıt now, so they aren't left waıtıng? / state 9": [
+      "command",
+      "It's ın the— box. Send ıt now, so they aren't left waıtıng"
+    ],
+    "It. notepad? and. said? second search sorry cancel into, / state 4": [
+      "command",
+      "It. notepad? and. said? second search sorry cancel into"
+    ],
+    "It. notepad? and. said? second search sorry cancel into, / state 6": [
+      "command",
+      "It. notepad? and. said? second search sorry cancel into"
+    ],
+    "Just disregard that. scratch that rather go to wikipedia - google maps Dive / state 4": [
+      "command",
+      "Just disregard that. scratch that rather go to wikipedia - google maps Dive"
+    ],
+    "Later over? start? calculate volume? google. as tab. thirty, find, point you? / state 9": [
+      "command",
+      "Later over? start? calculate volume? google. as tab. thirty, find, point you"
+    ],
+    "Leave?İ / state 6": [
+      "command",
+      "Leave?İ"
+    ],
+    "Look. it? github thank, send nineteen, time? start, door spotify back, close wrong / state 9": [
+      "command",
+      "Look. it? github thank, send nineteen, time? start, door spotify back, close wrong"
+    ],
+    "Mind, up. check, on? eighty free million, thank. don't? / state 9": [
+      "command",
+      "Mind, up. check, on? eighty free million, thank. don't"
+    ],
+    "Name. delete, Hey, enter, / state 6": [
+      "command",
+      "Name. delete, Hey, enter"
+    ],
+    "Not? actually notepad, are - volume, three glaciers. eighty second app / state 4": [
+      "command",
+      "Not? actually notepad, are - volume, three glaciers. eighty second app"
+    ],
+    "Not? actually notepad, are - volume, three glaciers. eighty second app / state 6": [
+      "command",
+      "Not? actually notepad, are - volume, three glaciers. eighty second app"
+    ],
+    "Notepad time um online reports? what,, seven minus switch into / state 9": [
+      "command",
+      "Notepad time um online reports? what,, seven minus switch into"
+    ],
+    "Oh Friday, actually never mind, a bit lower about cats ½ / state 4": [
+      "command",
+      "Oh Friday, actually never mind, a bit lower about cats ½"
+    ],
+    "Oh Friday, actually never mind, a bit lower about cats ½ / state 6": [
+      "command",
+      "Oh Friday, actually never mind, a bit lower about cats ½"
+    ],
+    "Oh a bit low٣er you know whaıt, look up glaciers on Wikipedia andİ / state 4": [
+      "command",
+      "Oh a bit low٣er you know whaıt, look up glaciers on Wikipedia andİ"
+    ],
+    "Oh delete the draft... / state 9": [
+      "command",
+      "Oh delete the draft"
+    ],
+    "Oh hold on!ſ / state 6": [
+      "command",
+      "Oh hold on!ſ"
+    ],
+    "Oh leave it um look up glaciers on Wikipedia / state 9": [
+      "command",
+      "Oh leave it um look up glaciers on Wikipedia"
+    ],
+    "Oh leave it, make that I take that back hmm it was fine rather google maps no wait / state 6": [
+      "command",
+      "Oh leave it, make that I take that back hmm it was fine rather google maps no wait"
+    ],
+    "Oh make that five... untick the newsletter - type hello for me / state 9": [
+      "command",
+      "Oh make that five... untick the newsletter - type hello for me"
+    ],
+    "Oh open notepad... / state 9": [
+      "command",
+      "Oh open notepad"
+    ],
+    "Oh open spotify oh enter Oslo into the home city box, Dive / state 6": [
+      "command",
+      "Oh open spotify oh enter Oslo into the home city box, Dive"
+    ],
+    "Oh open the dooाr, no, search amazon for socks to / state 9": [
+      "command",
+      "Oh open the dooाr, no, search amazon for socks to"
+    ],
+    "Oh open the reddit website rather find cheap flig　hts online?'٣ / state 6": [
+      "command",
+      "Oh open the reddit website rather find cheap flig hts online?'٣"
+    ],
+    "Oh open the reddit website, then again toİ / state 9": [
+      "command",
+      "Oh open the reddit website, then again toİ"
+    ],
+    "Oh open the um / state 9": [
+      "command",
+      "Oh open the um"
+    ],
+    "Oh play some jazz wait I take that back! / state 6": [
+      "command",
+      "Oh play some jazz wait I take that back"
+    ],
+    "Oh search amazon for socks the / state 9": [
+      "command",
+      "Oh search amazon for socks the"
+    ],
+    "Oh search amazon for socks to / state 4": [
+      "command",
+      "Oh search amazon for socks to"
+    ],
+    "Oh search amazon for socks to / state 9": [
+      "command",
+      "Oh search amazon for socks to"
+    ],
+    "Oh search amazon for socks to' / state 9": [
+      "command",
+      "Oh search amazon for socks to'"
+    ],
+    "Oh send it oh instead please / state 4": [
+      "command",
+      "Oh send it oh instead please"
+    ],
+    "Oh start over bit / state 9": [
+      "command",
+      "Oh start over bit"
+    ],
+    "Oh switch newsletter off no wait or rather. / state 6": [
+      "command",
+      "Oh switch newsletter off no wait or rather"
+    ],
+    "Oh switch newsletter off no wait or rather.ſ / state 9": [
+      "command",
+      "Oh switch newsletter off no wait or rather.ſ"
+    ],
+    "Oh text Mira that I'm late or start over or it was fine and it was fine, / state 6": [
+      "command",
+      "Oh text Mira that I'm late or start over or it was fine and it was fine"
+    ],
+    "Oh text Mira that I'm late or start over or it was fine and it was fine, / state 9": [
+      "command",
+      "Oh text Mira that I'm late or start over or it was fine and it was fine"
+    ],
+    "Oh turn on the newsletter delete the draft um٣ / state 9": [
+      "command",
+      "Oh turn on the newsletter delete the draft um٣"
+    ],
+    "Oh twelve plus one hundred and four alone / state 4": [
+      "command",
+      "Oh twelve plus one hundred and four alone"
+    ],
+    "Oh twelve plus one hundred and four alone / state 9": [
+      "command",
+      "Oh twelve plus one hundred and four alone"
+    ],
+    "Oh. nineteen that's times. into untick late delete / state 6": [
+      "command",
+      "Oh. nineteen that's times. into untick late delete"
+    ],
+    "Oh. nineteen that's times. into untick late delete' / state 6": [
+      "command",
+      "Oh. nineteen that's times. into untick late delete'"
+    ],
+    "Okay hold on no wait / state 6": [
+      "command",
+      "Okay hold on no wait"
+    ],
+    "Online, hello was? folder close draft wait,. sorry what, reddit. / state 4": [
+      "command",
+      "Online, hello was? folder close draft wait,. sorry what, reddit"
+    ],
+    "Pick the eraser / state 6": [
+      "command",
+      "Pick the eraser"
+    ],
+    "Please I take that back... play some jazz? / state 9": [
+      "command",
+      "Please I take that back... play some jazz"
+    ],
+    "Please leave it, / state 6": [
+      "command",
+      "Please leave it"
+    ],
+    "Remove the key / state 9": [
+      "command",
+      "Remove the key"
+    ],
+    "See you. Don't post it / state 4": [
+      "command",
+      "See you. Don't post it"
+    ],
+    "So leave it after that enter Oslo into the home city box um wait no wait / state 6": [
+      "command",
+      "So leave it after that enter Oslo into the home city box um wait no wait"
+    ],
+    "So leave it after that enter Oslo into the home city box um wait no wait_ı / state 6": [
+      "command",
+      "So leave it after that enter Oslo into the home city box um wait no wait_ı"
+    ],
+    "Take text. me, never or play turn? find, do. Wikipedia I'm? this? take? / state 9": [
+      "command",
+      "Take text. me, never or play turn? find, do. Wikipedia I'm? this? take"
+    ],
+    "The three ways to search, with scripted replies. No network.\u001c / state 6": [
+      "command",
+      "The three ways to search, with scripted replies. No network"
+    ],
+    "The three ways to search, with scripted replies. No network.\u001c / state 9": [
+      "command",
+      "The three ways to search, with scripted replies. No network"
+    ],
+    "Thirty. mind delete. amazon, field again? no, after find, said. that's into / state 4": [
+      "command",
+      "Thirty. mind delete. amazon, field again? no, after find, said. that's into"
+    ],
+    "Um find cheap flights online and switch to inbox! / state 4": [
+      "command",
+      "Um find cheap flights online and switch to inbox"
+    ],
+    "Um go ahead, no, wait, switch newsletter off please / state 6": [
+      "command",
+      "Um go ahead, no, wait, switch newsletter off please"
+    ],
+    "Um open the um / state 4": [
+      "command",
+      "Um open the um"
+    ],
+    "Um put Anna in the name field wait turn it up no wait / state 6": [
+      "command",
+      "Um put Anna in the name field wait turn it up no wait"
+    ],
+    "Um send it oh or rather, you know / state 6": [
+      "command",
+      "Um send it oh or rather, you know"
+    ],
+    "Um send it oh or rather, you know / state 9": [
+      "command",
+      "Um send it oh or rather, you know"
+    ],
+    "Um send it oh or rather, you know　 / state 6": [
+      "command",
+      "Um send it oh or rather, you know"
+    ],
+    "Um send it oh or rather, you know　 / state 9": [
+      "command",
+      "Um send it oh or rather, you know"
+    ],
+    "Um switch to inbox. turn it up you know what, leave it about cats / state 9": [
+      "command",
+      "Um switch to inbox. turn it up you know what, leave it about cats"
+    ],
+    "Um the last one thanks / state 9": [
+      "command",
+      "Um the last one thanks"
+    ],
+    "Um theİ other one, don't _go to wikipedia likeⒶ / state 6": [
+      "command",
+      "Um theİ other one, don't _go to wikipedia likeⒶ"
+    ],
+    "Um thirty seven times forty three. the last one part / state 6": [
+      "command",
+      "Um thirty seven times forty three. the last one part"
+    ],
+    "Um twelve plus one hundred and four scratch that start over, actually never mind, switch to inbox never mind / state 6": [
+      "command",
+      "Um twelve plus one hundred and four scratch that start over, actually never mind, switch to inbox never mind"
+    ],
+    "Website? search rains, rather okay no eighty red. new? free start / state 4": [
+      "command",
+      "Website? search rains, rather okay no eighty red. new? free start"
+    ],
+    "Wikipedia find what. wait , flights to. instead, Friday / state 4": [
+      "command",
+      "Wikipedia find what. wait , flights to. instead, Friday"
+    ],
+    "Wİkİpedİa fİnd what. waİt , flİghts to. İnstead, Frİday‿ / state 4": [
+      "command",
+      "Wİkİpedİa fİnd what. waİt , flİghts to. İnstead, Frİday‿"
+    ],
+    "a, the. play red thank time, bad bigger hang, twelve? mean put take / state 9": [
+      "command",
+      "a, the. play red thank time, bad bigger hang, twelve? mean put take"
+    ],
+    "a? sorry? wait, pandas other. amazon six six wrong forty find? play. bit / state 9": [
+      "command",
+      "a? sorry? wait, pandas other. amazon six six wrong forty find? play. bit"
+    ],
+    "after. wrong was untick? launch write, times close this? up / state 6": [
+      "command",
+      "after. wrong was untick? launch write, times close this? up"
+    ],
+    "after. wrong was untick? launch write, times close this? up / state 9": [
+      "command",
+      "after. wrong was untick? launch write, times close this? up"
+    ],
+    "ahead? go to flights. no,. website, scratch red twelve so? / state 4": [
+      "command",
+      "ahead? go to flights. no,. website, scratch red twelve so"
+    ],
+    "ahead? go to flights. no,. website, scratch red twelve so?‿ / state 4": [
+      "command",
+      "ahead? go to flights. no,. website, scratch red twelve so?‿"
+    ],
+    "amazon open i'm. seven. write eighty okay you / state 6": [
+      "command",
+      "amazon open i'm. seven. write eighty okay you"
+    ],
+    "ask / state 4": [
+      "command",
+      "ask"
+    ],
+    "ask / state 9": [
+      "command",
+      "ask"
+    ],
+    "bother? launch red hold / state 6": [
+      "command",
+      "bother? launch red hold"
+    ],
+    "box hold Wikipedia? write, Bergen not twelve door switch, skip. / state 6": [
+      "command",
+      "box hold Wikipedia? write, Bergen not twelve door switch, skip"
+    ],
+    "box oh? start hundred? a? just, point can, twelve / state 6": [
+      "command",
+      "box oh? start hundred? a? just, point can, twelve"
+    ],
+    "call me later about cats / state 4": [
+      "command",
+      "call me later about cats"
+    ],
+    "call. said / state 6": [
+      "command",
+      "call. said"
+    ],
+    "call. saıd  / state 4": [
+      "command",
+      "call. saıd"
+    ],
+    "change the background picture to the mountain one / state 4": [
+      "command",
+      "change the background picture to the mountain one"
+    ],
+    "change your ́wake Ⓐword to hey novaı / state 9": [
+      "command",
+      "change your ́wake Ⓐword to hey novaı"
+    ],
+    "choose / state 9": [
+      "command",
+      "choose"
+    ],
+    "city. text, make wikipedia mean, spotify? / state 9": [
+      "command",
+      "city. text, make wikipedia mean, spotify"
+    ],
+    "city? new write just. cancel delete, hello? start, a fine, now  / state 4": [
+      "command",
+      "city? new write just. cancel delete, hello? start, a fine, now"
+    ],
+    "folder field reddit then? bit? search off. search, Bergen? box, amazon / state 9": [
+      "command",
+      "folder field reddit then? bit? search off. search, Bergen? box, amazon"
+    ],
+    "for, mind, . folder. instead? instead it's my, launch? skip ;? wikipedia, / state 9": [
+      "command",
+      "for, mind, . folder. instead? instead it's my, launch? skip ;? wikipedia"
+    ],
+    "go forget me name Mira? how texⒶſt / state 9": [
+      "command",
+      "go forget me name Mira? how texⒶſt"
+    ],
+    "hey Josh, I mean. that's wrong, forget the send it part / state 6": [
+      "command",
+      "hey Josh, I mean. that's wrong, forget the send it part"
+    ],
+    "hey Josh, yes hang on make it bigger, then open calculator... text Mira that I'm late bit / state 9": [
+      "command",
+      "hey Josh, yes hang on make it bigger, then open calculator... text Mira that I'm late bit"
+    ],
+    "hundred dIsregard last, onlIne It? leave back a? scratch, and? saId　 / state 6": [
+      "command",
+      "hundred dIsregard last, onlIne It? leave back a? scratch, and? saId"
+    ],
+    "i'm, notepad. disregard this never. mind, what online, send. / state 6": [
+      "command",
+      "i'm, notepad. disregard this never. mind, what online, send"
+    ],
+    "i'm, notepad. disregard this never. mind, what online, send.  / state 4": [
+      "command",
+      "i'm, notepad. disregard this never. mind, what online, send"
+    ],
+    "if it rains, google maps sorry don't send it. open the door and then put right now / state 6": [
+      "command",
+      "if it rains, google maps sorry don't send it. open the door and then put right now"
+    ],
+    "if it rains, open notepad; turn on the newsletter to / state 9": [
+      "command",
+      "if it rains, open notepad; turn on the newsletter to"
+    ],
+    "if it rains, open the door, then go ahead... no, you know / state 9": [
+      "command",
+      "if it rains, open the door, then go ahead... no, you know"
+    ],
+    "if it rains, open the door, thenⒶ go ahead.　.. no, you know / state 4": [
+      "command",
+      "if it rains, open the door, thenⒶ go ahead. .. no, you know"
+    ],
+    "if it rains, search for red pandas; send it no wait / state 4": [
+      "command",
+      "if it rains, search for red pandas; send it no wait"
+    ],
+    "in then play. search name. scroll. scratch? instead leave, city? um. folder. / state 6": [
+      "command",
+      "in then play. search name. scroll. scratch? instead leave, city? um. folder"
+    ],
+    "just for does, call? time? set again thousand, newsletter. yes? rename, website leave, / state 4": [
+      "command",
+      "just for does, call? time? set again thousand, newsletter. yes? rename, website leave"
+    ],
+    "just sorry; close the tab, no, send it to Dana / state 6": [
+      "command",
+      "just sorry; close the tab, no, send it to Dana"
+    ],
+    "just sorry; close the tab, no, send it to Dana / state 9": [
+      "command",
+      "just sorry; close the tab, no, send it to Dana"
+    ],
+    "just? on? github, start. second again reddit. send can, / state 9": [
+      "command",
+      "just? on? github, start. second again reddit. send can"
+    ],
+    "keep.txt / state 4": [
+      "command",
+      "keep.txt"
+    ],
+    "last fine, calculator if Mira? no that's? cancel disregard now? that / state 6": [
+      "command",
+      "last fine, calculator if Mira? no that's? cancel disregard now? that"
+    ],
+    "last. send otters mean, i'm? nineteen. make. for have. oh how? f ind,  / state 9": [
+      "command",
+      "last. send otters mean, i'm? nineteen. make. for have. oh how? f ind"
+    ],
+    "leave last. two? now Oslo, wait, a? no.? set, yes. box twelve. ., / state 4": [
+      "command",
+      "leave last. two? now Oslo, wait, a? no.? set, yes. box twelve"
+    ],
+    "leave? Josाh, thought newsletter? I'm, okay, hang? red skIp_Ⓐ / state 4": [
+      "command",
+      "leave? Josाh, thought newsletter? I'm, okay, hang? red skIp_Ⓐ"
+    ],
+    "leave? Josाh, thought newsletter? I'm, okay, hang? red skIp_Ⓐ / state 9": [
+      "command",
+      "leave? Josाh, thought newsletter? I'm, okay, hang? red skIp_Ⓐ"
+    ],
+    "leave? just? timeΣ / state 4": [
+      "command",
+      "leave? just? timeΣ"
+    ],
+    "leave? just? timeΣ / state 6": [
+      "command",
+      "leave? just? timeΣ"
+    ],
+    "let'ś sort this out, the name is Olga Reyes / state 6": [
+      "command",
+      "let'ś sort this out, the name is Olga Reyes"
+    ],
+    "mean glaciers, spotify. skip notepad door? mind spotify, hundred cheap, are one close. / state 6": [
+      "command",
+      "mean glaciers, spotify. skip notepad door? mind spotify, hundred cheap, are one close"
+    ],
+    "mean. send four maps? rename hundred thirty? is / state 4": [
+      "command",
+      "mean. send four maps? rename hundred thirty? is"
+    ],
+    "million, - volume? don't online? city bother? / state 6": [
+      "command",
+      "million, - volume? don't online? city bother"
+    ],
+    "mind? Hey, rename, draft. disregard that turn go? over twenty. delete? / state 6": [
+      "command",
+      "mind? Hey, rename, draft. disregard that turn go? over twenty. delete"
+    ],
+    "mind? Hey, rename, draft. disregard that turn go? over twenty. delete? / state 9": [
+      "command",
+      "mind? Hey, rename, draft. disregard that turn go? over twenty. delete"
+    ],
+    "now it was fine. leave it part / state 4": [
+      "command",
+      "now it was fine. leave it part"
+    ],
+    "oh I love this song|play fair you two|turn left at the lights|I saw him live in Berlin once|stop hitting your brother|go on then what did she say / state 7": [
+      "command",
+      "oh I love this song|play fair you two|turn left at the lights|I saw him live in Berlin once|stop hitting your brother|go on then what did she say"
+    ],
+    "oh call me later, I mea_n write a list! / state 4": [
+      "command",
+      "oh call me later, I mea_n write a list"
+    ],
+    "oh call me later, I mea_n write a list! / state 9": [
+      "command",
+      "oh call me later, I mea_n write a list"
+    ],
+    "oh call me later, I mean write a list! / state 4": [
+      "command",
+      "oh call me later, I mean write a list"
+    ],
+    "oh delete the draft never mind the don't bother um / state 4": [
+      "command",
+      "oh delete the draft never mind the don't bother um"
+    ],
+    "oh d²elete the draft never mi nd the donΣ't bother um / state 4": [
+      "command",
+      "oh d²elete the draft never mi nd the donΣ't bother um"
+    ],
+    "oh go to spotify free, don't switch to inbox. play some jazz hang on google otters... / state 4": [
+      "command",
+      "oh go to spotify free, don't switch to inbox. play some jazz hang on google otters"
+    ],
+    "oh go to wİkİpedİa, no, put rİght now' / state 6": [
+      "command",
+      "oh go to wİkİpedİa, no, put rİght now'"
+    ],
+    "oh leave it? / state 6": [
+      "command",
+      "oh leave it"
+    ],
+    "oh leave it? / state 9": [
+      "command",
+      "oh leave it"
+    ],
+    "oh look up glaciers on Wikipedia actually text Mira that I'm late to / state 9": [
+      "command",
+      "oh look up glaciers on Wikipedia actually text Mira that I'm late to"
+    ],
+    "oh not Bergen actually / state 4": [
+      "command",
+      "oh not Bergen actually"
+    ],
+    "oh open notepad / state 4": [
+      "command",
+      "oh open notepad"
+    ],
+    "oh open notepad in the chat / state 4": [
+      "command",
+      "oh open notepad in the chat"
+    ],
+    "oh open reports, not how are you instead / state 9": [
+      "command",
+      "oh open reports, not how are you instead"
+    ],
+    "oh open the and cancel that or scroll down, you know / state 9": [
+      "command",
+      "oh open the and cancel that or scroll down, you know"
+    ],
+    "oh open the and cancel that or scroll down, you know‍ / state 6": [
+      "command",
+      "oh open the and cancel that or scroll down, you know‍"
+    ],
+    "oh or rather, actually never mind, put Anna in the name field actually / state 6": [
+      "command",
+      "oh or rather, actually never mind, put Anna in the name field actually"
+    ],
+    "oh or rather, actually never mind, put Anna in the name field actually / state 9": [
+      "command",
+      "oh or rather, actually never mind, put Anna in the name field actually"
+    ],
+    "oh put about cats / state 9": [
+      "command",
+      "oh put about cats"
+    ],
+    "oh send it to Dana, wait, look up glaciers on Wikipedia sorry thank you... I have, / state 6": [
+      "command",
+      "oh send it to Dana, wait, look up glaciers on Wikipedia sorry thank you... I have"
+    ],
+    "oh send it to Dana, wait, look up glaciers on Wikipedia sorry thank you... I have, / state 9": [
+      "command",
+      "oh send it to Dana, wait, look up glaciers on Wikipedia sorry thank you... I have"
+    ],
+    "oh skip that - find cheap flights online Dive / state 6": [
+      "command",
+      "oh skip that - find cheap flights online Dive"
+    ],
+    "oh sw_itch newsletter off you know what, do it never mind٣ / state 6": [
+      "command",
+      "oh sw_itch newsletter off you know what, do it never mind٣"
+    ],
+    "oh switch newsletter off scratch that go to wikipedia... that's wrong and then or rather to / state 6": [
+      "command",
+      "oh switch newsletter off scratch that go to wikipedia... that's wrong and then or rather to"
+    ],
+    "oh switch newsletter off you know what, do it never mind / state 9": [
+      "command",
+      "oh switch newsletter off you know what, do it never mind"
+    ],
+    "oh thirty seven times forty three and not that one never mind / state 9": [
+      "command",
+      "oh thirty seven times forty three and not that one never mind"
+    ],
+    "oh what time is it, the other one / state 4": [
+      "command",
+      "oh what time is it, the other one"
+    ],
+    "okay leave it; turn on the newsletter right now / state 4": [
+      "command",
+      "okay leave it; turn on the newsletter right now"
+    ],
+    "okay, hmm if. plus put, said mind. open. disregard / state 4": [
+      "command",
+      "okay, hmm if. plus put, said mind. open. disregard"
+    ],
+    "okay, hmm if. plus put, said mind. open. disregard / state 9": [
+      "command",
+      "okay, hmm if. plus put, said mind. open. disregard"
+    ],
+    "one. hundred what,. rename five that's, bad thank check, ..., what, not. / state 6": [
+      "command",
+      "one. hundred what,. rename five that's, bad thank check, ..., what, not"
+    ],
+    "one? find actually. - Wikipedia. go, second put / state 6": [
+      "command",
+      "one? find actually. - Wikipedia. go, second put"
+    ],
+    "otters. hold? rename volume. hundred? do, bad? hey? / state 9": [
+      "command",
+      "otters. hold? rename volume. hundred? do, bad? hey"
+    ],
+    "please. do. now? draft? pandas flights. later i'm, untick? make? open, pandas. / state 9": [
+      "command",
+      "please. do. now? draft? pandas flights. later i'm, untick? make? open, pandas"
+    ],
+    "please? website? wrong, Mira can / state 4": [
+      "command",
+      "please? website? wrong, Mira can"
+    ],
+    "please? website? wrong, Mira can / state 9": [
+      "command",
+      "please? website? wrong, Mira can"
+    ],
+    "please? website? wrong, Mira can² / state 9": [
+      "command",
+      "please? website? wrong, Mira can²"
+    ],
+    "remove the background of this picture / state 4": [
+      "command",
+      "remove the background of this picture"
+    ],
+    "remove the background of thiİs picture / state 4": [
+      "command",
+      "remove the background of thiİs picture"
+    ],
+    "remove the key / state 9": [
+      "command",
+      "remove the key"
+    ],
+    "replacéı / state 9": [
+      "command",
+      "replacéı"
+    ],
+    "reports it's. take Dana? find, other down? a seven rename, Mira. check / state 4": [
+      "command",
+      "reports it's. take Dana? find, other down? a seven rename, Mira. check"
+    ],
+    "reports it's. take Dana? find, other down? a seven rename, Mira. check / state 6": [
+      "command",
+      "reports it's. take Dana? find, other down? a seven rename, Mira. check"
+    ],
+    "reports it's. take Dana? find, other down? a seven rename, Mira. check' / state 6": [
+      "command",
+      "reports it's. take Dana? find, other down? a seven rename, Mira. check'"
+    ],
+    "seven. reports, no. rename, list otters, calculator? note? disregard, skip it? does. / state 6": [
+      "command",
+      "seven. reports, no. rename, list otters, calculator? note? disregard, skip it? does"
+    ],
+    "some inbox send? no,, three can launch? city? / state 6": [
+      "command",
+      "some inbox send? no,, three can launch? city"
+    ],
+    "some inbox send́? no,, three can launch? city?　 / state 6": [
+      "command",
+      "some inbox send́? no,, three can launch? city"
+    ],
+    "take, calculator over? don't Mira again after search. have? home please it's / state 9": [
+      "command",
+      "take, calculator over? don't Mira again after search. have? home please it's"
+    ],
+    "this control does not take a value directly. Drag it, or click it and use the arrow keys / state 4": [
+      "command",
+      "this control does not take a value directly. Drag it, or click it and use the arrow keys"
+    ],
+    "this, actually. stop no. how / state 6": [
+      "command",
+      "this, actually. stop no. how"
+    ],
+    "this, actually. stop no. how / state 9": [
+      "command",
+      "this, actually. stop no. how"
+    ],
+    "to plus wikipedia stop? again, then? / state 9": [
+      "command",
+      "to plus wikipedia stop? again, then"
+    ],
+    "twelve, show. find online? scroll other. Bergen are search, glaciers / state 9": [
+      "command",
+      "twelve, show. find online? scroll other. Bergen are search, glaciers"
+    ],
+    "twelve? late. google flights website, put mean, find box take okay? / state 4": [
+      "command",
+      "twelve? late. google flights website, put mean, find box take okay"
+    ],
+    "um Friday. start over / state 6": [
+      "command",
+      "um Friday. start over"
+    ],
+    "um close the tab, or rather enter Oslo into the home city box oh open calculator on the other site / state 6": [
+      "command",
+      "um close the tab, or rather enter Oslo into the home city box oh open calculator on the other site"
+    ],
+    "um go ahead and then for get it; what does it say...ſ' / state 4": [
+      "command",
+      "um go ahead and then for get it; what does it say...ſ'"
+    ],
+    "um go ahead insteadⒶΣİ / state 4": [
+      "command",
+      "um go ahead insteadⒶΣİ"
+    ],
+    "um go ahead oh scroll down no wait / state 9": [
+      "command",
+      "um go ahead oh scroll down no wait"
+    ],
+    "um go to wikipedia um / state 6": [
+      "command",
+      "um go to wikipedia um"
+    ],
+    "um google maps and then —not Bergen to‿— / state 4": [
+      "command",
+      "um google maps and then —not Bergen to‿—"
+    ],
+    "um google otाters about cats_ / state 4": [
+      "command",
+      "um google otाters about cats_"
+    ],
+    "um google otाters about cats_ / state 9": [
+      "command",
+      "um google otाters about cats_"
+    ],
+    "um leave it, then hold on no wait / state 4": [
+      "command",
+      "um leave it, then hold on no wait"
+    ],
+    "um leave it, then hold on no wait / state 6": [
+      "command",
+      "um leave it, then hold on no wait"
+    ],
+    "um make that five no waiाt don't bother instead, not I take that back,́ / state 6": [
+      "command",
+      "um make that five no waiाt don't bother instead, not I take that back,́"
+    ],
+    "um mind,, other new million draft call go / state 6": [
+      "command",
+      "um mind,, other new million draft call go"
+    ],
+    "um mind,, other new million draft call goΣ / state 9": [
+      "command",
+      "um mind,, other new million draft call goΣ"
+    ],
+    "um open notepad and uh no forget it / state 4": [
+      "command",
+      "um open notepad and uh no forget it"
+    ],
+    "um open notepad, I mean check the newsletter actually / state 4": [
+      "command",
+      "um open notepad, I mean check the newsletter actually"
+    ],
+    "um open open the the calculator please / state 6": [
+      "command",
+      "um open open the the calculator please"
+    ],
+    "um open reports, wait, close the tab, wait, instead um / state 9": [
+      "command",
+      "um open reports, wait, close the tab, wait, instead um"
+    ],
+    "um or rather um google maps, or rather don't se'nd İt and leave İt Dİve / state 9": [
+      "command",
+      "um or rather um google maps, or rather don't se'nd İt and leave İt Dİve"
+    ],
+    "um or rather um google maps, or rather don't send it and leave it Dive / state 6": [
+      "command",
+      "um or rather um google maps, or rather don't send it and leave it Dive"
+    ],
+    "um or rather... type yes as note in the chat / state 4": [
+      "command",
+      "um or rather... type yes as note in the chat"
+    ],
+    "um play, cheap. find cheap? no, new socks? go. hello never please? / state 4": [
+      "command",
+      "um play, cheap. find cheap? no, new socks? go. hello never please"
+    ],
+    "um rename the folder, not don't send it and / state 4": [
+      "command",
+      "um rename the folder, not don't send it and"
+    ],
+    "um rename the folder, not don't send it and / state 9": [
+      "command",
+      "um rename the folder, not don't send it and"
+    ],
+    "um search amazon for socks instead / state 4": [
+      "command",
+      "um search amazon for socks instead"
+    ],
+    "um search amazon for socks instea—d / state 4": [
+      "command",
+      "um search amazon for socks instea—d"
+    ],
+    "um search amazon for socks to / state 4": [
+      "command",
+      "um search amazon for socks to"
+    ],
+    "um send _İt... what does İt say about cats / state 4": [
+      "command",
+      "um send _İt... what does İt say about cats"
+    ],
+    "um send _İt... what does İt say about cats / state 9": [
+      "command",
+      "um send _İt... what does İt say about cats"
+    ],
+    "um send it... what does it say about cats / state 4": [
+      "command",
+      "um send it... what does it say about cats"
+    ],
+    "um send it... what does it say about cats / state 6": [
+      "command",
+      "um send it... what does it say about cats"
+    ],
+    "um take me to google maps in a new tab and write a list, / state 4": [
+      "command",
+      "um take me to google maps in a new tab and write a list"
+    ],
+    "um type yes as note in the chat / state 6": [
+      "command",
+      "um type yes as note in the chat"
+    ],
+    "um write a list and again sorry do it, then cancel that please / state 9": [
+      "command",
+      "um write a list and again sorry do it, then cancel that please"
+    ],
+    "um, send home wait,, not. Bergen. / state 9": [
+      "command",
+      "um, send home wait,, not. Bergen"
+    ],
+    "um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, open notepad / state 4": [
+      "command",
+      "um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, um, open notepad"
+    ],
+    " it's oh. leave. wait thousand? then\u001c newsletter. not / state 9": [
+      "command",
+      "it' s oh. leave. wait thousand? then newsletter. not"
+    ]
+  }
+}

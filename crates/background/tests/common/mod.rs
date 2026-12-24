@@ -7,22 +7,28 @@ use std::time::{Duration, Instant};
 use dive_background::{Job, Jobs, Setup, realpath};
 use dive_types::Value;
 use windows::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
-use windows::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, TerminateProcess};
+use windows::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+use windows::core::PWSTR;
 
 pub const FAKE: &str = env!("CARGO_BIN_EXE_fake-claude");
 pub type Yes = Box<dyn Fn(&str, &str) -> bool + Send + Sync>;
 
+/// Whether that made-up program still runs. Windows soon gives the number of one that has ended to another program.
 pub fn alive(pid: u32) -> bool {
     unsafe {
         let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
         let mut code = 0;
         let _ = GetExitCodeProcess(h, &mut code);
+        let (mut name, mut n) = ([0u16; 1024], 1024);
+        let _ = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(name.as_mut_ptr()), &mut n);
         let _ = CloseHandle(h);
-        code == STILL_ACTIVE.0 as u32
+        code == STILL_ACTIVE.0 as u32 && String::from_utf16_lossy(&name[..n as usize]).to_lowercase().ends_with("fake-claude.exe")
     }
 }
+/// Waits for something that has to come. On a slow PC with a dozen tests at once a program alone can take 15 seconds to start, so nobody waits for less than a minute.
 #[track_caller]
 pub fn wait<T>(secs: f64, what: &str, mut cond: impl FnMut() -> Option<T>) -> T {
+    let secs = secs.max(60.0);
     let end = Instant::now() + Duration::from_secs_f64(secs);
     while Instant::now() < end {
         if let Some(v) = cond() {
@@ -170,19 +176,11 @@ pub fn dead(pids: &[u32]) {
 }
 impl Drop for Case {
     fn drop(&mut self) {
-        self.jobs.close();
-        nap(0.1);
-        for e in self.procs().iter().flatten().filter(|e| e["ev"] == "start" || e["ev"] == "child") {
-            let pid = e["pid"].as_u64().unwrap() as u32;
-            if alive(pid) {
-                // only ones the fake itself started
-                unsafe {
-                    if let Ok(h) = OpenProcess(PROCESS_TERMINATE, false, pid) {
-                        let _ = TerminateProcess(h, 1);
-                        let _ = CloseHandle(h);
-                    }
-                }
-            }
+        if std::thread::panicking() {
+            for j in self.jobs.all() { eprintln!("{:?} was {} after {:.1} s, said {:?} and did {:?}", j.task, j.status, dive_types::now() - j.began, j.result, j.steps.iter().map(|s| &*s.text).collect::<Vec<_>>()) }
+            for p in self.procs() { eprintln!("its program: {}", p.iter().map(|e| format!("{:.1} {}", e["t"].as_f64().unwrap_or(0.0) % 1000.0, e["ev"])).collect::<Vec<_>>().join(", ")) }
         }
+        // this ends the programs too. Never end one by its number here: it may belong to something else by now
+        self.jobs.close();
     }
 }

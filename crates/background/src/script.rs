@@ -79,7 +79,7 @@ fn rest() {
         std::thread::sleep(left);
     }
 }
-/// Ends the reader now. One that is just starting or thinking is not waited for: it ends with Dive.
+/// Ends the reader now. One that is just starting or thinking is not waited for. Nobody has to call this: it goes by itself, and with Dive.
 pub fn end_reader() {
     if let Some(mut reader) = READER.try_lock_for(Duration::from_secs(1)) {
         *reader = None;

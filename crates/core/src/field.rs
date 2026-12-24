@@ -3,7 +3,9 @@
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
+use dive_desk::apart;
 use dive_types::py;
+use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::UI::Accessibility::*;
 use windows::core::{BSTR, Interface, Result};
@@ -39,7 +41,8 @@ fn yes(v: windows::core::Result<windows::Win32::System::Variant::VARIANT>) -> bo
 }
 fn read(auto: &IUIAutomation) -> Result<Field> {
     unsafe {
-        let e = auto.GetFocusedElement()?;
+        // on a desktop nobody sees Windows names no focus
+        let e = if apart::here() { auto.ElementFromHandle(HWND(apart::focused() as _))? } else { auto.GetFocusedElement()? };
         if e.CurrentIsPassword().is_ok_and(|p| p.as_bool()) {
             return Ok(Field::Unknown);
         }

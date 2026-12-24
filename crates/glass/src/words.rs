@@ -154,7 +154,11 @@ impl Words {
             if !last && (rows > allowed || script.h > h * 0.5) { continue }
             let size = (script.w + script.px * 0.3, script.h);
             let (at, busy) = match &note.place {
-                Place::Side(name) => { let at = aside(&map, name, size, &not, k); (at, map.ground((at.0, at.1, at.0 + size.0, at.1 + size.1)).0) }
+                Place::Side(name) => {
+                    let at = aside(&map, name, size, &not, k);
+                    let r = (at.0, at.1, at.0 + size.0, at.1 + size.1);
+                    (at, map.ground(r).0 + if not.iter().any(|n| meet(r, *n)) { 4.0 } else { 0.0 })
+                }
                 Place::At(x, y) => ((*x, *y), 0.0),
                 // the period is not counted: the words are in the middle, not they and the dot
                 _ => room(&map, size, (mid.0 + if script.rows.len() == 1 && near.is_none() { (size.0 - script.rows[0].wide) / 2.0 } else { 0.0 }, mid.1), &not, k),

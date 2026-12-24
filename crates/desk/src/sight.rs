@@ -84,9 +84,17 @@ pub fn find(lines: &[Vec<Word>], words: &str) -> Vec<Spot> {
             if before.is_empty() {
                 let Some(k) = part[0].find(last.as_str()).map(|b| part[0][..b].chars().count()) else { continue };
                 let (text, l, t, r, b) = &line[i];
-                let wide = (r - l) / text.chars().count().max(1) as f64;
-                let skip = text.chars().take_while(|c| !is_word(*c)).count();
-                let spot = (l + wide * (k + skip) as f64, *t, r.min(l + wide * (k + skip + last.chars().count()) as f64), *b);
+                let letters: Vec<char> = text.chars().collect();
+                let wide = (r - l) / letters.len().max(1) as f64;
+                // which letters of the word those are, with the signs between them and the ones asked for around them: "€24.50"
+                let places: Vec<usize> = (0..letters.len()).filter(|i| is_word(letters[*i])).collect();
+                let place = |i: usize| places.get(i).or(places.last()).copied().unwrap_or(0);
+                let (mut from, mut to) = (place(k), place(k + last.chars().count() - 1) + 1);
+                let signs = |all: &mut dyn Iterator<Item = char>| all.take_while(|c| !is_word(*c)).filter(|c| !c.is_whitespace()).count();
+                let (first, then) = (signs(&mut words.trim().chars()), signs(&mut words.trim().chars().rev()));
+                for _ in 0..first { if from > 0 && !is_word(letters[from - 1]) { from -= 1 } }
+                for _ in 0..then { if to < letters.len() && !is_word(letters[to]) { to += 1 } }
+                let spot = (l + wide * from as f64, *t, r.min(l + wide * to as f64), *b);
                 let low = text.to_lowercase();
                 let new = k == 0 && !joined(i) || low.char_indices().any(|(n, c)| !is_word(c) && low[n + c.len_utf8()..].starts_with(&whole));
                 if new { at_start.push(spot) } else { inside.push(spot) }

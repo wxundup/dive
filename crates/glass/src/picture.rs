@@ -191,7 +191,8 @@ fn bars(pen: &Pen, v: &Value) -> Result<Picture> {
     let (high, low) = (items.iter().map(|i| i.1).fold(0.0, f64::max), items.iter().map(|i| i.1).fold(0.0, f64::min));
     let scale = 364.5 / (high - low).max(1e-9);
     // one unit for all: beside the title it is said once, at the values only when it is short
-    let says = |v: f64| say(v, if unit.chars().count() <= 2 { &unit } else { "" });
+    let titled = v["titled"] == true;
+    let says = |v: f64| say(v, if !titled && unit.chars().count() <= 2 { &unit } else { "" });
     let named: f64 = items.iter().map(|(name, _)| name.split_whitespace().map(|w| pen.wide(w, 26.0, REGULAR)).fold(0.0, f64::max).max(pen.wide(name, 26.0, REGULAR).min(150.0))).chain(items.iter().map(|i| pen.wide(&says(i.1), 30.0, SEMIBOLD))).fold(0.0, f64::max);
     let step = 118f64.max(named + 22.0).min(if n > 7 { 150.0 } else { 190.0 });
     let (wide, base) = (52.0, 175.0 - (-low * scale).min(120.0));
@@ -208,7 +209,7 @@ fn bars(pen: &Pen, v: &Value) -> Result<Picture> {
             words.push(Word { of: Some(i), weight: REGULAR, ..plain(row, 26.0, (x[i], y), Side::Middle, when) });
         }
     }
-    if unit.chars().count() > 2 { words.push(Word { weight: REGULAR, pale: true, ..plain(unit.clone(), 26.0, (x[0] - wide / 2.0, foot + 44.0), Side::Left, 0.6) }) }
+    if !titled && unit.chars().count() > 2 { words.push(Word { weight: REGULAR, pale: true, ..plain(unit.clone(), 26.0, (x[0] - wide / 2.0, foot + 44.0), Side::Left, 0.6) }) }
     let line = ((0.0, base - wide / 2.0), (n as f64 - 1.0) / 2.0 * step + 60.0);
     let area = (x[0] - wide / 2.0, base - 364.5 - 30.0, x[n - 1] + wide / 2.0, foot + 10.0);
     let all = items.iter().map(|(n, v)| format!("{n}: {}", say(*v, &unit))).collect::<Vec<_>>().join(", ");

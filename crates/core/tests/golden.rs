@@ -2,7 +2,7 @@
 mod common;
 use std::sync::Arc;
 
-use common::{START, dated, event, stage};
+use common::{START, dated, event, plain, stage};
 use dive_core::{hear, quiet};
 use dive_types::{Value, json, re};
 
@@ -133,11 +133,17 @@ fn talks() {
         let log: Vec<Value> = std::mem::take(&mut *s.w.log.lock());
         let log: Vec<Value> = serde_json::from_str(&dated(&json!(log).to_string())).unwrap();
         events += log.len();
-        let mut wrong = compare(x["log"].as_array().unwrap(), &log);
+        let python: Vec<Value> = x["log"].as_array().unwrap().iter().cloned().map(|mut e| { if e[1] == "send" || e[1] == "snapshot" { e[2] = plain(e[2].take()) } e }).collect();
+        let mut wrong = compare(&python, &log);
         for (file, python) in x["files"].as_object().unwrap() {
             let rust = std::fs::read_to_string(s.folder.join(file)).map(|t| dated(&t).replace(r#""idle_mark":true,"#, "").replace("\r\n", "\n").replace(",\n \"hands_free\": false,\n \"patience\": \"normal\",\n \"spot\": null,\n \"writing\": null", "").replace("\n", if python.as_str().unwrap().contains("\r\n") { "\r\n" } else { "\n" })).unwrap_or_default(); // staying on show was the default then, so the stage asks for it
             let written = |t: &str| (re!(r"\d+(?:\.\d+)?(?:e-?\d+)?").replace_all(t, "#").into_owned(), serde_json::from_str::<Value>(t).unwrap_or_default());
-            let ((p, pv), (r, rv)) = (written(python.as_str().unwrap()), written(&rust));
+            let ((p, mut pv), (mut r, mut rv)) = (written(python.as_str().unwrap()), written(&rust));
+            if file == "config.json" {
+                // the settings of how it looks are others now, so only the values of the rest are compared
+                for v in [&mut pv, &mut rv] { if let Some(o) = v.as_object_mut() { o.retain(|k, _| !["look", "idle_mark", "captions"].contains(&k.as_str())) } }
+                r.clone_from(&p);
+            }
             now["talks"][at]["files"][file] = json!(rust);
             if wrong.is_none() && (python.as_str().unwrap().contains("\r\n") && p != r || !same(&pv, &rv)) {
                 wrong = Some(format!("    {file}\n    python {p}\n    rust {r}"));

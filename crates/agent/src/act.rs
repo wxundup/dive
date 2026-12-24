@@ -352,8 +352,10 @@ impl Agent {
         if parts.is_empty() { Ok(()) } else { run(format!("held back, because the user first went on: {}. That is part of the same request, so do it as well. If it leaves this step as it is, write the step again now", py::repr(&parts))) }
     }
 
-    /// Marks the control on the screen that this is about. Typing without a place goes to the last one, or the one with the cursor in it.
-    fn show(&self, kind: &str, point: Option<(f64, f64)>) {
+    /// Has the shape on the screen go to the control that this is about. Typing without a place goes to the last one, or the one with the cursor in it.
+    fn show(&self, kind: &str, point: Option<(f64, f64)>) { self.show_with(kind, point, None) }
+    /// words: what is typed there.
+    fn show_with(&self, kind: &str, point: Option<(f64, f64)>, words: Option<String>) {
         let (view, last) = self.st(|s| (s.view.clone(), s.last_box));
         let elements = view.as_ref().map_or(&[][..], |v| &v.elements);
         let mut area = last;
@@ -365,7 +367,7 @@ impl Agent {
         }
         let area = area.filter(|b| b.2 - b.0 <= 1400 && b.3 - b.1 <= 700); // a whole page: an outline would say nothing
         let ((x, y), came) = (point.unwrap_or_default(), self.hands.cursor());
-        (self.on_cue)(Cue { k: kind.into(), x, y, area: area.map(|b| (b.0 as f64, b.1 as f64, b.2 as f64, b.3 as f64)), came: Some((came.0 as f64, came.1 as f64)), ..Default::default() });
+        (self.on_cue)(Cue { k: kind.into(), x, y, area: area.map(|b| (b.0 as f64, b.1 as f64, b.2 as f64, b.3 as f64)), came: Some((came.0 as f64, came.1 as f64)), words, ..Default::default() });
     }
 
     // --- one action ---
@@ -410,6 +412,7 @@ impl Agent {
             }
         }
         if self.st(|s| s.fixing) && self.talking() && (kind == "key" && key == "ctrl+s" || kind == "click" && point.is_some_and(|p| SAVES.is_match(&self.name_at(p).unwrap_or_default()))) {
+            if point.is_some() { self.show("aim", point) }
             self.let_them_finish()?; // they are in the middle of a correction: it may end in "and don't save it"
         }
         if kind == "type" && self.messaging() {
@@ -435,6 +438,7 @@ impl Agent {
             (self.on_step)(&describe(a, self.st(|s| s.view.clone()).as_deref()), kind);
         }
         if let Some(reason) = self.risk(a, kind, point)? {
+            if point.is_some() && self.talking() { self.show("aim", point) }
             self.let_them_finish()?;
             self.show("ask", point);
             let yes = (self.confirm)(&reason, "");
@@ -474,13 +478,14 @@ impl Agent {
             }
             "type" if full(a, "cell").is_some() => {
                 let (cell, text) = (str_(need(a, "cell")?), str_(need(a, "text")?));
-                self.show("type", None);
+                self.show_with("type", None, Some(text.clone()));
                 self.cells(&cell, &text)?;
                 self.st(|s| (s.clicked, s.typed) = (None, (text, s.t0)));
             }
             "type" => {
                 point = point.or_else(|| self.message_field());
-                self.show("type", point);
+                let typed = str_(need(a, "text")?);
+                self.show_with("type", point, Some(typed));
                 let opened = self.st(|s| s.opened.take());
                 let together = Together::new(h);
                 if point.is_none() && together.1 && let Some(((x, y), count, at)) = opened {
@@ -546,8 +551,8 @@ impl Agent {
             }
             "set" => {
                 let Some((x, y)) = point else { return val("set needs id or x,y") };
-                self.show("set", point);
                 let value = str_(need(a, "value")?);
+                self.show_with("set", point, Some(value.clone()));
                 let role = match some(a, "id") {
                     Some(id) => element(&*self.view()?, id)?.role.clone(),
                     None => {

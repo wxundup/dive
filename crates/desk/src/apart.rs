@@ -144,13 +144,49 @@ pub fn picture(hwnd: isize) -> Option<(Area, Picture)> {
     }
     Some((at, out))
 }
-/// The windows that are there to see, front first. Dive's own are glass over the others, and black in their picture.
+/// The windows of Dive itself: the glass over the others with its shape, the handles on that, and its own window.
+pub const OURS: [&str; 4] = ["DiveGlass", "DiveGlassButton", "DiveHandle", "DiveWindow"];
+/// The windows that are there to see, front first, without Dive's own.
 pub fn shown() -> Vec<isize> {
-    win::all().into_iter().filter(|w| !["DiveGlass", "DiveGlassButton", "DiveShape"].contains(&&*win::class(*w))).filter(|w| unsafe {
+    win::all().into_iter().filter(|w| !OURS.contains(&&*win::class(*w))).filter(|w| unsafe {
         let mut cloaked = 0u32;
         let _ = DwmGetWindowAttribute(h(*w), DWMWA_CLOAKED, &mut cloaked as *mut u32 as _, 4);
         IsWindowVisible(h(*w)).as_bool() && !IsIconic(h(*w)).as_bool() && cloaked == 0
     }).collect()
+}
+/// What the windows show at these places, as if Dive were not there.
+pub fn behind(parts: &[Area]) -> Vec<Picture> {
+    let mut out: Vec<Picture> = parts.iter().map(|a| Picture { w: (a.2 - a.0) as usize, h: (a.3 - a.1) as usize, rgb: vec![32; (a.2 - a.0) as usize * (a.3 - a.1) as usize * 3] }).collect();
+    let mut open: Vec<bool> = vec![true; parts.len()];
+    let mut layers = vec![];
+    for hwnd in shown() {
+        if !open.contains(&true) { break }
+        let Some(at) = edge(hwnd) else { continue };
+        let there: Vec<usize> = (0..parts.len()).filter(|i| { let a = parts[*i]; open[*i] && at.0 < a.2 && at.2 > a.0 && at.1 < a.3 && at.3 > a.1 }).collect();
+        if there.is_empty() || unsafe { IsHungAppWindow(h(hwnd)) }.as_bool() { continue }
+        let mut r = RECT::default();
+        if unsafe { GetWindowRect(h(hwnd), &mut r) }.is_err() { continue }
+        let full = win::area(r);
+        let Some(c) = Canvas::new((full.2 - full.0).clamp(1, 16000), (full.3 - full.1).clamp(1, 16000)) else { continue };
+        if !unsafe { PrintWindow(h(hwnd), c.dc(), PRINT_WINDOW_FLAGS(2)) }.as_bool() { continue }
+        for i in &there { let a = parts[*i]; open[*i] = !(at.0 <= a.0 && at.1 <= a.1 && at.2 >= a.2 && at.3 >= a.3) }
+        layers.push((at, full, c, there));
+    }
+    for (at, full, c, there) in layers.iter().rev() {
+        let (px, wide) = (c.pixels(), (full.2 - full.0) as usize);
+        for i in there {
+            let (a, o) = (parts[*i], &mut out[*i]);
+            let (l, t, r, b) = (a.0.max(at.0).max(full.0), a.1.max(at.1).max(full.1), a.2.min(at.2).min(full.2), a.3.min(at.3).min(full.3));
+            for y in t..b {
+                let from = ((y - full.1) as usize * wide + (l - full.0) as usize) * 4;
+                let to = ((y - a.1) as usize * o.w + (l - a.0) as usize) * 3;
+                let n = (r - l).max(0) as usize;
+                let (Some(from), Some(to)) = (px.get(from..from + n * 4), o.rgb.get_mut(to..to + n * 3)) else { continue };
+                for (f, t) in from.as_chunks::<4>().0.iter().zip(to.as_chunks_mut::<3>().0) { *t = [f[2], f[1], f[0]] }
+            }
+        }
+    }
+    out
 }
 /// A part of this desktop, put together from its windows.
 pub fn grab(mon: Area) -> Picture { grab_of(mon, &shown()) }

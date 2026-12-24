@@ -79,9 +79,10 @@ impl Default for Mark {
 pub fn r#loop(area: Area, k: f64) -> Vec<Spot> {
     let (l, t, r, b) = area;
     let (w, h) = (r - l, b - t);
-    // around a price of 95 by 30 it is as large as there
-    let rx = w / 2.0 + (16.0 * k).max(w * 0.07) + if w > 2.5 * h { h * 0.35 } else { 0.0 };
-    let ry = h / 2.0 + (17.0 * k).max(h * 0.09);
+    // around a price of 95 by 30 it is as large as there, and around larger letters it keeps as much more room
+    let room = (h * 0.57).clamp(13.0 * k, 34.0 * k);
+    let rx = w / 2.0 + room.max(w * 0.07) + if w > 2.5 * h { h * 0.35 } else { 0.0 };
+    let ry = h / 2.0 + room.max(h * 0.09);
     let n = (((rx + ry) / 5.0) as usize).clamp(48, 120);
     (0..=n).map(|i| {
         let u = i as f64 / n as f64;
@@ -433,6 +434,8 @@ pub(crate) struct State {
     pub due: bool,
     /// counts how often everything was wiped
     pub wiped: u64,
+    /// marks whose time is over: nobody looks for their words again
+    pub over: Vec<u64>,
 }
 pub(crate) struct Shared {
     pub world: Arc<World>,
@@ -448,6 +451,11 @@ impl Shared {
         }
         s.changed = true;
         self.bell.ring();
+    }
+    /// They have turned into something else.
+    pub fn finish(&self, ids: &[u64]) {
+        self.state.lock().over.extend(ids);
+        self.remove(ids);
     }
     /// The shape has become these marks, or has gone on and leaves them behind as ink.
     pub fn hold(&self, ids: &[u64], on: bool) {
@@ -650,6 +658,8 @@ struct Panes {
     open: HashMap<Pixels, Pane>,
     last: f64,
     resting: bool,
+    /// the places of its ink, which Dive looks past in its own pictures of the screen
+    told: Vec<Pixels>,
 }
 struct Pane {
     sheet: Sheet,
@@ -665,7 +675,7 @@ struct Drawn {
 }
 impl Panes {
     fn new(shared: Arc<Shared>) -> Self {
-        Self { shared, open: HashMap::new(), last: 0.0, resting: true }
+        Self { shared, open: HashMap::new(), last: 0.0, resting: true, told: vec![] }
     }
 }
 /// Sides of a layer that is made larger than its screen are cut there.
@@ -688,6 +698,7 @@ impl Act for Panes {
             (if busy || s.marks.is_empty() { s.marks.clone() } else { vec![] }, busy, tell)
         };
         if tell {
+            self.tell(&[]);
             self.open.clear();
             (self.shared.world.emptied)();
         }
@@ -704,6 +715,7 @@ impl Act for Panes {
             self.pane(on, area, &marks, now)?;
         }
         self.open.retain(|_, p| !p.layers.is_empty());
+        self.tell(&marks);
         self.resting = !marks.iter().any(|m| m.seen != if m.on && !m.gone { 1.0 } else { 0.0 } || now - m.born < m.takes + 0.05);
         Ok(if !self.resting { Next::Frame } else { Next::Told })
     }
@@ -713,6 +725,14 @@ impl Act for Panes {
     }
 }
 impl Panes {
+    /// Says where ink is. Many marks count as one place.
+    fn tell(&mut self, marks: &[Live]) {
+        let mut all: Vec<Pixels> = marks.iter().filter(|m| m.on && !m.gone && !m.held).map(|m| { let a = reach(&m.look, m.k); ((a.0 + m.dx).floor() as i32, (a.1 + m.dy).floor() as i32, (a.2 + m.dx).ceil() as i32, (a.3 + m.dy).ceil() as i32) }).collect();
+        if all.len() > 8 { all = all.into_iter().reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))).into_iter().collect() }
+        if all == self.told { return }
+        for i in 0..all.len().max(self.told.len()) { (self.shared.world.own)(&format!("ink{i}"), all.get(i).copied()) }
+        self.told = all;
+    }
     fn pane(&mut self, on: &mut Canvas, area: Pixels, marks: &[Live], now: f64) -> Result<()> {
         let screen = (area.0 as f64, area.1 as f64, area.2 as f64, area.3 as f64);
         let meets = |a: &Area, m: &Live| a.0 + m.dx < screen.2 && a.2 + m.dx > screen.0 && a.1 + m.dy < screen.3 && a.3 + m.dy > screen.1;

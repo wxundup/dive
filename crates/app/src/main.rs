@@ -9,13 +9,13 @@ use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
 use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 use windows::Win32::System::Threading::{CreateEventW, CreateMutexW, INFINITE, SetEvent, WaitForSingleObject};
 use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
-use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
+use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow, MB_ICONERROR, MessageBoxW};
 use windows::core::{HSTRING, w};
 
 const HELP: &str = "Dive, voice control for Windows
 
-dive                  start it, or open the panel of the one that runs
-dive --hidden         start without opening the panel
+dive                  start it, or open the window of the one that runs
+dive --hidden         start without opening the window
 dive --do \"COMMAND\"   run one typed command and exit
 dive --get-models     download what is missing of the speech models and the font
 dive --forget-key     remove the stored OpenRouter key
@@ -52,7 +52,8 @@ fn run(open: bool) {
         let _running = CreateMutexW(None, false, w!("DiveVoiceControl"));
         let first = GetLastError() != ERROR_ALREADY_EXISTS;
         let show = CreateEventW(None, false, false, w!("DiveShowWindow"));
-        if !first { // a second start just opens the panel of the first
+        if !first { // a second start just opens the window of the first, and lets it come to the front
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
             if let Ok(show) = show { let _ = SetEvent(show); }
             return;
         }

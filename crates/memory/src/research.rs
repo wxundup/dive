@@ -361,6 +361,7 @@ pub fn check(raw: &Value, found: &[String], read: &[String], card: Card) -> Resu
         asked.insert("kind".into(), if name == "diagram" { json!("flow") } else { v.get("kind").cloned().unwrap_or(Value::Null) });
         // the report stands without the picture
         let Ok(Value::Object(mut view)) = card(&json!({"title": v.get("title"), "text": v.get("text"), "view": asked})) else { continue };
+        if !["bars", "line", "table", "steps", "flow"].contains(&view["view"]["kind"].as_str().unwrap_or("")) { continue } // the page has no other pictures
         let Ok(from) = refs(&value) else { continue };
         view.insert("title".into(), json!(short(v.get("title"), 140)));
         view.insert("text".into(), json!(short(v.get("text"), 400)));

@@ -55,8 +55,7 @@ fn asleep_it_hears_only_wake_up_and_its_name() {
         let on = |r: &Room| r.s.core.snapshot().iter().find(|e| e["type"] == "listening").unwrap()["on"].clone();
         assert_eq!(on(r), false, "it shows that it sleeps");
         r.wait(6.0);
-        let state = r.s.core.get(|s| s.state.clone());
-        assert_eq!((state["phase"].as_str(), state["idleMark"].as_bool()), (Some("idle"), Some(true)), "and stays in sight");
+        assert_eq!(r.s.core.get(|s| s.state["phase"].clone()), "idle");
         for s in ["press enter", "scroll down", "twelve", "please open the window"] {
             assert!(r.does(s).is_empty(), "{s}");
         }

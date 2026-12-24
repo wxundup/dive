@@ -462,7 +462,7 @@ The new words are most likely something else: answer them in one short say, or d
         if let Some(line) = self.set(|s| {
             let o = s.over.clone().filter(|_| s.asking && s.job.is_none())?;
             let line = match o.phase.as_str() {
-                "say" | "error" if o.more.iter().all(|m| m.0 == "bar") => {
+                "say" | "error" if o.more.iter().all(|m| m.0 == "small") => {
                     s.ask_until = s.ask_until.max(now + TO_ALLOW);
                     o.text
                 }
@@ -574,7 +574,7 @@ The new words are most likely something else: answer them in one short say, or d
         let line = if app.is_empty() { "I’ll go on, the mouse is yours".to_string() } else { format!("I’ll go on in {}, the mouse is yours", py::head(&app, 40)) };
         self.add_step("Goes on without the mouse", "aside");
         if self.sides.is_some() && self.get(|s| s.over.is_none() && !s.speaks() && !s.asking) {
-            self.show_over(0, "say", &line, "", 2.6, &[("bar", json!(true))]);
+            self.show_over(0, "say", &line, "", 2.6, &[("small", json!(true))]);
         }
     }
     /// Outlines and the like for a step, unless other windows cover the place.

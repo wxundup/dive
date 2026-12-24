@@ -447,7 +447,7 @@ impl Core {
         }
     }
 
-    /// A job in the background has ended. The result waits in the bar until they close it, and Dive knows about it.
+    /// A job in the background has ended. The result stays on show until they close it, and Dive knows about it.
     pub(crate) fn job_done(&self, job: &Job) {
         let steps: Vec<Value> = job.steps[job.steps.len().saturating_sub(STEPS)..].iter().map(|s| json!({"text": s.text, "kind": s.kind, "t": tenth((s.t - job.began).max(0.0))})).collect();
         self.set(|s| s.keep_entry(json!({

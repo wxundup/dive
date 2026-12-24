@@ -15,8 +15,6 @@ Not in this project, but downloaded from where their makers publish them:
 - Silero VAD, voice detector: MIT.
 - Smart Turn v3.2, end of turn: Daily and Pipecat, BSD-2-Clause.
 
-The character Pip was drawn for this project.
-
 == Phosphor Icons
 MIT License
 

@@ -351,17 +351,21 @@ impl Hands {
         if codes.contains(&0x1B) { self.escaped() }
         self.send(&down(&codes).chain(up(&codes)).collect::<Vec<_>>())
     }
-    /// Forty letters at a time, so that it stops within a word or two when they say so.
+    /// At most forty letters at a time, so that it stops within a word or two when they say so.
     pub fn type_text(&self, text: &str) -> Result {
+        // a short text comes in a few letters at a time, as fast as they can be seen to come: a dozen times at most, one for each picture on the screen
+        let n = text.chars().count();
+        let (few, nap) = if n <= 160 { (n.div_ceil(12).max(2), 0.012) } else { (40, 0.004) };
         let (mut rest, mut starts) = (text, true);
         while !rest.is_empty() {
             self.step()?;
-            let part = py::head(rest, 40);
+            let whole = self.beside.as_ref().filter(|b| b.0.on() && beside::needs_asking(b.0.focused()));
+            let part = py::head(rest, if whole.is_some() { 40 } else { few });
             rest = &rest[part.len()..];
-            if let Some((b, eyes)) = self.beside.as_ref().filter(|b| b.0.on()) && beside::needs_asking(b.focused()) { eyes.fill(part)?; continue }
+            if let Some((_, eyes)) = whole { eyes.fill(part)?; continue }
             self.send(&typed_with_keys(part, starts, self.device.caps(), self.front()))?;
             starts = part.ends_with(['\n', '\t']);
-            self.nap(0.004, false);
+            if !rest.is_empty() { self.nap(nap, false) }
         }
         Ok(())
     }
@@ -630,7 +634,7 @@ pub fn web_address(url: &str) -> Result<String> {
     let low = url.to_lowercase();
     if low.starts_with("https://") || low.starts_with("http://") { Ok(url) } else { failed("only web addresses can be opened") }
 }
-/// Windows somebody would call one: with a title, on this desktop, not a tool window like our own bar.
+/// Windows somebody would call one: with a title, on this desktop, not a tool window like our own.
 pub fn windows() -> Vec<(isize, String)> {
     win::all().into_iter().filter_map(|hwnd| unsafe {
         if !IsWindowVisible(h(hwnd)).as_bool() || GetWindow(h(hwnd), GW_OWNER).is_ok_and(|o| !o.is_invalid()) { return None }

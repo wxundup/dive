@@ -13,10 +13,9 @@ use crate::session::FakeEars;
 use crate::util::{Args, side_by_side};
 
 const WORDS: usize = 35;
-fn banned_list() -> [(&'static str, &'static Re); 5] {
+fn banned_list() -> [(&'static str, &'static Re); 4] {
     [("filler", re!(r"(?i)great question|good question|sure thing|absolutely|i'?d be happy|happy to help|certainly|of course|no problem!|as an ai")),
-     ("exclaims", re!(r"!")), ("em dash", re!(r"(?i)\x{2014}| \x{2013} | -- ")), ("emoji", re!(r"(?i)[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}]")),
-     ("rabbit", re!(r"(?i)\b(rabbits?|bunny|bunnies|carrots?|hop(py|ping|s)?|burrow)\b"))]
+     ("exclaims", re!(r"!")), ("em dash", re!(r"(?i)\x{2014}| \x{2013} | -- ")), ("emoji", re!(r"(?i)[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}]"))]
 }
 fn generic() -> &'static Re {
     re!(r"(?i)let me know|anything else|what else|what'?s next\b|what next\b|how (can|may) i (help|assist)|what (would you|do you) (like|want)( me)? to do|what can i do|just (ask|say)\b|here if you|happy to|feel free")

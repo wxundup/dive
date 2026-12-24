@@ -82,6 +82,8 @@ pub struct Seen {
     pub says: String,
     /// where yes and no can be clicked
     pub answers: Option<[Area; 2]>,
+    /// where the picture is that it shows
+    pub shown: Option<Area>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -140,6 +142,10 @@ pub struct Actor {
     words: Vec<Words>,
     shown: Option<Shown>,
     marks: Vec<u64>,
+    /// where the caption was told to be
+    said: Option<Pixels>,
+    /// they have said something since those marks came
+    spoken: bool,
     heard: Option<Heard>,
     captions: bool,
     /// where it rests, on which screen, and a pixel for a point and a unit there
@@ -150,6 +156,8 @@ pub struct Actor {
     k: f64,
     u: f64,
     still: bool,
+    /// whatever Windows says
+    forced: bool,
     /// the edge around it, where its color is hard to see
     edge: Way,
     rim: Color,
@@ -179,7 +187,7 @@ impl Actor {
     pub(crate) fn new(world: Arc<World>, shared: Arc<Shared>, inbox: Arc<Mutex<Vec<Say>>>, seen: Arc<Mutex<Seen>>) -> Result<Self> {
         let mut me = Self {
             world, shared, inbox, seen, tools: surface::tools()?, morph: Morph { from: Look::Line { at: (0.0, 0.0), half: 0.0, k: 0.0 }, to: Look::Line { at: (0.0, 0.0), half: 0.0, k: 0.0 }, s: 0.0, d: 0.0 }, is: Is::Rests, since: 0.0, busy: 0.0, mood: Mood::Rest, mooded: 0.0, voice: 0.0, level: 0.0, last: 0.0,
-            scenes: VecDeque::new(), acts: VecDeque::new(), words: vec![], shown: None, marks: vec![], heard: None, captions: true, home: (0.0, 0.0), wish: (None, None), screen: (0.0, 0.0, 1.0, 1.0), k: 1.0, u: 1.0, still: false, edge: Way::still(0.0), rim: INK, looked: 0.0, touched: (0, 0.0), filled: (false, 0.0), held: None, told: Seen::default(), ask: None, answers: None, unheard: false, begun: false, work: (0.0, 0),
+            scenes: VecDeque::new(), acts: VecDeque::new(), words: vec![], shown: None, marks: vec![], said: None, spoken: false, heard: None, captions: true, home: (0.0, 0.0), wish: (None, None), screen: (0.0, 0.0, 1.0, 1.0), k: 1.0, u: 1.0, still: false, forced: false, edge: Way::still(0.0), rim: INK, looked: 0.0, touched: (0, 0.0), filled: (false, 0.0), held: None, told: Seen::default(), ask: None, answers: None, unheard: false, begun: false, work: (0.0, 0),
         };
         me.settle();
         Ok(me)
@@ -232,6 +240,8 @@ impl Actor {
                 Is::Writes(id) => if let Some(w) = self.words.iter_mut().find(|w| w.note.id == id) { (w.held, w.drawn) = (false, false) },
                 Is::Asks => if let Some(w) = self.words.iter_mut().find(|w| w.note.id == ASK) { (w.held, w.drawn) = (false, false) },
                 Is::Shows if is != Is::Line => if let Some(s) = &mut self.shown { s.inked.get_or_insert(now); s.drawn = false },
+                // what was marked for the last thing they said goes on as the triangle, and only within one task it stays behind
+                Is::Marks if self.spoken && matches!(is, Is::Acts | Is::Types | Is::Drags | Is::Works) => { self.shared.finish(&self.marks); self.marks.clear() }
                 Is::Marks => { self.shared.hold(&self.marks, false); if is != Is::Marks { self.marks.clear() } }
                 _ => {}
             }
@@ -254,6 +264,7 @@ impl Actor {
                 self.mooded = now;
                 if m == Mood::Works && !matches!(was, Mood::Works | Mood::Asks) { self.work = (now, 0) }
                 if m == Mood::Asks { self.work.1 += 9 }
+                if m == Mood::Listens { self.spoken = true }
                 match m {
                     Mood::Done if matches!(was, Mood::Works | Mood::Thinks | Mood::Asks) => self.scenes.push_back(Scene::Done),
                     Mood::Wrong => self.scenes.push_back(Scene::Wrong),
@@ -283,7 +294,7 @@ impl Actor {
                 if matches!(self.is, Is::Rests | Is::Sleeps) && self.begun { let is = self.is; self.go(Is::Held, now); self.rest(is, now) }
             }
             Say::Drag(to) => self.drag(to, now),
-            Say::Still(on) => self.still = on,
+            Say::Still(on) => (self.forced, self.still) = (on, on || surface::calm()),
             Say::Captions(on) => { self.captions = on; if !on { self.heard = None } }
             Say::Answers(on) => self.unheard = on,
         }
@@ -599,8 +610,9 @@ impl Actor {
         let (draws, holds) = if wrote.is_some() || first { (0.6, 0.8) } else { (0.5, 0.5) };
         let u = s.u;
         s.n += 1;
-        // from one picture to the next as in the film: a clock or a map needs no line between them
-        if wrote.is_none() && self.morph.to.kind() == Kind::Picture && matches!(v["kind"].as_str(), Some("clock" | "map" | "part")) {
+        // from one picture to the next as in the film: a clock or a map needs no line between them, and neither does the check mark after a deed
+        let (from, kind) = (self.morph.to.kind(), v["kind"].as_str().unwrap_or(""));
+        if wrote.is_none() && (from == Kind::Picture && matches!(kind, "clock" | "map" | "part") || from == Kind::Tri && (kind == "check" || v["name"] == "check")) {
             (s.now, s.drawn, s.inked) = (Some((p, at, now)), false, None);
             self.becomes(now);
             return Ok(true);
@@ -661,8 +673,12 @@ impl Actor {
         shared.hold(&ids, true);
         self.go(Is::Marks, now);
         self.marks.clone_from(&ids);
+        self.spoken = false;
         let from = self.morph.to.kind();
-        self.turn(Look::Marks { of: Arc::new(move |_| shared.lines(&ids)), w: 6.0 * u, c: ORANGE }, takes(from, Kind::Ring), now);
+        // where they were last stays the beginning of what comes next
+        let last = Mutex::new(vec![]);
+        let of = move |_| { let (lines, mut last) = (shared.lines(&ids), last.lock()); if !lines.is_empty() { *last = lines } last.clone() };
+        self.turn(Look::Marks { of: Arc::new(of), w: 6.0 * u, c: ORANGE }, takes(from, Kind::Ring), now);
         self.busy = now + 1.0;
     }
 
@@ -722,9 +738,10 @@ impl Actor {
                 Scene::Write(note) if note.place == Place::Under && self.scenes.iter().any(|s| matches!(s, Scene::Show(..))) => self.scenes.push_back(Scene::Write(note)),
                 Scene::Write(note) => {
                     let id = note.id;
+                    if note.place == Place::After && let Some(s) = &mut self.shown { s.gone.get_or_insert(now); }
                     let others = self.others(id);
                     let lead = match self.morph.to.kind() { Kind::Dot => 0.45, Kind::Tri => 0.55, _ => 0.8 };
-                    let note = if note.place == Place::Under { Note { place: Place::Free, ..note } } else { note };
+                    let note = if matches!(note.place, Place::Under | Place::After) { Note { place: Place::Free, ..note } } else { note };
                     let w = Words::new(note, &self.asked(&others, now), lead)?;
                     self.words.push(w);
                     self.writes(id, now, if lead < 0.6 { 0.5 } else { 0.75 });
@@ -848,11 +865,13 @@ impl Actor {
         if !self.begun {
             // it comes out of nothing at its place
             self.begun = true;
-            self.still |= surface::calm();
+            self.touched = ((self.world.touched)(), now);
+            self.still = self.forced || surface::calm();
             let home = self.home;
             self.morph = Morph { from: Look::Dot(Dot { at: At::Still(home), r: Size::still(0.0), c: Hue::still(ORANGE), hears: 0.0 }), to: Look::Dot(Dot { at: At::Still(home), r: Size::still(0.0), c: Hue::still(ORANGE), hears: 0.0 }), s: now, d: 0.0 };
             self.rest(Is::Rests, now);
         }
+        if !new.is_empty() { self.still = self.forced || surface::calm() }
         for m in new { self.take(m, now)? }
         self.voice += (self.level - self.voice) * (1.0 - (-passed / if self.level > self.voice { 0.05 } else { 0.12 }).exp());
         if self.voice < 0.004 { self.voice = 0.0 }
@@ -1005,12 +1024,15 @@ impl Actor {
             dot, on: self.stands(), unit: self.u, what,
             words: self.words.iter().filter(|w| w.gone.is_none()).map(|w| (w.note.id, w.area(now))).collect(),
             says: self.shown.as_ref().filter(|s| s.gone.is_none()).and_then(|s| s.now.as_ref()).map_or(String::new(), |p| p.0.says.clone()),
+            shown: self.shown.as_ref().filter(|s| s.gone.is_none()).map(|s| s.room),
             answers: self.answers.as_ref().filter(|_| self.is == Is::Asks).and_then(|a| self.words.iter().find(|w| w.note.id == ASK && w.gone.is_none()).map(|w| { let p = w.place(now); [a.touch(0, p), a.touch(1, p)] })),
         };
         // a mask over what Dive has drawn, so that it does not take it for a change of the screen
         let b = self.form(now).bounds();
         let e = 6.0 * self.u;
         (self.world.own)("one", (self.is != Is::Hid).then(|| whole((b.0 - e, b.1 - e, b.2 + e, b.3 + e))));
+        let said = self.heard.is_some().then(|| self.needs(Part::Heard, now)).flatten().map(|n| whole(n.0));
+        if said != self.said { (self.world.own)("heard", said); self.said = said }
         if seen != self.told {
             for i in 0..6 { (self.world.own)(&format!("note{i}"), seen.words.get(i).map(|(_, a)| { let e = 14.0; whole((a.0 - e, a.1 - e, a.2 + e, a.3 + e)) })) }
             (self.world.own)("answers", seen.answers.map(|a| whole((a[0].0, a[0].1, a[1].2, a[1].3))));
@@ -1123,9 +1145,9 @@ impl Actor {
     }
     /// Size of the letters of what they say, and how wide a line may get.
     fn caption(h: &Heard) -> (f64, f64) {
-        let (w, high) = ((h.screen.2 - h.screen.0) / h.u, (h.screen.3 - h.screen.1) / h.u);
-        let px = (w.min(high * 1.4) * 0.03).clamp(19.0, 34.0);
-        (px * h.u, (w - 40.0).min(px * 26.0) * h.u)
+        // 34 on a screen 1080 high, as in the film
+        let px = 25.2 * unit(h.screen, h.u);
+        (px, (h.screen.2 - h.screen.0 - 40.0 * h.u).min(px * 26.0))
     }
     /// The words with their marks, and which of them stand in which line, with its length.
     #[allow(clippy::type_complexity)]

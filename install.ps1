@@ -104,7 +104,7 @@ function Install-Dive {
 
     Write-Host ''
     Write-Host 'Dive is ready.' -ForegroundColor Green
-    Say 'Pip, the rabbit at the top of your screen, is Dive. Click it, open Settings and connect ChatGPT, Claude or OpenRouter.'
+    Say 'The small orange dot at the edge of your screen is Dive. Click it, open Settings and connect ChatGPT, Claude or OpenRouter.'
     Say 'Then say "Hey Dive, open Notepad". Next time, start Dive from the Start menu.'
     Say 'To update, run the same command again.'
     if (-not $NoStart) { Start-Process -FilePath $exe -WorkingDirectory $dir }

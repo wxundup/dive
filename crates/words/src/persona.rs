@@ -1,7 +1,7 @@
 //! Who Dive is when it talks. The text goes into the instructions of the models; the rest is what it says without asking one.
 //!
 //! Dive is a colleague, not a helper with a manner. The person shows in what it notices and which step it picks, so there is nothing here about
-//! tone, jokes or being a rabbit. The examples do most of the work: Haiku copies how they sound far more reliably than it follows a description.
+//! tone or jokes. The examples do most of the work: Haiku copies how they sound far more reliably than it follows a description.
 //! Every word was tried in real conversations. After a change, run the live suites `coherence` and `talking` again: a few words can tip other rules.
 use crate::pat::split_space;
 

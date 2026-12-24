@@ -155,6 +155,8 @@ impl Run {
             }
             let begun = clock();
             rest = f64::INFINITY;
+            let over = std::mem::take(&mut self.shared.state.lock().over);
+            if !over.is_empty() { groups.retain(|g| { let ends = g.marks.iter().any(|id| over.contains(id)); if ends { self.shared.remove(&g.marks) } !ends }) }
             groups.retain_mut(|g| {
                 rest = rest.min(self.follow(g));
                 let stays = g.at.is_some() && (!g.marks.is_empty() || g.hunt.is_some());
@@ -353,13 +355,15 @@ impl Run {
             }
             differ.truncate(700);
         }
+        // What looks alike and has stood there all along is no trace of a move: a row that is highlighted now looks like the row above it as it was.
+        let stood: Vec<bool> = (0..old.cells.len()).map(|i| new.free[i] && old.free[i] && old.differ(i, new, i) <= STEP).collect();
         let (many, high) = (old.many as i32, old.high as i32);
         let guess = g.sum - sum + g.speed;
         let score = |d: i32| {
             let (mut n, mut hit) = (0, 0);
             for i in &differ {
                 let to = *i as i32 + d * many;
-                if to >= 0 && to < high * many && new.free[to as usize] {
+                if to >= 0 && to < high * many && new.free[to as usize] && !stood[to as usize] {
                     n += 1;
                     hit += (old.differ(*i, new, to as usize) < STEP) as i32;
                 }

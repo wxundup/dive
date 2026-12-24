@@ -4,15 +4,12 @@ Everything you can say and set. To install it, see the [README](../README.md).
 
 ## Use
 
-- Start it from the Start menu. Dive is Pip, a small character that climbs out of a hole at the top of the screen when you call it and hops back in when it is done. Say "Hey Dive", hold Right Ctrl while you talk, or click its tray icon to type a command, see past ones or change settings. Click elsewhere or press Esc to close it. Quit from the tray icon.
-- Pip stays in its place and a dark bar grows out from under it with what it hears and does. Its ears tell you who it thinks you are talking to: both up means it is listening to you, one up with the eyes turned away means it takes your words for talk with someone else, folded means asleep. Steps already done stay as small icons, key presses show as keycaps.
-- Drag Pip to put it somewhere else, on any screen. It dangles from the mouse while you carry it. It stays where you let go, and is there again after a restart. Near the top in the middle it snaps back to its first place. The bar, answers and questions open to the side where there is room: to the left at the right edge, to the right at the left edge, and upward at the bottom.
-- While a task runs you can still carry Pip out of the way. A click does not open the bar then, and clicks Dive makes itself go through Pip to what is behind it.
-- Settings, Character changes Pip's color, ears and what it wears. The color is also used for the marks on the screen and the tray icon.
-- While you do not need it, nothing of Dive is on the screen. To keep Pip there, turn on Settings, Character, **Stay on screen when idle**. It still leaves while a game or film fills the screen.
-- Pip moves to the screen you are working on, to the same spot there, and shows in recordings and screen shares.
-- On show and with nothing to do, Pip does small things of its own. If animations are switched off in Windows (Settings, Accessibility, Visual effects), it keeps still and comes and goes at once.
-- On the screen itself, Dive outlines each control it uses, and marks clicks, drags and scrolling where they happen.
+- Start it from the Start menu. Dive is the small orange dot in the lower right corner of your screen. Say "Hey Dive", or hold Right Ctrl while you talk. Click the dot or its tray icon to open the window with your past commands and the settings, and to type a command. Quit from the tray icon.
+- There is only ever one of it, and it changes its shape. It never fades out in one place to come up in another. See [What the shape tells you](#what-the-shape-tells-you).
+- Drag the dot to put it somewhere else, on any screen. It stays where you let go, and is there again after a restart. It goes along to the screen you are working on, to the same spot there. Let go of it near its corner and it goes back to its place there.
+- It takes no clicks unless the mouse is right on the dot, and clicks Dive makes itself go through it. It leaves while a game or a film fills the screen.
+- It shows in recordings and screen shares. The pictures of the screen that Dive takes for the model do not have it in them.
+- If animations are switched off in Windows (Settings, Accessibility, Visual effects), every shape is there at once and holds still.
 - "Hey Dive, open Notepad" works hands-free. You can also hold Right Ctrl while you talk.
 - Call it what you like. Settings, **Wake phrase** takes up to five: "Hey Jarvis", "Computer", "Assistant" or a word you made up. Or say "from now on I call you Jarvis". The microphone beside a phrase learns how you say it: say it three times and Dive keeps how it was heard. With an everyday word such as "computer", a sentence that only begins with that word is checked before Dive acts on it.
 - While it works, just talk to correct it: "No, the other one", "and then save it". It pauses while you speak and carries on from there. You can also ask or tell it something else meanwhile, and use the PC yourself. See [While it works](#while-it-works).
@@ -20,7 +17,7 @@ Everything you can say and set. To install it, see the [README](../README.md).
 - "This" and "that" work. Dive knows which text you selected and which control the mouse is on. Both go to the model with your command.
 - You can turn to someone else at any moment, also in the middle of a sentence. Dive leaves that alone and comes back when you do. See [Who was that for?](#who-was-that-for)
 - It remembers the last few commands of a conversation: "make it blue", "now do that on the second one", "do that again".
-- Dive does not announce that a task is done. You see what happened, Pip keeps its ears up, and you say the next thing. For 15 seconds you need no name for that, after a question from Dive 25.
+- Dive does not announce that a task is done. You see what happened, and you say the next thing. For 15 seconds you need no name for that, after a question from Dive 25.
 - Tired of the name? Settings, **Listen**, "To any command" does without it. Dive then decides for each sentence whether it was meant for it.
 - Changed your mind? "Actually never mind", "scratch that", "you know what, don't", "just kidding" or "forget the second one" take back all or part of what you said. The same words inside a message you dictate stay in it.
 - Before it sends, deletes, buys or runs something in a terminal, it asks, and you can answer out loud. See [Saying yes or no](#saying-yes-or-no).
@@ -29,11 +26,29 @@ Everything you can say and set. To install it, see the [README](../README.md).
 - Say a whole list in one go: "Hey Dive, put Anna in the name field, then set the size to large, and ...". Each step runs once you start on the next, while you keep talking.
 - Background ("this is for my sister"), conditions and things you take back ("actually no, don't") are not acted on. Anything risky waits until you have stopped talking.
 
+## What the shape tells you
+
+| It is | What it looks like |
+|---|---|
+| Waiting | A small dot that breathes a little |
+| Listening | The dot grows and moves with your voice. What you say stands at the foot of the screen |
+| Hearing you talk to someone else | The dot becomes smaller and stays still |
+| Thinking | The dot runs in a small circle |
+| Working | A triangle that flies to the button or box and presses it, or points at what it talks about. In a box it is the dot again and types |
+| Saying something | The dot writes the words and ends as their period |
+| Showing something | The dot stretches into a line, and the line becomes the picture: a sun, a chart, a clock, a map, a check mark or whatever fits |
+| Pointing something out | A ring around it, or a line under it |
+| Asking you | It turns yellow and writes the question beside the button it is about |
+| Finished | A check mark, then the dot goes home |
+| Something went wrong | A small cross that shakes |
+| Asleep | A short line that lies still. It wakes up when you say "wake up" |
+| Busy in the background | The dot rolls to and fro in its place |
+
 ## While it works
 
 A running task does not keep Dive or the PC to itself.
 
-**Talk to it.** What has nothing to do with the task is dealt with beside it, and the task does not wait. The answer is typed on the screen and stays long enough to read, while the bar goes on showing the task.
+**Talk to it.** What has nothing to do with the task is dealt with beside it, and the task does not wait. The answer is typed on the screen and stays long enough to read, while the shape goes on with the task.
 
 | You say during a task | Dive does |
 |---|---|
@@ -59,7 +74,7 @@ What to know about that:
 
 ## What it writes on your screen
 
-Dive types its answers and questions straight onto the screen, letter by letter, next to what they are about or in free room near Pip. A short answer is there in under half a second, a long one within two. The mouse goes through the words, and they show in recordings and screen shares.
+Dive types its answers and questions straight onto the screen, letter by letter, next to what they are about or in free room. A short answer is there in under half a second, a long one within two. The mouse goes through the words, and they show in recordings and screen shares.
 
 | You say | Dive does |
 |---|---|
@@ -76,8 +91,9 @@ These run on your PC, without a model. Anything else, such as "shorter", "in Spa
 
 - **How long they stay.** An answer stays at least as long as it takes to read, three times that if you do nothing, and goes when you turn to something else or click on what is below it. A question goes with its answer.
 - **What you ask for stays.** "Put up a list of what I still have to do", "put be right back in huge letters in the middle". That is there until you want it gone. Lists get a circle for each point: say "the milk is done" and it is ticked. Dive ticks the points it does for you by itself.
-- **It keeps out of the way.** Words avoid text, Pip and each other. On a plain page they stand bare, in black or white. On a busy one they get a dark plate, also when the page changes behind them.
-- Requests to allow something, errors, and what hands-free and dictation tell you stay in Pip's bar. So does an answer with a picture, with its words typed below the bar.
+- **It keeps out of the way.** Words avoid text, the dot and each other. On a plain page they stand bare, dark or white. On a busy one they get an edge that keeps them readable, also when the page changes behind them.
+- Requests to allow something stand beside the button they are about. What went wrong, and what hands-free and dictation tell you, stands in small letters beside the dot.
+- A long answer is shortened on the screen. Click it to read all of it in the window.
 
 ## Saying yes or no
 
@@ -158,9 +174,9 @@ You can use the whole PC without a mouse or a keyboard. Turn on Settings, **Hand
 
 - Words are found by the text recognition built into Windows, on this PC, in about 0.1 s and without a model. It works in any app, also on pictures and videos. New matches get their circle as they scroll in, and ones that are gone lose it.
 - Drawings follow while you scroll or move the window, and hide while something else is in front.
-- The next drawing replaces the last one unless you say "also". Clear them with "clear the drawings", or point at Pip and click **Clear drawing**.
+- The next drawing replaces the last one unless you say "also". Clear them with "clear the drawings", or click on something else.
 
-**Answers with a picture.** "Show me a chart of these numbers", "compare the two plans", "explain how this works". Bars, a line, a table, steps or a diagram appear in Pip's bar and stay until you are done with them. The model reads the numbers off your screen, so check them when it matters.
+**Answers with a picture.** "Show me a chart of these numbers", "compare the two plans", "explain how this works". Bars, a line, a table, steps or a diagram are drawn large on the screen and stay until you are done with them. The model reads the numbers off your screen, so check them when it matters.
 
 **How long they stay.** Drawings, diagrams and answers have no time limit. They go when you say "move it away", "clear that" or "I'm done with that", when you go on to another task, or when you click beside them. Turning up the music, scrolling or asking about them leaves them where they are. A click on another screen does too.
 
@@ -202,7 +218,7 @@ A model needs about a second for each answer, which is too slow for a moving gam
 
 **What it asks.** The task is the yes for what belongs to it: "tell Sam I am in" covers Send, "complete the quiz" covers its answers and Submit. Buying, agreeing to terms, deleting something you did not name, signing in and scripts that Dive cannot prove harmless need a yes of their own. Dive collects these questions until all the rest is done. Only a step that cannot wait, such as the next bid in an auction, is asked about at once. The question shows what is filled in, such as the amount. No question and no result appears while a game, film or presentation fills your screen.
 
-**While it runs.** "How is the background job going?", "tell the background job to skip March", "stop the background job". Point at Pip, or open the panel, to see each step. "Switch to background mode" sends every task there until you say "normal mode". A task may wait for something on a page, such as a price going over 150, and act within a tenth of a second. It can run for hours as long as it does something. If it only thinks for three minutes, or shows no sign of life for four, Dive ends it and says so.
+**While it runs.** "How is the background job going?", "tell the background job to skip March", "stop the background job". Click the dot to see each step. "Switch to background mode" sends every task there until you say "normal mode". A task may wait for something on a page, such as a price going over 150, and act within a tenth of a second. It can run for hours as long as it does something. If it only thinks for three minutes, or shows no sign of life for four, Dive ends it and says so.
 
 **Results** go to a folder of their own in Documents, Dive, or where you said.
 

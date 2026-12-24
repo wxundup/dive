@@ -123,7 +123,7 @@ pub fn fast_actions(command: &str, hands: &dyn Hands, view: Option<&View>) -> Op
     plain::steps(command, hands, view)
 }
 
-/// A name as it fits into Dive's own bar
+/// A name as it fits into a line of the history
 fn short(name: &str) -> String {
     if name.chars().count() > 60 { format!("{}…", py::head(name, 59).trim_end()) } else { name.into() }
 }

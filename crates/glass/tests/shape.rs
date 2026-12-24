@@ -1,0 +1,391 @@
+//! The one shape and its words on a made-up screen, without any window. With FILM=folder it also saves what it looks like.
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+
+use dive_glass::cues::{Cue, marks};
+use dive_glass::glass::{Glass, Mark, Show, World};
+use dive_glass::notes::{Do, Note, Place, Style, contrast};
+use dive_glass::one::{Actor, Mood, One, Say, Seen};
+use dive_glass::surface::{Color, Next, Plate, REGULAR, SEMIBOLD, tools};
+use dive_types::{Area, Picture, json};
+use parking_lot::Mutex;
+
+const W: usize = 1280;
+const H: usize = 720;
+type Spots = (f64, f64, f64, f64);
+/// The words of the window on it.
+const WORDS: Spots = (64.0, 178.0, 428.0, 640.0);
+const TITLE: Spots = (64.0, 134.0, 394.0, 156.0);
+
+/// A screen with a window full of text on the left and a calm page or a picture on the right.
+fn screen(kind: &str) -> Picture {
+    let mut p = Picture::new(W, H);
+    for y in 0..H {
+        for x in 0..W {
+            let (u, v) = (x as f64 / W as f64, y as f64 / H as f64);
+            let c = match kind {
+                "white" => [255, 255, 255],
+                "dark" => [28, 30, 34],
+                _ => { let s = ((u * 9.0).sin() * 0.5 + (v * 7.0 + u * 4.0).cos() * 0.5) * 0.5 + 0.5; [(40.0 + 60.0 * s) as u8, (90.0 + 90.0 * v) as u8, (120.0 + 80.0 * u) as u8] }
+            };
+            // a photo is never the same from one point to the next
+            let noise = if kind == "photo" { ((x * 7919 + y * 104729) % 61) as u8 } else { 0 };
+            p.rgb[(y * W + x) * 3..(y * W + x) * 3 + 3].copy_from_slice(&c.map(|v: u8| v.saturating_add(noise)));
+        }
+    }
+    let plate = Plate::new(&p).unwrap();
+    let t = tools().unwrap();
+    plate.draw(0.0, 0.0, |p| {
+        let (big, small) = (t.face(17.0, SEMIBOLD, true)?, t.face(13.0, REGULAR, true)?);
+        p.rounded((40.0, 110.0, 640.0, 660.0), 10.0, Some(if kind == "dark" { Color(40, 42, 48, 255) } else { Color(250, 250, 250, 255) }), Some((Color(120, 120, 120, 90), 1.0)))?;
+        let ink = if kind == "dark" { Color(225, 225, 230, 255) } else { Color(35, 36, 40, 255) };
+        p.write(&big, "Release checklist for the spring sale", 64.0, 150.0, ink)?;
+        for i in 0..19 {
+            p.write(&small, ["The banner still shows last year's date and the old price.", "Ask Mira for the two photos of the green lamp, then crop them.", "Stock for the desk lamp is at 41, the shop page says 55."][i % 3], 64.0, 190.0 + i as f64 * 24.0, ink)?;
+        }
+        Ok(())
+    }).unwrap();
+    plate.picture()
+}
+fn part(p: &Picture, a: Area) -> Picture {
+    let mut out = Picture::new((a.2 - a.0) as usize, (a.3 - a.1) as usize);
+    for y in 0..out.h {
+        for x in 0..out.w {
+            let c = p.at((a.0.max(0) as usize + x).min(p.w - 1), (a.1.max(0) as usize + y).min(p.h - 1));
+            out.rgb[(y * out.w + x) * 3..][..3].copy_from_slice(&c);
+        }
+    }
+    out
+}
+
+struct Stage { one: One, actor: Actor, glass: Glass, back: Arc<Mutex<Picture>>, there: Arc<AtomicBool>, filled: Arc<AtomicBool>, now: f64, next: Next, shots: Vec<Picture> }
+impl Stage {
+    fn new(kind: &str) -> Self {
+        let back = Arc::new(Mutex::new(screen(kind)));
+        let (grab, there, filled) = (back.clone(), Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false)));
+        let (at, fills, n) = (there.clone(), filled.clone(), AtomicU32::new(0));
+        let world = Arc::new(World {
+            screens: Box::new(|| vec![(0, 0, W as i32, H as i32)]), scale: Box::new(|_| 1.0), mouse: Box::new(|| (900, 650, false)), filled: Box::new(move || fills.load(Relaxed)),
+            touched: Box::new(move || if at.load(Relaxed) { n.fetch_add(1, Relaxed) } else { n.load(Relaxed) }), ..World::new(move |a| part(&grab.lock(), a), |_, _| Ok(vec![]))
+        });
+        let glass = Glass::unseen(world.clone(), false);
+        let (one, actor) = One::unseen(world, &glass).unwrap();
+        one.say(Say::Still(false));
+        let mut s = Self { one, actor, glass, back, there, filled, now: 1000.0, next: Next::Frame, shots: vec![] };
+        s.run(1.0);
+        s
+    }
+    fn step(&mut self) {
+        self.now += 1.0 / 60.0;
+        self.glass.advance(1.0 / 60.0);
+        self.next = self.actor.step(self.now).unwrap();
+    }
+    fn run(&mut self, seconds: f64) {
+        let end = self.now + seconds;
+        while self.now < end - 1e-9 { self.step() }
+    }
+    fn note(&self, n: Note) { self.one.say(Say::Note(Do::Write(n))) }
+    fn mood(&self, m: Mood) { self.one.say(Say::Mood(m)) }
+    fn ring(&self, a: Spots) { marks(&self.glass, &self.one, Show { marks: vec![Mark { shape: "circle".into(), area: Some(a), ..Default::default() }], ..Default::default() }) }
+    fn cue(&self, k: &str, a: Spots, words: Option<&str>) { self.one.say(Say::Cue(Cue { k: k.into(), area: Some(a), x: (a.0 + a.2) / 2.0, y: (a.1 + a.3) / 2.0, words: words.map(Into::into), ..Default::default() })) }
+    fn seen(&self) -> &Seen { self.actor.seen() }
+    fn what(&self) -> &'static str { self.actor.now(self.now).0 }
+    fn middle(&self) -> (f64, f64) { self.actor.now(self.now).1 }
+    fn area(&self, id: u64) -> Spots { self.seen().words.iter().find(|w| w.0 == id).unwrap_or_else(|| panic!("no words with {id}: {:?}", self.seen())).1 }
+    fn shot(&self) -> Picture {
+        let plate = Plate::new(&self.back.lock()).unwrap();
+        plate.draw(0.0, 0.0, |p| self.actor.paint(p, self.now)).unwrap();
+        plate.picture()
+    }
+    fn keep(&mut self) { let s = self.shot(); self.shots.push(s) }
+    /// Saves the pictures one below the other.
+    fn save(&mut self, name: &str) {
+        let shots = std::mem::take(&mut self.shots);
+        let Ok(folder) = std::env::var("FILM") else { return };
+        let mut all = image::RgbImage::new(W as u32, (H * shots.len()) as u32);
+        for (i, s) in shots.into_iter().enumerate() { image::imageops::replace(&mut all, &image::RgbImage::from_raw(W as u32, H as u32, s.rgb).unwrap(), 0, (i * H) as i64) }
+        all.save(Path::new(&folder).join(format!("{name}.png"))).unwrap();
+    }
+}
+fn note(id: u64, text: &str) -> Note { Note { id, text: text.into(), ..Default::default() } }
+fn hit(a: Spots, b: Spots) -> bool { a.0 < b.2 && a.2 > b.0 && a.1 < b.3 && a.3 > b.1 }
+
+/// Whatever comes, in any order and at any time: one shape, always there, that goes from one place to the next without a leap.
+#[test]
+fn there_is_always_one_shape_and_it_never_leaps() {
+    for seed in 0..24u64 {
+        let mut dice = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut roll = move |n: u64| { dice ^= dice << 13; dice ^= dice >> 7; dice ^= dice << 17; dice % n };
+        let mut s = Stage::new(["white", "dark", "photo"][(seed % 3) as usize]);
+        let (mut was, mut told) = (s.middle(), vec![]);
+        for i in 0..26 {
+            let place = |x: u64, y: u64| { let (x, y) = (60.0 + x as f64, 60.0 + y as f64); (x, y, x + 120.0, y + 36.0) };
+            let a = place(roll(1000), roll(560));
+            let k = roll(17);
+            told.push(k);
+            match k {
+                0 => s.mood(Mood::Rest), 1 => s.mood(Mood::Listens), 2 => s.mood(Mood::Thinks), 3 => s.mood(Mood::Works), 4 => s.mood(Mood::Done), 5 => s.mood(Mood::Wrong), 6 => s.mood(Mood::Sleeps), 7 => s.mood(Mood::Rolls),
+                8 => s.cue("click", a, None), 9 => s.cue("type", a, Some("Porto")), 10 => s.ring(a),
+                11 => s.note(note(i, "Two of them match, which one is it?")), 12 => s.one.say(Say::Note(Do::Off(i.saturating_sub(roll(4))))),
+                13 => s.one.say(Say::Show(Some(("Hours".into(), vec![json!({"kind": "bars", "items": [["Mon", 6], ["Tue", 9], ["Wed", 4]], "unit": "h"}), json!({"kind": "icon", "name": "sun"})])))), 14 => s.one.say(Say::Show(None)),
+                15 => { s.mood(Mood::Asks); s.cue("ask", a, Some("Send it?")) }
+                _ => s.one.say(Say::Voice(roll(10) as f64 / 10.0)),
+            }
+            for _ in 0..4 + roll(90) {
+                s.step();
+                let (f, to) = (s.actor.shape(s.now), s.middle());
+                assert!(!f.s.is_empty() && f.w > 0.4 && f.a.iter().any(|a| *a > 0.3), "seed {seed}: nothing is there as {} after {told:?}: {} wide, {:?}, {:?}", s.what(), f.w, f.a, f.bounds());
+                let b = f.bounds();
+                assert!([b.0, b.1, b.2, b.3].iter().all(|v| v.is_finite()) && b.0 > -200.0 && b.1 > -200.0 && b.2 < W as f64 + 200.0 && b.3 < H as f64 + 200.0, "seed {seed}: {b:?} as {} after {told:?}", s.what());
+                // across the whole screen in a third of a second is the fastest it flies
+                let far = (to.0 - was.0).hypot(to.1 - was.1);
+                assert!(far < 230.0, "seed {seed}: it leapt {far:.0} pixels to {to:?} as {} after {told:?}", s.what());
+                was = to;
+            }
+        }
+    }
+}
+
+#[test]
+fn it_writes_ends_as_the_period_restyles_and_goes_home() {
+    let mut s = Stage::new("white");
+    let home = s.middle();
+    assert!(home.0 > W as f64 * 0.9 && home.1 > H as f64 * 0.85 && s.what() == "resting", "{home:?}");
+    let mut n = note(1, "Yes, I can hear you");
+    s.note(n.clone());
+    s.run(0.6);
+    assert_eq!(s.what(), "writing");
+    s.keep();
+    s.run(2.0);
+    let (a, dot) = (s.area(1), s.middle());
+    assert!(dot.0 > a.2 - 12.0 && dot.0 < a.2 + 12.0 && dot.1 > (a.1 + a.3) / 2.0 && dot.1 < a.3 + 4.0, "it is the period: {dot:?} beside {a:?}");
+    n.style.color = Some("red".into());
+    s.note(n.clone());
+    s.run(1.5);
+    n.style.size = Some(110.0);
+    s.note(n.clone());
+    s.run(2.0);
+    s.keep();
+    let b = s.area(1);
+    assert!((b.2 - b.0) / (a.2 - a.0) > 1.2 && s.seen().words.len() == 1, "{a:?} {b:?}");
+    s.one.say(Say::Note(Do::Off(1)));
+    s.run(2.0);
+    assert!(s.seen().words.is_empty() && s.what() == "resting");
+    let back = s.middle();
+    assert!((back.0 - home.0).hypot(back.1 - home.1) < 3.0, "{home:?} {back:?}");
+    s.save("1 written");
+}
+
+#[test]
+fn it_finds_free_room_and_colors_that_can_be_read() {
+    for kind in ["white", "dark", "photo"] {
+        let mut s = Stage::new(kind);
+        s.note(Note { place: Place::Near((420.0, 300.0, 500.0, 320.0)), ..note(1, "The shop page says 55, but there are 41 in stock. I would correct the page first, that is what people order from.") });
+        s.note(note(2, "Which Andrew? Two contacts match"));
+        s.run(5.0);
+        s.keep();
+        let all = [s.area(1), s.area(2)];
+        // the letters themselves, without the room above and below them
+        let inner = |a: Spots| (a.0 + 4.0, a.1 + 12.0, a.2 - 4.0, a.3 - 14.0);
+        assert!(!hit(all[0], all[1]) && all.iter().all(|a| !hit(inner(*a), WORDS) && !hit(inner(*a), TITLE)), "on each other or on the text of the window: {all:?}");
+        for (i, style) in [Style { color: Some("black".into()), ..Default::default() }, Style { paper: Some("yellow".into()), font: Some("handwriting".into()), ..Default::default() }, Style { font: Some("typewriter".into()), bold: true, underline: true, ..Default::default() }, Style { paper: Some("none".into()), italic: true, size: Some(34.0), color: Some("green".into()), ..Default::default() }].into_iter().enumerate() {
+            s.note(Note { style, place: Place::Side(["bottom right", "right", "top right", "bottom left"][i].into()), ..note(10 + i as u64, "Restyled words") });
+        }
+        s.run(9.0);
+        s.keep();
+        s.save(&format!("2 {kind}"));
+        assert_eq!(s.seen().words.len(), 6);
+        let all = [1, 2, 10, 11, 12, 13].map(|id| s.area(id));
+        assert!((0..6).all(|i| (0..i).all(|j| !hit(inner(all[i]), inner(all[j])))), "on each other on {kind}: {all:?}");
+    }
+    assert!(contrast(Color(0, 0, 0, 255), Color(255, 255, 255, 255)) > 20.9);
+}
+
+/// "Make it green" makes the words green, with nothing new behind them, as long as that can be read.
+#[test]
+fn a_color_brings_no_paper_when_a_shade_of_it_does() {
+    // whether the page still shows between the words, and the strongest color in them
+    let look = |kind: &str, color: &str| {
+        let mut s = Stage::new(kind);
+        let style = Style { color: Some(color.into()), size: Some(40.0), ..Default::default() };
+        s.note(Note { style, place: Place::Side("right".into()), ..note(1, "Forty one") });
+        s.run(3.0);
+        let a = s.area(1);
+        // without the period, which is orange
+        let p = part(&s.shot(), (a.0 as i32 + 4, a.1 as i32 + 3, a.2 as i32 - 24, a.3 as i32 - 3));
+        let page = part(&s.back.lock(), (a.0 as i32, a.1 as i32, a.0 as i32 + 1, a.1 as i32 + 1)).rgb;
+        let most = *p.rgb.as_chunks::<3>().0.iter().max_by_key(|c| c.iter().map(|v| v.abs_diff(page[0]) as u32).sum::<u32>()).unwrap();
+        let same = p.rgb.as_chunks::<3>().0.iter().filter(|c| c[..] == page[..]).count();
+        (same * 3 > p.w * p.h, most)
+    };
+    let green = |c: [u8; 3]| c[1] > c[0].saturating_add(40) && c[1] > c[2].saturating_add(30);
+    let (bare, c) = look("white", "green");
+    assert!(bare && green(c) && contrast(Color(c[0], c[1], c[2], 255), Color(255, 255, 255, 255)) >= 2.9, "{c:?}");
+    let (bare, c) = look("dark", "green");
+    assert!(bare && green(c), "{c:?}");
+}
+
+/// "Top left" is where they want it, not on what they are reading there.
+#[test]
+fn a_named_side_is_kept_as_far_as_there_is_room() {
+    let mut s = Stage::new("white");
+    s.note(Note { place: Place::Side("top right".into()), ..note(1, "Milk and eggs") });
+    s.run(2.0);
+    let first = s.area(1);
+    assert!(first.1 < 120.0 && first.2 > 1180.0, "the corner: {first:?}");
+    s.note(Note { place: Place::Side("top right".into()), ..note(2, "Bread") });
+    s.run(2.0);
+    let second = s.area(2);
+    assert!(!hit(first, second) && second.2 > 1100.0 && second.1 < 260.0, "beside the first: {second:?}");
+    // the words stand there already and are sent to a place with text
+    s.note(Note { place: Place::Side("bottom left".into()), ..note(2, "Bread") });
+    s.run(3.0);
+    let moved = s.area(2);
+    assert!(moved.0 < 120.0 && moved.1 > 360.0, "{moved:?}");
+    s.keep();
+    s.save("3 sides");
+}
+
+#[test]
+fn words_can_still_be_read_when_the_page_changes_behind_them() {
+    let mut s = Stage::new("white");
+    s.note(Note { place: Place::Side("right".into()), ..note(1, "Bare words on a calm page") });
+    s.run(3.0);
+    let a = s.area(1);
+    let light = |s: &Stage| { let p = part(&s.shot(), (a.0 as i32, a.1 as i32, a.2 as i32 - 20, a.3 as i32)); p.rgb.as_chunks::<3>().0.iter().map(|c| c[1] as f64).sum::<f64>() / (p.w * p.h) as f64 };
+    assert!(light(&s) > 160.0, "dark letters on white");
+    *s.back.lock() = screen("dark");
+    s.run(4.0);
+    assert!(light(&s) > 50.0, "light letters on dark: {}", light(&s));
+    s.keep();
+    s.save("4 changed");
+}
+
+/// An answer with pictures: a line, the pictures one after the other, and words that go with the last or come after it.
+#[test]
+fn pictures_come_one_after_the_other_between_their_words() {
+    let mut s = Stage::new("dark");
+    let views = vec![json!({"kind": "icon", "name": "sun"}), json!({"kind": "bars", "items": [["Mon", 24], ["Tue", 25], ["Wed", 26]], "unit": "°C", "mark": "Tue"})];
+    s.one.say(Say::Show(Some(("High each day".into(), views))));
+    s.note(Note { place: Place::Under, ..note(1, "Tuesday is the best day") });
+    let (mut said, mut was, mut went) = (vec![], "", vec![]);
+    for _ in 0..60 * 12 {
+        s.step();
+        let says = s.seen().says.clone();
+        if s.what() != was { was = s.what(); went.push(was) }
+        if !says.is_empty() && said.last() != Some(&says) { said.push(says) }
+    }
+    s.keep();
+    assert!(said.len() == 2 && said[0].contains("sun") && said[1].contains("Tue: 25"), "{said:?}");
+    // as in the film: it writes the sentence, and the sentence becomes the line that becomes the pictures
+    assert!(went == ["writing", "showing"] && s.seen().words.is_empty() && s.seen().shown.is_some(), "{went:?}");
+    s.note(Note { place: Place::After, ..note(2, "Take a jacket on Monday") });
+    s.run(3.0);
+    s.keep();
+    assert!(s.seen().shown.is_none() && s.seen().words.len() == 1, "what comes after them takes their place: {:?}", s.seen());
+    s.save("5 pictures");
+    s.one.say(Say::Show(None));
+    s.one.say(Say::Note(Do::Clear));
+    s.run(3.0);
+    assert!(s.seen().shown.is_none() && s.seen().words.is_empty() && s.what() == "resting", "{:?}", s.seen());
+}
+
+/// The question stands beside the button it is about, in yellow, and never on it.
+#[test]
+fn a_question_stands_at_its_button() {
+    for button in [(900.0, 560.0, 1010.0, 596.0), (1150.0, 40.0, 1260.0, 76.0), (60.0, 660.0, 170.0, 696.0), (700.0, 300.0, 1270.0, 340.0)] {
+        let mut s = Stage::new("white");
+        s.one.say(Say::Answers(true));
+        s.mood(Mood::Asks);
+        s.cue("ask", button, Some("Buy it for €24.50?"));
+        s.run(4.0);
+        s.keep();
+        assert_eq!(s.what(), "asking");
+        let (words, answers) = (s.seen().words[0].1, s.seen().answers.expect("yes and no to click"));
+        assert!(!hit(words, button) && answers.iter().all(|a| !hit(*a, button) && !hit((a.0, a.1 + 6.0, a.2, a.3), words)), "{words:?} {answers:?} at {button:?}");
+        let near = (button.0 - 420.0, button.1 - 160.0, button.2 + 420.0, button.3 + 160.0);
+        assert!(hit(words, near), "far from its button: {words:?} at {button:?}");
+        let c = s.actor.shape(s.now).c;
+        assert!(c[0] > 240.0 && c[1] > 190.0 && c[2] < 80.0, "yellow: {c:?}");
+        s.save(&format!("6 asks {}", button.0));
+        s.mood(Mood::Works);
+        s.run(1.0);
+        assert!(s.seen().words.is_empty() && s.seen().answers.is_none());
+        let c = s.actor.shape(s.now).c;
+        assert!(c[1] < 100.0, "orange again: {c:?}");
+    }
+}
+
+/// What it was a ring around becomes the triangle with the next command. Within one task the ring stays there in ink.
+#[test]
+fn a_ring_turns_into_what_comes_next() {
+    for spoken in [true, false] {
+        let mut s = Stage::new("white");
+        s.ring((900.0, 300.0, 1000.0, 330.0));
+        s.run(3.0);
+        assert_eq!(s.what(), "marking");
+        if spoken { s.mood(Mood::Listens); s.run(0.5) }
+        s.mood(Mood::Works);
+        s.cue("click", (700.0, 500.0, 780.0, 530.0), None);
+        s.run(1.5);
+        let left = s.glass.marks().iter().filter(|m| m.on && !m.gone && !m.held).count();
+        assert_eq!(left, !spoken as usize);
+    }
+}
+
+#[test]
+fn a_long_text_is_there_in_four_seconds() {
+    let mut s = Stage::new("dark");
+    s.note(note(1, &"A longer answer has several rows, and they are written as fast as it takes. ".repeat(6)));
+    s.run(4.0);
+    s.keep();
+    let one = s.shot();
+    s.run(2.0);
+    let (a, two) = (s.area(1), s.shot());
+    let differ = (a.1 as usize..a.3 as usize).flat_map(|y| (a.0 as usize..a.2 as usize - 60).map(move |x| (x, y))).filter(|(x, y)| one.at(*x, *y)[1].abs_diff(two.at(*x, *y)[1]) > 40).count();
+    assert_eq!(differ, 0);
+    assert!(a.0 >= 0.0 && a.2 <= W as f64 && a.3 <= H as f64, "{a:?}");
+    s.save("7 long");
+}
+
+/// With animations off, everything is where it ends, at once, and then holds still.
+#[test]
+fn without_animations_all_is_there_at_once() {
+    let mut s = Stage::new("white");
+    s.one.say(Say::Still(true));
+    s.note(note(1, "Lima"));
+    s.run(0.2);
+    let (a, one) = (s.area(1), s.shot());
+    s.run(3.0);
+    assert!(s.area(1) == a && s.shot().rgb == one.rgb, "nothing moves any more");
+    s.one.say(Say::Note(Do::Off(1)));
+    s.ring((900.0, 300.0, 1000.0, 330.0));
+    s.run(0.2);
+    let one = s.actor.shape(s.now).bounds();
+    s.run(2.0);
+    assert_eq!(one, s.actor.shape(s.now).bounds());
+    s.glass.wipe();
+    s.mood(Mood::Thinks);
+    s.mood(Mood::Rest);
+    s.run(1.0);
+    assert!(matches!(s.next, Next::At(t) if t > s.now + 0.9), "{:?}", s.next);
+}
+
+/// Nothing goes on: a few small steps a second for its breath, one a second when nobody is there, and none of it in a game.
+#[test]
+fn at_rest_it_hardly_does_anything() {
+    let mut s = Stage::new("white");
+    s.run(1.0);
+    assert!(matches!(s.next, Next::At(t) if t > s.now + 0.07), "{:?}", s.next);
+    s.there.store(false, Relaxed);
+    s.run(95.0);
+    assert!(matches!(s.next, Next::At(t) if t > s.now + 0.9), "{:?}", s.next);
+    s.there.store(true, Relaxed);
+    s.filled.store(true, Relaxed);
+    s.run(3.0);
+    assert_eq!(s.what(), "hidden");
+    s.filled.store(false, Relaxed);
+    s.run(2.0);
+    assert_eq!(s.what(), "resting");
+}

@@ -37,12 +37,14 @@ impl Style {
 /// Where words go.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Place {
-    /// free room near the character, or near this place
+    /// free room near the middle of the screen they work on, or near this place
     #[default]
     Free,
     Near(Area),
-    /// free room near the character, once the card that it opens has its size
+    /// below the picture that it goes with
     Under,
+    /// once all pictures of an answer were seen, in the place of the last one
+    After,
     /// "top left", "right", "middle" and so on, on the screen they are on or would be on
     Side(String),
     /// their top left corner

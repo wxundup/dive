@@ -436,9 +436,9 @@ impl Core {
         let speech = if speech.chars().count() > 150 { format!("… {}", after_space(py::tail(&speech, 150))) } else { speech };
         self.set(|s| s.speech.clone_from(&speech));
         if apart && let Some(below) = self.get(State::below) {
-            return self.show("listening", &speech, "", 0.0, &[("under", below)]); // these words are not for the task, which goes on
+            return self.show("listening", &speech, "", 0.0, &[("under", below), ("raw", json!(text))]); // these words are not for the task, which goes on
         }
-        self.show("listening", &speech, &if upto == 0 { self.get(State::under_way) } else { String::new() }, 0.0, &[]);
+        self.show("listening", &speech, &if upto == 0 { self.get(State::under_way) } else { String::new() }, 0.0, &[("raw", json!(text))]);
     }
 
     /// Everything up to here is certain, so it can start while the user talks on.
@@ -618,6 +618,8 @@ impl Core {
     }
 
     pub fn on_heard(&self, text: &str, forced: bool) {
+        // the sentence on show gets its last form
+        if self.get(|s| s.state["raw"].is_string() || s.asking && s.state["heard"].as_str().is_some_and(|h| !h.is_empty())) { self.send(json!({"type": "heard", "text": text})) }
         if self.get(|s| s.teaching.is_some()) {
             return if text.trim().is_empty() { } else { self.taught(text) };
         }

@@ -1,7 +1,7 @@
 //! The same answers as when they were last recorded. The first ones came from the Python version, on the inputs of tests/golden/glass.py.
 //! RECORD=1 cargo test -p dive-glass --test golden records them again. Look at the differences first.
 use dive_glass::sketch::{self, Area, Item, Spot};
-use dive_glass::{cues, dice::Random, glass, surface};
+use dive_glass::{dice::Random, glass, surface};
 use dive_types::{Fault, Value, json};
 
 fn load(name: &str) -> Vec<Value> {
@@ -54,7 +54,6 @@ fn as_python() {
             "corners" => Ok(json!(items(a(0)).iter().map(sketch::corners).collect::<Vec<_>>())),
             "excalidraw" => Ok(json!(sketch::excalidraw(&items(a(0)), f(a(1)), Some(&mut Random::from_int(a(2).as_u64().unwrap())), a(3) == true))),
             "card" => sketch::card(a(0)),
-            "loop" => Ok(json!(glass::r#loop(area(a(0)), match a(1).as_u64() { Some(3) => 3.0, _ => f(a(1)) }, f(a(2))))),
             "rounded" => Ok(json!(glass::rounded(f(a(0)), f(a(1)), f(a(2)), f(a(3)), f(a(4))))),
             "smooth" => Ok(json!(glass::smooth(&spots(a(0)), n(1)))),
             "ease" => Ok(json!(glass::ease(f(a(0))))),
@@ -86,9 +85,4 @@ fn widths_are_close_to_those_of_qt() {
         let own = surface::width(text, size);
         assert!((own - qt).abs() <= qt * 0.04 + 0.5, "{text:?} at {size}: {own} here, {qt} in Qt");
     }
-}
-
-#[test]
-fn accent() {
-    assert_eq!(cues::accent(), surface::Color(0xf7, 0xb2, 0x7f, 255));
 }

@@ -745,6 +745,7 @@ dependencies = [
 name = "dive"
 version = "1.0.0"
 dependencies = [
+ "dive-agent",
  "dive-core",
  "dive-desk",
  "dive-ears",
@@ -967,7 +968,6 @@ version = "1.0.0"
 dependencies = [
  "accesskit",
  "accesskit_windows",
- "dive-desk",
  "dive-types",
  "image",
  "parking_lot",

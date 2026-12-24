@@ -1,8 +1,9 @@
-//! What the whole of Dive costs: start-up, processor and memory, in a throwaway folder. Takes a minute and a half. It shows the real bar at the top of the
-//! screen, opens no microphone and calls no model: a recording is played into it instead.
+//! What the whole of Dive costs: start-up, processor and memory, in a throwaway folder. Takes a minute and a half. The dot is on a desktop nobody sees,
+//! or with `here` as the last word on the real one. It opens no microphone and calls no model: a recording is played into it instead.
 //! cargo run --release -p dive --example cost
 use std::time::{Duration, Instant};
 
+use dive_desk::apart;
 use dive_types::json;
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::ProcessStatus::*;
@@ -26,6 +27,10 @@ fn memory() -> usize {
 }
 
 fn main() {
+    dive_desk::dpi_aware();
+    if !apart::here() && std::env::args().next_back().is_none_or(|a| a != "here") {
+        std::process::exit(apart::run_on(&format!("{}-cost-{}", apart::NAME, std::process::id()), 0)); // once more, over there
+    }
     let sound = include_bytes!("../../../tests/sounds/say-story.wav");
     let at = sound.windows(4).position(|w| w == b"data").expect("a wav file") + 8;
     let talk: Vec<f32> = sound[at..].as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b) as f32 / 32768.0).collect();
@@ -38,10 +43,9 @@ fn main() {
     let mode = std::env::args().nth(1).unwrap_or("key".into());
     std::fs::write(folder.join("config.json"), json!({"model": "haiku", "decider": "off", "mode": mode, "microphone": "none"}).to_string()).expect("the settings");
 
-    dive_desk::dpi_aware();
     let app = dive_app::App::start(folder.clone(), Default::default(), true, |_| std::process::exit(1));
-    while app.seen().first.is_none() { std::thread::sleep(Duration::from_millis(2)) }
-    println!("window     after {:.2} s", so_far().0);
+    while app.cues().one.seen().dot.is_none() { std::thread::sleep(Duration::from_millis(2)) }
+    println!("the dot    after {:.2} s", so_far().0);
     let ears = loop {
         if let Some(e) = app.core().and_then(|c| c.ears()) { break e }
         std::thread::sleep(Duration::from_millis(10));
@@ -61,7 +65,7 @@ fn main() {
     for (name, secs) in [("quiet", 8.0), ("talk", 10.0), ("at work", 8.0), ("not in use", 10.0)] {
         if only.as_ref().is_some_and(|o| o != name) { continue }
         if name == "not in use" { // as after the last command
-            app.send(json!({"type": "state", "phase": "idle", "text": "", "idleMark": false}));
+            app.send(json!({"type": "state", "phase": "idle", "text": ""}));
             play(&noise, dive_core::core::RESTS + 20.0);
         }
         let before = so_far();
@@ -75,7 +79,7 @@ fn main() {
             play(if name == "talk" { &talk } else { &noise }, secs);
         }
         let after = so_far();
-        println!("{name:10} {:.1} % of one core, {} MB, {}", 100.0 * (after.1 - before.1) / (after.0 - before.0), memory(), if app.seen().visible { "on show" } else { "hidden" });
+        println!("{name:10} {:.1} % of one core, {} MB, {}", 100.0 * (after.1 - before.1) / (after.0 - before.0), memory(), app.cues().one.seen().what);
     }
     let _ = std::fs::remove_dir_all(folder);
     std::process::exit(0);

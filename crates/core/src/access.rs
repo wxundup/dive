@@ -354,7 +354,7 @@ impl Core {
     }
 
     // --- what the interface shows meanwhile -------------------------------------------------------------------------------------------
-    /// What stands on the bar as long as a mode is on, or None.
+    /// What stands on the screen as long as a mode is on, or None.
     pub(crate) fn mode_line(&self) -> Option<(String, String)> {
         self.here(|h| if h.asleep {
             None
@@ -512,7 +512,7 @@ impl Core {
         }
         let hint = self.mode_line().map_or(String::new(), |m| m.0);
         let rest = if h.rest.chars().count() > 150 { format!("… {}", crate::hear::after_space(dive_types::py::tail(&h.rest, 150))) } else { h.rest };
-        self.show("listening", &rest, &hint, 0.0, &[]);
+        self.show("listening", &rest, &hint, 0.0, &[("raw", json!(text))]);
         true
     }
     /// Whether the names on the screen help to hear this. For a short word such as "thirty two" they are so strong that it becomes "Zoom in", and
@@ -749,7 +749,7 @@ impl Core {
             self.here(|h| h.pointer = Some(mouse));
             match wrong {
                 Err(Fault::Stopped) => self.idle(),
-                Err(e) => self.note("say", &e.to_string(), "", 3.5, &[("bar", json!(true))]),
+                Err(e) => self.note("say", &e.to_string(), "", 3.5, &[("small", json!(true))]),
                 Ok(()) => {}
             }
             self.expects();
@@ -796,11 +796,11 @@ impl Core {
             }
             match said {
                 Said::Asks(text, hint) => {
-                    self.note("say", &text, &hint, 20.0, &[("bar", json!(true))]);
+                    self.note("say", &text, &hint, 20.0, &[("small", json!(true))]);
                     return Ok(());
                 }
                 Said::Shows(text, card) => self.note("say", text, "", 90.0, &[("card", card)]),
-                Said::Tells(text) => self.note("say", &text, "", (text.chars().count() as f64 * 0.07).clamp(2.5, 14.0), &[("bar", json!(true))]),
+                Said::Tells(text) => self.note("say", &text, "", (text.chars().count() as f64 * 0.07).clamp(2.5, 14.0), &[("small", json!(true))]),
                 Said::Done if self.mode_line().is_some() || writes(d) => self.idle(),
                 Said::Done if self.here(|h| h.shown()) && !touched => self.idle(),
                 Said::Done if !matches!(d, Do::HandsFree(_) | Do::Sleep | Do::Wake | Do::Dictate(_) | Do::Spelling(_)) => self.note("done", &told(d), "", 1.2, &[]),
@@ -1059,7 +1059,7 @@ impl Core {
                     self.here(|h| h.text = t);
                     return Ok(Said::Tells("Dictation is on. Say “stop dictation” to end".into()));
                 } else {
-                    self.note("done", "Dictation ended", "", 1.5, &[]);
+                    self.note("done", "Dictation ended", "", 1.5, &[("small", json!(true))]);
                 }
             }
             Do::Type(text) => self.dictated(text, &[], "")?,
@@ -1068,7 +1068,7 @@ impl Core {
                 if *on {
                     return Ok(Said::Tells("Say the letters, or “stop spelling” to end".into()));
                 }
-                if self.mode_line().is_some() { self.idle() } else { self.note("done", "Spelling ended", "", 1.5, &[]) }
+                if self.mode_line().is_some() { self.idle() } else { self.note("done", "Spelling ended", "", 1.5, &[("small", json!(true))]) }
             }
             Do::SpellThat => return self.spell_that(),
             Do::Spell(letters) => {
@@ -1115,12 +1115,12 @@ impl Core {
         self.hide();
         self.here(|h| (h.asleep, h.dictating, h.spelling, h.carry, h.open_until) = (true, false, None, None, 0.0));
         self.send(self.listening_event());
-        self.note("say", "Sleeping", "Say “wake up” to go on", 5.0, &[("bar", json!(true))]);
+        self.note("say", "Sleeping", "Say “wake up” to go on", 5.0, &[("small", json!(true))]);
     }
     pub(crate) fn wake_up(&self) {
         if std::mem::take(&mut self.access.lock().asleep) {
             self.send(self.listening_event());
-            self.note("say", "I’m listening", "", 2.0, &[("bar", json!(true))]);
+            self.note("say", "I’m listening", "", 2.0, &[("small", json!(true))]);
         }
     }
     /// A few things they can say now, those for what is on show first.
@@ -1502,7 +1502,7 @@ impl Core {
             if self.here(|h| h.holds() && now >= h.until) {
                 let (button, keys) = self.here(|h| (h.button.take(), std::mem::take(&mut h.keys)));
                 self.let_go_of(button, &keys);
-                self.note("say", "I let go of what was held", "", 3.0, &[("bar", json!(true))]);
+                self.note("say", "I let go of what was held", "", 3.0, &[("small", json!(true))]);
             }
             let running = self.occupied();
             if let Some(g) = self.here(|h| h.going.filter(|g| now >= g.next)) {

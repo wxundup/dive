@@ -165,7 +165,7 @@ impl Labels {
     fn draw(&mut self, on: &mut Canvas) -> Result<()> {
         // the old ones stay until the new ones are there, so nothing flickers
         let mut new = vec![];
-        let Some(m) = &self.now else { self.on.clear(); return Ok(()) };
+        let Some(m) = &self.now else { self.on.clear(); (self.world.own)("ink of numbers", None); return Ok(()) };
         for screen in (self.world.screens)() {
             let (s, there) = ((self.world.scale)(screen), |a: &Area| { let (x, y) = ((a.0 + a.2) / 2.0, (a.1 + a.3) / 2.0); screen.0 as f64 <= x && x < screen.2 as f64 && screen.1 as f64 <= y && y < screen.3 as f64 });
             let tags: Vec<Tag> = m.tags.iter().filter(|t| there(&t.area)).cloned().collect();
@@ -175,6 +175,7 @@ impl Labels {
             let Some(first) = all.first() else { continue };
             let a = all.iter().fold(*first, |a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)));
             let area = whole((a.0 - 4.0 * s, a.1 - 4.0 * s, a.2 + 4.0 * s, a.3 + 4.0 * s));
+            (self.world.own)("ink of numbers", Some(area));
             let sheet = Spread::new(on, area, &[area])?;
             sheet.draw(|p| {
                 if let Some(g) = grid {

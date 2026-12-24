@@ -33,8 +33,8 @@ use crate::written::Written;
 
 pub const KEY_CODES: [(&str, u16); 7] = [("right ctrl", 0xA3), ("right alt", 0xA5), ("right shift", 0xA1), ("caps lock", 0x14), ("f8", 0x77), ("f9", 0x78), ("f10", 0x79)];
 const ESCAPE: u16 = 0x1B;
-pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| match json!({"mode": "wake", "wake": &*wake::DEFAULT, "talk_key": "right ctrl", "microphone": null, "idle_mark": false, "model": "haiku", "chatgpt_model": null, "fast": false,
-    "background_model": "opus", "decider": "free", "memory": true, "look": {"coat": "apricot", "ears": "paddle", "wear": "none"}, "hands_free": false, "patience": "normal", "spot": null, "writing": null}) {
+pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| match json!({"mode": "wake", "wake": &*wake::DEFAULT, "talk_key": "right ctrl", "microphone": null, "model": "haiku", "chatgpt_model": null, "fast": false,
+    "background_model": "opus", "decider": "free", "memory": true, "captions": true, "hands_free": false, "patience": "normal", "spot": null, "writing": null}) {
     Value::Object(o) => o,
     _ => Map::new(),
 });
@@ -427,6 +427,13 @@ pub(crate) fn truthy(v: &Value) -> bool {
 }
 pub(crate) type More<'a> = &'a [(&'a str, Value)];
 
+/// What of half a page fits below a picture: its beginning, up to the end of a sentence. All of it is in the history.
+fn in_short(text: &str) -> String {
+    if text.chars().count() <= 420 && text.lines().count() <= 10 { return text.into() }
+    let head = py::head(text.lines().find(|l| !l.trim().is_empty()).unwrap_or(text), 260);
+    let end = head.rmatch_indices(['.', '!', '?']).map(|(i, _)| i + 1).find(|i| *i > 60 && head[*i..].starts_with([' ']) || *i == head.len());
+    format!("{}\nClick me to read all of it", end.map_or_else(|| format!("{} …", head.rsplit_once(' ').map_or(head, |h| h.0)), |e| head[..e].to_string()))
+}
 impl Core {
     pub fn new(o: Options) -> Arc<Core> {
         let clock = o.clock.clone().unwrap_or_else(|| Arc::new(Real::default()));
@@ -694,22 +701,25 @@ impl Core {
     pub(crate) fn send(&self, m: Value) {
         (self.send)(m);
     }
-    /// hold: seconds until it goes away, 0 for as long as nothing else comes. What Dive says is typed on the screen, unless "bar" in more keeps it in the bar.
+    /// hold: seconds until it goes away, 0 for as long as nothing else comes. What Dive says is written on the screen. With "small" in more it is no answer but a word on
+    /// the side, with "mode" it stands there as long as that lasts.
     pub(crate) fn show(&self, phase: &str, text: &str, hint: &str, hold: f64, more: More) {
         let now = self.now();
         let has = |k: &str| more.iter().any(|m| m.0 == k);
-        // an answer with a picture has its words below it, unless they are half a page
-        let short = text.chars().count() <= 420 && text.lines().count() <= 10;
-        let under = has("card") && short && self.get(|s| s.kept.as_ref().is_some_and(|k| k.0 == text));
-        let written = phase == "say" && !text.is_empty() && (!has("card") || under) && !has("bar");
+        // an answer with a picture has its words below it
+        let under = has("card") && self.get(|s| s.kept.as_ref().is_some_and(|k| k.0 == text));
+        let written = phase == "say" && !text.is_empty() && (!has("card") || under) && !has("small");
         if written && !under && !has("written") {
             self.writes(&if hint.is_empty() { text.to_string() } else { format!("{text}\n{hint}") });
         }
         let state = self.set(|s| {
             s.idle_at = (hold > 0.0).then_some(now + hold);
             s.state = json!({"type": "state", "phase": phase, "text": text, "hint": hint, "running": s.running, "steps": s.steps.len(), "command": s.command});
-            for (k, v) in more.iter().filter(|m| m.0 != "bar") {
+            for (k, v) in more {
                 s.state[*k] = v.clone();
+            }
+            if s.kept.is_some() {
+                s.state["kept"] = json!(true); // the picture of an answer stays, whatever else goes on
             }
             if written {
                 s.state["written"] = json!(true);
@@ -721,7 +731,9 @@ impl Core {
         });
         self.send(state);
         if written && under && !self.set(|s| std::mem::replace(&mut s.kept_told, true)) {
-            self.writes_under(text);
+            // without words of its own the pictures come first, and what is said comes after them
+            let after = more.iter().any(|(k, v)| *k == "card" && v["views"].is_array() && v["text"] == "");
+            self.writes_under(&in_short(text), after);
         }
     }
 
@@ -731,10 +743,9 @@ impl Core {
             return self.front();
         }
         if let Some((text, hint)) = self.mode_line() {
-            return self.show("listening", &text, &hint, 0.0, &[]);
+            return self.show("listening", &text, &hint, 0.0, &[("mode", json!(true))]);
         }
-        let stays = self.asleep(); // it is seen that Dive sleeps
-        enum Open { Reads(String, String, Value, f64), Answer(String, Value), Nothing(bool) }
+        enum Open { Reads(String, String, Value, f64), Answer(String, Value), Nothing }
         match self.get(|s| match (s.jobs.first(), &s.kept) {
             (Some(j), _) => {
                 let last = j.steps.last().map(|l| (l["text"].as_str().unwrap_or("").to_string(), l["kind"].clone()));
@@ -742,11 +753,11 @@ impl Core {
                 Open::Reads(text, j.question.clone(), kind, j.at)
             }
             (_, Some(k)) => Open::Answer(k.0.clone(), k.1.clone()),
-            _ => Open::Nothing(truthy(&s.cfg["idle_mark"]) || s.on("hands_free") || stays),
+            _ => Open::Nothing,
         }) {
             Open::Reads(text, question, kind, at) => self.show("research", &text, &question, 0.0, &[("kind", kind), ("began", json!(at))]),
             Open::Answer(text, card) => self.show("say", &text, "", 0.0, &[("card", card)]),
-            Open::Nothing(mark) => self.show("idle", "", "", 0.0, &[("idleMark", json!(mark))]),
+            Open::Nothing => self.show("idle", "", "", 0.0, &[]),
         }
     }
 
@@ -823,7 +834,7 @@ impl Core {
     }
 
     // --- controls -----------------------------------------------------------
-    /// What the interface may call, by the names it uses. False for what is not for the core, such as "open", "panel", "shape" and "look".
+    /// What the interface may call, by the names it uses. False for what is not for the core, such as "panel".
     pub fn call(&self, name: &str, value: Value) -> bool {
         match name {
             "ready" => self.snapshot().into_iter().for_each(|e| self.send(e)),
@@ -867,9 +878,8 @@ impl Core {
         let fits = |k: &str, fine: &dyn Fn(&Value) -> bool| changes.get(k).is_none_or(fine);
         let one_of = |v: &Value, all: &[&str]| v.as_str().is_some_and(|v| all.contains(&v));
         let model = |v: &Value| one_of(v, &CLAUDES) || one_of(v, &["chatgpt", "nemotron"]) || v.as_str().is_some_and(|v| cloud::about(v).is_some());
-        let look = |v: &Value| v.is_null() || v.as_object().is_some_and(|o| o.values().all(|v| v.as_str().is_some_and(|v| v.chars().count() < 20)));
         if !(fits("mode", &|v| one_of(v, &["wake", "open", "key"])) && fits("talk_key", &|v| one_of(v, &KEY_CODES.map(|k| k.0))) && fits("model", &model) && fits("background_model", &|v| one_of(v, &BEHIND))
-            && fits("decider", &|v| one_of(v, &DECIDERS.map(|d| d.0))) && fits("patience", &|v| one_of(v, &PATIENCE)) && ["fast", "memory", "idle_mark", "hands_free"].iter().all(|k| fits(k, &Value::is_boolean)) && fits("chatgpt_model", &|v| v.is_null() || v.is_string()) && fits("look", &look))
+            && fits("decider", &|v| one_of(v, &DECIDERS.map(|d| d.0))) && fits("patience", &|v| one_of(v, &PATIENCE)) && ["fast", "memory", "captions", "hands_free"].iter().all(|k| fits(k, &Value::is_boolean)) && fits("chatgpt_model", &|v| v.is_null() || v.is_string()))
         {
             return;
         }
@@ -895,7 +905,7 @@ impl Core {
         self.expects();
         self.send(self.settings_event());
     }
-    /// Where they put the character: how far from the left and from the top, as parts of the screen. Null: at the top in the middle.
+    /// Where the dot rests, because they carried it there: how far from the left and from the top, as parts of the screen. Null: in the corner at the bottom right.
     fn stands(&self, at: Value) {
         let inside = |v: &Value| v.as_f64().is_some_and(|v| (0.0..=1.0).contains(&v));
         if at.is_null() || at.as_array().is_some_and(|a| a.len() == 2 && a.iter().all(inside)) {
@@ -1056,7 +1066,7 @@ impl Core {
     }
     fn tell(&self, phase: &str, text: &str, hint: &str) {
         if !self.get(|s| s.running) {
-            self.show(phase, text, hint, 8.0, &[("bar", json!(true))]);
+            self.show(phase, text, hint, 8.0, &[("small", json!(true))]);
         }
     }
     pub fn sign_in(&self) {
@@ -1123,7 +1133,7 @@ impl Core {
         }
     }
 
-    /// Whether there are drawings on the screen, so that Pip can offer to clear them.
+    /// Whether there are drawings on the screen, so that the window can offer to clear them.
     pub fn ink(&self, on: bool) {
         if !on {
             self.agent.set_ink(vec![]);

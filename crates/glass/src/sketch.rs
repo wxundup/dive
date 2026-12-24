@@ -7,6 +7,7 @@ use dive_types::{Result, Value, failed, json, py};
 
 use crate::dice::Random;
 use crate::glass::Mark;
+use crate::icons;
 
 /// A place, and left, top, right, bottom. In screen pixels, with fractions.
 pub type Spot = (f64, f64);
@@ -618,13 +619,30 @@ fn push(to: &mut Value, v: Value) {
 }
 
 // --- answers with a picture -----------------------------------------------------
-/// What the model wants to show in Dive's bar, checked and shortened for the page: {"title", "text", "view"}.
+/// What the model wants to show, checked and shortened: {"title", "text", "view"}, and "views" when several pictures follow each other.
 pub fn card(a: &Value) -> Result<Value> {
-    let short = |s: &Value, n: usize| py::head(&split(&say(s)).collect::<Vec<_>>().join(" "), n).to_string();
-    let (v, blank) = (get(a, "view"), json!(""));
-    let kind = say(or(get(v, "kind"), &blank)).to_lowercase();
+    let blank = json!("");
     let (title, text) = (short(or(get(a, "title"), &blank), 80), short(or(get(a, "text"), &blank), 400));
-    let view = match kind.as_str() {
+    // models also put the list where the one picture belongs
+    let many = [get(a, "views"), get(a, "view")].into_iter().find(|v| v.is_array());
+    let views: Vec<Value> = match many {
+        Some(v) => first(list(v), 6).iter().map(view).collect::<Result<Vec<_>>>()?.into_iter().filter(|v| !v.is_null()).collect(),
+        None => vec![view(get(a, "view"))?],
+    };
+    let one = views.iter().rev().find(|v| v["kind"] != "icon").or(views.last()).cloned().unwrap_or(Value::Null);
+    if one.is_null() && text.is_empty() {
+        return failed("show needs a text or a view");
+    }
+    let mut out = json!({"title": title, "text": text, "view": one});
+    if views.len() > 1 { out["views"] = json!(views) }
+    Ok(out)
+}
+fn short(s: &Value, n: usize) -> String { py::head(&split(&say(s)).collect::<Vec<_>>().join(" "), n).to_string() }
+/// One picture. Each kind keeps only what it is drawn from.
+fn view(v: &Value) -> Result<Value> {
+    let blank = json!("");
+    let kind = say(or(get(v, "kind"), &blank)).trim().to_lowercase();
+    Ok(match kind.as_str() {
         "" => Value::Null,
         "bars" | "line" => {
             let mut items = vec![];
@@ -634,7 +652,9 @@ pub fn card(a: &Value) -> Result<Value> {
             if items.len() < if kind == "line" { 2 } else { 1 } {
                 return failed(format!("{kind} needs items as [name, number]"));
             }
-            json!({"kind": kind, "items": items, "unit": short(or(get(v, "unit"), &blank), 12)})
+            let mut out = json!({"kind": kind, "items": items, "unit": short(or(get(v, "unit"), &blank), 12)});
+            if kind == "bars" && !get(v, "mark").is_null() { out["mark"] = get(v, "mark").clone() }
+            out
         }
         "table" => {
             let rows: Vec<Vec<String>> = first(list(get(v, "rows")), 8).iter().map(|r| first(list(r), 4).iter().map(|c| short(c, 60)).collect()).collect();
@@ -649,6 +669,29 @@ pub fn card(a: &Value) -> Result<Value> {
                 return failed("steps needs items");
             }
             json!({"kind": kind, "items": items})
+        }
+        "clock" => {
+            let at = |k: &str| crate::picture::minutes(get(v, k)).filter(|m| (0.0..=2880.0).contains(m));
+            let Some(to) = at("to").or(at("at")).or(at("time")) else { return failed("a clock needs a time in to, such as \"14:45\"") };
+            let mut out = json!({"kind": kind, "to": to});
+            if let Some(from) = at("from") { out["from"] = json!(from) }
+            out
+        }
+        "part" => {
+            let mut out = json!({"kind": kind, "value": number(get(v, "value"), "value")?});
+            if !get(v, "of").is_null() { out["of"] = json!(number(get(v, "of"), "of")?) }
+            if !get(v, "unit").is_null() { out["unit"] = json!(short(get(v, "unit"), 12)) }
+            out
+        }
+        "map" => {
+            let mut stops = vec![];
+            for s in first(list(get(v, "stops")), 12) {
+                let at = |i: usize, most: f64| number(s.get(i).unwrap_or(&NONE), "a place").and_then(|n| if n.abs() <= most { Ok(n) } else { failed("a stop is [name, latitude, longitude]") });
+                stops.push(json!([short(s.get(0).unwrap_or(&NONE), 40), at(1, 90.0)?, at(2, 180.0)?, short(s.get(3).filter(|n| !n.is_null()).unwrap_or(&blank), 24)]));
+            }
+            if stops.is_empty() { return failed("map needs stops as [name, latitude, longitude]") }
+            let way: Vec<&Value> = first(list(get(v, "way")), 200).iter().filter(|p| p.get(0).is_some_and(Value::is_number) && p.get(1).is_some_and(Value::is_number)).collect();
+            json!({"kind": kind, "stops": stops, "way": way})
         }
         "flow" => {
             let items = flow(v, 1.0, 1.0, true)?;
@@ -666,10 +709,19 @@ pub fn card(a: &Value) -> Result<Value> {
             }).collect();
             json!({"kind": kind, "w": py::round(r - l + 16.0), "h": py::round(b - t + 16.0), "items": items})
         }
-        _ => return failed("kind is bars, line, table, steps or flow"),
-    };
-    if view.is_null() && text.is_empty() {
-        return failed("show needs a text or a view");
-    }
-    Ok(json!({"title": title, "text": text, "view": view}))
+        // "sun" is as clear as an icon with that name
+        _ => {
+            let name = if kind == "icon" { short(or(get(v, "name"), &blank), 40) } else { kind.clone() };
+            let paths: Vec<String> = first(list(get(v, "paths")), 24).iter().map(|p| py::head(&say(p), 600).to_string()).collect();
+            if paths.is_empty() && icons::find(&name).is_none() {
+                return failed(if kind == "icon" { format!("there is no icon for {}. Take a plainer word, or give its lines in paths", py::repr(&name)) } else { "kind is icon, bars, line, part, clock, map, table, steps or flow".into() });
+            }
+            if !paths.is_empty() && icons::own(&paths.iter().map(String::as_str).collect::<Vec<_>>()).iter().all(|l| l.len() < 2) {
+                return failed("paths needs SVG paths such as \"M4 20 L12 4 L20 20 Z\", on a square of 24");
+            }
+            let mut out = json!({"kind": "icon", "name": name});
+            if !paths.is_empty() { out["paths"] = json!(paths) }
+            out
+        }
+    })
 }

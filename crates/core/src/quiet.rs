@@ -432,7 +432,7 @@ impl Quiet {
         }
     }
 
-    /// For the panel, and for the bar when the mouse is on it.
+    /// For the window.
     pub fn event(&self) -> Value {
         let now = self.core.upgrade().map_or_else(dive_types::now, |c| c.now());
         let mut rows: Vec<Value> = self.work.live().iter().map(|j| json!({

@@ -43,18 +43,67 @@ pub fn ours(name: &str, (l, t, r, b): (f64, f64, f64, f64)) -> bool {
     OWN.lock().iter().any(|(n, a)| n.starts_with(name) && a.0 <= x && x < a.2 && a.1 <= y && y < a.3)
 }
 
-/// Where Dive's bar is, asked anew at every look because it moves by itself.
-static SHAPE: std::sync::OnceLock<Box<dyn Fn() -> Option<Area> + Send + Sync>> = std::sync::OnceLock::new();
-pub fn shape(at: impl Fn() -> Option<Area> + Send + Sync + 'static) {
-    let _ = SHAPE.set(Box::new(at));
+/// Where Dive's own window is, asked anew at every look because they move it.
+static WINDOW: std::sync::OnceLock<Box<dyn Fn() -> Option<Area> + Send + Sync>> = std::sync::OnceLock::new();
+pub fn window(at: impl Fn() -> Option<Area> + Send + Sync + 'static) {
+    let _ = WINDOW.set(Box::new(at));
 }
-
-/// Paints over what Dive shows, so it neither reads itself nor waits for its own animation to end. only: just the ones that start with this.
-/// each: bytes for one pixel.
-fn without_us(px: &mut [u8], (w, h): (usize, usize), each: usize, mon: Area, only: &str) {
-    if let Some(b) = SHAPE.get().and_then(|at| at()) { cover(px, (w, h), each, mon, b) }
-    for (name, b) in OWN.lock().iter() {
-        if name.starts_with(only) { cover(px, (w, h), each, mon, *b) }
+/// Everything of Dive's that lies on this part of the screen, as far as it does. ink: with its drawings too, which may reach over the whole screen.
+fn covered(mon: Area, ink: bool) -> Vec<Area> {
+    WINDOW.get().and_then(|at| at()).into_iter().chain(OWN.lock().iter().filter(|o| ink || !o.0.starts_with("ink")).map(|o| o.1))
+        .map(|a| (a.0.max(mon.0), a.1.max(mon.1), a.2.min(mon.2), a.3.min(mon.3))).filter(|a| a.0 < a.2 && a.1 < a.3).collect()
+}
+/// A place as large as the dot is filled from what is around it. For anything larger the windows below are asked what they show there.
+const DOT: i32 = 96;
+/// How long those may take. A program that hangs does not hold Dive up.
+const ASKED: Duration = Duration::from_millis(160);
+/// Takes Dive itself out of a picture of this part of the screen: what is below comes to sight.
+fn without_us(p: &mut Picture, mon: Area) {
+    let mut all = covered(mon, true);
+    if all.is_empty() { return }
+    all.sort_by_key(|a| -((a.2 - a.0) as i64 * (a.3 - a.1) as i64));
+    let mut large: Vec<Area> = vec![];
+    let mut small: Vec<Area> = vec![];
+    for a in all {
+        if large.iter().chain(&small).any(|b| b.0 <= a.0 && b.1 <= a.1 && b.2 >= a.2 && b.3 >= a.3) { continue }
+        if a.2 - a.0 <= DOT && a.3 - a.1 <= DOT { small.push(a) } else { large.push(a) }
+    }
+    if !large.is_empty() {
+        let (to, from) = std::sync::mpsc::channel();
+        let parts = large.clone();
+        std::thread::spawn(move || { let _ = to.send(apart::behind(&parts)); });
+        let below = from.recv_timeout(ASKED).unwrap_or_default();
+        for (i, a) in large.iter().enumerate() {
+            match below.get(i) {
+                Some(b) => for y in 0..b.h {
+                    let to = (((a.1 - mon.1) as usize + y) * p.w + (a.0 - mon.0) as usize) * 3;
+                    p.rgb[to..to + b.w * 3].copy_from_slice(&b.rgb[y * b.w * 3..(y + 1) * b.w * 3]);
+                },
+                None => { let size = (p.w, p.h); cover(&mut p.rgb, size, 3, mon, *a) }
+            }
+        }
+    }
+    for a in small { heal(p, (a.0 - mon.0, a.1 - mon.1, a.2 - mon.0, a.3 - mon.1)) }
+}
+/// Fills a part of a picture from its edges.
+pub fn heal(p: &mut Picture, (l, t, r, b): Area) {
+    let (w, h) = (p.w as i32, p.h as i32);
+    if l <= 0 && r >= w && t <= 0 && b >= h { return p.rgb.fill(128) }
+    let read = |p: &Picture, x: i32, y: i32| (0 <= x && x < w && 0 <= y && y < h).then(|| p.at(x as usize, y as usize));
+    let sides: Vec<_> = (t..b).map(|y| (read(p, l - 1, y), read(p, r, y))).collect();
+    let ends: Vec<_> = (l..r).map(|x| (read(p, x, t - 1), read(p, x, b))).collect();
+    let between = |(a, z): (Option<[u8; 3]>, Option<[u8; 3]>), f: f64| match (a, z) {
+        (Some(a), Some(z)) => Some([0, 1, 2].map(|i| a[i] as f64 * (1.0 - f) + z[i] as f64 * f)),
+        (one, other) => one.or(other).map(|c| c.map(f64::from)),
+    };
+    for y in t.max(0)..b.min(h) {
+        for x in l.max(0)..r.min(w) {
+            let across = between(sides[(y - t) as usize], (x - l) as f64 / (r - l) as f64);
+            let down = between(ends[(x - l) as usize], (y - t) as f64 / (b - t) as f64);
+            let Some(c) = (match (across, down) { (Some(a), Some(d)) => Some([0, 1, 2].map(|i| (a[i] + d[i]) / 2.0)), (a, d) => a.or(d) }) else { continue };
+            let to = (y as usize * p.w + x as usize) * 3;
+            p.rgb[to..to + 3].copy_from_slice(&c.map(|v| v.round() as u8));
+        }
     }
 }
 /// each: bytes for one pixel. mon: what the picture shows, b: what to cover, both in screen pixels.
@@ -789,6 +838,8 @@ impl Drop for ScreenDc {
     }
 }
 
+/// What was last seen of each screen where Dive did not lie over it, so that nothing seems to change while its shape flies across.
+static CLEAR: Mutex<Vec<(Area, Vec<u8>)>> = Mutex::new(Vec::new());
 /// Tiny gray copies of the screen, 160 by 90, shrunk by Windows itself.
 struct Small {
     screen: ScreenDc,
@@ -802,7 +853,13 @@ impl Small {
         if apart::here() { return apart::small(&apart::grab(mon), 160, 90) }
         let Some(c) = &self.into else { return vec![] };
         let mut px = small_from(self.screen.0, c, mon);
-        without_us(&mut px, (160, 90), 1, mon, "");
+        let ours = covered(mon, false);
+        let mut hidden = vec![0u8; if ours.is_empty() { 0 } else { px.len() }];
+        for a in ours { cover(&mut hidden, (160, 90), 1, mon, a) }
+        let mut seen = CLEAR.lock();
+        let before = seen.iter().position(|s| s.0 == mon);
+        for (i, h) in hidden.iter().enumerate() { if *h > 0 { px[i] = before.map_or(128, |b| seen[b].1[i]) } }
+        match before { Some(b) => seen[b].1.clone_from(&px), None => { if seen.len() > 7 { seen.remove(0); } seen.push((mon, px.clone())) } }
         px
     }
 }
@@ -820,13 +877,17 @@ pub fn gray(p: &[u8; 4]) -> u8 {
     ((p[2] as u32 * 19595 + p[1] as u32 * 38470 + p[0] as u32 * 7471 + 0x8000) >> 16) as u8
 }
 
-/// A part of the screen, without Dive's own shape in it.
+/// A part of the screen, without Dive in it.
 pub fn grab(mon: Area) -> Picture {
     if apart::here() { return apart::grab(mon) }
-    let mut p = grab_from(ScreenDc::new().0, mon);
-    let size = (p.w, p.h);
-    without_us(&mut p.rgb, size, 3, mon, "shape");
+    let mut p = raw(mon);
+    without_us(&mut p, mon);
     p
+}
+/// A part of the screen as they see it, with all that Dive shows there.
+pub fn raw(mon: Area) -> Picture {
+    if apart::here() { return apart::grab(mon) }
+    grab_from(ScreenDc::new().0, mon)
 }
 pub fn grab_from(from: HDC, mon: Area) -> Picture {
     let (w, h) = ((mon.2 - mon.0).max(1), (mon.3 - mon.1).max(1));

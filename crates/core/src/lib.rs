@@ -21,6 +21,7 @@ pub mod written;
 pub use access::{HOLDS, PATIENCE, patient};
 pub use crate::core::{Core, Options};
 pub use clock::Clock;
+pub use dive_agent::Brains;
 /// what Options::on_cue is given
 pub use dive_glass::cues::Cue;
 pub use mind::{Hearing, Mind, Work};

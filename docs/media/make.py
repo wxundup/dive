@@ -1,63 +1,30 @@
-"""Puts the pictures of the README together, those whose frames are in the folder. Needs Pillow.
+"""Makes the clips of the README and the icon of dive.exe. Needs Pillow, and ffmpeg for the clips.
 
-cargo run -p dive-ui --example readme -- <folder>
-cargo run -p dive --example writes -- <folder>
+cargo run --release -p dive --example film -- <folder>/<name>.mp4 <name>    for each name in CLIPS
 python docs/media/make.py <folder>
+python docs/media/make.py icon
 """
+import subprocess
 import sys
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageDraw
 
-GREEN = (0x2C, 0x6E, 0x49)
-frames, media = Path(sys.argv[1]), Path(__file__).parent
-
-
-def film(name, pictures, quality=78, **more):
-    first, *rest = pictures
-    first.save(media / name, save_all=True, append_images=rest, duration=40, loop=0, quality=quality, method=4, **more)
-
-
-def banner():
-    """Pip sits on the i as its dot."""
-    word = Image.open(media / "word.webp").convert("RGB")
-    for f in sorted(frames.glob("banner-*.png")):
-        pip = Image.open(f)
-        pip = pip.resize((pip.width // 2, pip.height // 2), Image.LANCZOS)
-        out = word.copy()
-        out.paste(pip, (620 - pip.width // 2, 308 + 10 - pip.height), pip)
-        yield out
-
-
-def carry():
-    for f in sorted(frames.glob("carry-*.png")):
-        yield Image.open(f).convert("RGB").resize((1200, 637), Image.LANCZOS)
-
-
-def writes():
-    for f in sorted(frames.glob("writes-*.png")):
-        yield Image.open(f).convert("RGB")
-
-
-def still(name, size, pictures):
-    out = Image.new("RGB", size, GREEN)
-    for f in pictures:
-        p = Image.open(f).convert("RGBA").resize(size, Image.LANCZOS)
-        out.paste(p, (0, 0), p)
-    out.save(media / name, quality=92, method=6)
+ORANGE = (255, 84, 38)
+MEDIA = Path(__file__).parent
 
 
 def icon():
-    """The icon of dive.exe."""
-    sizes = [256, 128, 64, 48, 32, 24, 16]
-    first, *rest = [Image.open(frames / f"icon-{n}.png") for n in sizes]
-    first.save(media.parents[1] / "crates/app/pip.ico", sizes=[(n, n) for n in sizes], append_images=rest)
+    """The dot, as in the tray."""
+    pictures = []
+    for n in (256, 128, 64, 48, 40, 32, 24, 20, 16):
+        large = Image.new("RGBA", (n * 8, n * 8), ORANGE + (0,))
+        r, c = 0.31 * n * 8, n * 4
+        ImageDraw.Draw(large).ellipse((c - r, c - r, c + r, c + r), fill=ORANGE + (255,))
+        pictures.append(large.resize((n, n), Image.LANCZOS))
+    first, *rest = pictures
+    first.save(MEDIA.parents[1] / "crates/app/dive.ico", sizes=[p.size for p in pictures], append_images=rest)
 
 
-if any(frames.glob("banner-*.png")):
-    icon()
-    film("banner.webp", banner())
-    film("carry.webp", carry())
-    still("moods.webp", (1440, 326), [frames / "moods.png"])
-    still("panels.webp", (1440, 1090), sorted(frames.glob("panels-*.png")))
-if any(frames.glob("writes-*.png")):
-    film("writes.webp", writes(), quality=86, minimize_size=True)
+if __name__ == "__main__":
+    if sys.argv[1] == "icon":
+        icon()

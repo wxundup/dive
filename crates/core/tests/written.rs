@@ -108,7 +108,8 @@ fn the_words_of_a_picture_stand_below_it_as_long_as_it_is_on_show() {
         assert!(screen.lock().is_empty(), "they have moved on");
         s.core.submit("give me the report");
         wait(s, 1.0);
-        assert!(screen.lock().is_empty() && last_state(s)["written"].is_null(), "half a page is read in the card");
+        let n = only(screen);
+        assert!(n.text.ends_with("Click me to read all of it") && n.text.len() < 400, "half a page is read in the window: {}", n.text);
     });
 }
 #[test]

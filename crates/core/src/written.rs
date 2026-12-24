@@ -39,8 +39,12 @@ pub struct One {
     alone: bool,
     /// it belongs to the picture that is on show, and goes with it
     card: bool,
+    /// how large the letters came out where it stands, in points
+    large: Option<f64>,
 }
 impl One {
+    /// The size it has, or would have.
+    fn points(&self) -> f64 { self.note.style.size.or(self.large).unwrap_or(self.note.style.points()) }
     fn lasts(&mut self, now: f64) {
         let takes = (1.5 + self.note.text.chars().count() as f64 * 0.055).clamp(2.5, 30.0);
         (self.since, self.read) = (now, now + takes);
@@ -116,7 +120,7 @@ impl State {
         let (style, at) = kept(&self.cfg["writing"]);
         (self.written.look.as_ref().filter(|l| now - l.1 < LOOK).map_or(style, |l| l.0.clone()), at)
     }
-    /// Where the next words go: where they want them, else beside what Dive did last, else beside Dive.
+    /// Where the next words go: where they want them, else beside what Dive did last, else where there is room near the dot.
     fn place(&self, now: f64) -> Place {
         self.look(now).1.map(Place::Side).or_else(|| self.written.spot.filter(|s| now - s.1 < THERE).map(|s| Place::Near(s.0))).unwrap_or_default()
     }
@@ -132,15 +136,15 @@ impl Core {
     pub(crate) fn writes(&self, text: &str) {
         self.puts(text, false);
     }
-    /// The words that go with a picture. They stand below it as long as it is on show.
-    pub(crate) fn writes_under(&self, text: &str) {
+    /// The words that go with a picture. They stand below it as long as it is on show, or come after the last one of several.
+    pub(crate) fn writes_under(&self, text: &str, after: bool) {
         let now = self.now();
         let out = self.set(|s| {
             let mut out = vec![];
             s.written.drops(now, |o| o.kind != Kind::Wanted, &mut out);
             let (style, at) = s.look(now);
-            let note = Note { text: text.trim().into(), style, place: at.map_or(Place::Under, Place::Side), ..Default::default() };
-            out.push(s.written.adds(One { note, kind: Kind::Answer, since: now, read: now, until: now, alone: true, card: true }, now));
+            let note = Note { text: text.trim().into(), style, place: at.map_or(if after { Place::After } else { Place::Under }, Place::Side), ..Default::default() };
+            out.push(s.written.adds(One { note, kind: Kind::Answer, since: now, read: now, until: now, alone: true, card: true, large: None }, now));
             out
         });
         self.pen(out);
@@ -170,7 +174,7 @@ impl Core {
             let (note, kind) = (Note { text: text.into(), style: s.look(now).0, place: s.place(now), ..Default::default() }, if persona::awaits(text) { Kind::Question } else { Kind::Answer });
             // "Want me to save it?", and "move it to the left" is about the same thing
             let alone = alone && !(kind == Kind::Question && hit(re!(r"(?i)\b(?:it|this|that|them|those|these)\b"), text));
-            out.push(s.written.adds(One { note, kind, since: now, read: now, until: now, alone, card: false }, now));
+            out.push(s.written.adds(One { note, kind, since: now, read: now, until: now, alone, card: false, large: None }, now));
             out
         });
         self.pen(out);
@@ -212,6 +216,10 @@ impl Core {
         self.set(|s| s.written.drops(now, |o| o.note.id == id, &mut out));
         self.pen(out);
     }
+    /// The glass has found a size for words that nobody gave one.
+    pub fn sized(&self, id: u64, points: f64) {
+        self.set(|s| if let Some(o) = s.written.all.iter_mut().find(|o| o.note.id == id) { o.large = Some(points) });
+    }
     /// They clicked on what is below it. Dive's own clicks change nothing, and what they asked for stays.
     pub fn clicked_through(&self, id: u64) {
         let ours = self.theirs.aside() == 0;
@@ -230,7 +238,7 @@ impl Core {
         self.get(|s| s.written.all.iter().map(|o| {
             let done: Vec<usize> = points(&o.note.text).iter().enumerate().filter(|(_, line)| o.note.ticks.contains(line)).map(|(n, _)| n + 1).collect();
             let done = if done.is_empty() { String::new() } else { format!(", done: {done:?}") };
-            format!("n {} {}, size {}{done}", o.note.id, py::repr(py::head(&o.note.text, 300)), o.note.style.points().round())
+            format!("n {} {}, size {}{done}", o.note.id, py::repr(py::head(&o.note.text, 300)), o.points().round())
         }).collect())
     }
     pub fn write(&self, w: Writing) -> Result {
@@ -273,7 +281,7 @@ impl Core {
                 out.push(Do::Write(o.note.clone()));
             } else if let Some(text) = &w.text {
                 let note = Note { text: text.clone(), ticks: lines(text, w.done.as_deref().unwrap_or_default()), style: styled(s.look(now).0), place: w.place.clone().unwrap_or_else(|| s.place(now)), ..Default::default() };
-                out.push(s.written.adds(One { note, kind: Kind::Wanted, since: now, read: now, until: now, alone: true, card: false }, now));
+                out.push(s.written.adds(One { note, kind: Kind::Wanted, since: now, read: now, until: now, alone: true, card: false, large: None }, now));
             }
             if w.always { let (style, at) = s.look(now); s.written.look = None; let at = match &w.place { Some(Place::Side(name)) => Some(name.clone()), _ => at }; s.cfg.insert("writing".into(), keeps(&styled(style), at.as_deref())); }
             true
@@ -342,11 +350,11 @@ impl Core {
             let again = stands.is_none() || asked.changes == [Change::Back];
             if again && let Some(o) = &stands { out.push(Do::Off(o.note.id)) }
             let one = stands.or_else(|| s.written.last.take().map(|l| l.0));
-            let mut o = one.unwrap_or_else(|| One { note: Note { text: "Like this from now on".into(), style: s.look(now).0, place: s.place(now), ..Default::default() }, kind: Kind::Answer, since: now, read: now, until: now, alone: true, card: false });
-            let (mut style, mut at) = (o.note.style.clone(), None);
+            let mut o = one.unwrap_or_else(|| One { note: Note { text: "Like this from now on".into(), style: s.look(now).0, place: s.place(now), ..Default::default() }, kind: Kind::Answer, since: now, read: now, until: now, alone: true, card: false, large: None });
+            let (mut style, mut at, now_large) = (o.note.style.clone(), None, o.points());
             for c in &asked.changes {
                 match c {
-                    Change::Times(f) => style.size = Some((style.points() * f).clamp(SMALLEST, LARGEST)),
+                    Change::Times(f) => style.size = Some((style.size.unwrap_or(now_large) * f).clamp(SMALLEST, LARGEST)),
                     Change::Points(n) => style.size = Some(n.clamp(SMALLEST, LARGEST)),
                     Change::Color(c) => style.color = Some(c.clone()),
                     Change::Paper(p) => style.paper = Some(if p == "plate" { "#12100f".into() } else { p.clone() }),

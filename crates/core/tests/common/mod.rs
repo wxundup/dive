@@ -684,7 +684,15 @@ pub fn dated(s: &str) -> String {
     dive_types::re!(r"\d{4}-\d\d-\d\d").replace_all(s, "DATE").into_owned()
 }
 /// What of an event is written down.
-pub fn event(m: Value) -> Value {
+pub fn event(m: Value) -> Value { plain(recorded(m)) }
+/// Without what belongs to how Dive looks: that is another thing than Python showed.
+pub fn plain(mut m: Value) -> Value {
+    let look: &[&str] = match m["type"].as_str() { Some("state") => &["idleMark", "small", "mode", "kept", "raw"], Some("settings") => &["look", "idle_mark", "captions"], _ => return m };
+    let of = if m["type"] == "settings" { &mut m["settings"] } else { &mut m };
+    if let Some(o) = of.as_object_mut() { o.retain(|k, _| !look.contains(&k.as_str())) }
+    m
+}
+fn recorded(m: Value) -> Value {
     match m["type"].as_str() {
         Some("settings") => {
             let mut out = json!({"type": "settings"});
@@ -745,7 +753,7 @@ pub fn stage_with(clock: Arc<Virtual>, defaults: &Value, talk: &Value, fast: Arc
     }
     let folder = std::env::temp_dir().join(format!("dive_core_{}_{}", std::process::id(), N.fetch_add(1, SeqCst)));
     std::fs::create_dir_all(folder.join("data")).unwrap();
-    let mut cfg = json!({"model": "auto", "idle_mark": true, "decider": if now["reads"] == json!([]) { "off" } else { "free" }});
+    let mut cfg = json!({"model": "auto", "decider": if now["reads"] == json!([]) { "off" } else { "free" }});
     for (k, v) in now["cfg"].as_object().unwrap() {
         cfg[k] = v.clone();
     }
@@ -770,7 +778,7 @@ pub fn stage_with(clock: Arc<Virtual>, defaults: &Value, talk: &Value, fast: Arc
     let (a, b, c, d, e, f, g, h, i, j, k) = (w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), made.clone());
     let mut options = Options {
         send: Arc::new(move |m| {
-            a.note("send", &[event(m.clone())]);
+            if m["type"] != "heard" { a.note("send", &[event(m.clone())]) }
             also(&a, &m);
         }),
         on_cue: Arc::new(move |m: Cue| if m.k != "note" { b.note("cue", &[json!(m.k), json!(m.x), json!(m.y)]) }),

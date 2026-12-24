@@ -36,6 +36,8 @@ struct Task {
     note: String,
     /// a reply is on its way already
     replies: bool,
+    /// it was told that they are still talking, so its reply only holds what was said by then
+    partial: bool,
     every: Vec<Value>,
     look: bool,
     /// the screen it wants to see
@@ -84,6 +86,14 @@ fn mark(what: &impl std::hash::Hash) -> u64 {
 impl Agent {
     /// Carries out one command. The text to show at the end, or None when the words were not for Dive (IGNORED in Python). Fault::Stopped if the user ended it.
     pub fn run(&self, command: &str, view: Option<View>) -> Result<Option<String>> {
+        struct Over<'a>(&'a Agent);
+        impl Drop for Over<'_> {
+            fn drop(&mut self) {
+                self.0.hands.ends();
+            }
+        }
+        let _over = Over(self);
+        self.hands.starts();
         self.hands.begin();
         let now = self.now();
         self.st(|s| {
@@ -99,10 +109,11 @@ impl Agent {
             s.posted = None;
             s.flipped = None;
             (s.asked, s.t0, s.view) = (command.into(), now, view.map(Arc::new));
-            (s.reused, s.drew, s.sent, s.unseen, s.card, s.adrift, s.opening, s.loading, s.removed) = (false, false, false, false, None, None, None, None, None);
+            (s.reused, s.drew, s.sent, s.unseen, s.card, s.adrift, s.opening, s.loading, s.removed, s.passed) = (false, false, false, false, None, None, None, None, None, None);
         });
         let mut command = command.to_string();
         let done = self.steps(&mut command);
+        let behind = Some(self.hands.aside()).filter(|w| *w != 0 && self.st(|s| s.brief.is_empty())).map(|w| self.eyes.title(w)).filter(|t| !t.is_empty());
         let done = match done {
             Ok(out) => {
                 let out = if out == Held { Said("I need to hear a bit more to do that.".into()) } else { out };
@@ -113,6 +124,7 @@ impl Agent {
                     s.end_trail();
                     let did = if s.said.is_empty() { "Done".into() } else { format!("You answered {}", py::repr(&text)) };
                     s.remember(format!("They said {}. {did}{}", py::repr(&command), s.hint));
+                    if let Some(title) = behind { s.aside.push(format!("that was done in the window {}, which may lie behind theirs now", py::repr(&title))) }
                     Some(text)
                 }))
             }
@@ -331,6 +343,7 @@ impl Agent {
         }
         let many = dive_desk::screen::describe(&self.eyes.screens());
         let mut note = note.to_string();
+        if self.hands.aside() != 0 { note += ASIDE }
         let ink = self.ink();
         if !ink.is_empty() { note += &format!("\nYour drawings on the screen now: {}", last(&ink, 12).join("; ")) }
         let titles: Vec<String> = self.hands.windows().into_iter().take(15).map(|(h, t)| if many.is_empty() { py::head(&t, 70).into() } else { format!("{} [screen {}]", py::head(&t, 70), self.eyes.screen_of(h)) }).collect();
@@ -408,6 +421,7 @@ impl Agent {
             note.push("You two are talking, so these words are most likely for you, also without your name. If they tell you to do something, do it. If they answer you or go on about it, reply with one say and no other action: they are no text to type. A no, or words clearly for someone else, get ignore".into());
         }
         if kind == "new" { note.push(format!("It is {}.", (self.pc.date)())) }
+        if let Some(brief) = Some(self.st(|s| s.brief.clone())).filter(|b| !b.is_empty()) { note.push(brief) }
         if kind == "new" && let Some((_, asked)) = self.st(|s| s.waits.iter().rev().find(|w| w.0 == command).cloned()) {
             note.push(format!("What they were waiting for is there now. They had said: \"{asked}\". Do what is left of that, in the sense they said it: \"get me one\" or \"grab it\" means take it, not only tell them"));
         }
@@ -510,7 +524,7 @@ impl Agent {
             (s.halted.take().filter(|h| !h.is_empty()), !s.ink.is_empty() || !s.kept.is_empty())
         });
         let mut t = Task {
-            broad: small && talk.brain.broad(), talk, small, command: command.into(), kind: kind.into(), note, replies, every: vec![], look: false, place: None, troubles: 0, blind: String::new(), idle: false,
+            broad: small && talk.brain.broad(), talk, small, command: command.into(), kind: kind.into(), note, replies, partial: false, every: vec![], look: false, place: None, troubles: 0, blind: String::new(), idle: false,
             looks: 0, picture: check.then_some(true), sharp: check, tries: 0, nudged: check, pushed_at: None, announced: false, promised: false, pushed: check, silent: 0, tidy: false, before, fixes: vec![], open_fixes: vec![], since: 0, halted,
             seen: HashMap::new(), fruitless: 0, broken: 0, sent_on: None,
         };
@@ -638,6 +652,7 @@ impl Agent {
             let width = if !picture { 0 } else if t.small && !t.sharp && view.controls() >= RICH && t.looks < 2 && !LOOKS.is_match(&t.command) { 1024 } else { WIDTH };
             let still = self.st(|s| s.removed.take()).filter(|(role, name, n)| count(&view, role, name) >= *n && !view.elements.iter().any(|e| e.role == "dialog"));
             if let Some((_, name, _)) = still { t.note += &format!("\n{} is still on the screen after the Delete key. If that is the one that had to go, right-click it, or open it, and use the Delete there. The other steps of that reply have run, so do not take them again", py::repr(&name)) }
+            t.partial = t.note.contains(STILL);
             view = self.ask(&t.talk, &t.note, &t.command, view, width)?;
         }
         self.st(|s| if let Some(extra) = s.extra.take() { s.seen.insert(extra.screen, extra); }); // it has just been shown this one too
@@ -701,7 +716,7 @@ impl Agent {
             self.st(|s| s.said.clear());
             problem = Some(NOBODY_WATCHES.into());
         }
-        finished = finished || (self.talking() || t.broad) && !acted.is_empty() && !t.look && problem.is_none();
+        finished = finished || !acted.is_empty() && !t.look && problem.is_none() && (t.broad || self.talking() && (t.partial || self.says_more()?));
         // Dive watches now and does the rest itself. Waiting next to it would do everything twice
         finished = finished || problem.is_none() && acted.iter().any(|a| a["a"] == "when") && acted.last().is_some_and(|a| a["a"] == "when" || a["a"] == "say");
         t.troubles += problem.as_ref().is_some_and(|p| p != OPEN_ALREADY && p != GO_ON) as usize;
@@ -768,6 +783,17 @@ impl Agent {
         Ok(None)
     }
 
+    /// They talk in the middle of a task, whose words were all there. It waits for what they say. When that is nothing for the task, it goes on instead of ending.
+    fn says_more(&self) -> R<bool> {
+        loop {
+            let rung = self.rung();
+            self.hands.check()?;
+            if self.st(|s| !s.parts.is_empty()) { return Ok(true) }
+            if !self.talking() { return Ok(false) }
+            self.rest(rung, 0.01);
+        }
+    }
+
     /// Whether the task still gets somewhere. A hint for the model when it seems not to, or what to tell the user when it is over.
     fn stuck(&self, t: &mut Task, before: &View, acted: &[Value], problem: bool) -> std::result::Result<Option<&'static str>, &'static str> {
         t.fruitless = if problem || acted.iter().all(|a| a["a"] == "wait") { t.fruitless + 1 } else { 0 };
@@ -821,6 +847,10 @@ impl Agent {
                 let text = word(&action, "text");
                 self.st(|s| s.progress = py::head(&text, 600).into());
                 return Ok(Next::Go);
+            }
+            "pass" if self.st(|s| !s.brief.is_empty()) => {
+                self.st(|s| s.passed = Some(truthy(action.get("now"))));
+                return Ok(Next::Out(Ignored));
             }
             "hold" => return Ok(if acted.is_empty() { Next::Out(Held) } else { Next::Finished }),
             "look" => {

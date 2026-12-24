@@ -5,7 +5,7 @@ use crate::text::{self, split};
 use crate::win::{self, Held, h};
 use dive_types::{Area, Fault, Result, difflib, failed, now, py, re};
 use parking_lot::{Mutex, RwLock};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 use windows::Win32::Foundation::*;
@@ -185,12 +185,18 @@ impl Hands {
     pub(crate) fn beside(device: Box<dyn Device>, b: Arc<Beside>, eyes: Arc<Eyes>) -> Self {
         Self { beside: Some((b, eyes)), ..Self::with(device, vec![]) }.listed()
     }
-    fn listed(self) -> Self {
-        let apps = self.apps.clone();
-        let _ = std::thread::Builder::new().name("apps".into()).spawn(move || match installed() {
-            Ok(all) => *apps.write() = all,
-            Err(e) => eprintln!("could not list installed apps: {e}"),
+    /// The installed apps are looked up once, for all hands together.
+    fn listed(mut self) -> Self {
+        static APPS: LazyLock<Arc<RwLock<Vec<(String, String)>>>> = LazyLock::new(|| {
+            let apps = Arc::<RwLock<Vec<(String, String)>>>::default();
+            let to = apps.clone();
+            let _ = std::thread::Builder::new().name("apps".into()).spawn(move || match installed() {
+                Ok(all) => *to.write() = all,
+                Err(e) => eprintln!("could not list installed apps: {e}"),
+            });
+            apps
         });
+        self.apps = APPS.clone();
         self
     }
     /// With another mouse and keyboard, and these apps.

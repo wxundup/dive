@@ -227,6 +227,13 @@ impl Hands for FakeHands {
         }
     }
     fn held_until(&self) -> f64 { *self.held.lock() }
+    fn aside(&self) -> isize { self.w.num("aside") as isize }
+    fn step_aside(&self) -> bool {
+        let at = self.w.num("hwnd");
+        self.w.now.lock()["aside"] = json!(at);
+        self.w.core().stepped_aside(at as isize);
+        true
+    }
     fn pause(&self, _: f64) -> Result { Ok(()) }
     fn keys(&self, _: &str) -> Result { Ok(()) }
     fn press(&self, _: &str, _: u32, _: u32) -> Result { Ok(()) }
@@ -302,9 +309,14 @@ pub struct Thinks {
     card: Option<Value>,
     sent: bool,
     refused: bool,
+    pub brief: String,
+    pub ink: Vec<String>,
+    passed: Option<bool>,
 }
 /// Stands in for the agent. What it does with a command is in the talk.
 pub struct FakeMind {
+    /// 0: the task. Others work beside it, see side.rs
+    pub id: u64,
     pub w: Arc<World>,
     pub hands: Arc<FakeHands>,
     pub s: Mutex<Thinks>,
@@ -317,12 +329,16 @@ enum End {
     GoesOn,
 }
 impl FakeMind {
+    pub fn new(id: u64, w: Arc<World>, hands: Arc<FakeHands>) -> Arc<Self> {
+        Arc::new(Self { id, w, hands, s: Mutex::new(Thinks { level: "quick".into(), named: true, by_name: true, ..Default::default() }) })
+    }
     fn how(&self) -> Vec<Value> {
         let s = self.s.lock();
         vec![json!(s.level), json!(s.named), json!(s.by_name), json!(s.again), json!(s.mended)]
     }
     fn note(&self, what: &str, more: Vec<Value>) {
-        self.w.note("agent", &[vec![json!(what)], more].concat());
+        let who = if self.id == 0 { "agent".to_string() } else { format!("side{}", self.id) };
+        self.w.note(&who, &[vec![json!(what)], more].concat());
     }
     fn pause(&self, secs: f64) -> Result {
         let end = self.w.clock.now() + secs;
@@ -348,11 +364,11 @@ impl FakeMind {
                     if let Some(a) = op.get(4) {
                         self.s.lock().log.push((self.w.clock.now(), a.clone()));
                     }
-                    core.on_step(&s(&op[2]), &s(&op[3]));
+                    if self.id == 0 { core.on_step(&s(&op[2]), &s(&op[3])) } else { core.side_step(self.id, &s(&op[2]), &s(&op[3])) }
                 }
                 "ask" => {
                     self.pause(0.1)?;
-                    if !core.confirm(&s(&op[1]), &s(&op[2])) {
+                    if core.confirm_by(self.id, &s(&op[1]), &s(&op[2]), None, &|| false) != Some(true) {
                         if !self.s.lock().steers.is_empty() {
                             return Ok(End::GoesOn);
                         }
@@ -369,7 +385,16 @@ impl FakeMind {
                 "wake" => {
                     core.call_me(&s(&op[1]), op[2] == true);
                 }
-                "mark" => core.cue(Cue { k: "mark".into(), ..Default::default() }),
+                "mark" => {
+                    if self.id != 0 {
+                        self.s.lock().ink.push("circle".into());
+                    }
+                    core.cue(Cue { k: "mark".into(), ..Default::default() });
+                }
+                "pass" => {
+                    self.s.lock().passed = Some(op[1] == true);
+                    return Ok(End::Ignored);
+                }
                 "limits" => core.on_limits(op[1].clone()),
                 "fail" => return Ok(End::Fails(s(&op[1]))),
                 "ignored" => return Ok(End::Ignored),
@@ -391,7 +416,7 @@ impl Mind for FakeMind {
         self.note("run", what);
         {
             let mut s = self.s.lock();
-            (s.stopped, s.refused, s.card, s.sent) = (false, false, None, false);
+            (s.stopped, s.refused, s.card, s.sent, s.passed) = (false, false, None, false, None);
             s.log.clear();
             s.recent.push(command.into());
         }
@@ -442,7 +467,19 @@ impl Mind for FakeMind {
         self.hands.stop();
     }
     fn take_steers(&self) -> Vec<String> { std::mem::take(&mut self.s.lock().steers) }
-    fn close(&self) { self.s.lock().stopped = true }
+    fn close(&self) {
+        self.s.lock().stopped = true;
+        if self.id != 0 {
+            self.note("close", vec![]);
+        }
+    }
+    fn hands(&self) -> Arc<dyn Hands> { self.hands.clone() }
+    fn set_brief(&self, line: &str) { self.s.lock().brief = line.into() }
+    fn passed(&self) -> Option<bool> { self.s.lock().passed }
+    fn heard_beside(&self, line: &str) { self.note("heard beside", vec![json!(line)]) }
+    fn ink(&self) -> Vec<String> { self.s.lock().ink.clone() }
+    fn named(&self) -> bool { self.s.lock().named }
+    fn by_name(&self) -> bool { self.s.lock().by_name }
     fn use_model(&self, model: &str, _: &str, fast: bool) { self.note("use", vec![json!(model), json!(fast)]) }
     fn forget_small(&self) {}
     fn has_brain(&self) -> bool { true }
@@ -714,7 +751,7 @@ pub fn stage_with(clock: Arc<Virtual>, defaults: &Value, talk: &Value, fast: Arc
     let has_ears = now["ears"] == true;
     let w = World::new(clock.clone(), now, fast);
     let hands = FakeHands::new(w.clone());
-    let mind = Arc::new(FakeMind { w: w.clone(), hands: hands.clone(), s: Mutex::new(Thinks { level: "quick".into(), named: true, by_name: true, ..Default::default() }) });
+    let mind = FakeMind::new(0, w.clone(), hands.clone());
     let made = Arc::new(OnceLock::<Arc<FakeJobs>>::new());
     let ears = has_ears.then(|| Arc::new(FakeEars { w: w.clone(), other: Mutex::default() }));
     let (a, b, c, d, e, f, g, h, i, j, k) = (w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), made.clone());

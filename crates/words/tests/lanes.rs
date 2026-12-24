@@ -1,5 +1,5 @@
 //! Said while a task runs: whose is it?
-use dive_words::lanes::belongs;
+use dive_words::lanes::{asks_model, belongs, follows, wants_mouse};
 
 const TASK: &str = "fill in the order form with the addresses from my contacts list";
 
@@ -50,4 +50,31 @@ fn one_breath_is_one_order() {
     // "fill in the form" ... "and open the second page": said on at once, it goes on; a while later it is something else
     assert!(belongs("and open the second page", TASK, true, true));
     assert!(!belongs("and open Spotify", TASK, true, false));
+}
+#[test]
+fn which_model_needs_no_model() {
+    for text in ["what model are you", "What AI model are you using?", "hey, which model is this", "what model is it", "are you claude", "are you ChatGPT or Claude?", "are you using haiku", "who made you", "what's your model", "which llm do you use", "what model are you running on right now", "what model"] {
+        assert!(asks_model(text), "{text}");
+    }
+    for text in ["what model of car is this", "which model is cheaper", "what model numbers are in the table", "are you done", "what is this", "are you claude enough to write a poem about the sea and the wind and the rain", "open the model", "what ai tools are there"] {
+        assert!(!asks_model(text), "{text}");
+    }
+}
+#[test]
+fn the_mouse_is_theirs() {
+    for text in ["give me my mouse back", "let me use the mouse", "I need my mouse", "stop using my mouse", "leave my mouse alone", "don't touch my mouse and keyboard", "hey, let go of the mouse", "do it without my mouse", "I want my keyboard back"] {
+        assert!(wants_mouse(text), "{text}");
+    }
+    for text in ["search for a wireless mouse", "I need a new mouse", "what mouse should I buy", "move the mouse to the left", "click the mouse picture"] {
+        assert!(!wants_mouse(text), "{text}");
+    }
+}
+#[test]
+fn goes_on_with_the_last_thing() {
+    for text in ["no the other one", "make it red", "and the date too", "a bit bigger", "the second one", "sorry I meant the total", "again"] {
+        assert!(follows(text, "circle the save button"), "{text}");
+    }
+    for text in ["what does that mean", "and pause the music", "then send it", "stop", "open the calculator", "how far are you"] {
+        assert!(!follows(text, "circle the save button"), "{text}");
+    }
 }

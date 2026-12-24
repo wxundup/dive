@@ -5,6 +5,7 @@ use std::sync::Arc;
 use dive_background::Job;
 use dive_types::{Fault, Value, View, json, py, re};
 use dive_words::intent::{STOP, approval, hailed, interrupts, strip_wake};
+use dive_words::lanes::{asks_model, wants_mouse};
 use dive_words::persona;
 
 use crate::core::{AFTER_QUESTION, AFTER_TASK, Core, EVER, STEPS, hit, list, tenth};
@@ -65,10 +66,53 @@ impl Core {
             s.told.drain(..s.told.len().saturating_sub(3));
             s.aside = false;
         });
-        if self.quiet.takes(&text, along, last, &|| self.reading(&text).map_or(0.0, |r| r.quiet)) || self.keeps(&text) {
+        if !along && self.at_once(&text) || self.quiet.takes(&text, along, last, &|| self.reading(&text).map_or(0.0, |r| r.quiet)) || self.keeps(&text) || !along && self.goes_beside(&text) {
             let now = self.now();
             return self.set(|s| s.heard_at = now);
         }
+        self.to_task(&text, along, last, false);
+    }
+    /// Which model it is, and whose the mouse is: nobody has to be asked for that, also in the middle of a task.
+    fn at_once(&self, text: &str) -> bool {
+        if self.get(|s| s.asking) {
+            return false;
+        }
+        if asks_model(text) {
+            let line = self.which_model();
+            self.agent.push_aside(&format!("they asked which model you are, and were told: {line}"));
+            self.say(&line, 0.0);
+            return true;
+        }
+        if self.get(|s| s.running) && wants_mouse(text) {
+            let already = self.theirs.aside() != 0;
+            if already {
+                self.say("The mouse is yours already", 0.0);
+            }
+            return already || self.theirs.step_aside();
+        }
+        false
+    }
+    /// The model that answers, as the settings call it.
+    pub fn which_model(&self) -> String {
+        let label = |t: &str| dive_models::claude::tier(t).map_or(t, |t| t.label).to_string();
+        let model = self.get(|s| s.cfg("model").to_string());
+        match model.as_str() {
+            "auto" => "I’m Claude. Haiku 5.5 does the quick things, Sonnet 5.6 and Opus 5.6 the harder ones".into(),
+            "chatgpt" => {
+                let gpt = self.agent.gpt();
+                format!("I’m running on {}, with your ChatGPT plan", self.get(|s| s.gpts.iter().find(|g| g.0 == gpt).map_or(gpt.clone(), |g| g.1.clone())))
+            }
+            "nemotron" => "I’m running on Nemotron, a free model. For harder things I ask a stronger one".into(),
+            "glm" => "I’m running on GLM 5.3, with GPT-6 Luna for pictures".into(),
+            "luna" => "I’m running on GPT-6 Luna".into(),
+            "deepseek" => "I’m running on DeepSeek 4.1 Flash".into(),
+            "qwen" => "I’m running on Qwen4".into(),
+            tier => format!("I’m running on {}", label(tier)),
+        }
+    }
+    /// Words for the task that runs, or a new one. at_once: it has to change course.
+    pub(crate) fn to_task(&self, text: &str, along: bool, last: bool, at_once: bool) {
+        let text = text.to_string();
         let now = self.now();
         let mut running = false;
         // a command that is just looking whether anything was said to it is over in a moment, or takes this too
@@ -79,11 +123,13 @@ impl Core {
             let open_until = std::mem::take(&mut s.window_until);
             s.named = false;
             running = s.running;
+            s.task_at = now;
             if running {
                 s.handing += 1; // it cannot end before it has these words
             } else {
                 (s.running, s.command, s.started) = (true, text.clone(), now);
                 s.steps.clear();
+                (s.stepped_aside, s.over) = (false, None);
                 s.was_open = (open_until, s.question);
             }
             true
@@ -99,15 +145,15 @@ impl Core {
                 }
             }
             let _handed = Handed(self);
-            return self.goes_on(&text, along, last);
+            return self.goes_on(&text, along, last, at_once);
         }
         let view = self.set(|s| s.view.take().filter(|_| now - s.view_at < 1.0));
         self.go("command", move |c| c.run(text, view.map(Arc::unwrap_or_clone)));
     }
     /// Something is said to the command that runs.
-    fn goes_on(&self, text: &str, along: bool, last: bool) {
+    fn goes_on(&self, text: &str, along: bool, last: bool, at_once: bool) {
         let (asking, before) = self.get(|s| (s.asking, s.command.clone()));
-        let fix = asking || interrupts(text, &before); // said instead of a yes: the step they were asked about has to change
+        let fix = asking || at_once || interrupts(text, &before); // said instead of a yes: the step they were asked about has to change
         let command = format!("{before} {text}");
         self.set(|s| s.command.clone_from(&command));
         if fix || !along {
@@ -170,6 +216,7 @@ impl Core {
         if self.closed() {
             return;
         }
+        let (card, refused) = (self.agent.card(), self.agent.refused());
         let (result, status) = match ended {
             Ok(Some(result)) => (result, "done"),
             Ok(None) => {
@@ -202,10 +249,19 @@ impl Core {
         let wait = if question { AFTER_QUESTION } else { AFTER_TASK };
         let now = self.now();
         self.set(|s| (s.ended_at, s.question, s.window_until) = (now, question, now + wait));
-        let card = self.agent.card();
+        for l in self.get(|s| s.lanes.clone()) {
+            l.mind.push_aside(&format!("the task {} is over now: {result}", py::repr(py::head(&command, 300))));
+        }
+        if self.sides.is_some() {
+            if status == "stopped" {
+                self.set(|s| s.over = None);
+            } else if !self.has_the_floor(true, result == "Done", &result) {
+                return;
+            }
+        }
         if status == "stopped" {
             let hint = if self.get(|s| s.listening()) { "Say what to do instead, or “continue”" } else { "" };
-            self.show("stopped", if self.agent.refused() { "Not done" } else { "Stopped" }, hint, 4.0, &[]);
+            self.show("stopped", if refused { "Not done" } else { "Stopped" }, hint, 4.0, &[]);
         } else if status == "error" {
             self.show("error", &result, "", 8.0, &[]);
         } else if let Some(card) = card {
@@ -223,7 +279,7 @@ impl Core {
         } else {
             self.show("say", &result, "", if question { wait } else { (result.chars().count() as f64 * 0.07).clamp(4.0, 15.0) }, &[]);
         }
-        self.set(|s| s.command.clear());
+        self.set(|s| if !s.running { s.command.clear() });
     }
 
     /// What is plainly left to do after a command that went well. Found by looking, so it is quick and never made up.
@@ -233,7 +289,8 @@ impl Core {
         let log = self.agent.log();
         let is = |a: &Value, names: &[&str]| a["a"].as_str().is_some_and(|k| names.contains(&k));
         let wrote = log.iter().filter(|(_, a)| is(a, &["type", "set"])).count();
-        if wrote == 0 || self.get(|s| s.talking || !s.jobs.is_empty()) || !self.agent.has_brain() {
+        // a window they are not in is no place to offer the next step for
+        if wrote == 0 || self.get(|s| s.talking || s.stepped_aside || !s.jobs.is_empty()) || !self.agent.has_brain() {
             return None;
         }
         let (view, chat) = catch_unwind(AssertUnwindSafe(|| (self.eyes.look(0.35, None, &[]), self.agent.messaging()))).ok()?;

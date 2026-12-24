@@ -26,6 +26,7 @@ use dive_models::signin::Account;
 use dive_types::{Area, Brain, Eyes, Hands, Result, Value, View};
 use parking_lot::{Condvar, Mutex};
 
+pub use act::messaging;
 pub use lines::lines_to_actions;
 pub use pc::{Brains, Clock, Confirm, OnCue, OnLimits, OnStep, Pc, Reader, Setup, Watch, has_claude};
 pub use pure::{SYSTEM, describe, fast_actions, only_message, persona, same, wants_picture};
@@ -141,6 +142,10 @@ struct State {
     fixing: bool,
     /// a risk the model gave with a step that does nothing risky yet
     warned: String,
+    /// what goes on beside these words, for the one that answers while another task runs. "" for everybody else
+    brief: String,
+    /// it said that the words belong to that task after all, and whether at once
+    passed: Option<bool>,
     /// the risky step they did not allow
     refused: String,
     sent: bool,
@@ -199,7 +204,7 @@ struct Bell {
 pub struct Agent {
     pub hands: Arc<dyn Hands>,
     pub eyes: Arc<dyn Eyes>,
-    pub commands: Commands,
+    pub commands: Arc<Commands>,
     me: Weak<Agent>,
     st: Mutex<State>,
     /// for everything that starts, parks or ends a conversation
@@ -212,15 +217,18 @@ pub struct Agent {
     on_limits: OnLimits,
     brains: Option<Brains>,
     pc: Pc,
+    /// keeps one conversation and no others ready
+    single: bool,
 }
 
 impl Agent {
     pub fn new(setup: Setup) -> Arc<Agent> {
-        let Setup { on_step, confirm, on_cue, on_limits, folder, model, account, fast, hands, eyes, brains, pc } = setup;
-        let st = State { model, account, fast, gpt: "gpt-6-luna".into(), level: "quick".into(), by_name: true, named: true, ..Default::default() };
+        let Setup { on_step, confirm, on_cue, on_limits, folder, model, account, fast, hands, eyes, brains, pc, single, first, commands } = setup;
+        let spares = first.into_iter().map(|b| (b.kind().to_string(), Talk::new(b, ""))).collect();
+        let st = State { spares, model, account, fast, gpt: "gpt-6-luna".into(), level: "quick".into(), by_name: true, named: true, ..Default::default() };
         let agent = Arc::new_cyclic(|me| Agent {
-            commands: Commands::new(&folder), hands, eyes, me: me.clone(), st: Mutex::new(st), refilling: Mutex::default(), guessing: Mutex::default(), bell: Bell::default(),
-            on_step, confirm, on_cue, on_limits, brains, pc,
+            commands: commands.unwrap_or_else(|| Arc::new(Commands::new(&folder))), hands, eyes, me: me.clone(), st: Mutex::new(st), refilling: Mutex::default(), guessing: Mutex::default(), bell: Bell::default(),
+            on_step, confirm, on_cue, on_limits, brains, pc, single,
         });
         agent.refill(false);
         agent
@@ -361,6 +369,12 @@ impl Agent {
     pub fn set_recent(&self, lines: Vec<String>) { self.st(|s| s.recent = lines) }
     pub fn ink(&self) -> Vec<String> { self.st(|s| s.ink.clone()) }
     pub fn set_ink(&self, lines: Vec<String>) { self.st(|s| s.ink = lines) }
+    /// How far a long task is, as the model noted it last.
+    pub fn progress(&self) -> String { self.st(|s| s.progress.clone()) }
+    /// These words come while another task runs: what that is.
+    pub fn set_brief(&self, line: &str) { self.st(|s| s.brief = line.into()) }
+    /// The last words belong to the task that runs beside: Some(whether it has to change course at once).
+    pub fn passed(&self) -> Option<bool> { self.st(|s| s.passed) }
     pub fn kept(&self) -> String { self.st(|s| s.kept.clone()) }
     pub fn set_kept(&self, line: &str) { self.st(|s| s.kept = line.into()) }
     pub fn card(&self) -> Option<Value> { self.st(|s| s.card.clone()) }

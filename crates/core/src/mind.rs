@@ -4,7 +4,7 @@ use std::sync::Arc;
 use dive_agent::Agent;
 use dive_background::{Job, Jobs};
 use dive_ears::Ears;
-use dive_types::{Check, Map, Result, Value, View};
+use dive_types::{Check, Hands, Map, Result, Value, View};
 
 /// The agent, as far as the core uses it. The names are those of `dive_agent::Agent`.
 pub trait Mind: Send + Sync {
@@ -20,6 +20,22 @@ pub trait Mind: Send + Sync {
     fn close(&self);
     /// Nobody needs it for now, or again.
     fn step_back(&self, _on: bool) {}
+    /// What it works with.
+    fn hands(&self) -> Arc<dyn Hands>;
+
+    // --- beside a task, see side.rs
+    /// What goes on beside the next words. "" when nothing does.
+    fn set_brief(&self, _line: &str) {}
+    /// It found that the last words belong to the task after all: Some(whether that has to change course at once).
+    fn passed(&self) -> Option<bool> { None }
+    /// What was asked and answered beside it.
+    fn heard_beside(&self, _line: &str) {}
+    /// How far a long task is, in its own words.
+    fn progress(&self) -> String { String::new() }
+    fn ink(&self) -> Vec<String> { vec![] }
+    fn set_recent(&self, _lines: Vec<String>) {}
+    fn named(&self) -> bool { true }
+    fn by_name(&self) -> bool { true }
 
     fn use_model(&self, model: &str, gpt: &str, fast: bool);
     /// The small model may remember that there was no key.
@@ -75,6 +91,15 @@ impl Mind for Agent {
     fn take_steers(&self) -> Vec<String> { self.take_steers() }
     fn close(&self) { self.close() }
     fn step_back(&self, on: bool) { self.step_back(on) }
+    fn hands(&self) -> Arc<dyn Hands> { self.hands.clone() }
+    fn set_brief(&self, line: &str) { self.set_brief(line) }
+    fn passed(&self) -> Option<bool> { self.passed() }
+    fn heard_beside(&self, line: &str) { self.heard_beside(line) }
+    fn progress(&self) -> String { self.progress() }
+    fn ink(&self) -> Vec<String> { self.ink() }
+    fn set_recent(&self, lines: Vec<String>) { self.set_recent(lines) }
+    fn named(&self) -> bool { self.named() }
+    fn by_name(&self) -> bool { self.by_name() }
 
     fn use_model(&self, model: &str, gpt: &str, fast: bool) { self.use_model(model, gpt, fast) }
     fn forget_small(&self) { self.set_small(None) }

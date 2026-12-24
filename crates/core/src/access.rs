@@ -10,7 +10,7 @@ use dive_glass::cues::Cue;
 use dive_glass::numbers::{ninth, order, place};
 use dive_types::{Element, Fault, Result, Value, View, failed, json};
 use dive_words::access::{Around, At, By, Do, Edit, Frame, Part, Reading, Way, Where, at_once, begins, completed, quiet, titled, understand};
-use dive_words::intent::{hailed, silence_needed};
+use dive_words::intent::{STOP, hailed, silence_needed};
 use dive_words::plain::plain;
 use dive_words::wake::like;
 
@@ -411,7 +411,7 @@ impl Core {
         }
         let free = forced || hands_free;
         let (mode, shown, open, carry) = self.here(|h| (h.mode(), h.shown() || h.goes() || h.holds(), now < h.open_until, h.carry.clone().filter(|c| now < c.1)));
-        let (asking, running, begun) = self.get(|s| (s.asking, s.running, s.upto > 0));
+        let (running, (asking, begun)) = (self.occupied(), self.get(|s| (s.asking, s.upto > 0)));
         if asking || begun || self.here(|h| h.asleep || h.off) {
             return None;
         }
@@ -434,6 +434,9 @@ impl Core {
         let ours = r.acts.iter().all(|d| belongs(d, &a));
         if running && !r.acts.iter().all(|d| matches!(d, Do::Stop | Do::Hide | Do::Sleep | Do::HandsFree(_))) || running && r.acts.is_empty() {
             return None; // the agent has the mouse now
+        }
+        if (r.acts == [Do::Stop] || r.acts.is_empty() && !mode && STOP.is_match(&rest)) && self.get(State::at_work) && !self.here(|h| h.goes() || h.holds()) {
+            return None; // it is the task that has to stop
         }
         // "double click", and now "seven"
         if let Some((before, done, from, _)) = self.here(|h| h.tail.clone().filter(|t| now < t.3))
@@ -472,7 +475,7 @@ impl Core {
     /// Only this part knows how to do these words, so the agent must not begin with them while the sentence goes on.
     pub(crate) fn ours(&self, part: &str) -> bool {
         let all = |d: &Do| !matches!(d, Do::Click { .. } | Do::Move(..) | Do::Scroll { .. } | Do::ScrollTo(..) | Do::Press(..) | Do::Switch(_) | Do::NextWindow(_) | Do::Window(..) | Do::Snap(_) | Do::Volume(_) | Do::Again(_) | Do::Undo(_) | Do::Type(_) | Do::Edit(_));
-        !self.get(|s| s.running) && understand(part, &self.around_now()).acts.iter().any(all)
+        !self.occupied() && understand(part, &self.around_now()).acts.iter().any(all)
     }
     /// "Again" and "undo that" mean what was done last, and that was done by the agent.
     fn meant_for_the_agent(&self, acts: &[Do]) -> bool {
@@ -655,7 +658,7 @@ impl Core {
     }
     /// In hands-free mode what the agent understands by itself needs no name either: "open Spotify".
     fn other_way(&self, text: &str, other: &str) -> bool {
-        if self.get(|s| s.running || s.asking) || self.here(|h| h.asleep || h.off) {
+        if self.occupied() || self.get(|s| s.asking) || self.here(|h| h.asleep || h.off) {
             return false;
         }
         let a = self.around_now();
@@ -694,7 +697,7 @@ impl Core {
     fn orders(&self, mut acts: Vec<Do>) {
         if acts.first() == Some(&Do::Stop) {
             self.halt();
-            self.show("stopped", "Stopped", "", 1.2, &[]);
+            self.note("stopped", "Stopped", "", 1.2, &[]);
             acts.remove(0);
         }
         if !acts.is_empty() {
@@ -719,7 +722,7 @@ impl Core {
                 self.here(|h| (h.working, h.line) = (false, VecDeque::new()));
                 return;
             }
-            if self.get(|s| !s.running) {
+            if !self.occupied() {
                 self.hands.begin();
             }
             let wrong = match job {
@@ -745,7 +748,7 @@ impl Core {
             self.here(|h| h.pointer = Some(mouse));
             match wrong {
                 Err(Fault::Stopped) => self.idle(),
-                Err(e) => self.show("say", &e.to_string(), "", 3.5, &[]),
+                Err(e) => self.note("say", &e.to_string(), "", 3.5, &[]),
                 Ok(()) => {}
             }
             self.expects();
@@ -759,7 +762,7 @@ impl Core {
             h.going = None;
             (std::mem::take(&mut h.busy), h.button.take(), std::mem::take(&mut h.keys))
         });
-        if busy && self.get(|s| !s.running) {
+        if busy && !self.occupied() {
             self.hands.stop();
         }
         self.let_go_of(button, &keys);
@@ -792,14 +795,14 @@ impl Core {
             }
             match said {
                 Said::Asks(text, hint) => {
-                    self.show("say", &text, &hint, 20.0, &[]);
+                    self.note("say", &text, &hint, 20.0, &[]);
                     return Ok(());
                 }
-                Said::Shows(text, card) => self.show("say", text, "", 90.0, &[("card", card)]),
-                Said::Tells(text) => self.show("say", &text, "", (text.chars().count() as f64 * 0.07).clamp(2.5, 14.0), &[]),
+                Said::Shows(text, card) => self.note("say", text, "", 90.0, &[("card", card)]),
+                Said::Tells(text) => self.note("say", &text, "", (text.chars().count() as f64 * 0.07).clamp(2.5, 14.0), &[]),
                 Said::Done if self.mode_line().is_some() || writes(d) => self.idle(),
                 Said::Done if self.here(|h| h.shown()) && !touched => self.idle(),
-                Said::Done if !matches!(d, Do::HandsFree(_) | Do::Sleep | Do::Wake | Do::Dictate(_) | Do::Spelling(_)) => self.show("done", &told(d), "", 1.2, &[]),
+                Said::Done if !matches!(d, Do::HandsFree(_) | Do::Sleep | Do::Wake | Do::Dictate(_) | Do::Spelling(_)) => self.note("done", &told(d), "", 1.2, &[]),
                 Said::Done => {}
             }
             if let Some(d) = self.again_as(d) {
@@ -1055,7 +1058,7 @@ impl Core {
                     self.here(|h| h.text = t);
                     return Ok(Said::Tells("Dictation is on. Say “stop dictation” to end".into()));
                 } else {
-                    self.show("done", "Dictation ended", "", 1.5, &[]);
+                    self.note("done", "Dictation ended", "", 1.5, &[]);
                 }
             }
             Do::Type(text) => self.dictated(text, &[], "")?,
@@ -1064,7 +1067,7 @@ impl Core {
                 if *on {
                     return Ok(Said::Tells("Say the letters, or “stop spelling” to end".into()));
                 }
-                if self.mode_line().is_some() { self.idle() } else { self.show("done", "Spelling ended", "", 1.5, &[]) }
+                if self.mode_line().is_some() { self.idle() } else { self.note("done", "Spelling ended", "", 1.5, &[]) }
             }
             Do::SpellThat => return self.spell_that(),
             Do::Spell(letters) => {
@@ -1111,12 +1114,12 @@ impl Core {
         self.hide();
         self.here(|h| (h.asleep, h.dictating, h.spelling, h.carry, h.open_until) = (true, false, None, None, 0.0));
         self.send(self.listening_event());
-        self.show("say", "Sleeping", "Say “wake up” to go on", 5.0, &[]);
+        self.note("say", "Sleeping", "Say “wake up” to go on", 5.0, &[]);
     }
     pub(crate) fn wake_up(&self) {
         if std::mem::take(&mut self.access.lock().asleep) {
             self.send(self.listening_event());
-            self.show("say", "I’m listening", "", 2.0, &[]);
+            self.note("say", "I’m listening", "", 2.0, &[]);
         }
     }
     /// A few things they can say now, those for what is on show first.
@@ -1225,7 +1228,7 @@ impl Core {
             (self.on_cue)(Cue { k: "hide".into(), ..Default::default() });
             self.eyes.settle(&|| self.hands.check(), 0.9)?;
         }
-        if self.get(|s| s.running) || self.here(|h| h.on.is_none()) {
+        if self.occupied() || self.here(|h| h.on.is_none()) {
             return Ok(());
         }
         if self.number(&on).is_err() {
@@ -1498,9 +1501,9 @@ impl Core {
             if self.here(|h| h.holds() && now >= h.until) {
                 let (button, keys) = self.here(|h| (h.button.take(), std::mem::take(&mut h.keys)));
                 self.let_go_of(button, &keys);
-                self.show("say", "I let go of what was held", "", 3.0, &[]);
+                self.note("say", "I let go of what was held", "", 3.0, &[]);
             }
-            let running = self.get(|s| s.running);
+            let running = self.occupied();
             if let Some(g) = self.here(|h| h.going.filter(|g| now >= g.next)) {
                 let done = if running || now >= g.until { Err(Fault::Stopped) } else { self.goes_on_by(&g, now, &mut part) };
                 self.here(|h| {

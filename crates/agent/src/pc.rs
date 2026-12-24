@@ -82,14 +82,20 @@ pub struct Setup {
     /// None: the real models
     pub brains: Option<Brains>,
     pub pc: Pc,
+    /// One conversation and no others kept ready: for what is asked beside a task.
+    pub single: bool,
+    /// A conversation that is ready already.
+    pub first: Option<Arc<dyn Brain>>,
+    /// The saved commands of another agent. None: those in the folder.
+    pub commands: Option<Arc<dive_desk::commands::Commands>>,
 }
 impl Setup {
     pub fn real(folder: impl Into<PathBuf>) -> Self {
-        let hands = Arc::new(dive_desk::hands::Hands::new());
-        Self { pc: Pc::real(hands.clone()), ..Self::with(folder, hands, Arc::new(dive_desk::screen::Eyes::new())) }
+        let (hands, eyes, _) = dive_desk::beside::pair();
+        Self { pc: Pc::real(hands.clone()), ..Self::with(folder, hands, eyes) }
     }
     pub fn with(folder: impl Into<PathBuf>, hands: Arc<dyn Hands>, eyes: Arc<dyn Eyes>) -> Self {
-        Self { on_step: Arc::new(|_, _| {}), confirm: Arc::new(|_, _| false), on_cue: Arc::new(|_| {}), on_limits: Arc::new(|_| {}), folder: folder.into(), model: "haiku".into(), account: None, fast: false, hands, eyes, brains: None, pc: Pc::default() }
+        Self { on_step: Arc::new(|_, _| {}), confirm: Arc::new(|_, _| false), on_cue: Arc::new(|_| {}), on_limits: Arc::new(|_| {}), folder: folder.into(), model: "haiku".into(), account: None, fast: false, hands, eyes, brains: None, pc: Pc::default(), single: false, first: None, commands: None }
     }
 }
 impl Default for Pc {

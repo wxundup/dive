@@ -23,6 +23,10 @@ impl Core {
 
     /// job: a job in the background asks. Then no answer, or a new command instead of one, is None: it is asked again later.
     pub fn confirm_for(&self, reason: &str, code: &str, job: Option<Job>, over: &dyn Fn() -> bool) -> Option<bool> {
+        self.confirm_by(0, reason, code, job, over)
+    }
+    /// asker: which conversation beside the task asks, 0 for the task itself.
+    pub fn confirm_by(&self, asker: u64, reason: &str, code: &str, job: Option<Job>, over: &dyn Fn() -> bool) -> Option<bool> {
         // one question to them at a time
         if !self.until(EVER, || self.set(|s| !std::mem::replace(&mut s.one_question, true))) {
             return job.is_none().then_some(false);
@@ -37,10 +41,15 @@ impl Core {
         if job.is_some() && self.get(|s| s.running || s.talking) {
             return None;
         }
+        let hands = if asker == 0 { self.theirs.clone() } else { self.set(|s| s.lane(asker).map(|l| l.mind.hands())).unwrap_or_else(|| self.theirs.clone()) };
+        if job.is_none() && self.get(|s| s.over.is_some()) {
+            self.until(self.get(|s| s.read_until), || hands.stopped()); // what they are reading comes first
+        }
         self.replies.forget();
         let (now, theirs) = (self.now(), job.is_none());
         self.set(|s| {
             s.job = job;
+            s.asker = asker;
             (s.answered, s.weighing) = (None, 0);
             s.about = (reason.into(), code.into());
             s.about_id += 1;
@@ -58,7 +67,7 @@ impl Core {
         loop {
             let seen = self.clock.rings();
             let now = self.now();
-            if self.closed() || self.get(|s| s.answered.is_some() || !s.asking || now >= s.ask_until && !s.talking && s.weighing == 0 || !theirs && s.running) || if theirs { self.hands.stopped() } else { over() } {
+            if self.closed() || self.get(|s| s.answered.is_some() || !s.asking || now >= s.ask_until && !s.talking && s.weighing == 0 || !theirs && s.at_work()) || if theirs { hands.stopped() } else { over() } {
                 break;
             }
             self.clock.wait(self.get(|s| if s.ask_until > now { s.ask_until } else { EVER }).min(if theirs { now + LOOK } else { EVER }), seen);
@@ -72,6 +81,9 @@ impl Core {
             ears.listen(self.get(State::listening));
         }
         if theirs {
+            if self.sides.is_some() {
+                self.front(); // whoever did not ask has gone on meanwhile
+            }
             return Some(answered == Some(true));
         }
         if !running {
@@ -101,7 +113,8 @@ impl Core {
         let now = self.now();
         let ((reason, code), command) = self.set(|s| {
             s.weighed.entry(judge::plain(rest)).or_insert(json!(now));
-            (s.about.clone(), s.command.clone())
+            let command = s.lanes.iter().find(|l| l.id == s.asker).map_or(&s.command, |l| &l.command);
+            (s.about.clone(), command.clone())
         });
         self.replies.ask(rest, self.asking(judge::asked(&reason, &code, &command, rest, (self.pc.on_a_call)())));
     }

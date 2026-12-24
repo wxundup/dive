@@ -35,7 +35,7 @@ fn speed() {
     now["front"] = json!(["Editor", (0..60).map(|i| json!(["button", format!("Control number {i}"), ""])).collect::<Vec<_>>()]);
     let w = World::new(Virtual::free(START, 1.0), now, Arc::new(Value::Null));
     let hands = FakeHands::new(w.clone());
-    let mind = Arc::new(FakeMind { w: w.clone(), hands: hands.clone(), s: Mutex::default() });
+    let mind = Arc::new(FakeMind { id: 0, w: w.clone(), hands: hands.clone(), s: Mutex::default() });
     let c = Core::new(Options {
         send: Arc::new(|m| drop(m.to_string())),
         folder: folder.clone(),

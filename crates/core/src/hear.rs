@@ -6,6 +6,7 @@ use dive_types::difflib::Matcher;
 use dive_types::{Value, View, json, py, re};
 use dive_words::intent::{self, ADDS, COMMAND, FIX, FIX_COMING, PLAINLY, STOP, approval, hailed, instructs, interrupts, requests, silence_needed, someone_else, step_end, strip_wake, unfinished};
 use dive_words::judge::{self, Context};
+use dive_words::lanes::{asks_model, wants_mouse};
 use dive_words::repair::{mend, note, takes_back};
 use dive_words::{persona, plain, wake};
 
@@ -92,6 +93,7 @@ impl State {
     /// This sentence is over.
     pub(crate) fn begin_anew(&mut self) {
         (self.talking, self.dropped, self.upto, self.mark, self.guesses, self.early) = (false, false, 0, 0, 0, 0);
+        self.set_apart = false;
     }
     /// What Dive said last, when these words may be the answer to it.
     fn asked(&self, now: f64) -> String {
@@ -141,9 +143,9 @@ impl Core {
         struct Known { invited: bool, window: bool, same: bool, before: bool, sure: bool, running: bool, asking: bool, question: bool, mode: String }
         let k = self.get(|s| Known {
             invited: forced || s.named && now < s.window_until, window: now < s.window_until, same: s.same_thought, before: !s.before.0.is_empty(), sure: s.before.1 || s.upto > 0 || !s.vouched.is_empty(),
-            running: s.running, asking: s.asking, question: s.question || s.just_spoke(), mode: s.cfg("mode").into(),
+            running: s.at_work(), asking: s.asking, question: s.question || s.just_spoke(), mode: s.cfg("mode").into(),
         });
-        let sure = self.answers(&rest) || k.invited || k.same && then(&rest) && instructs(&rest) || k.sure || named == 2 || (k.running || k.window) && self.names_a_thing(&rest);
+        let sure = self.answers(&rest) || k.invited || k.same && then(&rest) && instructs(&rest) || k.sure || named == 2 || (k.running || k.window) && self.names_a_thing(&rest) || self.sides.is_some() && (k.running && wants_mouse(&rest) || named > 0 && asks_model(&rest));
         self.set(|s| {
             s.everyday = if named == 1 { text.into() } else { String::new() }; // begins with the name, but it may be just the ordinary word
             s.sure = sure;
@@ -379,7 +381,7 @@ impl Core {
     }
 
     fn hold_still(&self) {
-        self.hands.hold_until(self.now() + HOLDS);
+        self.theirs.hold_until(self.now() + HOLDS);
     }
 
     pub fn on_partial(&self, text: &str, forced: bool) {
@@ -407,7 +409,16 @@ impl Core {
             }
             return;
         }
-        if kind == "command" {
+        let apart = kind == "command" && upto == 0 && self.apart(&join(&words));
+        if self.set(|s| std::mem::replace(&mut s.set_apart, apart)) != apart && apart {
+            // the task has nothing to wait for. The first words may have sounded as if it had
+            if self.agent.talking() {
+                self.agent.speaking(false);
+            }
+            self.release();
+            self.side_ready();
+        }
+        if kind == "command" && !apart {
             self.agent.speaking(true);
             // work for the background goes there in one piece
             let end = if self.quiet.on() || MAYBE.is_match(&join(from(&words, upto))) { 0 } else { step_end(&words, upto, mark) };
@@ -417,7 +428,7 @@ impl Core {
         }
         let (running, upto) = self.get(|s| (s.running, s.upto));
         let speech = join(from(&words, upto));
-        if running && FIX_COMING.is_match(&speech) {
+        if running && !apart && FIX_COMING.is_match(&speech) {
             self.hold_still(); // while being corrected
         }
         // the step being said now; finished ones are in the list of steps
@@ -462,7 +473,13 @@ impl Core {
         if silence_needed(&rest, None) > 1.0 {
             return;
         }
-        if running {
+        if upto == 0 && self.apart(&rest) {
+            if sure && let Some(view) = view && self.get(|s| s.early < 3) {
+                self.set(|s| s.early += 1);
+                self.tell_agent();
+                self.guess_beside(&rest, &view, true);
+            }
+        } else if running {
             if sure && !FIX.is_match(&rest) && !STOP.is_match(&rest) {
                 self.agent.set_tentative(&rest); // the next step of what is under way
             }
@@ -539,7 +556,11 @@ impl Core {
         if !sure {
             self.who_for(&rest);
         }
-        if running {
+        if sure && (asks_model(&rest) || running && wants_mouse(&rest)) {
+            return Some(0.3); // nobody has to be asked for that
+        }
+        let apart = upto == 0 && self.apart(&rest);
+        if running && !apart {
             if !sure {
             } else if FIX.is_match(&rest) {
                 self.take(&words, words.len());
@@ -562,7 +583,7 @@ impl Core {
         if let Some(view) = view && self.get(|s| s.guesses < 4) {
             self.set(|s| s.guesses += 1);
             self.tell_agent();
-            self.guess(&rest, view, false);
+            if apart { self.guess_beside(&rest, &view, false) } else { self.guess(&rest, view, false) }
         }
         None
     }
@@ -667,7 +688,7 @@ impl Core {
     pub fn heard(&self, kind: &str, rest: &str, forced: bool, along: bool) {
         let now = self.now();
         let (kind, listened, running) = self.set(|s| {
-            let stops = kind == "command" && s.running && STOP.is_match(rest);
+            let stops = kind == "command" && s.at_work() && STOP.is_match(rest);
             if kind == "command" {
                 s.heard_at = now;
             }
@@ -715,6 +736,7 @@ impl Core {
                 }
                 self.submit_as(rest, along, true, true);
             }
+            _ if (listened || forced) && self.get(|s| s.over.is_some() || s.beside()) => self.front(),
             _ if listened || forced => {
                 if running {
                     let (text, command) = self.get(|s| (s.steps.last().and_then(|l| l["text"].as_str()).unwrap_or(&s.command).to_string(), s.command.clone()));
@@ -750,8 +772,10 @@ impl Core {
                 s.command.clear();
             }
             !s.running && !s.asking
-        }) {
+        }) && !self.get(State::beside) {
             self.show("say", text, "", if hold > 0.0 { hold } else { (text.chars().count() as f64 * 0.07).clamp(3.0, 12.0) }, &[]);
+        } else if self.sides.is_some() && !self.get(|s| s.asking) {
+            self.show_over(0, "say", text, "", if hold > 0.0 { hold } else { (text.chars().count() as f64 * 0.07).clamp(3.0, 12.0) }, &[]);
         }
     }
 
@@ -772,7 +796,7 @@ impl Core {
     }
 
     pub(crate) fn release(&self) {
-        self.hands.hold_until(0.0);
+        self.theirs.hold_until(0.0);
     }
 
     /// While a command is being spoken, keep a fresh look at the screen ready so nothing waits for it.

@@ -14,6 +14,7 @@ pub mod mind;
 pub mod pc;
 pub mod quiet;
 mod run;
+pub mod side;
 mod typing;
 
 pub use access::{HOLDS, PATIENCE, patient};
@@ -23,3 +24,4 @@ pub use clock::Clock;
 pub use dive_glass::cues::Cue;
 pub use mind::{Hearing, Mind, Work};
 pub use pc::Pc;
+pub use side::Sides;

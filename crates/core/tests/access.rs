@@ -901,3 +901,50 @@ fn quick_enough() {
         assert!(slow.0 < 0.05, "{slow:?}");
     });
 }
+
+// --- while a task runs --------------------------------------------------------------------------------------------------------------------
+/// The task works in window 7 and they are in window 1: everything said to the PC still works there, and the task goes on.
+#[test]
+fn the_pc_is_theirs_while_a_task_works_in_another_window() {
+    let _one = ONE.lock();
+    let r = Room::with(json!({"hands_free": true}), None, |_, o| o.sides = Some(dive_core::Sides::Minds(Arc::new(|_| unreachable!("nothing here is for a model")))));
+    r.s.w.now.lock()["plan"] = json!([["do", 1.0, "Read", "click"], ["do", 30.0, "Write", "type"], ["end", "All written."]]);
+    r.s.w.now.lock()["aside"] = json!(7);
+    r.say("hey dive write a letter to my sister");
+    assert_eq!(r.asked().len(), 1);
+    assert_eq!(r.does("press enter"), ["press enter"]);
+    let state = r.s.core.get(|s| s.state.clone());
+    assert_eq!((state["phase"].as_str(), state["under"]["text"].as_str()), (Some("done"), Some("Read")), "both are seen: {state}");
+    r.wait(2.0);
+    assert_eq!(r.bar(), "working: Read", "then the task is back");
+    assert_eq!(r.does("click cancel"), ["left 1 at 340,112"]);
+    r.say("show numbers");
+    assert_eq!(r.numbers().len(), 13);
+    assert_eq!(r.does("two"), ["left 1 at 340,112"]);
+    r.say("hide numbers");
+    r.pc.write("");
+    r.say("start dictation");
+    r.say("the weather is nice");
+    assert_eq!(r.pc.text().to_lowercase().trim(), "the weather is nice");
+    r.say("stop dictation");
+    assert!(r.s.core.get(|s| s.running), "the task has gone on");
+    assert!(!r.s.w.log.lock().iter().any(|e| e[1] == "agent" && ["steer", "hear", "stop"].contains(&e[2].as_str().unwrap())));
+    // in the window they have in front, the mouse is the task's
+    r.s.w.now.lock()["aside"] = json!(0);
+    assert!(r.does("click cancel").is_empty());
+    r.s.w.now.lock()["aside"] = json!(7);
+    r.say("stop");
+    r.wait(0.5);
+    assert!(!r.s.core.get(|s| s.running), "and it can be stopped");
+    r.s.close();
+}
+#[test]
+fn stop_is_for_the_task_too() {
+    free(|r| {
+        r.s.w.now.lock()["plan"] = json!([["do", 30.0, "Write", "type"], ["end", "Done"]]);
+        r.say("hey dive write a letter to my sister");
+        r.say("stop");
+        r.wait(0.5);
+        assert!(!r.s.core.get(|s| s.running));
+    });
+}

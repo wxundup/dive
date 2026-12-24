@@ -27,6 +27,7 @@ use crate::keys::Keys;
 use crate::mind::{Hearing, Mind, Works};
 use crate::pc::Pc;
 use crate::quiet::Quiet;
+use crate::side::{Lane, Over, Sides};
 
 pub const KEY_CODES: [(&str, u16); 7] = [("right ctrl", 0xA3), ("right alt", 0xA5), ("right shift", 0xA1), ("caps lock", 0x14), ("f8", 0x77), ("f9", 0x78), ("f10", 0x79)];
 const ESCAPE: u16 = 0x1B;
@@ -86,13 +87,15 @@ pub struct Options {
     pub ears: Option<Arc<dyn Hearing>>,
     pub work: Option<Works>,
     pub decide: Option<Decide>,
+    /// Who answers what is said beside a running task. On the real PC there is always one, and with pretend hands nobody unless it is given.
+    pub sides: Option<Sides>,
 }
 /// (state, questions, how long to wait) -> the answers
 pub type Decide = Arc<dyn Fn(&Value, &Value, f64) -> Option<Answers> + Send + Sync>;
 impl Default for Options {
     fn default() -> Self {
         Self {
-            send: Arc::new(|_| ()), on_cue: Arc::new(|_| ()), folder: dive_types::home(), listen: false, hands: None, eyes: None, brains: None, pc: None, agent_pc: None, clock: None, mind: None, ears: None, work: None, decide: None,
+            send: Arc::new(|_| ()), on_cue: Arc::new(|_| ()), folder: dive_types::home(), listen: false, hands: None, eyes: None, brains: None, pc: None, agent_pc: None, clock: None, mind: None, ears: None, work: None, decide: None, sides: None,
         }
     }
 }
@@ -251,6 +254,23 @@ pub struct State {
     pub command: String,
     pub started: f64,
     pub was_open: (f64, bool),
+    /// when words last went to the task; it goes on without the mouse
+    pub(crate) task_at: f64,
+    pub stepped_aside: bool,
+
+    // --- beside a running task, see side.rs
+    pub lanes: Vec<Lane>,
+    pub(crate) lane_ids: u64,
+    /// what stands in front of the task, and until when the last thing they were told is being read
+    pub over: Option<Over>,
+    pub(crate) read_until: f64,
+    /// results that wait to be shown, in this order
+    pub(crate) turns: Vec<u64>,
+    /// the words being said now are not for the task; who asks now, 0 for the task; when they last pressed Escape
+    pub(crate) set_apart: bool,
+    pub(crate) asker: u64,
+    pub(crate) escaped: f64,
+
     /// the step Dive proposed last, and those they did not want
     pub lead: String,
     pub turned_down: HashSet<String>,
@@ -271,14 +291,14 @@ pub struct State {
 }
 /// All that somebody waits for.
 #[derive(PartialEq)]
-struct Waited([bool; 11], [u64; 6], [usize; 5], Option<bool>);
+struct Waited([bool; 11], [u64; 7], [usize; 7], Option<bool>);
 impl State {
     fn waited(&self) -> Waited {
         let at = |t: Option<f64>| t.unwrap_or(-1.0).to_bits();
         Waited(
             [self.running, self.talking, self.asking, self.scout_on, self.closed, self.ending, self.one_question, self.held, self.kept.is_some() || self.drawn, self.carry.is_some(), self.idle_at.is_some()],
-            [at(self.idle_at), at(self.carry.as_ref().map(|_| self.carry_until)), at(self.teaching.as_ref().map(|t| t.until)), at(self.asking.then_some(self.ask_until)), at(self.releases.first().copied()), self.turn.1],
-            [self.weighing, self.handing, self.keys.len(), self.releases.len(), self.jobs.len()],
+            [at(self.idle_at), at(self.carry.as_ref().map(|_| self.carry_until)), at(self.teaching.as_ref().map(|t| t.until)), at(self.asking.then_some(self.ask_until)), at(self.releases.first().copied()), self.turn.1, at(self.over.as_ref().map(|o| o.until))],
+            [self.weighing, self.handing, self.keys.len(), self.releases.len(), self.jobs.len(), self.lanes.iter().map(|l| 1 + 16 * l.at_work()).sum(), self.turns.len()],
             self.answered,
         )
     }
@@ -305,7 +325,7 @@ impl State {
     }
     /// Something goes on that Dive has to be quick for. What people say to each other is not: scout_on means the words may be for Dive.
     fn wakeful(&self) -> bool {
-        self.running || self.scout_on || self.asking || self.held || self.teaching.is_some() || !self.jobs.is_empty()
+        self.at_work() || self.scout_on || self.asking || self.held || self.teaching.is_some() || !self.jobs.is_empty()
     }
     pub(crate) fn keep_entry(&mut self, entry: Value) {
         self.history.insert(0, entry);
@@ -314,7 +334,7 @@ impl State {
 }
 
 pub struct Core {
-    me: Weak<Core>,
+    pub(crate) me: Weak<Core>,
     pub clock: Arc<dyn Clock>,
     send: Send_,
     pub(crate) on_cue: OnCue,
@@ -323,6 +343,12 @@ pub struct Core {
     reports: PathBuf,
     pub hands: Arc<dyn Hands>,
     pub eyes: Arc<dyn Eyes>,
+    /// those of the agent. They work in the window of the task, which need not be the one in front
+    pub theirs: Arc<dyn Hands>,
+    pub(crate) sides: Option<Sides>,
+    pub(crate) starting: Mutex<()>,
+    /// what the conversations beside a task are made of
+    pub(crate) made_of: (PathBuf, Option<Brains>),
     pub pc: Pc,
     /// what the core asks. It is `dive` unless a test brought another one
     pub agent: Arc<dyn Mind>,
@@ -407,13 +433,27 @@ impl Core {
             cfg["wake"] = DEFAULTS["wake"].clone();
             let _ = wake::r#use(&wake::DEFAULT);
         }
-        let (hands, eyes, pc, agent_pc) = match (o.hands, o.eyes) {
-            (None, eyes) => {
+        let mut sides = o.sides;
+        let mut beside = None;
+        // the agent works in the window of its task, and the core sees and does what they do themselves: so each has its own hands and eyes
+        let (hands, eyes, pc, agents) = match (o.hands, o.eyes) {
+            (None, None) => {
+                let real = Arc::new(dive_desk::hands::Hands::new());
+                let (hands, eyes, b) = dive_desk::beside::pair();
+                beside = Some(b);
+                sides = sides.or_else(|| o.mind.is_none().then(Sides::real));
+                let agent_pc = o.agent_pc.unwrap_or_else(|| dive_agent::Pc::real(hands.clone()));
+                (real.clone() as Arc<dyn Hands>, Arc::new(dive_desk::screen::Eyes::new()) as Arc<dyn Eyes>, o.pc.unwrap_or_else(|| Pc::real(real)), (hands as Arc<dyn Hands>, eyes as Arc<dyn Eyes>, agent_pc))
+            }
+            (None, Some(eyes)) => {
                 let real = Arc::new(dive_desk::hands::Hands::new());
                 let agent_pc = o.agent_pc.unwrap_or_else(|| dive_agent::Pc::real(real.clone()));
-                (real.clone() as Arc<dyn Hands>, eyes.unwrap_or_else(|| Arc::new(dive_desk::screen::Eyes::new())), o.pc.unwrap_or_else(|| Pc::real(real)), agent_pc)
+                (real.clone() as Arc<dyn Hands>, eyes.clone(), o.pc.unwrap_or_else(|| Pc::real(real.clone())), (real as Arc<dyn Hands>, eyes, agent_pc))
             }
-            (Some(hands), eyes) => (hands, eyes.unwrap_or_else(|| Arc::new(dive_desk::screen::Eyes::new())), o.pc.unwrap_or_default(), o.agent_pc.unwrap_or_default()),
+            (Some(hands), eyes) => {
+                let eyes = eyes.unwrap_or_else(|| Arc::new(dive_desk::screen::Eyes::new()));
+                (hands.clone(), eyes.clone(), o.pc.unwrap_or_default(), (hands, eyes, o.agent_pc.unwrap_or_default()))
+            }
         };
         if !saved.contains_key("model") {
             // the first start: take what is there
@@ -433,7 +473,7 @@ impl Core {
             heard_at: 0.0, talking: false, same_thought: false, window_until: 0.0, question: false, named: false, carry: None, carry_until: 0.0, before: Default::default(), sure: true, everyday: String::new(), vouched: String::new(),
             aside: false, deciding: 0, pricked: false, told: vec![], ended_at: 0.0, call: false, called_at: 0.0, said: vec![], unnamed: Default::default(), called_off: 0.0, upto: 0, mark: 0, dropped: false, speech: String::new(), guesses: 0, early: 0,
             began: 0.0, view: None, view_at: 0.0, scout_on: false, turn: (0, 0), releases: vec![], keys: vec![], held: false, tapped: 0.0, pressed: None,
-            running: false, handing: 0, ending: false, command: String::new(), started: 0.0, was_open: (0.0, false), lead: String::new(), turned_down: HashSet::new(),
+            running: false, handing: 0, ending: false, command: String::new(), started: 0.0, was_open: (0.0, false), task_at: 0.0, stepped_aside: false, lanes: vec![], lane_ids: 0, over: None, read_until: 0.0, turns: vec![], set_apart: false, asker: 0, escaped: 0.0, lead: String::new(), turned_down: HashSet::new(),
             asking: false, answered: None, one_question: false, about: Default::default(), about_id: 0, ask_until: 0.0, asked_at: 0.0, note: String::new(), weighing: 0, weighed: Map::new(), job: None, cfg,
         };
         let core = Arc::new_cyclic(|me: &Weak<Core>| {
@@ -450,14 +490,13 @@ impl Core {
                     let agent = Agent::new(dive_agent::Setup {
                         on_step: Arc::new(back!(|c, text, kind| c.on_step(text, kind), ())),
                         confirm: Arc::new(back!(|c, reason, code| c.confirm(reason, code), false)),
-                        on_cue: Arc::new(back!(|c, m| c.cue(m), ())),
+                        on_cue: Arc::new(back!(|c, m| c.step_cue(&*c.theirs, m), ())),
                         on_limits: Arc::new(back!(|c, windows| c.on_limits(windows), ())),
-                        folder: o.folder.clone(), model: model.clone(), account: Some(account.clone()), fast, hands: hands.clone(), eyes: eyes.clone(), brains: o.brains, pc: agent_pc,
+                        folder: o.folder.clone(), model: model.clone(), account: Some(account.clone()), fast, hands: agents.0, eyes: agents.1, brains: o.brains.clone(), pc: agents.2, single: false, first: None, commands: None,
                     });
-                    agent.set_harmful(back!(|c, a, view, title| c.harmful(a, view, title), false));
-                    agent.set_on_when(back!(|c, condition, then, hwnd, title, sign| c.quiet.when_sign(condition, then, hwnd, title, sign), Err(Fault::Stopped)));
-                    agent.set_on_research(back!(|c, question, then, instead| c.research(question, then, instead), ()));
-                    agent.set_on_wake(back!(|c, say, add| c.call_me(say, add), None));
+                    if let Some(b) = &beside {
+                        b.on_change(back!(|c, hwnd| c.stepped_aside(hwnd), ()));
+                    }
                     agent.commands.on_change(back!(|c| c.send(c.settings_event()), ()));
                     (agent.clone(), Some(agent))
                 }
@@ -466,10 +505,6 @@ impl Core {
             let (once, time) = (agent.clone(), clock.clone());
             let memory = Arc::new(Memory::with_clock(&o.folder, Box::new(move |system, text| once.ask_once(system, text)), Box::new(move || time.now())));
             memory.set_on(state.on("memory"));
-            if let Some(dive) = &dive {
-                let memory = memory.clone();
-                dive.set_memory(move || memory.brief());
-            }
             // an answer came: whoever waits for it looks again
             let told = |me: Weak<Core>| move || if let Some(c) = me.upgrade() { c.clock.ring() };
             let (rang, asked) = (told(me.clone()), agent.clone());
@@ -491,17 +526,25 @@ impl Core {
             quiet.work.set_fast(fast);
             let folder = |name: &str| o.folder.join("data").join(name);
             Core {
-                me: me.clone(), clock: clock.clone(), send: o.send, on_cue: o.on_cue, config_path: o.folder.join("config.json"), history_path: folder("history.json"), reports: folder("research"), hands, eyes, pc, agent, dive, memory, account,
+                me: me.clone(), clock: clock.clone(), send: o.send, on_cue: o.on_cue, config_path: o.folder.join("config.json"), history_path: folder("history.json"), reports: folder("research"), hands, eyes, theirs: agent.hands(), sides, starting: Mutex::new(()), made_of: (o.folder.clone(), o.brains.clone()), pc, agent, dive, memory, account,
                 decider: decides, judge, readings, replies, quiet, access: Mutex::default(), ears: Mutex::new(o.ears), s: Mutex::new(state), level_at: Mutex::new(0.0), keys: Mutex::new(None), threads: AtomicUsize::new(0),
             }
         });
+        if let Some(dive) = &core.dive {
+            core.fit_out(dive);
+        }
         let me = core.me.clone();
         claude::set_on_fast(move || if let Some(c) = me.upgrade() { c.send(c.settings_event()) });
         core.go("models", |c| c.gpts());
         core.go("scout", |c| c.scout());
         if core.pc.keys {
             let me = core.me.clone();
-            *core.keys.lock() = Keys::listen(Box::new(move |vk, down| if let Some(c) = me.upgrade() { c.key(vk, down) }));
+            *core.keys.lock() = Keys::listen(Box::new(move |vk, down, theirs| if let Some(c) = me.upgrade() {
+                if theirs {
+                    c.types();
+                }
+                c.key(vk, down);
+            }));
         }
         core.go("watch", |c| c.watch());
         let mut wrong = None;
@@ -521,6 +564,21 @@ impl Core {
             None => core.idle(),
         }
         core
+    }
+    /// What an agent may ask of the core, whether it does the task or something beside it.
+    pub(crate) fn fit_out(&self, agent: &Agent) {
+        macro_rules! back {
+            (|$c:ident $(, $a:ident)*| $do:expr, $or:expr) => {{
+                let me = self.me.clone();
+                move |$($a),*| match me.upgrade() { Some($c) => $do, None => $or }
+            }};
+        }
+        agent.set_harmful(back!(|c, a, view, title| c.harmful(a, view, title), false));
+        agent.set_on_when(back!(|c, condition, then, hwnd, title, sign| c.quiet.when_sign(condition, then, hwnd, title, sign), Err(Fault::Stopped)));
+        agent.set_on_research(back!(|c, question, then, instead| c.research(question, then, instead), ()));
+        agent.set_on_wake(back!(|c, say, add| c.call_me(say, add), None));
+        let memory = self.memory.clone();
+        agent.set_memory(move || memory.brief());
     }
     fn open_ears(&self) -> Result<Arc<dyn Hearing>> {
         macro_rules! back {
@@ -630,6 +688,9 @@ impl Core {
 
     /// Nothing to do: what is still going on or still open comes back into view.
     pub(crate) fn idle(&self) {
+        if self.sides.is_some() && self.get(|s| s.over.is_some() || s.at_work()) {
+            return self.front();
+        }
         if let Some((text, hint)) = self.mode_line() {
             return self.show("listening", &text, &hint, 0.0, &[]);
         }
@@ -699,7 +760,11 @@ impl Core {
             return;
         }
         self.add_step(text, kind);
-        if kind != "say" && !self.agent.talking() {
+        let (over, waits) = self.get(|s| (s.over.is_some(), s.asking || s.talking && s.set_apart));
+        if over {
+            return self.put_over(); // it goes on below what is in front of it
+        }
+        if kind != "say" && !waits && !self.agent.talking() {
             // while they talk, their words stay on show and steps collect above
             self.show("working", text, &self.get(|s| s.command.clone()), 0.0, &[("kind", json!(kind))]);
         }
@@ -774,6 +839,7 @@ impl Core {
         });
         let (name, fast) = (|k: &str| cfg[k].as_str().unwrap_or(""), cfg["fast"] == true);
         self.agent.use_model(name("model"), &chatgpt::choose(&gpts, cfg["chatgpt_model"].as_str()), fast);
+        self.end_sides();
         self.quiet.work.set_fast(fast);
         self.decider.choose(name("decider"));
         self.memory.set_on(cfg["memory"] == true);
@@ -807,6 +873,7 @@ impl Core {
         self.set(|s| s.cfg["wake"] = Value::Array(phrases));
         self.write_config();
         self.agent.renamed();
+        self.end_sides();
         self.send(self.settings_event());
     }
 
@@ -1008,6 +1075,7 @@ impl Core {
     pub fn ink(&self, on: bool) {
         if !on {
             self.agent.set_ink(vec![]);
+            self.get(|s| s.lanes.clone()).iter().for_each(|l| l.mind.set_ink(vec![]));
         }
         self.set(|s| s.drawn = on);
         self.send(json!({"type": "ink", "on": on}));
@@ -1020,6 +1088,7 @@ impl Core {
         });
         self.set(|s| s.kept = kept.map(|(text, card)| (text.into(), card)));
         self.agent.set_kept(&line);
+        self.get(|s| s.lanes.clone()).iter().for_each(|l| l.mind.set_kept(&line));
     }
     pub fn cue(&self, m: Cue) {
         if m.k == "unmark" && !m.ink {
@@ -1037,6 +1106,9 @@ impl Core {
     /// Closes an answer that stayed open.
     pub fn dismiss(&self) {
         self.keep(None);
+        if self.set(|s| s.over.take_if(|o| o.until != EVER)).is_some() {
+            return self.front();
+        }
         if self.get(|s| s.phase_is(&["say"]) && !s.running) {
             self.idle();
         }
@@ -1146,7 +1218,7 @@ impl Core {
     }
     /// Nothing runs, nobody talks and no question is open.
     pub fn free(&self) -> bool {
-        self.get(|s| !(s.running || s.talking || s.asking))
+        self.get(|s| !(s.at_work() || s.talking || s.asking))
     }
     /// Whether they are in the middle of something that fills the screen, such as a game, a film or a presentation.
     pub(crate) fn away(&self) -> bool {
@@ -1195,6 +1267,10 @@ impl Core {
         }) {
             self.agent.stop();
         }
+        for l in self.get(|s| s.lanes.iter().filter(|l| l.busy).cloned().collect::<Vec<_>>()) {
+            self.set(|s| if let Some(l) = s.lane(l.id) { l.next.clear() });
+            l.mind.stop();
+        }
     }
     /// Ends everything it started, and waits a moment for its threads. They wake at once, so that only takes longer while one of them waits for Windows or the network.
     pub fn close(&self) {
@@ -1208,6 +1284,11 @@ impl Core {
             ears.listen(false);
         }
         self.hands.stop();
+        self.theirs.stop();
+        for l in self.get(|s| s.lanes.clone()) {
+            l.mind.stop();
+            l.mind.close();
+        }
         self.quiet.close();
         self.decider.get().close();
         self.agent.close();
@@ -1222,6 +1303,24 @@ impl Core {
     }
 
     // --- the keyboard and the clock -------------------------------------------
+    /// They typed something themselves.
+    pub fn types(&self) {
+        if self.get(State::at_work) {
+            self.theirs.touched();
+            self.get(|s| s.lanes.clone()).iter().for_each(|l| l.mind.hands().touched());
+        }
+    }
+    /// Escape ends what runs. While a task goes on in another window they use the keyboard for their own things, so there it takes two, one after the other.
+    fn escape(&self) {
+        let (now, alone) = (self.now(), self.theirs.aside() == 0);
+        let own = self.hands.own_escape().max(self.theirs.own_escape());
+        if now - own > 0.3 && self.set(|s| {
+            let twice = now - std::mem::replace(&mut s.escaped, now) < 0.6;
+            s.running && alone || s.at_work() && twice
+        }) {
+            self.stop();
+        }
+    }
     /// A key went down or up somewhere. Only the talk key and Escape matter.
     pub fn key(&self, vk: u16, down: bool) {
         if (vk == ESCAPE && down) || self.get(|s| KEY_CODES.iter().any(|k| k.1 == vk && k.0 == s.cfg("talk_key"))) {
@@ -1270,8 +1369,8 @@ impl Core {
             for (vk, down) in self.set(|s| std::mem::take(&mut s.keys)) {
                 if vk != ESCAPE {
                     self.talk_key(down);
-                } else if self.get(|s| s.running) && self.now() - self.hands.own_escape() > 0.3 {
-                    self.stop();
+                } else {
+                    self.escape();
                 }
             }
             let (held, vk) = self.get(|s| (s.held, KEY_CODES.iter().find(|k| k.0 == s.cfg("talk_key")).map_or(0, |k| k.1)));
@@ -1290,10 +1389,14 @@ impl Core {
             }
             if now - swept > SWEEP {
                 swept = now;
+                if self.get(|s| !s.at_work() && !s.talking) {
+                    self.sweep_sides();
+                }
                 if self.get(|s| !s.running && !s.talking) && self.memory.due() {
                     self.go("memory", |c| if c.memory.settle() { c.send(c.settings_event()) });
                 }
             }
+            self.over_ends();
             if self.get(|s| s.teaching.as_ref().is_some_and(|t| now >= t.until)) {
                 self.end_teaching();
             }
@@ -1303,13 +1406,16 @@ impl Core {
             if self.set(|s| {
                 let over = s.idle_at.is_some_and(|at| now >= at) && !s.running;
                 s.named &= !over;
+                if over {
+                    s.idle_at = None; // also when a question is in front and nothing new is shown
+                }
                 over
             }) {
                 self.idle();
             }
             let next = self.get(|s| {
                 [
-                    s.idle_at.filter(|_| !s.running), s.carry.as_ref().filter(|_| !s.talking).map(|_| s.carry_until), s.teaching.as_ref().map(|t| t.until), s.releases.first().copied(), clicks.then_some(now + CLICKS), watched.then_some(now + HELD),
+                    s.idle_at.filter(|_| !s.running), s.carry.as_ref().filter(|_| !s.talking).map(|_| s.carry_until), s.teaching.as_ref().map(|t| t.until), s.releases.first().copied(), s.over.as_ref().map(|o| o.until), clicks.then_some(now + CLICKS), watched.then_some(now + HELD),
                 ].into_iter().flatten().fold(swept + SWEEP + 0.001, f64::min)
             });
             self.clock.wait(next, seen);
@@ -1330,7 +1436,8 @@ impl Core {
         if !down && (was.is_some() || since) {
             let from = was.unwrap_or(at);
             // not Dive's own clicks, and not a drag, such as selecting text or pulling a scroll bar
-            if self.get(|s| !s.running && self.clock.now() - s.ended_at > 0.4) && (from.0 - at.0).abs() + (from.1 - at.1).abs() <= 8 {
+            let ours = self.theirs.aside() == 0; // while the task runs the mouse is Dive's, or theirs alone
+            if self.get(|s| !(s.running && ours) && self.clock.now() - s.ended_at > 0.4) && (from.0 - at.0).abs() + (from.1 - at.1).abs() <= 8 {
                 (self.on_cue)(Cue { k: "away".into(), x: from.0 as f64, y: from.1 as f64, ..Default::default() });
             }
         }

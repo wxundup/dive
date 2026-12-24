@@ -30,6 +30,35 @@ pats! {
     THE_TASK = r"(?i)\b(?:what are you doing|how(?:'s| is) (?:it|that) going|how far|are you (?:still|done|finished|stuck|there)|still (?:doing|working|on)|how (?:long|much longer)|what(?:'s| is) (?:taking|left)|did (?:it|that) work)\b";
 }
 
+pats! {
+    WHICH_MODEL = concat!(r"(?i)^(?:(?:oh|uh|um|hey|okay|ok|so|well|and|also|but|wait|actually|sorry|please|now|real quick|quick question|by the way|btw|can you tell me|tell me|do you know)\b[,.:!]*\s+)*(?:",
+        r"(?:what|which)(?:'s| is)? (?:(?:ai|a\.i\.|language|the|your|kind of|sort of|type of|version of|exact) )*(?:model|llm|ai|a\.i\.|gpt|claude)(?: (?:model|version))?(?: (?:are you|is this|is that|is it|am i (?:talking|speaking) to|do you (?:use|run on|have)|are you (?:using|running)(?: on)?|(?:you )?(?:use|run on)|powers you|runs? you))?(?: (?:right )?now| (?:on|with|exactly|again|currently|at the moment))*",
+        r"|are you (?:using |running (?:on )?|an? |the )?(?:claude|chat ?gpt|gpt|open ?ai|gemini|haiku|sonnet|opus|anthropic|nemotron|llama|deepseek|qwen)\b.{0,30}",
+        r"|(?:who|what) (?:made|built|powers|runs) you)\W*$");
+    MOUSE_BACK = concat!(r"(?i)^(?:(?:oh|uh|um|hey|okay|ok|so|well|and|but|wait|actually|sorry|please|now|no|stop|can you|could you)\b[,.:!]*\s+)*(?:(?:give|let) me (?:(?:have|use) )?(?:(?:my|the) )?(?:mouse|cursor|keyboard)(?: and (?:the |my )?(?:mouse|cursor|keyboard))?(?: back)?|(?:i (?:need|want)|i'd like) (?:my|the) (?:mouse|cursor|keyboard)\b.{0,20}|",
+        r"(?:leave|don't (?:use|touch|move|take)|do not (?:use|touch|move|take)|(?:stop|quit) (?:using|moving|taking|touching|hogging)|let go of|get off|using) (?:my|the) (?:mouse|cursor|keyboard)(?: and (?:the |my )?(?:mouse|cursor|keyboard))?(?: alone| back)?|(?:do|finish|work on|keep doing|carry on with) (?:it|that|this) without (?:my|the) (?:mouse|cursor|keyboard)\b.{0,15})\W*$");
+}
+/// They ask which model answers them.
+pub fn asks_model(text: &str) -> bool {
+    WHICH_MODEL.is_match(text.trim())
+}
+/// They want to use the mouse and the keyboard themselves while the task goes on.
+pub fn wants_mouse(text: &str) -> bool {
+    MOUSE_BACK.is_match(text.trim())
+}
+/// Goes on with the last thing they asked for, whatever that was: "no, the other one", "make it red", "and the date too".
+pub fn follows(text: &str, command: &str) -> bool {
+    let text = text.trim();
+    if STOP.is_match(text) || AFTER.is_match(text) { return false }
+    if interrupts(text, command) { return true }
+    let bare = LEAD.replace(text, "").into_owned();
+    let bare = bare.trim_matches(|c: char| c.is_whitespace() || ",.!".contains(c));
+    let order = ORDERS.replace(bare, "").into_owned();
+    if LEANS.is_match(&order) { return true }
+    let own = bare.ends_with('?') || TELLS.is_match(bare) || APART.is_match(&order) || SHOWS.is_match(bare);
+    !own && ADDS_ON.is_match(text)
+}
+
 /// While a task runs: whether these words are for it. command: all they asked it for so far. in_front: it works in the window in front of them.
 /// straight_on: they were said right after the last ones, in the same breath.
 pub fn belongs(text: &str, command: &str, in_front: bool, straight_on: bool) -> bool {

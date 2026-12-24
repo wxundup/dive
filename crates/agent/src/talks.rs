@@ -151,6 +151,16 @@ impl Agent {
         let tier = self.tier();
         self.st(|s| find(&s.spares, &tier).or_else(|| s.spares.first().map(|x| x.1.clone()))).map(|t| t.brain.clone())
     }
+    /// Gives away the new conversation that waits for later: the quickest one there is.
+    pub fn lend(&self) -> Option<Arc<dyn Brain>> {
+        let all = self.st(|s| s.spares.iter().map(|x| x.1.clone()).collect::<Vec<_>>());
+        let t = LEVELS.iter().find_map(|l| all.iter().find(|t| t.brain.kind() == l.1 && t.brain.turns() == 0 && self.fits(t)))?.clone();
+        self.st(|s| {
+            let n = s.spares.len();
+            s.spares.retain(|x| !Arc::ptr_eq(&x.1, &t));
+            n != s.spares.len()
+        }).then(|| t.brain.clone())
+    }
     /// Whether it was started the way the settings are now.
     fn fits(&self, t: &Talk) -> bool {
         let (b, (gpt, fast)) = (&t.brain, self.st(|s| (s.gpt.clone(), s.fast)));
@@ -291,6 +301,14 @@ impl Agent {
     fn fill(&self, asking: bool) -> Result {
         let _one = self.refilling.lock();
         if self.st(|s| s.closed) { return Ok(()) }
+        if self.single {
+            let Some(kind) = self.main().filter(|k| is_tier(k) && is_claude(&self.model())) else { return Ok(()) };
+            if self.st(|s| s.brain.is_none() && s.spares.is_empty()) {
+                let b = self.claude(&kind)?;
+                self.st(|s| s.spares.push((kind, b)));
+            }
+            return Ok(());
+        }
         let (now, claude) = (self.now(), self.main().is_some_and(|m| is_tier(&m)));
         let (auto, want) = self.st(|s| {
             let auto = s.model == "auto";
@@ -398,6 +416,14 @@ impl Agent {
         self.st(|s| {
             s.remember(format!("{why}. You answered {line}"));
             s.aside.push(format!("it told them {line}") + &if yes.is_empty() { String::new() } else { format!(". A yes, or go ahead, now means: {yes}. It is not done yet") });
+        });
+    }
+    /// Somebody else answered this meanwhile, beside the task.
+    pub fn heard_beside(&self, line: &str) {
+        self.st(|s| {
+            s.aside.push(line.into());
+            s.missed.push(line.into());
+            s.remember(line.into());
         });
     }
     /// The conversation with a model from OpenRouter as (conversation, fresh), or None when this one is for Haiku.

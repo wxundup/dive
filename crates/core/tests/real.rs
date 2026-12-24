@@ -173,7 +173,7 @@ fn left_and_right_keys() {
 fn listening_to_the_keyboard_ends_at_once() {
     for _ in 0..3 {
         let began = Instant::now();
-        drop(keys::Keys::listen(Box::new(|_, _| ())).expect("Windows allows it"));
+        drop(keys::Keys::listen(Box::new(|_, _, _| ())).expect("Windows allows it"));
         assert!(began.elapsed() < Duration::from_secs(1));
     }
 }

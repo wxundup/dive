@@ -14,7 +14,8 @@ use windows::core::w;
 pub static THEIRS: AtomicU64 = AtomicU64::new(0);
 
 /// Hears (key code, whether it is down). It holds nobody up, so it has to return at once.
-pub type OnKey = Box<dyn Fn(u16, bool) + Send>;
+/// The key, whether it went down, and whether it was typed by hand: a letter or the like, on a real keyboard.
+pub type OnKey = Box<dyn Fn(u16, bool, bool) + Send>;
 thread_local!(static ON_KEY: RefCell<Option<OnKey>> = const { RefCell::new(None) });
 
 /// Whether a key is down now.
@@ -42,10 +43,12 @@ unsafe extern "system" fn heard(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> L
                 if GetRawInputData(HRAWINPUT(l.0 as _), RID_INPUT, Some((&raw mut input).cast()), &mut size, size_of::<RAWINPUTHEADER>() as u32) != u32::MAX && input.header.dwType == RIM_TYPEKEYBOARD.0 {
                     let k = input.data.keyboard;
                     let vk = side(k.VKey, k.MakeCode, k.Flags as u32 & RI_KEY_E0 != 0);
-                    if !input.header.hDevice.is_invalid() && k.Flags as u32 & RI_KEY_BREAK == 0 && !matches!(vk, 0x10..=0x14 | 0x5B..=0x5D | 0xA0..=0xB7) {
+                    let down = k.Flags as u32 & RI_KEY_BREAK == 0;
+                    let theirs = down && !input.header.hDevice.is_invalid() && !matches!(vk, 0x10..=0x14 | 0x5B..=0x5D | 0xA0..=0xB7);
+                    if theirs {
                         THEIRS.fetch_add(1, Relaxed);
                     }
-                    ON_KEY.with_borrow(|f| if let Some(f) = f { f(vk, k.Flags as u32 & RI_KEY_BREAK == 0) });
+                    ON_KEY.with_borrow(|f| if let Some(f) = f { f(vk, down, theirs) });
                 }
             }
         }

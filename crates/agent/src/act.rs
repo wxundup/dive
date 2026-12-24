@@ -48,6 +48,12 @@ fn often(a: &Value, key: &str) -> R<i64> {
     a.get(key).map_or(Ok(1), int)
 }
 
+/// Whether the window in front of these eyes is one where messages are written.
+pub fn messaging(eyes: &dyn dive_types::Eyes) -> bool {
+    let hwnd = eyes.front();
+    MESSAGING.is_match(&format!("{} {}", eyes.process(hwnd), eyes.title(hwnd)))
+}
+
 impl Agent {
     /// Where on the screen. end "2" is the second end of a drag.
     fn point(&self, a: &Value, end: &str) -> R<Option<(f64, f64)>> {
@@ -150,8 +156,7 @@ impl Agent {
     }
     /// Whether the window in front is one where messages are written.
     pub fn messaging(&self) -> bool {
-        let hwnd = self.eyes.front();
-        MESSAGING.is_match(&format!("{} {}", self.eyes.process(hwnd), self.eyes.title(hwnd)))
+        messaging(&*self.eyes)
     }
     fn name_at(&self, (x, y): (f64, f64)) -> Option<String> {
         self.eyes.name_at(x as i32, y as i32)

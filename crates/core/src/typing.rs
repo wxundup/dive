@@ -148,8 +148,12 @@ impl Core {
         self.times(key, n)
     }
     /// Enter would send half a message, so in a chat a new line is the one that stays in the field.
+    /// Whether they write messages in the window they are in. The agent looks at the window of its task, which may be another one.
+    fn writes_messages(&self) -> bool {
+        if self.theirs.aside() == 0 { self.agent.messaging() } else { dive_agent::messaging(&*self.eyes) }
+    }
     fn write_out(&self, text: &str) -> Result {
-        if text.contains('\n') && self.agent.messaging() {
+        if text.contains('\n') && self.writes_messages() {
             for (i, line) in text.split('\n').enumerate() {
                 if i > 0 {
                     self.hands.keys("shift+enter")?;

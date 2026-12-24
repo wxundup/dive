@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use dive_core::field::Field;
 use dive_core::pc::Input;
-use dive_core::{Clock, Hearing, Pc};
+use dive_core::{Clock, Hearing, Options, Pc};
 use dive_types::{Area, Check, Element, Eyes, Fault, Hands, Picture, Result, Value, View, failed, json};
 use parking_lot::Mutex;
 
@@ -194,10 +194,14 @@ pub struct Room {
 impl Room {
     /// cfg: settings that differ from the defaults. ears: others than the pretend ones.
     pub fn new(cfg: Value, ears: Option<Arc<dyn Hearing>>) -> Self {
+        Self::with(cfg, ears, |_, _| ())
+    }
+    pub fn with(cfg: Value, ears: Option<Arc<dyn Hearing>>, more: impl FnOnce(&Arc<super::World>, &mut Options)) -> Self {
         let clock = Virtual::new(START);
         let pc = Desk::new(clock.clone());
         let (a, b) = (pc.clone(), pc.clone());
-        let s = stage_with(clock, &DEFAULTS, &json!({"cfg": cfg, "judge_else": "no"}), Arc::new(Value::Null), Arc::new(|_, _| ()), move |_, o| {
+        let s = stage_with(clock, &DEFAULTS, &json!({"cfg": cfg, "judge_else": "no"}), Arc::new(Value::Null), Arc::new(|_, _| ()), move |w, o| {
+            more(w, o);
             let p = o.pc.take().unwrap();
             let (c, d, e, g, h) = (a.clone(), a.clone(), a.clone(), a.clone(), a.clone());
             o.pc = Some(Pc {

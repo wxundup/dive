@@ -130,7 +130,7 @@ fn the_mouse() {
 fn scrolling() {
     let s = |way, by| Do::Scroll { way, by, at: At::Here };
     check(&plain(), vec![
-        ("scroll down / Scroll down. / scroll dawn / school down / scroll downwards / stroll down / please scroll down", s(DOWN, By::Step)), ("scroll up a bit / scroll up a little / scroll a bit up", s(UP, By::Bit)), ("scroll down a lot", s(DOWN, By::Lot)), ("scroll right", s(RIGHT, By::Step)), ("scroll left a little / Scroll to the left a little.", s(LEFT, By::Bit)), ("scroll down 5 times / scroll down five", s(DOWN, By::Exactly(5))),
+        ("scroll down / Scroll down. / scroll dawn / school down / scroll downwards / stroll down / please scroll down", s(DOWN, By::Step)), ("scroll up a bit / scroll up a little / scroll a bit up", s(UP, By::Bit)), ("scroll down a lot", s(DOWN, By::Lot)), ("scroll right", s(RIGHT, By::Step)), ("scroll left a little / Scroll to the left a little.", s(LEFT, By::Bit)), ("scroll down 5 times", s(DOWN, By::Exactly(15))), ("scroll down five / scroll down 5 lines", s(DOWN, By::Exactly(5))),
         ("keep scrolling down / start scrolling down / scroll down slowly / scroll down until I say stop / auto scroll", Do::Scrolling { way: DOWN, at: At::Here }), ("start scrolling up", Do::Scrolling { way: UP, at: At::Here }),
         ("scroll to the top / go to the top of the page / scroll all the way up / scroll back to the top", Do::ScrollTo(UP, At::Here)), ("scroll to the bottom / scroll to the very bottom", Do::ScrollTo(DOWN, At::Here)), ("page down / next page", press("pagedown")), ("page up three times / scroll up three pages", Do::Press("pageup".into(), 3)), ("stop scrolling", Do::Stop),
     ]);
@@ -216,6 +216,18 @@ fn beginnings_that_only_sound_right() {
     assert_eq!(understand("go do sleep", &plain()).acts, [Do::Sleep]);
     assert_eq!(understand("Shrag three to nine", &numbers(20)).acts, [Do::Drag { from: n(3), to: n(9) }]);
     assert_eq!(understand("Delete the list three words", &typed("The cat sat in the garden.")).acts, [edit(Edit::Scratch(Part::Last(3, Unit::Word)))]);
+}
+#[test]
+fn said_in_other_ways() {
+    let t = typed("The cat sat in the garden.");
+    assert_eq!(understand("make garden all caps", &t).acts, [edit(Edit::Case(Case::Upper, Part::Words("garden".into())))]);
+    assert_eq!(understand("make Garden lower case", &t).acts, [edit(Edit::Case(Case::Lower, Part::Words("Garden".into())))]);
+    assert_eq!(understand("make garden bold", &t).acts, [edit(Edit::Mark("ctrl+b", Part::Words("garden".into())))]);
+    assert_eq!(understand("It enter.", &plain()).acts, [Do::Press("enter".into(), 1)]);
+    for s in ["It is late.", "It hurts.", "It works again", "It snows"] {
+        assert!(understand(s, &plain()).acts.is_empty(), "{s}");
+    }
+    assert_eq!(understand("scroll down three times", &plain()).acts, [Do::Scroll { way: (0, 1), by: By::Exactly(9), at: At::Here }]);
 }
 #[test]
 fn as_the_models_write_it() {

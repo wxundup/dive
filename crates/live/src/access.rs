@@ -1,4 +1,4 @@
-//! `access [commands | noise | slow | dictation] [1/3] [=words]`: working the PC by voice alone, from the sound to what is done. Windows voices go to files and
+//! `access [commands | noise | slow | fresh | dictation] [1/3] [=words]`: working the PC by voice alone, from the sound to what is done. Windows voices go to files and
 //! from there into the real listener and the real core, never to the speakers. No microphone is opened, and the PC they work is a pretend one.
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
@@ -348,7 +348,7 @@ pub fn run(args: &Args) -> bool {
     // "=click": only what has these words in it
     let only = args.0.iter().find_map(|a| a.strip_prefix('=')).unwrap_or("");
     let is = |k: &str| args.0.iter().any(|a| a == k);
-    let all = !["commands", "noise", "slow", "dictation"].iter().any(|k| is(k));
+    let all = !["commands", "noise", "slow", "fresh", "dictation"].iter().any(|k| is(k));
     if all || is("commands") {
         commands("commands", "clean", only, part);
     }
@@ -357,6 +357,9 @@ pub fn run(args: &Args) -> bool {
     }
     if all || is("slow") {
         commands("slow", "slow", only, part);
+    }
+    if all || is("fresh") {
+        commands("fresh", "clean", only, part);
     }
     if all || is("dictation") {
         dictation(only, part);

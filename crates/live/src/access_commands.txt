@@ -165,3 +165,68 @@ start dictation ; The cat sat in the garden. => select | the last two words
 start dictation ; I met => spell it | capital k | o | v | a | c
 start dictation ; The house is old. => insert after | the word house
 what can | I say
+
+# written after the work was done, to see how it does with what it was not tuned on
+[fresh]
+turn on hands free => hands free off
+don't listen
+show me the numbers please
+number everything
+show numbers => sixty six
+show numbers => number twenty one
+show numbers => click on eleven
+show numbers => right click nineteen
+show numbers => hover over fifty
+show numbers => drag from six to fourteen
+show numbers => pick forty
+show numbers => scroll up in thirty three
+click on settings
+click the calendar button
+double click invoice
+right click on shopping list
+tap reply
+hover over pictures
+drag invoice to archive
+bring up the grid
+show grid => number four
+show grid ; two => right click
+show grid ; six => zoom out
+double click here
+nudge the mouse up
+move the pointer right thirty pixels
+start moving left
+keep moving up => go faster
+press and hold the mouse
+scroll down three times
+scroll to the bottom of the page
+auto scroll
+go to the top of the page
+page up
+hit enter
+press shift tab
+press alt tab
+press up five times
+press control z
+press delete
+hold control
+hold control => let go
+press home
+press question mark
+go to mail
+go back to the last window
+minimise everything
+maximise this window
+close this window
+snap this window to the left
+turn the volume down
+unmute
+previous song
+do that again
+start dictation ; The cat sat in the garden. => delete the last word
+start dictation ; The cat sat in the garden. => select garden
+start dictation ; The cat sat in the garden. => change garden to kitchen
+start dictation ; The cat sat in the garden. => make garden all caps
+start dictation ; The cat sat in the garden. => put cursor before cat
+start spelling => november oscar
+start spelling => two seven at
+undo

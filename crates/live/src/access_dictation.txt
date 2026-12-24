@@ -29,3 +29,17 @@ The temperature will drop to five degrees tonight. => The temperature will drop 
 He was born in nineteen eighty four. => He was born in 1984.
 We should talk about the budget semicolon it is too high period => We should talk about the budget; it is too high.
 Is this seat taken question mark no comma please sit down full stop => Is this seat taken? No, please sit down.
+
+# written after the work was done, to see how it does with what it was not tuned on
+Good morning comma I would like to book a table for four people at half past seven full stop => Good morning, I would like to book a table for four people at half past seven.
+My phone number is five five five one two three four. => My phone number is 5551234.
+The parcel arrives between two and four in the afternoon. => The parcel arrives between two and four in the afternoon.
+Please send the invoice to office at example dot org. => Please send the invoice to office@example.org
+The period after the war was hard for everyone. => The period after the war was hard for everyone.
+Did you sleep well question mark new line I did not full stop => Did you sleep well?\nI did not.
+We drove for three hours | because the road was closed. => We drove for three hours because the road was closed.
+Shopping list colon rice comma beans comma and tomatoes full stop => Shopping list: rice, beans, and tomatoes.
+The new line of shoes is very popular. => The new line of shoes is very popular.
+He turned eighty five on the second of April. => He turned 85 on the 2nd of April.
+Can you help me with this | or should I ask my brother? => Can you help me with this or should I ask my brother?
+The price went up by twelve percent last year. => The price went up by 12% last year.

@@ -122,6 +122,7 @@ pub const TRIED_NOTHING: &str = "You have hardly tried. Open the thing or the pe
 pub const STILL: &str = "\nStill talking.";
 /// Working without the mouse, see beside.rs of the desk.
 pub const ASIDE: &str = "\nThey have the mouse and the keyboard themselves now. You go on without them in your own window, also while another one lies over it: every action works as before and disturbs nobody. Choose from a dropdown with set. If dragging something on a web page changes nothing, use its menu or its keys instead.";
+pub const TAKEN: &str = "They are working in that window themselves right now, and did not ask for anything in it. Leave it alone and go on in the others. If it cannot be done without it, say in one short line what you need from it";
 pub const NOT_NAMED: &str = "They did not say your name.";
 pub const SAID_NOTHING: &str = "You did nothing and said nothing. If they turned something down or are closing the talk, reply ignore. If they are talking with you, answer with one say and no other action. Carry something out only if these very words tell you to.";
 pub const NOTHING_RAN: &str = "Nothing ran for this command, and it was very likely meant for you. If they are only talking with you, answer with one say. Otherwise carry it out now. \"Again\" and \"that\" mean what was done last, so do those steps again. If it is already the way they want it, or cannot be done, tell them so in one short say. Only if they were clearly talking to someone else, reply ignore.";

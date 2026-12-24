@@ -569,6 +569,7 @@ impl Eyes {
     }
     /// Puts a slider or number at a value without the mouse. Returns what it is now. An error if it cannot.
     pub fn set_value(&self, x: i32, y: i32, value: &str) -> Result<String> {
+        if let Some(b) = &self.beside { b.steps()? }
         let ((of, _), value) = (self.places(0), value.to_string());
         let mut answer = self.ask_app(move |u| u.put_value(x, y, &value, &of));
         // a browser answers two seconds after it moved the slider of a page

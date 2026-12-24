@@ -156,6 +156,8 @@ struct State {
     reused: bool,
     /// the last window switch has not been matched to a picture yet
     went: bool,
+    /// the windows this command has worked in, and the one it was said in
+    been: HashSet<isize>,
     /// a page was opened, but this other window is still in front
     adrift: Option<isize>,
     /// an app that has just come up and may not take keys yet

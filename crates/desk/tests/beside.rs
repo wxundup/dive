@@ -226,6 +226,8 @@ fn whose() {
     let (_, side, seen, _) = pair(true);
     assert_eq!((seen.front(), side.aside()), (one, one));
     assert!(matches!(side.keys("a"), Err(Fault::Failed(e)) if e.contains("other task")));
+    assert!(matches!(seen.set_value(120, 160, "2026-12-24"), Err(Fault::Failed(e)) if e.contains("other task")));
+    assert_eq!(field(one), "");
     side.focus(two).unwrap();
     assert_eq!((h.aside(), eyes.front(), apart::front()), (one, one, two), "the task stays in its window when another comes to the front");
     side.click(700.0, 300.0, "left", 1, None).unwrap();
@@ -238,6 +240,34 @@ fn whose() {
     h.drag(&[(200.0, 300.0), (400.0, 350.0)], "left", None).unwrap();
     t.join().unwrap();
     assert_eq!((h.aside(), &m.up.lock()[..]), (one, &[2, 1027, 1027, 4][..]));
+    h.ends();
+
+    // while it thinks they open something with a quick click, and do nothing more: that window is theirs
+    bring(one);
+    let (m, h, ..) = pair(false);
+    h.click(save.0, save.1, "left", 1, None).unwrap();
+    nap(50);
+    m.pressed.store(true, SeqCst);
+    nap(60);
+    m.pressed.store(false, SeqCst);
+    let three = window("Three", (300, 100, 500, 400));
+    bring(three);
+    nap(400);
+    assert_eq!((h.check(), h.aside()), (Ok(()), one));
+    h.type_text("words").unwrap();
+    nap(200);
+    assert_eq!((field(three).as_str(), apart::front()), ("", three));
+    h.ends();
+
+    // without a click it is the one that its own step has opened
+    bring(one);
+    let (_, h, eyes, _) = pair(false);
+    h.click(save.0, save.1, "left", 1, None).unwrap();
+    let four = window("Four", (300, 100, 500, 400));
+    bring(four);
+    nap(100);
+    assert_eq!((h.check(), h.aside(), eyes.front()), (Ok(()), 0, four));
+    h.ends();
 }
 
 #[test]
@@ -312,6 +342,52 @@ fn in_front() {
     h.ends();
 }
 impl Mouse { fn set(&self, x: i32, y: i32) { self.x.store(x, SeqCst); self.y.store(y, SeqCst) } }
+
+/// What came of the drag: 1 it was called off, 2 it was dropped where the real mouse is.
+static CARRIED: AtomicUsize = AtomicUsize::new(0);
+/// A window that hands what is dragged over to Windows, as far as one can tell from outside: another window of the same thread takes the mouse, until Escape or the button.
+unsafe extern "system" fn hands_over(w: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESULT {
+    unsafe {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture};
+        let carrier = FindWindowW(w!("CLIPBRDWNDCLASS"), w!("Test")).unwrap_or_default();
+        let over = |what| { let _ = ReleaseCapture(); CARRIED.store(what, SeqCst); };
+        match m {
+            WM_MOUSEMOVE if a.0 & 1 != 0 && w != carrier && CARRIED.load(SeqCst) == 0 => { SetCapture(carrier); }
+            WM_KEYDOWN if w == carrier && a.0 == 0x1B => over(1),
+            WM_LBUTTONUP if GetCapture() == carrier => over(2),
+            _ => return DefWindowProcW(w, m, a, b),
+        }
+        LRESULT(0)
+    }
+}
+#[test]
+fn nothing_is_dropped_where_the_real_mouse_is() { there("nothing_is_dropped_where_the_real_mouse_is", dropped) }
+fn dropped() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || unsafe {
+        for (class, title, style) in [(w!("DiveCarries"), w!("Files"), WS_OVERLAPPEDWINDOW | WS_VISIBLE), (w!("CLIPBRDWNDCLASS"), w!("Test"), WS_POPUP)] {
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(hands_over), lpszClassName: class, ..Default::default() });
+            let _ = tx.send(CreateWindowExW(Default::default(), class, title, style, 60, 60, 500, 400, None, None, None, None).unwrap().0 as isize);
+        }
+        let mut m = MSG::default();
+        while GetMessageW(&mut m, None, 0, 0).as_bool() { DispatchMessageW(&m); }
+    });
+    let files = rx.recv().unwrap();
+    rx.recv().unwrap();
+    let two = window("Two", (100, 100, 700, 600));
+    bring(files);
+    let (_, h, ..) = pair(false);
+    h.touched();
+    bring(two);
+    assert_eq!((h.check(), h.aside()), (Ok(()), files));
+    let done = h.drag(&[(150.0, 200.0), (400.0, 300.0)], "left", None);
+    assert!(matches!(&done, Err(Fault::Failed(e)) if e.contains("Nothing was moved")), "{done:?}");
+    nap(100);
+    assert_eq!(CARRIED.load(SeqCst), 1);
+    // where the program does it by itself, a drag goes through
+    h.drag(&[(150.0, 200.0), (400.0, 300.0)], "left", None).unwrap();
+    assert_eq!(CARRIED.load(SeqCst), 1);
+}
 
 // --- a browser -----------------------------------------------------------------
 

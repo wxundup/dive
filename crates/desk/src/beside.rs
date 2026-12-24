@@ -138,6 +138,11 @@ impl Beside {
     pub fn behind(&self) -> bool {
         self.on() && self.window() != 0 && root(screen::front()) != root(self.window())
     }
+    /// The window they have in front of its own. What is done beside a task is about that very window, so then there is none.
+    pub(crate) fn taken(&self) -> isize {
+        let front = root(screen::front());
+        if self.always || !self.behind() || is_shell(front) { 0 } else { front }
+    }
     /// Whether they clicked since the last time this was asked.
     fn clicks(&self) -> bool {
         let clicked = self.real.clicked();
@@ -186,8 +191,9 @@ impl Beside {
         });
     }
     fn guards(&self, was: &mut isize) {
-        // what it holds down itself does not count
-        if (self.on() || self.held.lock().is_empty()) && [1, 2, 0x12, 0x5B, 0x5C].iter().any(|k| self.real.down(*k)) { self.switched.set(now()) }
+        let held = self.held.lock(); // it presses nothing meanwhile, and what it holds down itself does not count
+        if (self.on() || held.is_empty()) && [1, 2, 0x12, 0x5B, 0x5C].iter().any(|k| self.real.down(*k)) { self.switched.set(now()) }
+        drop(held);
         if self.on() {
             self.returns();
             return self.tucks(self.lent.lock().as_ref().map_or_else(|| root(screen::front()), |l| l.theirs));
@@ -248,12 +254,14 @@ impl Beside {
         self.theirs.store(root(screen::front()), SeqCst);
     }
 
-    /// Looked at before each step while it has the mouse. They went to another window without touching the mouse, by Alt+Tab for example: then it stays in its own.
+    /// Whether they pressed a button of the mouse, or what switches windows, since its last step.
+    pub(crate) fn pressed(&self) -> bool { self.switched.at() > self.acted.at().max(self.began.at()) }
+    /// Looked at before each step while it has the mouse. They went to another window themselves, or opened one: then it stays in its own.
     pub(crate) fn watch(&self) {
         if self.on() || !self.busy.load(SeqCst) { return }
         let front = root(screen::front());
         if front == 0 || front == self.window() || is_shell(front) { return }
-        if self.typed.at() > self.acted.at().max(self.began.at()) && alive(self.window()) { self.step_aside(); } else { self.window.store(front, SeqCst) }
+        if (self.pressed() || self.typed.at() > self.acted.at().max(self.began.at())) && alive(self.window()) { self.step_aside(); } else { self.window.store(front, SeqCst) }
     }
     /// Whether they took over its window, with a click in it while it lay in front. The first click only brings it there.
     pub(crate) fn taken_over(&self) -> bool {
@@ -582,6 +590,7 @@ impl Device for Either {
     fn set_cursor(&self, x: i32, y: i32) { if self.0.on() { self.0.posted.set_cursor(x, y) } else { self.0.real.set_cursor(x, y) } }
     fn down(&self, vk: i32) -> bool { self.0.real.down(vk) }
     fn caps(&self) -> bool { !self.0.on() && self.0.real.caps() }
+    fn called_off(&self) -> bool { self.0.on() && self.0.posted.called_off() }
     fn desktop(&self) -> (i32, i32, i32, i32) { if self.0.on() { self.0.posted.desktop() } else { self.0.real.desktop() } }
     fn send(&self, items: &[INPUT]) -> bool {
         let mut held = self.0.held.lock();

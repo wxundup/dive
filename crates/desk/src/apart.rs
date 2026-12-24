@@ -376,6 +376,14 @@ impl Posted {
         });
     }
 }
+/// The window with which Windows itself carries something for the thread of this one.
+fn carrier(w: isize) -> Option<isize> {
+    unsafe {
+        let mut gui = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        GetGUIThreadInfo(GetWindowThreadProcessId(h(w), None), &mut gui).ok()?;
+        Some(gui.hwndCapture.0 as isize).filter(|c| *c != 0 && win::class(*c) == "CLIPBRDWNDCLASS")
+    }
+}
 /// The app asks Windows which keys are down while it reads the message, so that has to be true for its thread meanwhile.
 fn with_state(w: isize, down: &[u16], send: impl FnOnce()) {
     if down.iter().all(|k| !matches!(k, 0x10..=0x12)) { return send() }
@@ -459,6 +467,19 @@ impl Device for Posted {
     fn cursor(&self) -> (i32, i32) { self.0.lock().at }
     fn set_cursor(&self, x: i32, y: i32) { self.moved(x, y) }
     fn down(&self, _: i32) -> bool { false } // nobody else is here
+    /// Some programs hand what is dragged over to Windows, which drops it where the real mouse is: on something of theirs. Escape ends that at once.
+    fn called_off(&self) -> bool {
+        let Some(w) = self.0.lock().held else { return false };
+        let mut was = false;
+        for _ in 0..100 {
+            let Some(c) = carrier(w) else { break };
+            if !was { post(c, WM_KEYDOWN, 0x1B, LPARAM(1 | 1 << 16)); }
+            was = true;
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        if was { let mut p = self.0.lock(); (p.held, p.buttons) = (None, 0); }
+        was
+    }
     fn send(&self, items: &[INPUT]) -> bool {
         for i in items {
             unsafe {

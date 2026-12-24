@@ -60,13 +60,14 @@ fn bench(says: Vec<(&'static str, Option<During>)>, change: impl FnOnce(&mut Set
     let elements: Vec<_> = (0..8).map(|i| json!(["button", format!("Button {i}"), 0, i * 50, 90, i * 50 + 40, ""])).collect();
     let (_, hands, eyes) = game::pc(json!({"on": {}, "front": 7, "windows": [{"h": 7, "title": "Notes", "elements": elements}]}));
     let script = Arc::new(Script { says: Mutex::new(says.into()), ..Default::default() });
-    let mut setup = Setup::with(folder, hands, eyes.clone());
+    let mut setup = Setup::with(folder, hands, eyes);
     let all = script.clone();
     setup.brains = Some(Arc::new(move |kind, _, _| {
         all.started.fetch_add(1, SeqCst);
         Ok(Arc::new(Program { script: all.clone(), kind: kind.into(), says: Mutex::default(), turns: 0.into(), gone: false.into() }) as Arc<dyn Brain>)
     }));
     change(&mut setup);
+    let eyes = setup.eyes.clone();
     let agent = Agent::new(setup);
     let _ = script.agent.set(Arc::downgrade(&agent));
     Bench { agent, eyes, script }
@@ -128,6 +129,22 @@ fn a_ready_conversation_is_lent() {
     b.script.says.lock().push_back(("{\"a\":\"say\",\"text\":\"Here\"}\n{\"a\":\"done\"}\n", None));
     b.run("tell me where I am");
     assert!(until(|| b.script.started.load(SeqCst) > n));
+}
+/// While they write a letter, a task that goes on beside it stays out of there, unless they spoke of the letter or the task has been in it before.
+#[test]
+fn it_stays_out_of_the_window_they_are_in() {
+    const GO: &str = "{\"a\":\"focus\",\"title\":\"Letter\"}\n{\"a\":\"type\",\"text\":\"stuck\"}\n{\"a\":\"done\"}\n";
+    const DONE: (&str, Option<During>) = ("{\"a\":\"say\",\"text\":\"Done\"}\n{\"a\":\"done\"}\n", None);
+    let pc = json!({"on": {}, "front": 7, "aside": 7, "taken": 9, "windows": [{"h": 7, "title": "Chats", "elements": [["edit", "Search", 0, 0, 90, 40, ""]]}, {"h": 9, "title": "Letter to Anna", "elements": [["edit", "Text", 0, 0, 90, 40, ""]]}]});
+    for (words, goes) in [("offer to take that email off him, in the thread", false), ("put the answer into my letter", true)] {
+        let (game, hands, eyes) = game::pc(pc.clone());
+        let b = bench(vec![(GO, None), DONE, DONE, DONE], |s| (s.hands, s.eyes) = (hands, eyes));
+        b.run(words);
+        assert!(b.got()[0].contains("Letter to Anna (they are in this one now)"), "{}", b.got()[0]);
+        assert_eq!(b.got().iter().any(|g| g.contains("working in that window themselves")), !goes, "{:?}", b.got());
+        let did = game.take();
+        assert_eq!((did.contains(&json!(["focus", 9])), did.contains(&json!(["type", "stuck"]))), (goes, goes), "{did:?}");
+    }
 }
 /// Between two steps of a task they talk to somebody, or ask something that is answered beside it. The task waits for the end of that and goes on.
 #[test]

@@ -203,6 +203,8 @@ impl FakeHands {
     }
 }
 impl Hands for FakeHands {
+    fn aside(&self) -> isize { self.g.get("aside").as_i64().unwrap_or(0) as isize }
+    fn taken(&self) -> isize { self.g.get("taken").as_i64().unwrap_or(0) as isize }
     fn begin(&self) {
         self.g.stop.store(false, SeqCst);
         self.g.note(json!(["begin"]));

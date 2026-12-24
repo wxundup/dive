@@ -109,6 +109,7 @@ impl Agent {
             s.posted = None;
             s.flipped = None;
             (s.asked, s.t0, s.view) = (command.into(), now, view.map(Arc::new));
+            s.been = s.view.iter().map(|v| v.hwnd).collect();
             (s.reused, s.drew, s.sent, s.unseen, s.card, s.adrift, s.opening, s.loading, s.removed, s.passed) = (false, false, false, false, None, None, None, None, None, None);
         });
         let mut command = command.to_string();
@@ -346,7 +347,11 @@ impl Agent {
         if self.hands.aside() != 0 { note += ASIDE }
         let ink = self.ink();
         if !ink.is_empty() { note += &format!("\nYour drawings on the screen now: {}", last(&ink, 12).join("; ")) }
-        let titles: Vec<String> = self.hands.windows().into_iter().take(15).map(|(h, t)| if many.is_empty() { py::head(&t, 70).into() } else { format!("{} [screen {}]", py::head(&t, 70), self.eyes.screen_of(h)) }).collect();
+        let taken = self.hands.taken();
+        let titles: Vec<String> = self.hands.windows().into_iter().take(15).map(|(h, t)| {
+            let t = py::head(&t, 70).to_string() + if h == taken { " (they are in this one now)" } else { "" };
+            if many.is_empty() { t } else { format!("{t} [screen {}]", self.eyes.screen_of(h)) }
+        }).collect();
         let title = py::repr(&view.title);
         let mut place = if !many.is_empty() && view.screen != self.eyes.screen_of(view.hwnd) { format!("Window in front there: {title}") } else { format!("Active window: {title}") };
         if !many.is_empty() { place = format!("{many}. You see screen {}.\n{place}", view.screen) }

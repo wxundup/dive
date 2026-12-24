@@ -130,6 +130,8 @@ pub trait Device: Send + Sync {
     /// Whether a button of the mouse is down, or was since the last time this was asked.
     fn clicked(&self) -> bool { false }
     fn caps(&self) -> bool { false }
+    /// Whether a drag had to be called off, because it would have ended where the real mouse is.
+    fn called_off(&self) -> bool { false }
     /// Whether Windows took all of them.
     fn send(&self, items: &[INPUT]) -> bool;
     /// left, top, width and height of all screens together
@@ -435,9 +437,18 @@ impl Hands {
             for (x, y) in way(w[0], w[1], drop) {
                 self.glide(x, y)?;
                 self.nap(if drop { 0.008 } else { 0.004 }, false);
+                self.goes_on()?;
             }
         }
-        self.pause(if drop { 0.13 } else { 0.02 }) // the place to drop has to notice it first
+        for _ in 0..if drop { 13 } else { 2 } { // the place to drop has to notice it first
+            self.pause(0.01)?;
+            self.goes_on()?;
+        }
+        Ok(())
+    }
+    fn goes_on(&self) -> Result {
+        if self.device.called_off() { return failed("this program leaves dragging to Windows, and that only works with the real mouse, which they are using now. Nothing was moved. Try a menu, or cut and paste, or say what is left to do") }
+        Ok(())
     }
     pub fn scroll(&self, x: f64, y: f64, amount: i32) -> Result {
         self.move_to(x, y)?;
@@ -724,6 +735,7 @@ impl dive_types::Hands for Hands {
     fn together(&self, on: bool) -> bool { self.mode().is_some_and(|b| b.together(on)) }
     fn step_aside(&self) -> bool { self.mode().is_some_and(|b| b.step_aside()) }
     fn aside(&self) -> isize { self.aside().map_or(0, |b| b.window()) }
+    fn taken(&self) -> isize { self.aside().map_or(0, |b| b.taken()) }
     fn check(&self) -> Result { self.check() }
     fn stop(&self) { self.stop() }
     fn stopped(&self) -> bool { self.stopped() }

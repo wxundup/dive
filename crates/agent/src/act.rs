@@ -14,7 +14,7 @@ use crate::Agent;
 use crate::patterns::*;
 use crate::pc::Watch;
 use crate::run::GLANCE;
-use crate::pure::{RICH, describe, element, only_message, pat, same, with};
+use crate::pure::{RICH, describe, element, names, only_message, pat, same, with};
 use crate::py::{E, R, dumps, full, int, items, kind_of, list, need, num, one_line, or_empty, place, repr, round2, run, some, split, str_, strip, text, val, valued, word};
 
 const NO_WINDOW: &str = "no open window with that title";
@@ -463,6 +463,7 @@ impl Agent {
             if kind == "type" { s.typed_in = field.clone() }
         });
         self.noted(a);
+        if !["say", "wait", "focus", "progress"].contains(&kind) { self.st(|s| if let Some(w) = s.view.as_ref().map(|v| v.hwnd) { s.been.insert(w); }) }
         match kind {
             "click" => {
                 let Some((x, y)) = point else { return val("click needs id or x,y") };
@@ -707,7 +708,10 @@ impl Agent {
         let title = text(a, "title")?;
         let low = title.to_lowercase();
         let found = self.hands.find_window(title).or_else(|| self.hands.windows().into_iter().find(|w| w.1.to_lowercase().contains(&low)));
-        found.filter(|w| w.0 != 0).map_or_else(|| run(NO_WINDOW), |w| Ok(w.0))
+        let (hwnd, title) = found.filter(|w| w.0 != 0).map_or_else(|| run(NO_WINDOW), Ok)?;
+        if hwnd == self.hands.taken() && !self.st(|s| s.been.contains(&hwnd) || names(&s.asked, &title)) { return val(TAKEN) }
+        self.st(|s| s.been.insert(hwnd));
+        Ok(hwnd)
     }
     /// Whether the window that was already open holds text that new typing could spoil. A calculator or a player does not.
     fn has_work(&self) -> bool {

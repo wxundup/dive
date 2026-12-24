@@ -256,6 +256,8 @@ pub trait Hands: Send + Sync {
     fn step_aside(&self) -> bool { false }
     /// The window it works in like that, or 0 while it uses the mouse and the keyboard.
     fn aside(&self) -> isize { 0 }
+    /// The window they are in themselves meanwhile, or 0.
+    fn taken(&self) -> isize { 0 }
     /// From here on, until it is called with false, the steps belong together, such as a double click that opens a label and the words for it. True: without this
     /// the window would lose the keyboard between them, because they are in another window that shares it.
     fn together(&self, _on: bool) -> bool { false }

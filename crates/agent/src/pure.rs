@@ -71,6 +71,12 @@ fn escape(s: &str) -> String {
 pub fn wants_picture(command: &str, view: &View) -> bool {
     view.controls() < RICH || LOOKS.is_match(command)
 }
+/// Whether these words speak of the window with this title: "my letter" is "Letter to Anna", "the mail" is "Inbox - Gmail".
+pub fn names(words: &str, title: &str) -> bool {
+    const ANY: [&str; 18] = ["this", "that", "these", "with", "from", "into", "then", "them", "they", "have", "your", "what", "when", "where", "there", "here", "open", "window"];
+    let title = title.to_lowercase();
+    words.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| w.chars().count() > 3 && !ANY.contains(&w) && title.contains(w))
+}
 pub fn same(a: &str, b: &str) -> bool {
     static GAPS: LazyLock<Pat> = LazyLock::new(|| Pat::new(r"[\W_]+"));
     let bare = |s: &str| GAPS.replace(s, " ").trim_matches(' ').to_lowercase();

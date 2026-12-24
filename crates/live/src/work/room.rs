@@ -141,6 +141,7 @@ impl Hands for Fingers {
     fn together(&self, on: bool) -> bool { self.mouse.together(on) }
     fn step_aside(&self) -> bool { Hands::step_aside(&*self.mouse) }
     fn aside(&self) -> isize { self.mouse.aside() }
+    fn taken(&self) -> isize { self.mouse.taken() }
     fn begin(&self) { self.mouse.begin() }
     fn check(&self) -> Result { self.mouse.check() }
     fn stop(&self) { self.mouse.stop() }

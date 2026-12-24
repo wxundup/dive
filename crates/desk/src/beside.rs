@@ -185,7 +185,7 @@ impl Beside {
             self.on.store(true, SeqCst);
         }
         if let Some((w, _)) = self.next.lock().take().filter(|n| Instant::now() < n.1 && alive(n.0)) {
-            self.over.store(root(screen::front()), SeqCst);
+            self.over.store(Some(root(screen::front())).filter(|f| !is_shell(*f)).unwrap_or(0), SeqCst);
             self.apart.store(true, SeqCst);
             self.on.store(true, SeqCst);
             self.bind(w);
@@ -195,7 +195,7 @@ impl Beside {
     /// The next command is for this window, while they are in another one: it begins there without the mouse, and theirs stays in front.
     pub(crate) fn begin_in(&self, hwnd: isize) -> bool {
         let (w, front) = (root(hwnd), root(screen::front()));
-        if self.busy.load(SeqCst) || !alive(w) || front == 0 || front == w || is_shell(front) { return false }
+        if self.busy.load(SeqCst) || !alive(w) || front == w || !self.always && (front == 0 || is_shell(front)) { return false }
         *self.next.lock() = Some((w, Instant::now() + Duration::from_secs(5)));
         true
     }
@@ -362,12 +362,7 @@ impl Beside {
     /// It works in this window now.
     pub(crate) fn bind(&self, hwnd: isize) {
         let w = root(hwnd);
-        unsafe {
-            if w != 0 && IsIconic(h(w)).as_bool() { // open, and behind all others
-                let _ = ShowWindow(h(w), SW_SHOWNOACTIVATE);
-                if root(screen::front()) != w { let _ = SetWindowPos(h(w), Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
-            }
-        }
+        if w != 0 && unsafe { IsIconic(h(w)) }.as_bool() { shows(w); }
         if self.window.swap(w, SeqCst) != w { self.focus.store(0, SeqCst) }
         self.note();
         self.keep_awake();
@@ -594,6 +589,18 @@ pub fn root(hwnd: isize) -> isize {
 }
 fn alive(hwnd: isize) -> bool {
     hwnd != 0 && unsafe { IsWindow(Some(h(hwnd))) }.as_bool()
+}
+/// Opens a window that was minimised or put away, behind all others, because it says nothing about itself until then. False: it is gone.
+pub fn shows(hwnd: isize) -> bool {
+    if !alive(hwnd) { return false }
+    let w = h(hwnd);
+    unsafe {
+        if IsIconic(w).as_bool() || !IsWindowVisible(w).as_bool() {
+            let _ = ShowWindow(w, SW_SHOWNOACTIVATE);
+            if root(screen::front()) != hwnd { let _ = SetWindowPos(w, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+        }
+    }
+    true
 }
 /// The desktop and the taskbar are no windows to work in beside others.
 fn is_shell(hwnd: isize) -> bool {

@@ -69,11 +69,19 @@ impl Core {
             s.told.drain(..s.told.len().saturating_sub(3));
             s.aside = false;
         });
-        if !along && self.at_once(&text) || self.quiet.takes(&text, along, last, &|| self.reading(&text).map_or(0.0, |r| r.quiet)) || self.keeps(&text) || !along && self.goes_beside(&text) {
+        if self.post.takes(&text, along, last) {
             let now = self.now();
             return self.set(|s| s.heard_at = now);
         }
-        self.to_task(&text, along, last, false);
+        self.passes(&text, along, last);
+    }
+    /// The words are for Dive, and not an answer to a message that came in.
+    pub(crate) fn passes(&self, text: &str, along: bool, last: bool) {
+        if !along && self.at_once(text) || self.quiet.takes(text, along, last, &|| self.reading(text).map_or(0.0, |r| r.quiet)) || self.keeps(text) || !along && self.goes_beside(text) {
+            let now = self.now();
+            return self.set(|s| s.heard_at = now);
+        }
+        self.to_task(text, along, last, false);
     }
     /// Which model it is, and whose the mouse is: nobody has to be asked for that, also in the middle of a task.
     pub(crate) fn at_once(&self, text: &str) -> bool {

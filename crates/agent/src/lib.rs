@@ -46,6 +46,23 @@ pub struct Sign<'a> {
 }
 /// The condition, what to do then, the window and its title, and the sign of it.
 type OnWhen = Arc<dyn Fn(&str, &str, isize, &str, Sign) -> Result + Send + Sync>;
+/// How they want their messages looked after.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Inbox {
+    /// only from these people or in these conversations, "" for all
+    pub who: String,
+    /// "you": Dive answers. "them": they are asked every time. "": they are asked, and Dive answers while they are away
+    pub answers: String,
+    /// what they said about how to answer, in their words
+    pub say: String,
+    /// it is to read as if they wrote it
+    pub as_me: bool,
+    /// they are leaving now
+    pub away: bool,
+    pub off: bool,
+}
+/// How, the window of the app and its title. What there is to say about it.
+type OnInbox = Arc<dyn Fn(Inbox, isize, &str) -> Result<String> + Send + Sync>;
 type OnResearch = Arc<dyn Fn(&str, &str, bool) + Send + Sync>;
 type OnWake = Arc<dyn Fn(&str, bool) -> Option<String> + Send + Sync>;
 /// Words that Dive writes on the screen for them, and what about them changes. What is None stays as it is.
@@ -220,6 +237,7 @@ struct State {
     memory: Option<Brief>,
     harmful: Option<Harmful>,
     on_when: Option<OnWhen>,
+    on_inbox: Option<OnInbox>,
     on_research: Option<OnResearch>,
     on_wake: Option<OnWake>,
     on_write: Option<OnWrite>,
@@ -360,6 +378,10 @@ impl Agent {
     /// (condition, then, window, its title, the sign of it)
     pub fn set_on_when(&self, f: impl Fn(&str, &str, isize, &str, Sign) -> Result + Send + Sync + 'static) {
         self.st(|s| s.on_when = Some(Arc::new(f)));
+    }
+    /// Looks after their messages from then on.
+    pub fn set_on_inbox(&self, f: impl Fn(Inbox, isize, &str) -> Result<String> + Send + Sync + 'static) {
+        self.st(|s| s.on_inbox = Some(Arc::new(f)));
     }
     /// (question, then, instead)
     pub fn set_on_research(&self, f: impl Fn(&str, &str, bool) + Send + Sync + 'static) {

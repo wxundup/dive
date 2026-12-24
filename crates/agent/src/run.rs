@@ -727,14 +727,14 @@ impl Agent {
         } else if t.announced && finished && t.every.is_empty() && problem.is_none() && !t.pushed {
             (t.pushed, finished) = (true, false);
             problem = Some("You only said what you would do. Nothing ran. Do it now".into());
-        } else if t.promised && (finished || !t.look && acted.last().is_some_and(says_or_shows)) && problem.is_none() && !t.pushed && !t.every.iter().any(|a| a["a"] == "when") {
+        } else if t.promised && (finished || !t.look && acted.last().is_some_and(says_or_shows)) && problem.is_none() && !t.pushed && !t.every.iter().any(|a| a["a"] == "when" || a["a"] == "inbox") {
             (t.pushed, finished) = (true, false);
             self.st(|s| s.said.clear());
             problem = Some(NOBODY_WATCHES.into());
         }
         finished = finished || !acted.is_empty() && !t.look && problem.is_none() && (t.broad || self.talking() && (t.partial || self.says_more()?));
         // Dive watches now and does the rest itself. Waiting next to it would do everything twice
-        finished = finished || problem.is_none() && acted.iter().any(|a| a["a"] == "when") && acted.last().is_some_and(|a| a["a"] == "when" || a["a"] == "say");
+        finished = finished || problem.is_none() && acted.iter().any(|a| a["a"] == "when" || a["a"] == "inbox") && acted.last().is_some_and(|a| a["a"] == "when" || a["a"] == "inbox" || a["a"] == "say");
         t.troubles += problem.as_ref().is_some_and(|p| p != OPEN_ALREADY && p != GO_ON && !p.contains(MEDDLED)) as usize;
         let down = |other: &str| Err(E::Down(problem.clone().unwrap_or(other.into())));
         if t.small && !t.broad {

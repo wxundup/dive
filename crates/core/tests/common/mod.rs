@@ -325,7 +325,10 @@ pub struct FakeMind {
     pub w: Arc<World>,
     pub hands: Arc<FakeHands>,
     pub s: Mutex<Thinks>,
+    /// answers a question with these instructions, None leaves it to the rest
+    pub asks: Mutex<Option<Asks>>,
 }
+pub type Asks = Arc<dyn Fn(&str, &str) -> Option<String> + Send + Sync>;
 enum End {
     Says(String),
     Card(String, Value),
@@ -335,7 +338,7 @@ enum End {
 }
 impl FakeMind {
     pub fn new(id: u64, w: Arc<World>, hands: Arc<FakeHands>) -> Arc<Self> {
-        Arc::new(Self { id, w, hands, s: Mutex::new(Thinks { level: "quick".into(), named: true, by_name: true, ..Default::default() }) })
+        Arc::new(Self { id, w, hands, s: Mutex::new(Thinks { level: "quick".into(), named: true, by_name: true, ..Default::default() }), asks: Mutex::default() })
     }
     fn how(&self) -> Vec<Value> {
         let s = self.s.lock();
@@ -489,6 +492,11 @@ impl Mind for FakeMind {
     fn forget_small(&self) {}
     fn has_brain(&self) -> bool { true }
     fn who_for(&self, text: &str, prompt: &str) -> Result<String> {
+        let asks = self.asks.lock().clone();
+        if let Some(a) = asks.and_then(|f| f(prompt, text)) {
+            self.w.clock.sleep(0.8);
+            return Ok(a);
+        }
         let judge = prompt == dive_words::judge::PROMPT;
         self.note("who_for", vec![json!(text), json!(if judge { "judge" } else { "holds" })]);
         self.w.clock.sleep(self.w.num("judge_takes"));
@@ -509,10 +517,11 @@ impl Mind for FakeMind {
         self.w.first("replies", &words).and_then(|v| v.as_str().map(Into::into)).ok_or(Fault::Failed("no model".into()))
     }
     fn ready_to_ask(&self) { self.note("ready_to_ask", vec![]) }
-    fn ask_once(&self, _: &str, _: &str) -> Result<String> {
+    fn ask_once(&self, system: &str, text: &str) -> Result<String> {
         self.note("ask_once", vec![]);
         self.w.clock.sleep(1.13);
-        Ok(String::new())
+        let asks = self.asks.lock().clone();
+        Ok(asks.and_then(|f| f(system, text)).unwrap_or_default())
     }
     fn research(&self, question: &str, step: Box<dyn Fn(&str, &str) + Send + Sync>, stop: Check) -> Result<Value> {
         self.note("research", vec![json!(question)]);

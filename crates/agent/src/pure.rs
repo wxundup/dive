@@ -180,6 +180,7 @@ pub fn describe(a: &Value, view: Option<&View>) -> String {
         "wake" => format!("Listen for “{}”", dot("phrase")),
         "wait" => "Wait".into(),
         "when" => format!("Wait until {}", dot("if")),
+        "inbox" => if a["off"] == true { "Stop looking after your messages" } else { "Look after your messages" }.into(),
         "say" => dot("text"),
         _ => kind,
     }

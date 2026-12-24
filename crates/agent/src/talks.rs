@@ -262,8 +262,11 @@ impl Agent {
         answer
     }
     /// One question to a small model, outside of every conversation.
-    pub fn ask_once(&self, system: &str, text: &str) -> Result<String> {
-        let kind = if self.model() == "chatgpt" { "chatgpt" } else if (self.pc.has_claude)() { "haiku" } else { "luna" };
+    pub fn ask_once(&self, system: &str, text: &str) -> Result<String> { self.ask_one("haiku", system, text) }
+    /// The same for what needs judgement and may take a few seconds.
+    pub fn ask_well(&self, system: &str, text: &str) -> Result<String> { self.ask_one("sonnet", system, text) }
+    fn ask_one(&self, claude: &str, system: &str, text: &str) -> Result<String> {
+        let kind = if self.model() == "chatgpt" { "chatgpt" } else if (self.pc.has_claude)() { claude } else { "luna" };
         let b = self.make(kind, system, false, "")?;
         let end = self.now() + 60.0;
         let answer = whole(&*b.brain, text, &|| if self.st(|s| s.closed) || self.now() > end { failed("too late") } else { Ok(()) });

@@ -258,7 +258,7 @@ impl Quiet {
     // --- what they say about it -------------------------------------------------
     /// Whether to do this in the background. quiet() asks the decision model, only where the words alone leave it open.
     pub fn wants(&self, text: &str, quiet: &dyn Fn() -> f64) -> bool {
-        if NOT_WORK.is_match(text) {
+        if NOT_WORK.is_match(text) || crate::post::ABOUT.is_match(text) {
             return false;
         }
         PLAIN.is_match(text) || beside(text) || MAYBE.is_match(text) && text.split_whitespace().count() > 3 && quiet() > 0.7
@@ -373,6 +373,7 @@ impl Quiet {
     }
 
     pub fn stop(&self, one: &str) {
+        if self.core.upgrade().is_some_and(|c| c.post.stop(one)) { return }
         let watch = {
             let mut all = self.watches.lock();
             all.iter().position(|w| w.id == one).map(|i| all.remove(i))
@@ -441,6 +442,7 @@ impl Quiet {
         rows.extend(self.watches().iter().map(|w| json!({
             "id": w.id, "title": w.title, "status": "working", "step": if w.then.is_empty() { "Then I tell you".into() } else { format!("Then: {}", w.then) }, "steps": 0, "began": w.began, "secs": tenth(now - w.began), "result": "", "model": "",
         })));
+        if let Some(core) = self.core.upgrade() { rows.extend(core.post.rows(now)) }
         json!({"type": "jobs", "jobs": rows})
     }
 

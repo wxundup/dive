@@ -299,6 +299,8 @@ impl Drop for Together<'_> {
 /// Reads the screen. The real one is dive_desk::screen.
 pub trait Eyes: Send + Sync {
     fn look(&self, wait: f64, screen: Option<usize>, windows: &[(isize, String)]) -> View;
+    /// From here on a look has texts whole, such as a long message, and not only how they begin.
+    fn whole(&self, _on: bool) {}
     /// Until the screen has changed and gone still.
     fn settle(&self, check: Check, longest: f64) -> Result;
     fn wait_ready(&self, check: Check, longest: f64) -> Result;

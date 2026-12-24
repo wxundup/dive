@@ -1323,7 +1323,8 @@ fn key(tool: &str, given: &Value) -> String {
     json!([tool, sorted(given)]).to_string()
 }
 
-fn documents() -> String {
+/// The folder Documents of whoever uses this PC.
+pub fn documents() -> String {
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::{FOLDERID_Documents, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
     static DOCUMENTS: LazyLock<Option<String>> = LazyLock::new(|| unsafe {

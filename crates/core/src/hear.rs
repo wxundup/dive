@@ -29,6 +29,8 @@ pub const HARMFUL: f64 = 0.75;
 pub const LATE_NAME: f64 = 2.5;
 /// seconds a task holds still while it may be corrected
 const HOLDS: f64 = 2.5;
+/// seconds in which they can say what to answer to a message without the name
+const ASKED: f64 = 45.0;
 const UNDO: &str = "They take back what they asked just before. If it is already done, undo exactly that: empty the field, close what you opened, switch it back or press ctrl+z. Do nothing else.";
 const EASY: [&str; 11] = ["ctrl+tab", "ctrl+shift+tab", "ctrl+t", "playpause", "nexttrack", "prevtrack", "volumeup", "volumedown", "mute", "win+d", "ctrl+c"];
 
@@ -791,6 +793,23 @@ impl Core {
         } else if self.sides.is_some() && !self.get(|s| s.asking && s.job.is_some()) {
             self.show_over(0, "say", text, "", if hold > 0.0 { hold } else { (text.chars().count() as f64 * 0.07).clamp(3.0, 12.0) }, &[]);
         }
+    }
+
+    /// A question that no task asked, such as what to say to somebody. They answer it without the name.
+    pub(crate) fn asks_them(&self, text: &str) {
+        self.agent.speaking(false);
+        let now = self.now();
+        self.set(|s| (s.ended_at, s.question, s.window_until) = (now, true, now + ASKED + s.linger));
+        self.note("say", text, "", ASKED, &[]);
+    }
+    /// Something was finished for them: what it is, and how it looks.
+    pub(crate) fn presents(&self, text: &str, _folder: &std::path::Path) {
+        let text = text.to_string();
+        self.surface(move |c| c.say(&text, 40.0));
+    }
+    /// What goes on beside everything else, in small.
+    pub(crate) fn on_the_side(&self, text: &str) {
+        if self.free() { self.show("say", text, "", 3.0, &[("small", json!(true))]) }
     }
 
     /// Nothing followed a loose end. Enough of a command is carried out as it is; the rest is dropped.

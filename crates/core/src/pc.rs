@@ -12,6 +12,8 @@ use windows::core::{HSTRING, w};
 
 use crate::field::{self, Field};
 use crate::keys;
+use crate::post::chat::{Chat, Window};
+use crate::post::make::{Here, Nobody, Outside};
 
 /// What a window shows, as text. Made on the thread that uses it.
 pub type Read = Box<dyn FnMut(isize, &str) -> String>;
@@ -62,6 +64,12 @@ pub struct Pc {
     pub field: Arc<dyn Fn() -> Field + Send + Sync>,
     /// How many keys they pressed themselves so far.
     pub touched: Arc<dyn Fn() -> u64 + Send + Sync>,
+    /// Seconds since they used the mouse or the keyboard.
+    pub idle: Arc<dyn Fn() -> f64 + Send + Sync>,
+    /// The window of a messaging app. Made on the thread that uses it.
+    pub chat: Arc<dyn Fn(isize) -> Box<dyn Chat> + Send + Sync>,
+    /// What builds things and keeps them.
+    pub outside: Arc<dyn Outside>,
     /// Hear about keys from the keyboard itself. Otherwise only Core::key tells about them.
     pub keys: bool,
 }
@@ -71,11 +79,13 @@ impl Default for Pc {
             has_claude: Arc::new(|| false), has_key: Arc::new(|| false), on_a_call: Arc::new(|| false), busy: Arc::new(|| false), rest: Arc::new(|_| ()), microphones: Arc::new(Vec::new), apps: Arc::new(Vec::new), is_window: Arc::new(|_| false),
             reader: Arc::new(|| Box::new(|_, _| String::new())), open_file: Arc::new(|_| ()), open_page: Arc::new(|_| ()), down: Arc::new(|_| false), button: Arc::new(|| (false, false)), keys: false,
             input: Arc::new(|_| ()), frame: Arc::new(|_, _| ()), bar: Arc::new(Vec::new), field: Arc::new(Field::default), touched: Arc::new(|| 0),
+            idle: Arc::new(|| 0.0), chat: Arc::new(|_| Box::new(Gone)), outside: Arc::new(Nobody),
         }
     }
 }
 impl Pc {
     pub fn real(hands: Arc<dive_desk::hands::Hands>) -> Self {
+        let opens = hands.clone();
         Self {
             has_claude: Arc::new(dive_agent::has_claude),
             has_key: Arc::new(|| !dive_models::keystore::load().is_empty()),
@@ -85,13 +95,7 @@ impl Pc {
             microphones: Arc::new(dive_ears::mic::microphones),
             apps: Arc::new(move || hands.apps()),
             is_window: Arc::new(|hwnd| unsafe { IsWindow(Some(HWND(hwnd as _))) }.as_bool()),
-            reader: Arc::new(|| {
-                let (mut ui, mut awake) = (None, None);
-                Box::new(move |hwnd, _| {
-                    dive_desk::beside::stay_awake(hwnd, &mut awake);
-                    read_window(&mut ui, hwnd)
-                })
-            }),
+            reader: Arc::new(reader),
             open_file: Arc::new(start),
             open_page: Arc::new(|url| { dive_models::signin::open_browser(url); }),
             down: Arc::new(keys::down),
@@ -104,11 +108,30 @@ impl Pc {
             bar: Arc::new(bar),
             field: Arc::new(field::around),
             touched: Arc::new(|| keys::THEIRS.load(std::sync::atomic::Ordering::Relaxed)),
+            idle: Arc::new(dive_desk::hands::since_theirs),
+            chat: Arc::new(|hwnd| Box::new(Window::real(hwnd, reader()))),
+            outside: Arc::new(Here { open: Arc::new(move |name| { let _ = opens.open_app(name); }) }),
             keys: true,
         }
     }
 }
 
+/// A messaging window that is not there.
+struct Gone;
+impl Chat for Gone {
+    fn glance(&mut self) -> Option<String> { None }
+    fn look(&mut self) -> Option<dive_types::View> { None }
+    fn open(&mut self, _: &str) -> dive_types::Result { dive_types::failed("there is no window") }
+    fn send(&mut self, _: &str, _: &str) -> dive_types::Result { dive_types::failed("there is no window") }
+}
+/// Reads windows, also those that others cover.
+fn reader() -> Read {
+    let (mut ui, mut awake) = (None, None);
+    Box::new(move |hwnd, _| {
+        dive_desk::beside::stay_awake(hwnd, &mut awake);
+        read_window(&mut ui, hwnd)
+    })
+}
 fn input(what: Input) {
     let mouse = |flags: u32, data: i32| INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { mouseData: data as u32, dwFlags: MOUSE_EVENT_FLAGS(flags), ..Default::default() } } };
     let all = match what {

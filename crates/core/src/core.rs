@@ -27,6 +27,7 @@ use crate::files::{read_json, write_json};
 use crate::keys::Keys;
 use crate::mind::{Hearing, Mind, Works};
 use crate::pc::Pc;
+use crate::post::Post;
 use crate::quiet::Quiet;
 use crate::side::{Lane, Over, Sides};
 use crate::written::Written;
@@ -377,6 +378,9 @@ pub struct Core {
     pub(crate) readings: Judge<Reading, Asking<(Value, &'static Value)>>,
     pub(crate) replies: Judge<(String, String), Asking<String>>,
     pub quiet: Quiet,
+    pub post: Post,
+    /// where goes what is made for other people
+    pub(crate) made: PathBuf,
     /// what goes on when they work the PC by voice alone, see access.rs
     pub(crate) access: Mutex<Here>,
     ears: Mutex<Option<Arc<dyn Hearing>>>,
@@ -554,6 +558,7 @@ impl Core {
             let folder = |name: &str| o.folder.join("data").join(name);
             Core {
                 me: me.clone(), clock: clock.clone(), send: o.send, on_cue: o.on_cue, config_path: o.folder.join("config.json"), history_path: folder("history.json"), reports: folder("research"), hands, eyes, theirs: agent.hands(), sides, starting: Mutex::new(()), made_of: (o.folder.clone(), o.brains.clone()), pc, agent, dive, memory, account,
+                post: Post::new(me.clone()), made: if ours { PathBuf::from(dive_background::documents()).join("Dive") } else { o.folder.join("made") },
                 decider: decides, judge, readings, replies, quiet, access: Mutex::default(), ears: Mutex::new(o.ears), s: Mutex::new(state), level_at: Mutex::new(0.0), keys: Mutex::new(None), threads: AtomicUsize::new(0),
             }
         });
@@ -602,6 +607,7 @@ impl Core {
         }
         agent.set_harmful(back!(|c, a, view, title| c.harmful(a, view, title), false));
         agent.set_on_when(back!(|c, condition, then, hwnd, title, sign| c.quiet.when_sign(condition, then, hwnd, title, sign), Err(Fault::Stopped)));
+        agent.set_on_inbox(back!(|c, wish, hwnd, title| c.post.begins(wish, hwnd, title), Err(Fault::Stopped)));
         agent.set_on_research(back!(|c, question, then, instead| c.research(question, then, instead), ()));
         agent.set_on_wake(back!(|c, say, add| c.call_me(say, add), None));
         agent.set_on_write(back!(|c, w| c.write(w), Err(Fault::Stopped)));
@@ -1372,6 +1378,7 @@ impl Core {
             l.mind.stop();
             l.mind.close();
         }
+        self.post.close();
         self.quiet.close();
         self.decider.get().close();
         self.agent.close();

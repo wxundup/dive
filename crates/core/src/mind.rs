@@ -47,6 +47,8 @@ pub trait Mind: Send + Sync {
     fn ready_to_ask(&self);
     /// One question to a small model, outside of every conversation.
     fn ask_once(&self, system: &str, text: &str) -> Result<String>;
+    /// The same for what needs judgement and may take a few seconds.
+    fn ask_well(&self, system: &str, text: &str) -> Result<String> { self.ask_once(system, text) }
     /// Reads the web for one question and gives the report, see research.rs.
     fn research(&self, question: &str, step: Box<dyn Fn(&str, &str) + Send + Sync>, stop: Check) -> Result<Value>;
     fn renamed(&self);
@@ -108,6 +110,7 @@ impl Mind for Agent {
     fn answer_to(&self, text: &str) -> Result<String> { self.answer_to(text) }
     fn ready_to_ask(&self) { self.ready_to_ask() }
     fn ask_once(&self, system: &str, text: &str) -> Result<String> { self.ask_once(system, text) }
+    fn ask_well(&self, system: &str, text: &str) -> Result<String> { self.ask_well(system, text) }
     fn research(&self, question: &str, step: Box<dyn Fn(&str, &str) + Send + Sync>, stop: Check) -> Result<Value> {
         let read = self.reader()?;
         dive_memory::research::run(question, step, stop, |question, saw, stop| read(question, saw, stop), &dive_glass::sketch::card)

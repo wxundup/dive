@@ -345,16 +345,17 @@ impl Uia {
 
     /// A browser only starts to describe its page when it is asked for the first time, and until then shows its own buttons alone.
     /// behind: other windows lie over this one.
-    fn controls(&self, hwnd: isize, on: Area, behind: bool) -> Vec<Element> {
+    /// most: characters of a text.
+    fn controls(&self, hwnd: isize, on: Area, behind: bool, most: usize) -> Vec<Element> {
         // windows of this kind that seem to have no page, how often that was so, and until when nobody waits for one: on a busy PC a page only comes late
         static BARE: Mutex<Vec<(isize, i32, f64)>> = Mutex::new(Vec::new());
         let page = |found: &[Element]| found.iter().any(|e| e.role == "document");
-        let mut found = self.once(hwnd, on, behind);
+        let mut found = self.once(hwnd, on, behind, most);
         if !page(&found) && win::class(hwnd).starts_with("Chrome_WidgetWin") && !BARE.lock().iter().any(|b| b.0 == hwnd && now() < b.2) {
             let begun = Instant::now();
             while begun.elapsed().as_secs_f64() < 1.3 {
                 std::thread::sleep(Duration::from_millis(70));
-                found = self.once(hwnd, on, behind);
+                found = self.once(hwnd, on, behind, most);
                 if page(&found) { return found }
             }
             let mut bare = BARE.lock();
@@ -364,7 +365,7 @@ impl Uia {
         }
         found
     }
-    fn once(&self, hwnd: isize, on: Area, behind: bool) -> Vec<Element> {
+    fn once(&self, hwnd: isize, on: Area, behind: bool, most: usize) -> Vec<Element> {
         let Ok(root) = (unsafe { self.auto.ElementFromHandleBuildCache(h(hwnd), &self.tree) }) else { return vec![] }; // no readable controls: the screenshot still works
         let mut out = Vec::with_capacity(200);
         // where a dialog begins in the list, how deep it lies, and whether it keeps them from everything behind it
@@ -382,7 +383,7 @@ impl Uia {
                 "dialog"
             } else if let Some((_, role)) = ROLES.iter().find(|r| r.0 == kind) { role } else { return true };
             let full = one_line(&name(unsafe { e.CachedName() }));
-            let name = py::head(&full, if matches!(role, "text" | "item" | "treeitem" | "cell" | "column") { 240 } else { 80 });
+            let name = py::head(&full, if matches!(role, "text" | "item" | "treeitem" | "cell" | "column") { most } else { 80 });
             if !name.is_empty() || matches!(role, "edit" | "number" | "dialog") { out.push(Element::new(role, name, win::area(r), &Self::state(e, role))) }
             out.len() < MAX_ELEMENTS
         });
@@ -605,13 +606,15 @@ pub struct Eyes {
     last: Mutex<(isize, u64, Vec<u8>, u32)>,
     /// the window these eyes belong to. None: they see what is on the screen
     beside: Option<Arc<Beside>>,
+    /// texts come whole
+    whole: std::sync::atomic::AtomicBool,
 }
 impl Default for Eyes {
     fn default() -> Self { Self::new() }
 }
 impl Eyes {
     pub fn new() -> Self {
-        Self { controls: Worker::new("controls"), points: Worker::new("points"), met: Mutex::new(vec![]), last: Mutex::default(), beside: None }
+        Self { controls: Worker::new("controls"), points: Worker::new("points"), met: Mutex::new(vec![]), last: Mutex::default(), beside: None, whole: false.into() }
     }
     /// The eyes of a pair that works in one window (see beside.rs).
     pub(crate) fn beside(b: Arc<Beside>) -> Self { Self { beside: Some(b), ..Self::new() } }
@@ -625,7 +628,7 @@ impl Eyes {
     }
     /// The controls of a window as far as they are in this area. None when it took longer than that many seconds.
     pub fn read(&self, hwnd: isize, on: Area, wait: f64) -> Option<Vec<Element>> {
-        self.controls.ask(move |u| u.controls(hwnd, on, false)).recv_timeout(Duration::from_secs_f64(wait)).ok()
+        self.controls.ask(move |u| u.controls(hwnd, on, false, 240)).recv_timeout(Duration::from_secs_f64(wait)).ok()
     }
     /// Live name of whatever is under a point now, menus and popups included. None if unreadable.
     pub fn name_at(&self, x: i32, y: i32) -> Option<String> {
@@ -676,6 +679,7 @@ impl Eyes {
             windows.iter().map(|w| w.0).find(|w| !unsafe { IsIconic(h(*w)) }.as_bool() && screen_of(*w) == screen).unwrap_or(0)
         };
         let covered = behind.filter(|_| hwnd == active && hwnd != 0);
+        let most = if self.whole.load(std::sync::atomic::Ordering::Relaxed) { 4000 } else { 240 };
         let over = covered.is_some();
         if let Some(b) = covered { b.keep_awake() }
         let (started, clock) = (now(), Instant::now());
@@ -684,7 +688,7 @@ impl Eyes {
         let wait = match failed { _ if hwnd == 0 => wait, Some(0) => wait.max(3.0), None | Some(1..=2) => wait.max(1.6), _ => wait };
         while hwnd != 0 && self.controls.busy() && clock.elapsed().as_secs_f64() < wait { std::thread::sleep(Duration::from_millis(5)) }
         // no third in line behind an app that does not answer: this look goes without controls
-        let controls = (hwnd != 0 && !self.controls.busy()).then(|| self.controls.ask(move |u| u.controls(hwnd, mon, over)));
+        let controls = (hwnd != 0 && !self.controls.busy()).then(|| self.controls.ask(move |u| u.controls(hwnd, mon, over, most)));
         let chosen = (hwnd != 0 && hwnd == active && !over && !self.points.busy()).then(|| self.points.ask(|u| u.selected().unwrap_or_default()));
         let shot = covered.map_or_else(|| grab(mon), |b| b.picture(mon));
         let scale = (WIDTH as f64 / shot.w as f64).min(1568.0 / shot.h as f64).min(1.0);
@@ -698,7 +702,7 @@ impl Eyes {
             let late = before.0 == hwnd && before.1 == now && before.3 < 3 && changed(&coarse, &before.2); // a film changes all the time and brings no controls
             for _ in 0..if late { 3 } else { 0 } {
                 std::thread::sleep(Duration::from_millis(80));
-                let again = self.controls.ask(move |u| u.controls(hwnd, mon, over)).recv_timeout(Duration::from_secs_f64(wait)).unwrap_or_default();
+                let again = self.controls.ask(move |u| u.controls(hwnd, mon, over, most)).recv_timeout(Duration::from_secs_f64(wait)).unwrap_or_default();
                 if again.is_empty() || of(&again) == now { continue }
                 (now, elements) = (of(&again), again);
                 break;
@@ -769,6 +773,7 @@ pub fn ready_with(look: &mut dyn FnMut() -> Vec<u8>, check: Check, longest: f64)
 
 impl dive_types::Eyes for Eyes {
     fn look(&self, wait: f64, screen: Option<usize>, windows: &[(isize, String)]) -> View { self.look(wait, screen, windows) }
+    fn whole(&self, on: bool) { self.whole.store(on, std::sync::atomic::Ordering::Relaxed) }
     fn settle(&self, check: Check, longest: f64) -> Result { self.settle(check, longest) }
     fn wait_ready(&self, check: Check, longest: f64) -> Result { self.wait_ready(check, longest) }
     /// Empty when unreadable. The method of the same name on this type tells that apart from a control without a name.

@@ -1,0 +1,1115 @@
+//! The one orange thing on the screen. Whatever Dive does, this is what shows it: a dot, a line, a picture, a triangle, and back.
+//!
+//! There is never a second one, and it never fades out to appear somewhere else: it always goes on from what it is and where it is.
+//! What it has made stays behind in plain ink when it has to go on: words with a period of their own, a chart, a circle around something.
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+
+use dive_types::{Area as Pixels, Value};
+use parking_lot::Mutex;
+use windows::core::Result;
+
+use crate::cues::Cue;
+use crate::form::{At, BREATH, DOWN, Dot, Form, Hue, Kind, Look, Morph, ORANGE, POINTER, Size, Tri, YELLOW, mix, out, sine, span, takes};
+use crate::glass::{Shared, World};
+use crate::ground::{Ground, Map, taken, wide};
+use crate::notes::{Do, INK, Note, Place, Style, WHITE, contrast};
+use crate::picture::{Picture, Side};
+use crate::script::{End, Pace, Script};
+use crate::sketch::{Area, Spot};
+use crate::surface::{self, Act, Bell, Button, Canvas, Color, Layer, Next, Paint, REGULAR, Sheet, Tools};
+use crate::words::{Asked, CLEAR, Way, Words, cross, room, unit, whole};
+
+/// What Dive is doing, as far as the shape has a way of moving for it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mood {
+    /// nothing. `rolls`: something goes on out of sight
+    #[default]
+    Rest,
+    Rolls,
+    /// it hears them
+    Listens,
+    Thinks,
+    Works,
+    /// it waits for a yes
+    Asks,
+    Done,
+    Wrong,
+    /// it does not listen
+    Sleeps,
+    /// it is not ready yet
+    Starts,
+    /// it only takes notes of what others say
+    Overhears,
+}
+/// What the shape is told.
+#[derive(Clone, Debug)]
+pub enum Say {
+    Mood(Mood),
+    /// how loud they speak, 0 to 1
+    Voice(f64),
+    /// what they said so far, and whether that is all
+    Heard(String, bool),
+    Cue(Cue),
+    Note(Do),
+    /// something to look at: its title and what it is, one after the other. None: it is no longer needed
+    Show(Option<(String, Vec<Value>)>),
+    /// marks that it draws itself, by their numbers
+    Marks(Vec<u64>, bool),
+    /// where it rests: a screen, and how far across and down it, 0 to 1. None: where it always was
+    Home(Option<(Spot, Spot)>),
+    /// they hold it with the mouse, or have let it go
+    Drag(Option<Spot>),
+    /// nothing moves by itself, whatever Windows says
+    Still(bool),
+    /// whether what they say is written at the foot of the screen
+    Captions(bool),
+}
+/// What others may know of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Seen {
+    /// where the dot can be clicked and held, when it rests
+    pub dot: Option<Area>,
+    /// what it rests on: nothing, or words with this number
+    pub on: Option<u64>,
+    pub words: Vec<(u64, Area)>,
+    /// how large a unit of the film is there
+    pub unit: f64,
+    pub what: &'static str,
+    /// what it shows, for a screen reader
+    pub says: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Is { Rests, Sleeps, Hears, Thinks, Works, Writes(u64), Asks, Line, Shows, Marks, Pens, Acts, Types, Drags, Checks, Fails, Held, Hid }
+enum Scene { Write(Note), Show(String, Vec<Value>, f64), Marks(Vec<u64>, bool), Done, Wrong }
+struct Shown {
+    title: String,
+    left: VecDeque<Value>,
+    /// the one on show, its middle, and when the line begins to become it
+    now: Option<(Picture, Spot, f64)>,
+    u: f64,
+    room: Area,
+    ground: Ground,
+    /// the words that go with it
+    note: Option<u64>,
+    /// its lines stay behind in ink since
+    inked: Option<f64>,
+    gone: Option<f64>,
+    /// how many were shown before this one
+    n: usize,
+    drawn: bool,
+}
+struct Heard { words: Vec<(String, f64)>, over: Option<f64>, screen: Area, u: f64, ground: Ground, drawn: bool }
+
+pub struct Actor {
+    world: Arc<World>,
+    shared: Arc<Shared>,
+    inbox: Arc<Mutex<Vec<Say>>>,
+    seen: Arc<Mutex<Seen>>,
+    tools: Arc<Tools>,
+    morph: Morph,
+    is: Is,
+    since: f64,
+    /// it may not go on before this
+    busy: f64,
+    mood: Mood,
+    mooded: f64,
+    voice: f64,
+    level: f64,
+    last: f64,
+    scenes: VecDeque<Scene>,
+    acts: VecDeque<Cue>,
+    words: Vec<Words>,
+    shown: Option<Shown>,
+    marks: Vec<u64>,
+    heard: Option<Heard>,
+    captions: bool,
+    /// where it rests, on which screen, and a pixel for a point and a unit there
+    home: Spot,
+    wish: Option<(Spot, Spot)>,
+    screen: Area,
+    k: f64,
+    u: f64,
+    still: bool,
+    /// the edge around it, where its color is hard to see
+    edge: Way,
+    rim: Color,
+    looked: f64,
+    touched: (u32, f64),
+    filled: (bool, f64),
+    held: Option<Spot>,
+    told: Seen,
+    /// where the last thing was that it did
+    ask: Option<Area>,
+    begun: bool,
+}
+/// How large the dot is when nothing goes on, compared with the film: there the screen is empty, here people work on it.
+const SMALL: f64 = 0.42;
+const ASK: u64 = u64::MAX;
+/// How long nobody has to touch anything until it holds still, in seconds.
+const NOBODY: f64 = 90.0;
+fn color(c: [f64; 3]) -> Color { Color(c[0].round() as u8, c[1].round() as u8, c[2].round() as u8, 255) }
+
+impl Actor {
+    pub(crate) fn new(world: Arc<World>, shared: Arc<Shared>, inbox: Arc<Mutex<Vec<Say>>>, seen: Arc<Mutex<Seen>>) -> Result<Self> {
+        let mut me = Self {
+            world, shared, inbox, seen, tools: surface::tools()?, morph: Morph { from: Look::Line { at: (0.0, 0.0), half: 0.0, k: 0.0 }, to: Look::Line { at: (0.0, 0.0), half: 0.0, k: 0.0 }, s: 0.0, d: 0.0 }, is: Is::Rests, since: 0.0, busy: 0.0, mood: Mood::Rest, mooded: 0.0, voice: 0.0, level: 0.0, last: 0.0,
+            scenes: VecDeque::new(), acts: VecDeque::new(), words: vec![], shown: None, marks: vec![], heard: None, captions: true, home: (0.0, 0.0), wish: None, screen: (0.0, 0.0, 1.0, 1.0), k: 1.0, u: 1.0, still: false, edge: Way::still(0.0), rim: INK, looked: 0.0, touched: (0, 0.0), filled: (false, 0.0), held: None, told: Seen::default(), ask: None, begun: false,
+        };
+        me.settle();
+        Ok(me)
+    }
+    /// Finds the place where it rests.
+    fn settle(&mut self) {
+        let screens = (self.world.screens)();
+        let at = self.wish.map(|w| w.0);
+        let s = at.and_then(|at| screens.iter().find(|s| s.0 as f64 <= at.0 && at.0 < s.2 as f64 && s.1 as f64 <= at.1 && at.1 < s.3 as f64)).or(screens.first()).copied().unwrap_or((0, 0, 1920, 1080));
+        (self.screen, self.k) = (wide(s), (self.world.scale)(s));
+        self.u = unit(self.screen, self.k);
+        let w = wide((self.world.work)(s));
+        self.home = match self.wish {
+            Some((_, f)) => (self.screen.0 + f.0 * (self.screen.2 - self.screen.0), self.screen.1 + f.1 * (self.screen.3 - self.screen.1)),
+            None => (w.2 - 34.0 * self.k, w.3 - 34.0 * self.k),
+        };
+        let e = 12.0 * self.k;
+        self.home = (self.home.0.clamp(self.screen.0 + e, self.screen.2 - e), self.home.1.clamp(self.screen.1 + e, self.screen.3 - e));
+    }
+    fn on(&self, at: Spot) -> (Area, f64) {
+        (self.world.screens)().iter().map(|s| (wide(*s), *s)).find(|(s, _)| s.0 <= at.0 && at.0 < s.2 && s.1 <= at.1 && at.1 < s.3).map_or((self.screen, self.k), |(a, s)| (a, (self.world.scale)(s)))
+    }
+
+    // --- from one to the next -----------------------------------------------------
+    fn middle(&self, now: f64) -> Spot { let f = self.morph.form(now, 0.0).bounds(); if let (true, l) = (self.morph.over(now), &self.morph.to) { l.middle(now) } else { ((f.0 + f.2) / 2.0, (f.1 + f.3) / 2.0) } }
+    /// Becomes this, from whatever it is at this moment.
+    fn turn(&mut self, to: Look, d: f64, now: f64) {
+        let from = if self.morph.over(now) { self.morph.to.clone() } else if matches!(self.morph.from, Look::Mid(_)) || matches!(self.morph.to, Look::Mid(_)) { Look::Still(Arc::new(self.morph.form(now, self.voice))) } else { Look::Mid(Arc::new(self.morph.clone())) };
+        self.morph = Morph { from, to, s: now, d: if self.still { 0.0 } else { d } };
+    }
+    /// Becomes a dot that is there from d seconds on. A dot goes there as it is, anything else turns into one on the way.
+    #[allow(clippy::too_many_arguments)]
+    fn dot(&mut self, at: At, r: f64, breath: f64, hears: f64, hue: [f64; 3], d: f64, now: f64) {
+        let d = if self.still { 0.0 } else { d };
+        if let (Look::Dot(o), true) = (&self.morph.to, d > 0.0) {
+            let was = o.r.at(now) - breath * (now / BREATH * std::f64::consts::TAU + 1.0).sin();
+            let c = if o.c.at(now) == hue { Hue::still(hue) } else { Hue { first: o.c.at(now), then: Some((now, d.min(0.3), hue)) } };
+            let at = At::Blend(Arc::new(o.at.clone().settled(now)), Arc::new(at), now, d);
+            self.morph.to = Look::Dot(Dot { at, r: Size { first: was, then: vec![(now, d, r)], breath }, c, hears });
+            return;
+        }
+        // from something far away it forms where that is and then goes on, so that it does not only stretch across the screen
+        self.turn(Look::Dot(Dot { at, r: Size { first: r, then: vec![], breath }, c: Hue::still(hue), hears }), d, now);
+    }
+    /// Seconds for a way of that length, from 0.5 as in the film to 0.8 across a screen.
+    fn far(&self, from: Spot, to: Spot) -> f64 { (0.42 + (from.0 - to.0).hypot(from.1 - to.1) / self.u / 2600.0).clamp(0.5, 0.85) }
+    fn go(&mut self, is: Is, now: f64) {
+        if is != self.is {
+            // what it leaves behind goes on as ink
+            match self.is {
+                Is::Writes(id) => if let Some(w) = self.words.iter_mut().find(|w| w.note.id == id) { (w.held, w.drawn) = (false, false) },
+                Is::Asks => if let Some(w) = self.words.iter_mut().find(|w| w.note.id == ASK) { (w.held, w.drawn) = (false, false) },
+                Is::Shows if is != Is::Line => if let Some(s) = &mut self.shown { s.inked.get_or_insert(now); s.drawn = false },
+                Is::Marks => { self.shared.hold(&self.marks, false); if is != Is::Marks { self.marks.clear() } }
+                _ => {}
+            }
+        }
+        (self.is, self.since) = (is, now);
+    }
+    fn asked<'a>(&'a self, others: &'a [Area], now: f64) -> Asked<'a> { Asked { world: &self.world, tools: &self.tools, others, now, calm: self.still, dot: self.middle(now) } }
+    fn others(&self, id: u64) -> Vec<Area> {
+        let mut all: Vec<Area> = self.words.iter().filter(|w| w.note.id != id && w.gone.is_none()).map(|w| w.area(f64::MAX)).collect();
+        all.extend(self.shown.as_ref().filter(|s| s.gone.is_none()).map(|s| s.room));
+        all
+    }
+
+    // --- what it is told ----------------------------------------------------------
+    fn take(&mut self, m: Say, now: f64) -> Result<()> {
+        match m {
+            Say::Mood(m) => {
+                if m == self.mood { return Ok(()) }
+                let was = std::mem::replace(&mut self.mood, m);
+                self.mooded = now;
+                match m {
+                    Mood::Done if matches!(was, Mood::Works | Mood::Thinks | Mood::Asks) => self.scenes.push_back(Scene::Done),
+                    Mood::Wrong => self.scenes.push_back(Scene::Wrong),
+                    _ => {}
+                }
+                if was == Mood::Asks { self.answered(now) }
+            }
+            Say::Voice(v) => self.level = v.clamp(0.0, 1.0),
+            Say::Heard(text, over) => self.hears(&text, over, now),
+            Say::Cue(c) => self.cue(c, now)?,
+            Say::Note(d) => self.note(d, now)?,
+            Say::Show(None) => {
+                self.scenes.retain(|s| !matches!(s, Scene::Show(..)));
+                if let Some(s) = &mut self.shown {
+                    s.gone.get_or_insert(now);
+                    if let Some(w) = s.note.and_then(|id| self.words.iter_mut().find(|w| w.note.id == id)) { w.gone.get_or_insert(now); }
+                }
+            }
+            Say::Show(Some((title, views))) => {
+                self.scenes.retain(|s| !matches!(s, Scene::Show(..)));
+                self.scenes.push_back(Scene::Show(title, views, now));
+            }
+            Say::Marks(ids, pens) => self.scenes.push_back(Scene::Marks(ids, pens)),
+            Say::Home(at) => {
+                self.wish = at;
+                self.settle();
+                if matches!(self.is, Is::Rests | Is::Sleeps) && self.begun { let is = self.is; self.go(Is::Held, now); self.rest(is, now) }
+            }
+            Say::Drag(to) => self.drag(to, now),
+            Say::Still(on) => self.still = on,
+            Say::Captions(on) => { self.captions = on; if !on { self.heard = None } }
+        }
+        Ok(())
+    }
+    fn hears(&mut self, text: &str, over: bool, now: f64) {
+        if !self.captions { return }
+        let new: Vec<&str> = text.split_whitespace().collect();
+        if new.is_empty() { if let Some(h) = &mut self.heard { h.over.get_or_insert(now); } return }
+        let fresh = self.heard.as_ref().is_none_or(|h| h.over.is_some());
+        if fresh {
+            let (screen, k) = self.on(self.middle(now));
+            let foot = (screen.0 + (screen.2 - screen.0) * 0.25, screen.3 - 150.0 * k, screen.2 - (screen.2 - screen.0) * 0.25, screen.3 - 40.0 * k);
+            let ground = Map::new(&(self.world.grab)(whole(foot)), foot, 12.0 * k).ground(foot).1;
+            self.heard = Some(Heard { words: vec![], over: None, screen, u: k, ground, drawn: false });
+        }
+        let Some(h) = &mut self.heard else { return };
+        let mut born = h.words.last().map_or(now, |w| w.1.max(now));
+        let mut words: Vec<(String, f64)> = vec![];
+        for (i, w) in new.into_iter().enumerate() {
+            match h.words.get(i) { Some(o) if o.0 == w || i + 1 < h.words.len() => words.push((w.into(), o.1)), _ => { words.push((w.into(), born)); born += 0.04 } }
+        }
+        (h.words, h.drawn) = (words, false);
+        if over { h.over = Some(now) }
+    }
+    fn note(&mut self, d: Do, now: f64) -> Result<()> {
+        match d {
+            Do::Write(note) => {
+                if let Some(i) = self.words.iter().position(|w| w.note.id == note.id && w.gone.is_none()) {
+                    let others = self.others(note.id);
+                    let mut w = self.words.remove(i);
+                    let writes = w.change(note, &self.asked(&others, now), 0.36);
+                    let (id, free) = (w.note.id, self.acts.is_empty() && !matches!(self.is, Is::Acts | Is::Types | Is::Drags | Is::Asks | Is::Held));
+                    self.words.insert(i, w);
+                    // it goes back into the line where that is different, or comes to stand at the end of what was changed
+                    if free && (writes? || self.is != Is::Writes(id)) { self.writes(id, now, 0.4) }
+                } else if let Some(Scene::Write(n)) = self.scenes.iter_mut().find(|s| matches!(s, Scene::Write(n) if n.id == note.id)) { *n = note } else { self.scenes.push_back(Scene::Write(note)) }
+            }
+            Do::Off(id) => {
+                if let Some(w) = self.words.iter_mut().find(|w| w.note.id == id) { let end = w.pace().end(); w.gone.get_or_insert(if end > now { end + 0.3 } else { now }); }
+                else if self.is != Is::Writes(id) { self.scenes.retain(|s| !matches!(s, Scene::Write(n) if n.id == id)) }
+            }
+            Do::Clear => {
+                self.scenes.retain(|s| !matches!(s, Scene::Write(_)));
+                for w in self.words.iter_mut().filter(|w| w.note.id != ASK) { w.gone.get_or_insert(now); }
+            }
+        }
+        Ok(())
+    }
+    fn answered(&mut self, now: f64) {
+        self.ask = None;
+        for w in self.words.iter_mut().filter(|w| w.note.id == ASK) { w.gone.get_or_insert(now); }
+        if self.is == Is::Asks { self.busy = now }
+    }
+    fn cue(&mut self, c: Cue, now: f64) -> Result<()> {
+        match c.k.as_str() {
+            "ask" => {
+                self.acts.clear();
+                self.words.retain(|w| w.note.id != ASK);
+                let note = Note { id: ASK, text: c.words.clone().unwrap_or_default(), style: Style::default(), place: c.area.map_or(Place::Free, Place::Near), ..Default::default() };
+                let others = self.others(ASK);
+                let lead = if self.still { 0.0 } else { 0.55 };
+                let w = Words::asks(note, c.area, &self.asked(&others, now), lead)?;
+                self.ask = c.area;
+                // the triangle has just come to the button, or it is somewhere else: a dot forms there, turns yellow, and goes to the beginning of the line
+                let (pen, r) = (w.pen(), w.dot(true));
+                let pace = w.pace();
+                self.words.push(w);
+                self.go(Is::Asks, now);
+                self.dot(At::Hops(Arc::new(pen), pace.end() + 0.4, self.u), r.0, 0.0, 0.0, YELLOW, lead, now);
+                self.shrinks(r, pace);
+                self.busy = pace.end();
+            }
+            "clear" => self.answered(now),
+            _ => {
+                // what cannot be shown in time any more is left out: the clicks do not wait
+                if self.acts.len() > 2 { self.acts.pop_front(); }
+                self.acts.push_back(c);
+            }
+        }
+        Ok(())
+    }
+    /// The dot becomes as small as the period just before it gets there.
+    fn shrinks(&mut self, r: (f64, f64), pace: Pace) {
+        if let Look::Dot(d) = &mut self.morph.to { d.r.then.push((pace.end() - 0.3, 0.3, r.1)) }
+    }
+    /// The dot goes into these words and writes them.
+    fn writes(&mut self, id: u64, now: f64, lead: f64) {
+        let Some(w) = self.words.iter_mut().find(|w| w.note.id == id) else { return };
+        (w.held, w.drawn) = (true, false);
+        let (pen, r, pace) = (w.pen(), w.dot(false), w.pace());
+        let from = self.morph.to.kind();
+        self.go(Is::Writes(id), now);
+        // on the way it is there a moment after the first letter begins, as in the film
+        self.dot(pen, r.0, 0.0, 0.0, ORANGE, if from == Kind::Dot { lead } else { lead.max(takes(from, Kind::Dot)) }, now);
+        self.shrinks(r, pace);
+        self.busy = pace.end().max(now + lead);
+    }
+
+    // --- acting ---------------------------------------------------------------------
+    /// The triangle, from whatever there is.
+    fn triangle(&mut self, k: f64, now: f64) -> &mut Tri {
+        if !matches!(self.morph.to, Look::Tri(_)) {
+            let at = self.middle(now);
+            let hue = if let Look::Dot(d) = &self.morph.to { d.c.at(now) } else { ORANGE };
+            let c = if hue == ORANGE { Hue::still(ORANGE) } else { Hue { first: hue, then: Some((now + 0.1, 0.3, ORANGE)) } };
+            let from = self.morph.to.kind();
+            let tri = Tri { way: vec![crate::form::Leg { s: f64::MIN / 4.0, d: 0.0, x: at.0, y: at.1, aim: POINTER }], press: vec![], nudge: vec![], k, c, turns: None };
+            self.turn(Look::Tri(tri), if from == Kind::Picture { 0.5 } else { takes(from, Kind::Tri) }, now);
+        }
+        let Look::Tri(t) = &mut self.morph.to else { unreachable!("it has just become one") };
+        t.turns = None;
+        t
+    }
+    fn act(&mut self, c: Cue, now: f64) -> Result<()> {
+        let target = c.area.unwrap_or((c.x, c.y, c.x, c.y));
+        let mid = if c.x != 0.0 || c.y != 0.0 { (c.x, c.y) } else { ((target.0 + target.2) / 2.0, (target.1 + target.3) / 2.0) };
+        let (screen, k) = self.on(mid);
+        let u = unit(screen, k);
+        let size = c.area.map_or(0.8, |a| ((a.3 - a.1) / u / 56.0).clamp(0.55, 1.0)) * u;
+        let at = self.middle(now);
+        let (long, still) = ((at.0 - mid.0).hypot(at.1 - mid.1) / u, self.still);
+        self.rims(mid, now);
+        // the click happens now, so the way there is short in time. With notice it is as calm as in the film
+        let fly = |calm: bool| if still { 0.0 } else if calm { if long < 420.0 { 0.5 } else { 0.7 } } else { (0.15 + long * 0.00018).clamp(0.17, 0.34) };
+        let near = long < 14.0;
+        match c.k.as_str() {
+            "type" => return self.types(&c, target, u, now),
+            "drag" => {
+                let start = c.points.first().copied().unwrap_or(mid);
+                let t = self.triangle(size, now);
+                t.go(now, now, fly(false), start, POINTER);
+                self.go(Is::Drags, now);
+                self.busy = now + 0.3;
+            }
+            "scroll" => {
+                let aim = if c.dy > 0.0 { -DOWN } else { DOWN };
+                let d = if near { 0.12 } else { fly(false) };
+                let t = self.triangle(size.max(0.8 * u), now);
+                t.go(now, now, d, mid, aim);
+                t.nudge = (0..3).map(|i| now + d + i as f64 * 0.2).collect();
+                self.go(Is::Acts, now);
+                self.busy = now + d + 0.62;
+            }
+            k => {
+                let tip = (mid.0 + 5.0 * size, mid.1 + 10.0 * size);
+                let calm = matches!(k, "aim" | "hover" | "point");
+                let d = if near { 0.0 } else { fly(calm) };
+                let first = !matches!(self.morph.to, Look::Tri(_));
+                let t = self.triangle(size, now);
+                t.k = size;
+                if !near { t.go(now, now + if first && calm { 0.1 } else { 0.0 }, d, tip, POINTER) }
+                let there = t.way.last().map_or(now, |l| l.s + l.d).max(now);
+                if !calm { t.press.push(there + 0.06) }
+                if k == "point" { t.nudge = vec![there + 0.15, there + 0.5] }
+                self.go(Is::Acts, now);
+                self.busy = there + if calm { 0.02 } else { 0.2 };
+            }
+        }
+        Ok(())
+    }
+    /// It goes into the field and the letters come up behind it: they are those of the app, so the dot only runs along with them.
+    fn types(&mut self, c: &Cue, field: Area, u: f64, now: f64) -> Result<()> {
+        let text: String = c.words.as_deref().unwrap_or("").lines().next().unwrap_or("").chars().take(240).collect();
+        let high = field.3 - field.1;
+        let px = (high * 0.46).clamp(9.0 * u, 26.0 * u);
+        let pad = (high * 0.32).min(18.0 * u);
+        let s = Script::new(&self.tools, if text.trim().is_empty() { "x" } else { &text }, &Style::default(), px, f64::MAX, Some(End::Open))?;
+        // a long text runs on inside of the field
+        let most = (field.2 - field.0 - pad * 2.0).max(px);
+        let squeeze = (most / s.w.max(1.0)).min(1.0);
+        let foot = if high > px * 3.4 { field.1 + pad + px } else { (field.1 + field.3) / 2.0 + px * 0.35 };
+        let d = if self.still { 0.0 } else { (0.2 + text.chars().count() as f64 * 0.02).clamp(0.3, 1.1) };
+        let pace = Pace { a: now + if self.still { 0.0 } else { 0.24 }, d, from: 0.0 };
+        let (left, base) = (field.0 + pad, foot - s.rows[0].y);
+        let pen = At::Way(Arc::new(move |t| { let p = s.at(t, &pace); (left + p.0 * squeeze, base + p.1) }));
+        self.go(Is::Types, now);
+        self.dot(pen, px * 0.19, 0.0, 0.0, ORANGE, 0.3, now);
+        self.busy = pace.end();
+        Ok(())
+    }
+    fn drag(&mut self, to: Option<Spot>, now: f64) {
+        match to {
+            Some(at) => {
+                let on = if let Is::Writes(id) = self.is { Some(id) } else { None };
+                if let (Some(id), Some(was)) = (on, self.held) {
+                    if let Some(w) = self.words.iter_mut().find(|w| w.note.id == id) { let p = w.place(now); w.moves_to((p.0 + at.0 - was.0, p.1 + at.1 - was.1), now, 0.0) }
+                } else if on.is_none() {
+                    if self.is != Is::Held { self.go(Is::Held, now); }
+                    let r = 17.0 * SMALL * 1.35 * self.u;
+                    self.dot(At::Still(at), r, 0.0, 0.0, ORANGE, 0.05, now);
+                }
+                self.held = Some(at);
+                self.busy = now + 0.1;
+            }
+            None => {
+                let at = self.held.take();
+                if let (Is::Held, Some(at)) = (self.is, at) {
+                    let (screen, _) = self.on(at);
+                    self.wish = Some((at, ((at.0 - screen.0) / (screen.2 - screen.0), (at.1 - screen.1) / (screen.3 - screen.1))));
+                    self.settle();
+                    self.rest(Is::Rests, now);
+                }
+            }
+        }
+    }
+
+    // --- showing --------------------------------------------------------------------
+    /// Finds the room for everything that is to be shown, and has the dot write what goes with it.
+    fn shows(&mut self, title: String, views: Vec<Value>, now: f64) -> Result<()> {
+        let under = self.scenes.iter().position(|s| matches!(s, Scene::Write(n) if n.place == Place::Under)).and_then(|i| self.scenes.remove(i));
+        let under = if let Some(Scene::Write(n)) = under { Some(n) } else { None };
+        if let Some(s) = self.shown.take() && let Some(w) = s.note.and_then(|id| self.words.iter_mut().find(|w| w.note.id == id)) { w.gone.get_or_insert(now); }
+        let minutes = (self.world.time)();
+        let n = views.len();
+        let made: Vec<Picture> = views.iter().enumerate().filter_map(|(i, v)| Picture::new(&self.tools, v, if i + 1 == n { &title } else { "" }, minutes).ok()).collect();
+        if made.is_empty() {
+            if let Some(n) = under { self.scenes.push_front(Scene::Write(Note { place: Place::Free, ..n })) }
+            return Ok(());
+        }
+        let (screen, k) = self.on(self.middle(now));
+        let u = unit(screen, k);
+        let map = Map::new(&(self.world.grab)(whole(screen)), screen, 12.0 * k);
+        let not = taken(&self.world, &self.others(0), k);
+        let all = made.iter().map(|p| p.area).fold((0.0f64, 0.0f64), |s, a| (s.0.max(a.2 - a.0), s.1.max(a.3 - a.1)));
+        // a short sentence before pictures that follow each other is written large and makes room for them, as in the film. Any other stays below
+        let headline = under.as_ref().is_some_and(|n| views.len() > 1 && n.text.chars().count() <= 34 && !n.text.contains('\n'));
+        let mid = ((screen.0 + screen.2) / 2.0, (screen.1 + screen.3) / 2.0 - 10.0 * u);
+        let mut best: Option<(f64, Spot, f64, Option<Script>, Spot)> = None;
+        for g in [1.0, 0.86, 0.72, 0.6, 0.5] {
+            let g = g * u;
+            let script = match &under { Some(n) if !headline => Some(Script::new(&self.tools, &n.text, &n.style, n.style.size.map_or(if n.text.chars().count() > 90 { 28.0 } else { 36.0 } * g, |s| s * k).max(17.0 * k), (all.0 * g).max(560.0 * g), None)?), _ => None };
+            let (w, h) = (script.as_ref().map_or(0.0, |s| s.w).max(all.0 * g), all.1 * g + script.as_ref().map_or(0.0, |s| s.h + 34.0 * g));
+            if (w > (screen.2 - screen.0) * 0.94 || h > (screen.3 - screen.1) * 0.86) && g > 0.51 * u { continue }
+            let (at, busy) = room(&map, (w, h), mid, &not, k);
+            if best.as_ref().is_none_or(|b| busy < b.2 * 0.6) { best = Some((g, at, busy, script, (w, h))) }
+            if busy <= CLEAR { break }
+        }
+        let Some((g, at, _, script, size)) = best else { return Ok(()) };
+        let room = (at.0, at.1, at.0 + size.0, at.1 + size.1);
+        let ground = map.ground(room).1;
+        let mut lead = 0.0;
+        let mut note = None;
+        if let Some(n) = under {
+            let id = n.id;
+            let others = self.others(id);
+            let w = match script {
+                Some(s) => { let place = (room.0 + (size.0 - s.w) / 2.0, room.1 + all.1 * g + 34.0 * g); Words::at(n, (screen, k), s, place, ground, &self.asked(&others, now), 0.45) }
+                None => Words::new(Note { place: Place::Free, ..n }, &self.asked(&others, now), 0.45)?,
+            };
+            lead = w.pace().end() - now;
+            self.words.push(w);
+            self.writes(id, now, 0.5);
+            if headline { lead += 0.6 } else { (note, lead) = (Some(id), lead + 0.12) }
+        }
+        self.shown = Some(Shown { title, left: views.into(), now: None, u: g, room: (room.0, room.1, room.2, room.1 + all.1 * g), ground, note, inked: None, gone: None, n: 0, drawn: false });
+        self.busy = now + lead.max(0.0);
+        if lead == 0.0 { self.next_view(now)?; }
+        Ok(())
+    }
+    /// The next thing to look at: first the line, then what the line becomes.
+    fn next_view(&mut self, now: f64) -> Result<bool> {
+        let minutes = (self.world.time)();
+        let wrote = if let Is::Writes(id) = self.is { self.words.iter().find(|w| w.note.id == id).map(|w| w.area(now)) } else { None };
+        let Some(s) = &mut self.shown else { return Ok(false) };
+        if s.gone.is_some() { return Ok(false) }
+        let Some(v) = s.left.pop_front() else { return Ok(false) };
+        let last = s.left.is_empty();
+        let Ok(p) = Picture::new(&self.tools, &v, if last { &s.title } else { "" }, minutes) else { return Ok(true) };
+        let mid = ((s.room.0 + s.room.2) / 2.0, (s.room.1 + s.room.3) / 2.0);
+        let at = (mid.0 - (p.area.0 + p.area.2) / 2.0 * s.u, mid.1 - (p.area.1 + p.area.3) / 2.0 * s.u);
+        let first = s.n == 0;
+        // under the words it has just written, as wide as they are
+        let (line, half) = match wrote { Some(a) => (((a.0 + a.2) / 2.0, a.3 + 14.0 * s.u), (a.2 - a.0) / 2.0), None => ((at.0 + p.line.0.0 * s.u, at.1 + p.line.0.1 * s.u), p.line.1 * s.u) };
+        let (draws, holds) = if wrote.is_some() || first { (0.6, 0.8) } else { (0.5, 0.5) };
+        let u = s.u;
+        s.n += 1;
+        (s.now, s.drawn, s.inked) = (Some((p, at, now + holds)), false, None);
+        // a headline has been read by now and leaves
+        if let (Some(_), None, Is::Writes(id)) = (wrote, s.note, self.is) && let Some(w) = self.words.iter_mut().find(|w| w.note.id == id) { w.gone.get_or_insert(now + 0.55); }
+        self.go(Is::Line, now);
+        self.turn(Look::Line { at: line, half, k: u }, draws, now);
+        self.busy = now + if self.still { 0.0 } else { holds };
+        Ok(true)
+    }
+    /// The line becomes the picture.
+    fn becomes(&mut self, now: f64) {
+        let Some(s) = &mut self.shown else { return };
+        let Some((p, at, since)) = &mut s.now else { return };
+        *since = now;
+        let (look, d, done, last, n) = (p.look(*at, s.u, now), p.takes, p.done(), s.left.is_empty(), s.n);
+        s.drawn = false;
+        self.go(Is::Shows, now);
+        self.turn(look, d, now);
+        self.busy = now + if last { done + 0.4 } else if n == 1 { d + 1.0 } else { d + 0.65 };
+    }
+    /// Marks around things on the screen: it becomes them, all at once. A drawing with colors it draws as a pen.
+    fn marks(&mut self, ids: Vec<u64>, pens: bool, now: f64) {
+        let shared = self.shared.clone();
+        if pens {
+            let (way, end) = shared.schedule(&ids, now + 0.35);
+            if way.is_empty() { return }
+            self.go(Is::Pens, now);
+            let (r, at) = (6.0 * self.u, Arc::new(way));
+            self.dot(At::Way(Arc::new(move |t| crate::glass::along(&at, t))), r, 0.0, 0.0, ORANGE, 0.35, now);
+            self.busy = end + 0.1;
+            return;
+        }
+        let Some(first) = shared.lines(&ids).first().and_then(|l| l.first().copied()) else { return };
+        let (screen, k) = self.on(first);
+        let u = unit(screen, k);
+        self.rims(first, now);
+        shared.hold(&ids, true);
+        self.go(Is::Marks, now);
+        self.marks.clone_from(&ids);
+        let from = self.morph.to.kind();
+        self.turn(Look::Marks { of: Arc::new(move |_| shared.lines(&ids)), w: 6.0 * u, c: ORANGE }, takes(from, Kind::Ring), now);
+        self.busy = now + 1.0;
+    }
+
+    // --- what it does when nothing is to be done ----------------------------------------
+    fn rest(&mut self, is: Is, now: f64) {
+        self.go(is, now);
+        let (u, home) = (self.u, self.home);
+        if is == Is::Sleeps {
+            let from = self.morph.to.kind();
+            self.turn(Look::Dash { at: home, k: u * 0.7, since: now }, if from == Kind::Dot { 0.6 } else { 0.75 }, now);
+            return;
+        }
+        let at = At::Rest(home, SMALL * u);
+        let at = if self.mood == Mood::Rolls { At::Rolls(Arc::new(at), now + 0.5, u) } else { at };
+        let r = 17.0 * SMALL * u * if self.mood == Mood::Overhears { 0.7 } else { 1.0 };
+        let d = if self.morph.to.kind() == Kind::Dot { self.far(self.middle(now), home) } else { 0.75 };
+        self.dot(at, r, if self.mood == Mood::Overhears { 0.0 } else { 1.4 * SMALL * u }, 1.0, ORANGE, d, now);
+    }
+    /// Where the mood is shown: right where it is, unless that is something else's place.
+    fn spot(&self, now: f64) -> Spot {
+        let at = match self.is { Is::Rests | Is::Sleeps | Is::Hid => self.home, Is::Shows | Is::Line => { let m = self.middle(now); (m.0, self.shown.as_ref().map_or(m.1, |s| s.room.3 + 24.0 * s.u)) } _ => self.middle(now) };
+        let (s, _) = self.on(at);
+        let e = 40.0 * self.u;
+        (at.0.clamp(s.0 + e, s.2 - e), at.1.clamp(s.1 + e, s.3 - e))
+    }
+    /// What it does next, if it has to do something else now.
+    fn decides(&mut self, now: f64) -> Result<()> {
+        if self.held.is_some() { return Ok(()) }
+        // what is really done goes first, and as soon as the last one was seen
+        if let Some(c) = self.acts.front() && (now >= self.busy || !matches!(self.is, Is::Acts | Is::Types | Is::Drags)) {
+            let c = c.clone();
+            self.acts.pop_front();
+            return self.act(c, now);
+        }
+        if self.is == Is::Drags {
+            // it goes where the mouse goes until that is let go
+            let (x, y, down) = (self.world.mouse)();
+            let long = now - self.since;
+            if down || long < 0.35 {
+                if long > 0.25 && let Look::Tri(t) = &mut self.morph.to { let k = t.k; t.go(now, now, 0.0, (x as f64 + 5.0 * k, y as f64 + 10.0 * k), POINTER) }
+                self.busy = now + 0.05;
+                if long < 30.0 { return Ok(()) }
+            }
+            if let Look::Tri(t) = &mut self.morph.to { t.press.push(now + 0.05) }
+            self.go(Is::Acts, now);
+            self.busy = now + 0.25;
+        }
+        if now < self.busy { return Ok(()) }
+        if self.is == Is::Asks && self.mood == Mood::Asks { return Ok(()) }
+        if self.is == Is::Line { self.becomes(now); return Ok(()) }
+        // a picture comes with its words, which may arrive a moment later
+        if let Some(Scene::Show(.., came)) = self.scenes.front() && now - came < 0.06 && !self.scenes.iter().any(|s| matches!(s, Scene::Write(_))) { return Ok(()) }
+        // the pictures of one answer follow each other
+        if self.shown.as_ref().is_some_and(|s| !s.left.is_empty() && s.gone.is_none()) && matches!(self.is, Is::Shows | Is::Writes(_)) && self.next_view(now)? { return Ok(()) }
+        if let Some(scene) = self.scenes.pop_front() {
+            match scene {
+                Scene::Write(note) if note.place == Place::Under && self.scenes.iter().any(|s| matches!(s, Scene::Show(..))) => self.scenes.push_back(Scene::Write(note)),
+                Scene::Write(note) => {
+                    let id = note.id;
+                    let others = self.others(id);
+                    let lead = if self.morph.to.kind() == Kind::Dot { 0.45 } else { 0.8 };
+                    let note = if note.place == Place::Under { Note { place: Place::Free, ..note } } else { note };
+                    let w = Words::new(note, &self.asked(&others, now), lead)?;
+                    self.words.push(w);
+                    self.writes(id, now, if lead < 0.5 { 0.5 } else { 0.75 });
+                    // the next thing waits until this can have been seen
+                    self.busy += 0.25;
+                }
+                Scene::Show(title, views, _) => self.shows(title, views, now)?,
+                Scene::Marks(ids, pens) => self.marks(ids, pens, now),
+                Scene::Done => if !matches!(self.is, Is::Writes(_) | Is::Shows | Is::Marks) && self.scenes.is_empty() {
+                    let at = self.spot(now);
+                    self.go(Is::Checks, now);
+                    let from = self.morph.to.kind();
+                    self.turn(Look::Check { at, k: 0.3 * self.u }, if from == Kind::Tri { 0.6 } else { 0.5 }, now);
+                    self.busy = now + 1.25;
+                },
+                Scene::Wrong => {
+                    let at = self.spot(now);
+                    self.go(Is::Fails, now);
+                    let d = if self.still { 0.0 } else { 0.4 };
+                    self.turn(Look::Cross { at, k: 0.3 * self.u, since: now + d }, d, now);
+                    self.busy = now + 1.3;
+                }
+            }
+            return Ok(());
+        }
+        // nothing to say: it moves as Dive feels
+        let stays = match self.is { Is::Writes(id) => self.words.iter().any(|w| w.note.id == id && w.gone.is_none_or(|t| now < t)), Is::Shows => self.shown.as_ref().is_some_and(|s| s.gone.is_none()), Is::Marks => !self.marks.is_empty() && !self.shared.lines(&self.marks).is_empty(), _ => false };
+        match self.mood {
+            Mood::Thinks | Mood::Starts if !matches!(self.is, Is::Thinks) => {
+                let at = self.spot(now);
+                let r = if matches!(self.is, Is::Rests | Is::Sleeps | Is::Hid) { 17.0 * SMALL } else { 9.0 } * self.u;
+                self.go(Is::Thinks, now);
+                let d = if self.morph.to.kind() == Kind::Dot { 0.25 } else { 0.5 };
+                self.dot(At::Orbit(Arc::new(At::Still(at)), now, f64::MAX, if self.mood == Mood::Starts { 0.35 } else { 0.62 } * self.u), r, 0.0, 0.0, ORANGE, d, now);
+                self.busy = now + 0.3;
+            }
+            Mood::Thinks | Mood::Starts => {}
+            Mood::Works if matches!(self.is, Is::Acts | Is::Works) => {
+                // nothing to point at for a while: it turns, so that it is seen that something is being done
+                if now - self.since > 1.1 && let Look::Tri(t) = &mut self.morph.to { t.turns.get_or_insert(now); }
+            }
+            Mood::Works if matches!(self.is, Is::Types) && now - self.since < 2.5 => {}
+            Mood::Works => {
+                let at = self.spot(now);
+                let u = self.u;
+                let t = self.triangle(0.62 * u, now);
+                t.k = 0.62 * u;
+                t.go(now, now, 0.3, at, POINTER);
+                t.turns = Some(now + 0.35);
+                self.go(Is::Works, now);
+                self.busy = now + 0.35;
+            }
+            Mood::Listens if stays => {}
+            Mood::Listens if self.is != Is::Hears => {
+                // where it is, or at home, only larger, and it moves with the voice
+                let at = self.spot(now);
+                let far = matches!(self.is, Is::Acts | Is::Types | Is::Checks | Is::Fails | Is::Works);
+                let at = if far { self.home } else { at };
+                self.go(Is::Hears, now);
+                let (d, u) = (if far { 0.5 } else { 0.3 }, self.u);
+                self.dot(At::Rest(at, SMALL * u), 11.0 * u, 0.6 * u, 1.0, ORANGE, d, now);
+            }
+            Mood::Listens => {}
+            _ if stays => {}
+            Mood::Sleeps => if self.is != Is::Sleeps { self.rest(Is::Sleeps, now) },
+            _ if matches!(self.is, Is::Acts | Is::Works | Is::Types) && now - self.since < 0.6 => {}
+            _ => {
+                if self.filled.0 { if self.is != Is::Hid { self.hides(now) } }
+                else if self.is != Is::Rests { self.rest(Is::Rests, now) }
+            }
+        }
+        Ok(())
+    }
+    /// A game or a film fills the screen: it goes home and becomes smaller and smaller until nothing is there.
+    fn hides(&mut self, now: f64) {
+        self.go(Is::Hid, now);
+        let home = self.home;
+        self.dot(At::Still(home), 0.0, 0.0, 0.0, ORANGE, 0.45, now);
+    }
+    /// Whether its color can be seen there, and the edge it gets where it cannot.
+    fn rims(&mut self, at: Spot, now: f64) {
+        let e = 14.0 * self.u;
+        let (s, _) = self.on(at);
+        let a = ((at.0 - e).max(s.0), (at.1 - e).max(s.1), (at.0 + e).min(s.2), (at.1 + e).min(s.3));
+        if a.2 - a.0 < 4.0 || a.3 - a.1 < 4.0 { return }
+        let p = (self.world.grab)(whole(a));
+        let (mut least, me) = (21.0f64, color(ORANGE));
+        // around it, not below it: there it would see itself
+        for (x, y) in [(0, 0), (p.w - 1, 0), (0, p.h - 1), (p.w - 1, p.h - 1), (p.w / 2, 0), (p.w / 2, p.h - 1), (0, p.h / 2), (p.w - 1, p.h / 2)] {
+            let c = p.at(x, y);
+            let c = Color(c[0], c[1], c[2], 255);
+            let sees = contrast(c, me);
+            if sees < least { least = sees; self.rim = if contrast(c, INK) >= contrast(c, WHITE) { INK } else { WHITE } }
+        }
+        self.edge.go(if least < 2.0 { 1.0 } else { 0.0 }, now, 0.2);
+        self.looked = now;
+    }
+
+    // --- time passes --------------------------------------------------------------------
+    /// Takes what came and lets the time pass. When it wants to be drawn again.
+    pub fn step(&mut self, now: f64) -> Result<Next> {
+        let passed = (now - self.last).clamp(0.0, 0.1);
+        self.last = now;
+        let new = std::mem::take(&mut *self.inbox.lock());
+        if !self.begun {
+            // it comes out of nothing at its place
+            self.begun = true;
+            self.still |= surface::calm();
+            let home = self.home;
+            self.morph = Morph { from: Look::Dot(Dot { at: At::Still(home), r: Size::still(0.0), c: Hue::still(ORANGE), hears: 0.0 }), to: Look::Dot(Dot { at: At::Still(home), r: Size::still(0.0), c: Hue::still(ORANGE), hears: 0.0 }), s: now, d: 0.0 };
+            self.rest(Is::Rests, now);
+        }
+        for m in new { self.take(m, now)? }
+        self.voice += (self.level - self.voice) * (1.0 - (-passed / if self.level > self.voice { 0.05 } else { 0.12 }).exp());
+        if self.voice < 0.004 { self.voice = 0.0 }
+        // is somebody there, and does a game fill the screen? Now and then is enough
+        if now - self.filled.1 > 1.0 {
+            self.filled = ((self.world.filled)(), now);
+            let t = (self.world.touched)();
+            if t != self.touched.0 { self.touched = (t, now) }
+            if self.is == Is::Hid && !self.filled.0 || self.is == Is::Rests && self.filled.0 { self.busy = self.busy.min(now) }
+        }
+        self.decides(now)?;
+        self.words.retain(|w| !w.over_at(now));
+        if self.shown.as_ref().is_some_and(|s| s.gone.is_some_and(|t| now > t + 0.35)) && !matches!(self.is, Is::Shows | Is::Line) { self.shown = None }
+        if self.heard.as_ref().is_some_and(|h| h.over.is_some_and(|t| now > t + 0.8)) { self.heard = None }
+        self.hovers(now);
+        self.grounds(now);
+        self.tells(now);
+        Ok(self.wants(now))
+    }
+    fn away(&self, now: f64) -> bool { now - self.touched.1 > NOBODY }
+    fn wants(&self, now: f64) -> Next {
+        let quick = !self.morph.over(now) || self.voice > 0.0 || self.level > 0.0 || now < self.busy || !self.scenes.is_empty() || !self.acts.is_empty() || self.edge.moves(now) || self.held.is_some()
+            || self.words.iter().any(|w| w.lives(now) || w.sliding(now)) || self.shown.as_ref().is_some_and(|s| self.picture_moves(s, now)) || self.heard.as_ref().is_some_and(|h| self.heard_moves(h, now))
+            || matches!(self.is, Is::Thinks | Is::Acts | Is::Works | Is::Drags | Is::Pens | Is::Hears | Is::Checks | Is::Fails) || matches!(&self.morph.to, Look::Dot(d) if d.r.then.iter().any(|s| now < s.0 + s.1) || matches!(&d.at, At::Blend(_, _, s, d) if now < s + d));
+        if quick { return Next::Frame }
+        let soon = |s: f64| Next::At(now + s);
+        match self.is {
+            Is::Hid => soon(1.0),
+            // a breath takes three seconds and is a pixel or two deep: a dozen steps a second are smooth
+            Is::Rests if self.still || self.away(now) => soon(1.0),
+            Is::Rests if self.mood == Mood::Rolls => soon(1.0 / 30.0),
+            Is::Rests => soon(1.0 / 12.0),
+            Is::Sleeps => soon(if self.still || self.away(now) { 1.0 } else { 1.0 / 8.0 }),
+            Is::Asks => Next::Frame,
+            Is::Shows if self.morph.to.lives(now) && !self.still && now - self.since < 40.0 => soon(1.0 / 40.0),
+            Is::Marks if !self.still && now - self.since < 6.0 => soon(1.0 / 40.0),
+            Is::Marks => soon(0.1),
+            _ => soon(if self.words.iter().any(|w| w.over.is_some()) { 0.02 } else { 0.1 }),
+        }
+    }
+    /// The time as the shape sees it: it holds still when nothing may move by itself, or when nobody is there.
+    fn time(&self, now: f64) -> f64 {
+        let rests = self.morph.over(now) && matches!(self.is, Is::Rests | Is::Sleeps | Is::Shows | Is::Marks | Is::Writes(_));
+        if self.still && rests { self.morph.s + self.morph.d + 60.0 } else if rests && matches!(self.is, Is::Rests | Is::Sleeps) && self.away(now) { self.touched.1 + NOBODY } else { now }
+    }
+    fn form(&self, now: f64) -> Form { self.morph.form(self.time(now), self.voice) }
+    /// The one the mouse has been on for a moment gets a close button.
+    fn hovers(&mut self, now: f64) {
+        if self.words.is_empty() { return }
+        let (x, y, down) = (self.world.mouse)();
+        let (x, y) = (x as f64, y as f64);
+        for w in self.words.iter_mut().filter(|w| w.note.id != ASK) {
+            let (a, e) = (w.area(now), 14.0 * w.k);
+            let on = !down && w.gone.is_none() && a.0 - e <= x && x <= a.2 + e && a.1 - e <= y && y <= a.3 + e;
+            // Dive's own mouse passes over it and clicks at once: that is no wish to close it
+            w.over = if on { Some(w.over.unwrap_or(now)) } else if down { w.over } else { None };
+            // a click goes through to what is below, so they want to see that
+            if down && w.gone.is_none() && !w.pressed && w.over.is_some_and(|t| now - t > 0.15) { (self.world.clicked)(w.note.id) }
+            w.pressed = down;
+            let shows = w.over.is_some_and(|t| now - t > 0.45);
+            w.cross.go(shows as u8 as f64, now, 0.12);
+        }
+    }
+    /// Where a close button is that can be clicked.
+    pub fn button(&self, now: f64) -> Option<(u64, Pixels)> {
+        self.words.iter().find(|w| w.over.is_some_and(|t| now - t > 0.45) && w.gone.is_none()).map(|w| { let (a, c, r) = (w.area(now), cross(w.k), 13.0 * w.k); (w.note.id, whole((a.0 + c.0 - r, a.1 + c.1 - r, a.0 + c.0 + r, a.1 + c.1 + r))) })
+    }
+    /// Words keep an ink that can be read when what is behind them changes, and so does the dot at rest.
+    fn grounds(&mut self, now: f64) {
+        if let Some(i) = self.words.iter().position(|w| w.gone.is_none() && w.bare() && now - w.looked > 0.8 && now > w.pace().end() + 0.4 && !w.sliding(now)) {
+            let w = &mut self.words[i];
+            w.looked = now;
+            // only a narrow edge around the words, where nothing of ours is
+            let (a, e) = (w.area(now), 9.0 * w.k);
+            let (mut all, s): (Vec<Ground>, Area) = (vec![], w.screen);
+            for edge in [(a.0 - e, a.1 - e, a.2 + e, a.1 - 1.0), (a.0 - e, a.3 + 1.0, a.2 + e, a.3 + e)] {
+                let area = (edge.0.max(s.0), edge.1.max(s.1), edge.2.min(s.2), edge.3.min(s.3));
+                if area.2 - area.0 < 8.0 || area.3 - area.1 < 3.0 { continue }
+                let p = (self.world.grab)(whole(area));
+                all.push(Map::new(&p, (0.0, 0.0, p.w as f64, p.h as f64), (p.h as f64).max(2.0)).ground((0.0, 0.0, p.w as f64, p.h as f64)).1);
+            }
+            let Some(first) = all.first().copied() else { return };
+            let hard = all.iter().min_by(|a, b| contrast(a.color, w.ink).total_cmp(&contrast(b.color, w.ink))).map_or(first.color, |g| g.color);
+            let calm = all.iter().all(|g| g.calm && contrast(g.color, first.color) < 1.6);
+            if !calm || contrast(hard, w.ink) < 3.0 { w.stands_on(Ground { calm, color: hard }) }
+        } else if now - self.looked > 2.5 && self.morph.over(now) && !self.away(now) && matches!(self.is, Is::Rests | Is::Sleeps | Is::Hears | Is::Writes(_)) {
+            let at = self.middle(now);
+            self.rims(at, now);
+        }
+    }
+    /// Lets others know where it is.
+    fn tells(&mut self, now: f64) {
+        let rests = matches!(self.is, Is::Rests | Is::Sleeps | Is::Hears | Is::Writes(_) | Is::Asks | Is::Held | Is::Thinks) && now >= self.busy.min(self.since + 0.9);
+        let dot = if !rests || self.is == Is::Hid { None } else if self.is == Is::Held { self.told.dot } else {
+            let at = match (&self.is, &self.morph.to) { (Is::Rests | Is::Sleeps, _) => self.home, (_, Look::Dot(d)) => d.at.base(now), (_, l) => l.middle(now) };
+            let e = 15.0 * self.k.max(self.u);
+            Some((at.0 - e, at.1 - e, at.0 + e, at.1 + e)).map(|a| (a.0.round(), a.1.round(), a.2.round(), a.3.round()))
+        };
+        let what = match self.is { Is::Rests => "resting", Is::Sleeps => "asleep", Is::Hears => "listening", Is::Thinks => "thinking", Is::Works | Is::Acts | Is::Types | Is::Drags => "working", Is::Writes(_) => "writing", Is::Asks => "asking", Is::Line | Is::Shows => "showing", Is::Marks | Is::Pens => "marking", Is::Checks => "finished", Is::Fails => "something went wrong", Is::Held => "being moved", Is::Hid => "hidden" };
+        let seen = Seen {
+            dot, on: if let Is::Writes(id) = self.is { Some(id) } else { None }, unit: self.u, what,
+            words: self.words.iter().filter(|w| w.gone.is_none()).map(|w| (w.note.id, w.area(now))).collect(),
+            says: self.shown.as_ref().filter(|s| s.gone.is_none()).and_then(|s| s.now.as_ref()).map_or(String::new(), |p| p.0.says.clone()),
+        };
+        // a mask over what Dive has drawn, so that it does not take it for a change of the screen
+        let b = self.form(now).bounds();
+        let e = 6.0 * self.u;
+        (self.world.own)("one", (self.is != Is::Hid).then(|| whole((b.0 - e, b.1 - e, b.2 + e, b.3 + e))));
+        if seen != self.told {
+            for i in 0..6 { (self.world.own)(&format!("note{i}"), seen.words.get(i).map(|(_, a)| { let e = 14.0; whole((a.0 - e, a.1 - e, a.2 + e, a.3 + e)) })) }
+            (self.world.own)("picture", self.shown.as_ref().filter(|s| s.gone.is_none()).map(|s| whole(s.room)));
+            for w in &self.words { if w.note.id != ASK && !self.told.words.iter().any(|o| o.0 == w.note.id) { (self.world.sized)(w.note.id, w.px / w.k) } }
+            self.seen.lock().clone_from(&seen);
+            self.told = seen;
+            (self.world.rests)();
+        }
+    }
+
+    // --- painting -----------------------------------------------------------------------
+    /// Everything that has a layer of its own, from the bottom up.
+    fn parts(&self) -> Vec<Part> {
+        let mut out: Vec<Part> = self.words.iter().map(|w| Part::Words(w.note.id)).collect();
+        out.extend(self.shown.is_some().then_some(Part::Picture));
+        out.extend(self.heard.is_some().then_some(Part::Heard));
+        out.push(Part::Shape);
+        out.extend(self.shown.as_ref().and_then(|s| s.now.as_ref()).filter(|p| !p.0.stops.is_empty()).map(|_| Part::Stops));
+        out
+    }
+    /// The room a part needs, and where it stands: what is painted there moves along without being drawn again.
+    fn needs(&self, part: Part, now: f64) -> Option<(Area, Spot)> {
+        match part {
+            Part::Words(id) => self.words.iter().find(|w| w.note.id == id).map(|w| { let (a, m) = (w.area(now), w.margin()); ((-m, -m, a.2 - a.0 + m, a.3 - a.1 + m), w.place(now)) }),
+            Part::Picture | Part::Stops => self.shown.as_ref().filter(|s| s.now.is_some()).map(|s| { let e = 24.0 * s.u; ((s.room.0 - e, s.room.1 - e, s.room.2 + e, s.room.3 + e), (0.0, 0.0)) }),
+            Part::Heard => self.heard.as_ref().map(|h| { let (px, w) = Self::caption(h); ((h.screen.0 + (h.screen.2 - h.screen.0 - w) / 2.0 - px, h.screen.3 - px * 6.5, h.screen.2 - (h.screen.2 - h.screen.0 - w) / 2.0 + px, h.screen.3 - px * 0.4), (0.0, 0.0)) }),
+            Part::Shape => { let b = self.form(now).bounds(); let e = 5.0 * self.u; (self.is != Is::Hid || !self.morph.over(now) || now < self.since + 0.5).then_some(((b.0 - e, b.1 - e, b.2 + e, b.3 + e), (0.0, 0.0))) }
+        }
+    }
+    fn picture_moves(&self, s: &Shown, now: f64) -> bool { s.now.as_ref().is_some_and(|p| !s.drawn || now < p.2 + p.0.done() + 0.1 || p.0.marked().is_some() && now < p.2 + 2.7) || s.inked.is_some_and(|t| now < t + 0.4) || s.gone.is_some_and(|t| now < t + 0.4) }
+    fn heard_moves(&self, h: &Heard, now: f64) -> bool { !h.drawn || h.words.last().is_some_and(|w| now < w.1 + 0.3) || h.over.is_some_and(|t| now > t + 0.4) }
+    /// Whether a part looks different from the last time.
+    fn fresh(&mut self, part: Part, now: f64) -> bool {
+        match part {
+            Part::Words(id) => { let Some(i) = self.words.iter().position(|w| w.note.id == id) else { return false }; let lives = self.words[i].lives(now); self.words[i].drawn = true; lives }
+            Part::Picture | Part::Stops => { let Some(s) = &self.shown else { return false }; let lives = self.picture_moves(s, now); if part == Part::Picture && let Some(s) = &mut self.shown { s.drawn = true } lives }
+            Part::Heard => { let lives = self.heard.as_ref().is_some_and(|h| self.heard_moves(h, now)); if let Some(h) = &mut self.heard { h.drawn = true } lives }
+            Part::Shape => true,
+        }
+    }
+    fn paint_part(&self, part: Part, p: &Paint, now: f64) -> Result<()> {
+        match part {
+            Part::Words(id) => self.words.iter().find(|w| w.note.id == id).map_or(Ok(()), |w| w.paint(p, now)),
+            Part::Picture => self.shown.as_ref().map_or(Ok(()), |s| self.paint_picture(s, p, now, false)),
+            Part::Stops => self.shown.as_ref().map_or(Ok(()), |s| self.paint_picture(s, p, now, true)),
+            Part::Heard => self.heard.as_ref().map_or(Ok(()), |h| self.paint_heard(h, p, now)),
+            Part::Shape => self.paint_shape(p, now),
+        }
+    }
+    /// All of it on one picture. For tests and films.
+    pub fn paint(&self, p: &Paint, now: f64) -> Result<()> {
+        for part in self.parts() { if let Some((_, at)) = self.needs(part, now) { p.within(at.0, at.1, 1.0, 1.0, |p| self.paint_part(part, p, now))? } }
+        Ok(())
+    }
+    fn paint_shape(&self, p: &Paint, now: f64) -> Result<()> {
+        let m = self.form(now);
+        if m.w < 0.05 { return Ok(()) }
+        // yellow needs an edge everywhere, orange only where it would not be seen
+        let warn = ((m.c[1] - 84.0) / 122.0).clamp(0.0, 1.0);
+        let rim = self.edge.at(now) * 0.8;
+        paint_form(p, &m, color(m.c), if warn > 0.02 { Some((INK, warn, 5.0 * self.u)) } else if rim > 0.02 { Some((self.rim, rim, 3.4 * self.u)) } else { None }, 1.0)
+    }
+    /// The words that belong to a picture, and its lines in ink once the shape has gone on.
+    fn paint_picture(&self, s: &Shown, p: &Paint, now: f64, stops: bool) -> Result<()> {
+        let Some((pic, at, since)) = &s.now else { return Ok(()) };
+        if now < *since { return Ok(()) }
+        let gone = s.gone.map_or(0.0, |t| span(now, t, 0.3, sine));
+        // the next one is on its way
+        let gone = if self.is == Is::Line { 1.0 } else { gone };
+        if gone >= 1.0 { return Ok(()) }
+        let ink = if contrast(s.ground.color, WHITE) >= contrast(s.ground.color, INK) { WHITE } else { INK };
+        let edge = (!s.ground.calm).then_some(if ink == WHITE { INK } else { WHITE });
+        let t = |when: f64| if self.still { 1.0 } else { span(now, since + when, 0.4, out) };
+        let to = |q: Spot| (at.0 + q.0 * s.u, at.1 + q.1 * s.u);
+        if stops {
+            for q in &pic.stops {
+                let k = t(q.when);
+                if k > 0.0 { p.within(0.0, 0.0, 1.0, k * (1.0 - gone), |p| p.circle(to(q.at), q.r * k * s.u, Some(if ink == WHITE { WHITE } else { INK }), None))? }
+            }
+            return Ok(());
+        }
+        if let Some(since_) = s.inked {
+            let k = if self.still { 1.0 } else { span(now, since_, 0.25, sine) };
+            let look = pic.look(*at, s.u, *since);
+            let m = look.form(since_ + 60.0, look.needs(now), 0.0);
+            paint_form(p, &m, ink, edge.map(|e| (e, 0.7, 4.0 * s.u)), k * (1.0 - gone) * 0.92)?;
+        }
+        let dims = pic.marked().map(|i| (i, span(now, since + 2.0, 0.5, sine)));
+        for w in &pic.words {
+            let k = t(w.when) * (1.0 - gone) * dims.filter(|d| w.of.is_some_and(|o| o != d.0)).map_or(1.0, |d| mix(1.0, 0.5, d.1)) * if w.pale { 0.72 } else { 1.0 };
+            if k <= 0.0 { continue }
+            let face = self.tools.face(w.px * s.u, w.weight, false)?;
+            let long = self.tools.wide(&face, &w.text);
+            let q = to(w.at);
+            let x = match w.side { Side::Left => q.0, Side::Middle => q.0 - long / 2.0, Side::Right => q.0 - long };
+            p.within(0.0, 0.0, 1.0, k, |p| {
+                if let Some(e) = edge.or(w.cut.then_some(s.ground.color)) {
+                    for l in p.outline(&face, &w.text, x, q.1)? { p.stroke(&l, e.solid(if w.cut { 1.0 } else { 0.7 }), if w.cut { 12.0 } else { 4.0 } * s.u)? }
+                }
+                p.write(&face, &w.text, x, q.1, ink)
+            })?;
+        }
+        Ok(())
+    }
+    /// Size of the letters of what they say, and how wide a line may get.
+    fn caption(h: &Heard) -> (f64, f64) {
+        let (w, high) = ((h.screen.2 - h.screen.0) / h.u, (h.screen.3 - h.screen.1) / h.u);
+        let px = (w.min(high * 1.4) * 0.03).clamp(19.0, 34.0);
+        (px * h.u, (w - 40.0).min(px * 26.0) * h.u)
+    }
+    fn paint_heard(&self, h: &Heard, p: &Paint, now: f64) -> Result<()> {
+        let ((px, most), n) = (Self::caption(h), h.words.len());
+        let face = self.tools.face(px, REGULAR, false)?;
+        let words: Vec<String> = h.words.iter().enumerate().map(|(i, w)| format!("{}{}{}", if i == 0 { "“" } else { "" }, w.0, if i + 1 == n && h.over.is_some() { "”" } else { "" })).collect();
+        let (gap, mut rows): (f64, Vec<(Vec<usize>, f64)>) = (self.tools.wide(&face, " "), vec![(vec![], 0.0)]);
+        let long: Vec<f64> = words.iter().map(|w| self.tools.wide(&face, w)).collect();
+        for (i, w) in long.iter().enumerate() {
+            let row = rows.last_mut().expect("one at least");
+            if !row.0.is_empty() && row.1 + gap + w > most { rows.push((vec![i], *w)) } else { row.1 += w + if row.0.is_empty() { 0.0 } else { gap }; row.0.push(i) }
+        }
+        let gone = h.over.map_or(0.0, |t| span(now, t + 0.45, 0.3, sine));
+        // only the last lines, the rest has been read
+        let skip = rows.len().saturating_sub(3);
+        let foot = h.screen.3 - (px * 1.5).max((h.screen.3 - h.screen.1) * 0.055) - 30.0 * h.u;
+        let ink = if contrast(h.ground.color, WHITE) >= contrast(h.ground.color, INK) { WHITE } else { INK };
+        let edge = if ink == WHITE { INK } else { WHITE };
+        for (j, (row, w)) in rows.iter().enumerate().skip(skip) {
+            let (mut x, y) = ((h.screen.0 + h.screen.2 - w) / 2.0, foot - (rows.len() - 1 - j) as f64 * px * 1.3);
+            for i in row {
+                let k = if self.still { 1.0 } else { span(now, h.words[*i].1, 0.22, out) };
+                if k > 0.0 {
+                    p.within(0.0, (1.0 - k) * 8.0 * h.u, 1.0, k * (1.0 - gone), |p| {
+                        for l in p.outline(&face, &words[*i], x, y)? { for (wide, solid) in [(0.24, 0.2), (0.12, 0.5)] { p.stroke(&l, edge.solid(solid), px * wide)? } }
+                        p.write(&face, &words[*i], x, y, ink)
+                    })?;
+                }
+                x += long[*i] + gap;
+            }
+        }
+        Ok(())
+    }
+    /// For tests and films: what it is, in a word, and the middle of it.
+    pub fn now(&self, now: f64) -> (&'static str, Spot) { (self.told.what, self.middle(now)) }
+    pub fn seen(&self) -> &Seen { &self.told }
+    pub fn shape(&self, now: f64) -> Form { self.form(now) }
+}
+/// The strokes of a form with round ends. edge: around it, how solid, and how much wider it is.
+pub fn paint_form(p: &Paint, m: &Form, c: Color, edge: Option<(Color, f64, f64)>, solid: f64) -> Result<()> {
+    let whole = m.a.iter().all(|a| *a > 0.995);
+    let all: Vec<&[Spot]> = m.s.iter().map(|s| &s[..]).collect();
+    let draw = |p: &Paint, c: Color, more: f64| -> Result<()> {
+        if whole { return p.stroke(&p.paths(&all)?, c, m.w + more) }
+        for (s, a) in m.s.iter().zip(&m.a).filter(|s| *s.1 > 0.004) { p.within(0.0, 0.0, 1.0, *a, |p| p.stroke(&p.paths(&[s])?, c, m.w + more))? }
+        Ok(())
+    };
+    if let Some((e, k, more)) = edge { p.within(0.0, 0.0, 1.0, k * solid, |p| draw(p, e, more))? }
+    p.within(0.0, 0.0, 1.0, solid, |p| draw(p, c, 0.0))?;
+    if m.fill > 0.0 {
+        let points: Vec<Spot> = m.s.iter().flatten().copied().collect();
+        p.within(0.0, 0.0, 1.0, solid * m.fill, |p| p.fill(&p.path(&points, true)?, c))?;
+    }
+    Ok(())
+}
+
+// --- on the screen ----------------------------------------------------------------------
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Part { Words(u64), Picture, Heard, Shape, Stops }
+/// The window it is on, which is small while it rests, and a layer for each part.
+struct Pane { sheet: Sheet, layers: HashMap<Part, Layer> }
+pub(crate) struct Panes { actor: Actor, pane: Option<Pane>, old: Option<Pane>, button: Option<(u64, Pixels, Button)> }
+impl Panes {
+    pub(crate) fn new(actor: Actor) -> Self { Self { actor, pane: None, old: None, button: None } }
+}
+fn holds(a: Pixels, b: Pixels) -> bool { a.0 <= b.0 && a.1 <= b.1 && a.2 >= b.2 && a.3 >= b.3 }
+impl Act for Panes {
+    fn step(&mut self, on: &mut Canvas, now: f64) -> Result<Next> {
+        if Button::pressed() && let Some((id, ..)) = self.button.take() {
+            self.actor.note(Do::Off(id), now)?;
+            (self.actor.world.closed)(id);
+        }
+        let next = self.actor.step(now)?;
+        let place = self.actor.button(now);
+        if self.button.as_ref().map(|b| (b.0, b.1)) != place {
+            self.button = None;
+            if let Some((id, a)) = place { self.button = Some((id, a, Button::new(a)?)) }
+        }
+        self.old = None; // what replaced it has been on the screen for a frame
+        let parts: Vec<(Part, Area, Spot)> = self.actor.parts().into_iter().filter_map(|p| self.actor.needs(p, now).map(|(a, at)| (p, a, at))).collect();
+        if parts.is_empty() { self.pane = None; return Ok(next) }
+        let dev = on.device()?;
+        // at rest a window as small as the dot, else all the screens it is on: a large one would keep films and games from the fast way to the screen
+        let all = parts.iter().map(|(_, a, at)| (a.0 + at.0, a.1 + at.1, a.2 + at.0, a.3 + at.1)).reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))).unwrap_or_default();
+        let small = parts.len() == 1 && matches!(self.actor.is, Is::Rests | Is::Sleeps) && self.actor.morph.over(now) && now > self.actor.since + 1.0;
+        let want = if small {
+            let (h, e) = (self.actor.home, 36.0 * self.actor.u);
+            whole((h.0 - e, h.1 - e, h.0 + e, h.1 + e))
+        } else {
+            (self.actor.world.screens)().into_iter().filter(|s| (s.0 as f64) < all.2 && s.2 as f64 > all.0 && (s.1 as f64) < all.3 && s.3 as f64 > all.1).reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))).unwrap_or(whole(self.actor.screen))
+        };
+        if self.pane.as_ref().is_none_or(|p| if small { p.sheet.area != want } else { !holds(p.sheet.area, want) }) {
+            self.old = self.pane.take();
+            self.pane = Some(Pane { sheet: Sheet::new(&dev, want)?, layers: HashMap::new() });
+        }
+        let Some(pane) = &mut self.pane else { return Ok(next) };
+        let gone: Vec<Part> = pane.layers.keys().copied().filter(|k| !parts.iter().any(|p| p.0 == *k)).collect();
+        for k in gone { if let Some(l) = pane.layers.remove(&k) { l.remove(&pane.sheet) } }
+        let mut below: Option<Part> = None;
+        for (part, a, at) in parts {
+            let need = (a.0.floor() as i32, a.1.floor() as i32, a.2.ceil() as i32, a.3.ceil() as i32);
+            // what is outside of the window cannot be seen
+            let s = pane.sheet.area;
+            let need = if part == Part::Shape { (need.0.max(s.0), need.1.max(s.1), need.2.min(s.2).max(need.0.max(s.0) + 1), need.3.min(s.3).max(need.1.max(s.1) + 1)) } else { need };
+            let large = |a: Pixels| (a.2 - a.0) as i64 * (a.3 - a.1) as i64;
+            let fits = pane.layers.get(&part).is_some_and(|l| holds(l.area, need) && (large(l.area) <= large(need) * 6 || large(l.area) < 200 * 200));
+            if !fits {
+                if let Some(old) = pane.layers.remove(&part) { old.remove(&pane.sheet) }
+                // the shape changes its room all the time, so it gets some more than it needs
+                let e = if part == Part::Shape { ((need.2 - need.0).max(need.3 - need.1) / 4).clamp(16, 96) } else { 0 };
+                let under = below.and_then(|b| pane.layers.get(&b));
+                let layer = Layer::new(&dev, &pane.sheet, (need.0 - e, need.1 - e, need.2 + e, need.3 + e), under)?;
+                pane.layers.insert(part, layer);
+            }
+            let fresh = self.actor.fresh(part, now);
+            let Some(layer) = pane.layers.get_mut(&part) else { continue };
+            if !fits || fresh { layer.draw(|p| self.actor.paint_part(part, p, now))? }
+            layer.place(&pane.sheet, at.0, at.1, 1.0)?;
+            below = Some(part);
+        }
+        Ok(if self.old.is_some() { Next::Frame } else { next })
+    }
+    fn forget(&mut self) { (self.pane, self.old) = (None, None) }
+}
+/// Everything may be called from any thread.
+#[derive(Clone)]
+pub struct One { inbox: Arc<Mutex<Vec<Say>>>, seen: Arc<Mutex<Seen>>, bell: Bell }
+impl One {
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn parts(world: Arc<World>, shared: Arc<Shared>, bell: Bell) -> (Self, Box<dyn FnOnce() -> Box<dyn Act> + Send>) {
+        let me = Self { inbox: Default::default(), seen: Default::default(), bell };
+        let (inbox, seen) = (me.inbox.clone(), me.seen.clone());
+        (me, Box::new(move || match Actor::new(world, shared, inbox, seen) { Ok(a) => Box::new(Panes::new(a)), Err(e) => { eprintln!("glass: {e}"); Box::new(Nobody) } }))
+    }
+    /// Without any window: whoever holds the actor lets the time pass and paints it.
+    pub fn unseen(world: Arc<World>, glass: &crate::glass::Glass) -> Result<(Self, Actor)> {
+        let me = Self { inbox: Default::default(), seen: Default::default(), bell: Bell::new() };
+        let actor = Actor::new(world, glass.shared.clone(), me.inbox.clone(), me.seen.clone())?;
+        Ok((me, actor))
+    }
+    pub fn say(&self, what: Say) { self.inbox.lock().push(what); self.bell.ring() }
+    pub fn seen(&self) -> Seen { self.seen.lock().clone() }
+}
+struct Nobody;
+impl Act for Nobody {
+    fn step(&mut self, _: &mut Canvas, _: f64) -> Result<Next> { Ok(Next::Nothing) }
+    fn forget(&mut self) {}
+}

@@ -13,26 +13,27 @@ use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetWindowRect, IsWindow, WindowFromPoint};
 use windows::core::Result;
 
-use crate::cues;
 use crate::dice::{Random, random};
+use crate::notes::{INK, WHITE, contrast};
 use crate::follow::Follower;
 use crate::sketch::{Area, Spot};
 use crate::surface::{self, Act, BOLD, Bell, Canvas, Color, FRAME, Layer, Line, Next, Paint, Plate, SEMIBOLD, Sheet, Tools, clock};
 
 pub const COLORS: [(&str, &str); 10] = [("red", "#ff5a4d"), ("orange", "#ff9a3d"), ("yellow", "#ffd23f"), ("green", "#4fcf7f"), ("blue", "#4da3ff"), ("purple", "#b07cff"), ("pink", "#ff7fb4"), ("white", "#ffffff"), ("black", "#1b1816"), ("gray", "#9aa3ad")];
 pub const MOST: usize = 80;
-const PAPER: Color = Color(0x1b, 0x18, 0x16, 255);
-const LIGHT: Color = Color(0xf8, 0xf2, 0xec, 255);
+const PAPER: Color = INK;
+/// The orange of the shape.
+pub const ORANGE: Color = Color(255, 84, 38, 255);
 
 pub fn ease(k: f64) -> f64 {
     1.0 - (1.0 - k.clamp(0.0, 1.0)).powi(3)
 }
 
-/// A color by our names, by those of the web or by #rrggbb. Without one, the color of the character.
+/// A color by our names, by those of the web or by #rrggbb. Without one, orange.
 pub fn ink(name: Option<&str>) -> Color {
     let name = name.unwrap_or("");
     let ours = COLORS.iter().find(|c| c.0 == name.to_lowercase()).map(|c| c.1);
-    Color::parse(ours.unwrap_or(name)).unwrap_or_else(cues::accent)
+    Color::parse(ours.unwrap_or(name)).unwrap_or(ORANGE)
 }
 
 /// One mark, as it is asked for. What is left out is chosen.
@@ -74,24 +75,18 @@ impl Default for Mark {
     }
 }
 
-/// A circle as a hand draws it: once round and a little further, never quite closed. k: pixels for each point of size.
-pub fn r#loop(area: Area, seed: f64, k: f64) -> Vec<Spot> {
+/// A circle as a hand draws it, the one of the film: once round and a little further, never quite closed. k: pixels for each point of size.
+pub fn r#loop(area: Area, k: f64) -> Vec<Spot> {
     let (l, t, r, b) = area;
     let (w, h) = (r - l, b - t);
-    let (mut rx, ry) = (w / 2.0 + (9.0 * k).max(w * 0.06), h / 2.0 + (7.0 * k).max(h * 0.1));
-    if w > 3.0 * h {
-        rx += h * 0.25;
-    }
-    let mut dice = Random::new(seed);
-    let (cx, cy) = ((l + r) / 2.0, (t + b) / 2.0);
-    let (begin, turn) = ((-118.0 + dice.uniform(-14.0, 14.0)).to_radians(), (384.0 + dice.uniform(-8.0, 10.0)).to_radians());
-    let (tilt, grow) = (dice.uniform(-0.03, 0.03), dice.uniform(0.05, 0.09));
-    let n = (((rx + ry) / 5.0) as usize).clamp(28, 90);
+    // around a price of 95 by 30 it is as large as there
+    let rx = w / 2.0 + (16.0 * k).max(w * 0.07) + if w > 2.5 * h { h * 0.35 } else { 0.0 };
+    let ry = h / 2.0 + (17.0 * k).max(h * 0.09);
+    let n = (((rx + ry) / 5.0) as usize).clamp(48, 120);
     (0..=n).map(|i| {
-        let f = i as f64 / n as f64;
-        let (a, s) = (begin + turn * f, 1.0 + grow * (f - 0.5));
-        let (x, y) = (a.cos() * rx * s, a.sin() * ry * s);
-        (cx + x - y * tilt, cy + y + x * tilt * 0.4)
+        let u = i as f64 / n as f64;
+        let (a, s) = (-2.1 + u * 6.75, 1.0 + 0.1 * (u - 0.5));
+        ((l + r) / 2.0 + a.cos() * rx * s, (t + b) / 2.0 + a.sin() * ry * s)
     }).collect()
 }
 
@@ -169,53 +164,39 @@ impl Pen<'_> {
             self.p.fill(&line, PAPER.solid(0.95 * ((part - 0.3) * 2.0).min(1.0)))?;
         }
         if self.halo {
-            self.p.stroke(&line, if color.lightness() < 70 { Color(255, 255, 255, 170) } else { Color(24, 16, 10, 120) }, wide + 2.6 * self.k)?;
+            self.p.stroke(&line, other(color).solid(0.5), wide + 2.8 * self.k)?;
         }
         self.p.stroke(&line, color, wide)
     }
 }
 
-/// Where a label goes and how large it is: its area, its lines, and its font.
-struct Chip {
-    area: Area,
-    rows: Vec<String>,
-    face: Arc<surface::Face>,
-}
-fn chip(tools: &Tools, text: &str, (x, y): Spot, k: f64, size: f64) -> Result<Chip> {
-    let (face, rows) = (tools.face((size * k).floor().max(8.0), SEMIBOLD, false)?, wrap(text, 34));
-    let w = rows.iter().map(|s| tools.wide(&face, s)).fold(0.0, f64::max) + 20.0 * k;
-    let h = face.height() * rows.len() as f64 + 10.0 * k;
-    Ok(Chip { area: (x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0), rows, face })
-}
-impl Chip {
-    /// A label in the same dark style as Dive's bar.
-    fn draw(&self, p: &Paint, k: f64) -> Result<()> {
-        p.rounded(self.area, 9.0 * k, Some(PAPER), Some((Color(250, 225, 200, 60), k)))?;
-        for (i, s) in self.rows.iter().enumerate() {
-            p.say(&self.face, s, (self.area.0 + self.area.2) / 2.0, self.area.1 + 5.0 * k + i as f64 * self.face.height() + self.face.ascent, LIGHT)?;
-        }
-        Ok(())
-    }
-}
+/// Every line with the place where it begins, and how wide it is.
+type Rows = Vec<(String, f64, f64, f64)>;
 /// The label beside a mark, where there is room.
-fn label(tools: &Tools, m: &Mark, k: f64) -> Result<Option<Chip>> {
+fn label(tools: &Tools, m: &Mark, k: f64) -> Result<Option<(Arc<surface::Face>, Rows)>> {
     let Some(text) = m.label.as_ref().filter(|s| !s.is_empty()) else { return Ok(None) };
+    let (face, rows) = (tools.face((17.0 * k).floor().max(8.0), SEMIBOLD, false)?, wrap(text, 34));
+    let wide: Vec<f64> = rows.iter().map(|s| tools.wide(&face, s)).collect();
+    let (w, h) = (wide.iter().copied().fold(0.0, f64::max), face.height() * rows.len() as f64);
     let (l, t, r, b) = bounds(m);
-    let (mut x, mut y) = ((l + r) / 2.0, t - 28.0 * k);
+    let ring = if m.shape == "circle" { 20.0 * k } else { 8.0 * k };
+    let (mut x, mut y) = ((l + r) / 2.0, t - ring - h / 2.0 - 4.0 * k);
     if let ("arrow" | "line", Some((a, z))) = (m.shape.as_str(), m.points.first().zip(m.points.last())) {
         (x, y) = *a;
-        if (z.1 - y).abs() > (z.0 - x).abs() * 0.6 {
-            y += if z.1 > y { -20.0 } else { 20.0 } * k;
-        } else {
-            x += if x > z.0 { 8.0 } else { -8.0 } * k;
-        }
-    } else if m.roof.is_some_and(|roof| roof > y - 16.0 * k) {
-        y = b + 28.0 * k; // no room above it
+        if (z.1 - y).abs() > (z.0 - x).abs() * 0.6 { y += (h / 2.0 + 8.0 * k) * if z.1 > y { -1.0 } else { 1.0 } } else { x += (w / 2.0 + 10.0 * k) * if x > z.0 { 1.0 } else { -1.0 } }
+    } else if m.roof.is_some_and(|roof| roof > y - h / 2.0) {
+        y = b + ring + h / 2.0 + 4.0 * k; // no room above it
     }
-    chip(tools, text, (x, y), k, 14.0).map(Some)
+    let top = y - h / 2.0 + face.ascent;
+    let out = rows.into_iter().zip(wide).enumerate().map(|(i, (s, w))| (s, x - w / 2.0, top + i as f64 * face.height(), w)).collect();
+    Ok(Some((face, out)))
+}
+/// The room of words with their edge.
+fn around(face: &surface::Face, rows: &Rows, k: f64) -> Option<Area> {
+    rows.iter().map(|(_, x, y, w)| (x - 6.0 * k, y - face.ascent - 4.0 * k, x + w + 6.0 * k, y + face.descent + 4.0 * k)).reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
 }
 /// Writing in a sketch: its font, and every line with the place where it begins.
-fn writing(tools: &Tools, m: &Mark, k: f64) -> Result<(Arc<surface::Face>, Vec<(String, f64, f64, f64)>)> {
+fn writing(tools: &Tools, m: &Mark, k: f64) -> Result<(Arc<surface::Face>, Rows)> {
     let (l, t, r, b) = bounds(m);
     let face = tools.face((m.size.unwrap_or(18.0) * k).floor().max(8.0), SEMIBOLD, false)?;
     let rows: Vec<&str> = m.text.as_deref().unwrap_or("").split('\n').collect();
@@ -226,108 +207,115 @@ fn writing(tools: &Tools, m: &Mark, k: f64) -> Result<(Arc<surface::Face>, Vec<(
     Ok((face, out))
 }
 
+/// The lines of a mark that consists of nothing else, in the order in which a hand draws them. Empty for words, numbers and highlights.
+pub fn lines(m: &Mark, k: f64) -> Vec<Vec<Spot>> {
+    let (l, t, r, b) = bounds(m);
+    let (w, h, seed) = (r - l, b - t, m.seed.unwrap_or(0.5));
+    match m.shape.as_str() {
+        "circle" => vec![r#loop((l, t, r, b), k)],
+        "ellipse" => vec![(0..49).map(|a| { let a = a as f64 / 48.0 * TAU - 1.6; ((l + r) / 2.0 + a.cos() * w / 2.0, (t + b) / 2.0 + a.sin() * h / 2.0) }).collect()],
+        "box" | "rect" => { let g = if m.shape == "box" { 8.0 * k } else { 0.0 }; vec![rounded(l - g, t - g, r + g, b + g, (9.0 * k).min(h / 3.0))] }
+        "polygon" => vec![m.points.iter().chain(m.points.first()).copied().collect()],
+        "underline" | "strike" => {
+            let (y, mut dice) = (if m.shape == "underline" { b + 4.0 * k } else { (t + b) / 2.0 }, Random::new(seed));
+            vec![smooth(&[(l - 2.0 * k, y + dice.uniform(-1.0, 1.0) * k), ((l + r) / 2.0, y + dice.uniform(-1.6, 1.6) * k), (r + 2.0 * k, y + dice.uniform(-1.0, 1.0) * k)], 10)]
+        }
+        "arrow" | "line" | "path" if m.points.len() > 1 => {
+            let mut points = if m.shape != "line" && m.points.len() > 2 && !m.corners { smooth(&m.points, 10) } else { m.points.clone() };
+            if let [a, z] = points[..] { points = (0..25).map(|i| { let i = i as f64; (a.0 + (z.0 - a.0) * i / 24.0, a.1 + (z.1 - a.1) * i / 24.0) }).collect() }
+            if m.shape != "arrow" { return vec![points] }
+            let n = points.len();
+            let ((x, y), (u, v)) = (points[n - 1], points[if m.corners { n - 2 } else { n - n.min(5) }]);
+            let (a, s) = ((y - v).atan2(x - u), (17.0 * k).min((points[0].0 - x).hypot(points[0].1 - y) * 0.4));
+            vec![points, vec![(x - (a - 0.5).cos() * s, y - (a - 0.5).sin() * s), (x, y), (x - (a + 0.5).cos() * s, y - (a + 0.5).sin() * s)]]
+        }
+        "check" => vec![vec![(l + w * 0.1, t + h * 0.55), (l + w * 0.4, t + h * 0.88), (l + w * 0.95, t + h * 0.1)]],
+        "cross" => vec![vec![(l, t), (r, b)], vec![(r, t), (l, b)]],
+        _ => vec![],
+    }
+}
+/// Whether the shape itself can become it: lines only, without a color of its own.
+pub fn plain(m: &Mark) -> bool {
+    matches!(m.shape.as_str(), "circle" | "ellipse" | "box" | "rect" | "polygon" | "underline" | "strike" | "arrow" | "line" | "path" | "check" | "cross") && m.color.as_ref().is_none_or(|c| c.is_empty()) && m.fill.is_none() && !m.paper
+}
+/// The way of a pen: from when to when it draws each line. Between them it goes on to the next one.
+pub type PenWay = Vec<(f64, f64, crate::form::Along)>;
+pub fn along(way: &PenWay, t: f64) -> Spot {
+    let Some(i) = way.iter().rposition(|w| t >= w.0) else { return way.first().map_or((0.0, 0.0), |w| w.2.at(0.0)) };
+    let (a, b, line) = &way[i];
+    if t < *b { return line.at(ease((t - a) / (b - a).max(1e-6))) }
+    let Some(next) = way.get(i + 1) else { return line.at(1.0) };
+    let (p, q, k) = (line.at(1.0), next.2.at(0.0), crate::form::io(((t - b) / (next.0 - b).max(1e-6)).clamp(0.0, 1.0)));
+    (p.0 + (q.0 - p.0) * k, p.1 + (q.1 - p.1) * k)
+}
+
 /// Exactly the room a mark takes when it is complete, words included.
 pub fn extent(tools: &Tools, m: &Mark, k: f64) -> Result<Area> {
     let (l, t, r, b) = bounds(m);
     let room = 26.0 * k + (r - l).max(b - t) * 0.12;
     let join = |a: Area, b: Area| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3));
     let mut out = if m.shape == "text" {
-        if m.plain {
-            let (face, rows) = writing(tools, m, k)?;
-            rows.iter().map(|(_, x, y, w)| (x - 6.0 * k, y - face.ascent - 4.0 * k, x + w + 6.0 * k, y + face.descent + 4.0 * k)).reduce(join).unwrap_or((l, t, r, b))
-        } else {
-            let a = chip(tools, m.text.as_deref().unwrap_or(""), ((l + r) / 2.0, (t + b) / 2.0), k, m.size.unwrap_or(14.0))?.area;
-            (a.0 - 2.0 * k, a.1 - 2.0 * k, a.2 + 2.0 * k, a.3 + 2.0 * k)
-        }
+        let (face, rows) = writing(tools, m, k)?;
+        around(&face, &rows, k).unwrap_or((l, t, r, b))
     } else {
         (l - room, t - room, r + room, b + room)
     };
-    if let Some(c) = label(tools, m, k)? {
-        out = join(out, (c.area.0 - 2.0 * k, c.area.1 - 2.0 * k, c.area.2 + 2.0 * k, c.area.3 + 2.0 * k));
-    }
+    if let Some(a) = label(tools, m, k)?.and_then(|(face, rows)| around(&face, &rows, k)) { out = join(out, a) }
     Ok(out)
 }
 
 /// One mark, f of the way through being drawn. Everything in screen pixels.
 pub fn draw(p: &Paint, m: &Mark, f: f64, k: f64) -> Result<()> {
-    let (c, own, wide, seed) = (ink(m.color.as_deref()), m.color.as_ref().is_some_and(|c| !c.is_empty()), m.wide.unwrap_or(3.2) * k, m.seed.unwrap_or(0.5));
+    let (c, own, wide) = (ink(m.color.as_deref()), m.color.as_ref().is_some_and(|c| !c.is_empty()), m.wide.unwrap_or(3.6) * k);
     let pen = Pen { p, k, halo: !m.bare && !m.paper, paper: m.paper, fill: None, within: m.within.as_deref().filter(|w| !w.is_empty()).map(|w| ink(Some(w))) };
     let filled = Pen { fill: m.fill, ..pen };
     let (l, t, r, b) = bounds(m);
     match m.shape.as_str() {
-        "circle" => filled.stroke(&r#loop((l, t, r, b), seed, k), c, wide, f, false)?,
-        "ellipse" => {
-            let at = |a: i32| { let a = a as f64 / 48.0 * TAU - 1.6; ((l + r) / 2.0 + a.cos() * (r - l) / 2.0, (t + b) / 2.0 + a.sin() * (b - t) / 2.0) };
-            filled.stroke(&(0..49).map(at).collect::<Vec<_>>(), c, wide, f, false)?;
-        }
-        "box" | "rect" => {
-            let g = if m.shape == "box" { 6.0 * k } else { 0.0 };
-            filled.stroke(&rounded(l - g, t - g, r + g, b + g, (9.0 * k).min((b - t) / 3.0)), c, wide, f, false)?;
-        }
-        "polygon" => {
-            let points: Vec<Spot> = m.points.iter().chain(m.points.first()).copied().collect();
-            filled.stroke(&points, c, wide, f, true)?;
-        }
-        "underline" | "strike" => {
-            let (y, mut dice) = (if m.shape == "underline" { b + 3.0 * k } else { (t + b) / 2.0 }, Random::new(seed));
-            let points = [(l - 2.0 * k, y + dice.uniform(-1.0, 1.0) * k), ((l + r) / 2.0, y + dice.uniform(-1.6, 1.6) * k), (r + 2.0 * k, y + dice.uniform(-1.0, 1.0) * k)];
-            pen.stroke(&smooth(&points, 10), c, wide, f, false)?;
-        }
         "highlight" => p.rect((l - 3.0 * k, t - 2.0 * k, l - 3.0 * k + (r - l + 6.0 * k) * f, b + 2.0 * k), if own { c } else { ink(Some("yellow")) }.solid(0.38))?,
-        "arrow" | "line" | "path" if m.points.len() > 1 => {
-            let mut points = if m.shape != "line" && m.points.len() > 2 && !m.corners { smooth(&m.points, 10) } else { m.points.clone() };
-            if let [a, z] = points[..] {
-                points = (0..25).map(|i| { let i = i as f64; (a.0 + (z.0 - a.0) * i / 24.0, a.1 + (z.1 - a.1) * i / 24.0) }).collect();
-            }
-            pen.stroke(&points, c, wide, f, false)?;
-            if m.shape == "arrow" && f > 0.8 {
-                let n = points.len();
-                let ((x, y), (u, v)) = (points[n - 1], points[if m.corners { n - 2 } else { n - n.min(5) }]);
-                let (a, s) = ((y - v).atan2(x - u), (15.0 * k).min((points[0].0 - x).hypot(points[0].1 - y) * 0.4) * ((f - 0.8) * 5.0).min(1.0));
-                pen.stroke(&[(x - (a - 0.5).cos() * s, y - (a - 0.5).sin() * s), (x, y), (x - (a + 0.5).cos() * s, y - (a + 0.5).sin() * s)], c, wide, 1.0, false)?;
-            }
-        }
-        "check" => {
-            let (w, h) = (r - l, b - t);
-            pen.stroke(&[(l + w * 0.1, t + h * 0.55), (l + w * 0.4, t + h * 0.88), (l + w * 0.95, t + h * 0.1)], if own { c } else { ink(Some("green")) }, wide * 1.3, f, false)?;
-        }
-        "cross" => {
-            let c = if own { c } else { ink(Some("red")) };
-            pen.stroke(&[(l, t), (r, b)], c, wide * 1.2, (f * 2.0).min(1.0), false)?;
-            if f > 0.5 {
-                pen.stroke(&[(r, t), (l, b)], c, wide * 1.2, f * 2.0 - 1.0, false)?;
-            }
-        }
         "number" => {
             let (s, x, y) = (12.0 * k * f, l - 15.0 * k, (t + b) / 2.0);
-            p.circle((x, y), s, Some(c), Some((Color(24, 16, 10, 150), 1.6 * k)))?;
+            p.circle((x, y), s, Some(c), Some((other(c).solid(0.6), 1.6 * k)))?;
             if f > 0.25 {
                 let face = p.tools.face((14.0 * k * f.max(0.4)).floor().max(6.0), BOLD, false)?;
-                p.say(&face, m.n.as_deref().unwrap_or(""), x, y - face.height() / 2.0 + face.ascent, PAPER)?;
+                p.say(&face, m.n.as_deref().unwrap_or(""), x, y - face.height() / 2.0 + face.ascent, other(c))?;
             }
         }
-        "text" if m.plain => {
+        "text" => {
             let (face, rows) = writing(&p.tools, m, k)?;
-            p.within(0.0, 0.0, 1.0, f, |p| {
-                let mut lines: Vec<Line> = vec![];
-                for (s, x, y, _) in &rows {
-                    lines.extend(p.outline(&face, s, *x, *y)?);
-                }
-                if m.halo {
-                    for line in &lines {
-                        p.stroke(line, if c.lightness() < 70 { Color(255, 255, 255, 190) } else { Color(24, 16, 10, 170) }, 4.0 * k)?;
-                    }
-                }
-                lines.iter().try_for_each(|line| p.fill(line, c))
-            })?;
+            p.within(0.0, 0.0, 1.0, f, |p| says(p, &face, &rows, c, m.halo, k))?;
         }
-        "text" => p.within(0.0, 0.0, 1.0, f, |p| chip(&p.tools, m.text.as_deref().unwrap_or(""), ((l + r) / 2.0, (t + b) / 2.0), k, m.size.unwrap_or(14.0))?.draw(p, k))?,
-        _ => {}
+        shape => {
+            let c = match shape { "check" if !own => ink(Some("green")), "cross" if !own => ink(Some("red")), _ => c };
+            let wide = if matches!(shape, "check" | "cross") { wide * 1.3 } else { wide };
+            let all = lines(m, k);
+            let n = all.len() as f64;
+            // the head of an arrow is short, the two lines of a cross are not
+            let parts: Vec<(f64, f64)> = if shape == "arrow" { vec![(0.0, 0.82), (0.82, 1.0)] } else { (0..all.len()).map(|i| (i as f64 / n, (i + 1) as f64 / n)).collect() };
+            for (line, (a, b)) in all.iter().zip(parts) {
+                let part = ((f - a) / (b - a)).clamp(0.0, 1.0);
+                if part > 0.0 { if matches!(shape, "circle" | "ellipse" | "box" | "rect" | "polygon") { &filled } else { &pen }.stroke(line, c, wide, part, shape == "polygon")? }
+            }
+        }
     }
-    if f > 0.5 && let Some(c) = label(&p.tools, m, k)? {
-        p.within(0.0, 0.0, 1.0, (f - 0.5) * 2.0, |p| c.draw(p, k))?;
+    named(p, m, f, k)
+}
+/// The label of a mark alone.
+pub fn named(p: &Paint, m: &Mark, f: f64, k: f64) -> Result<()> {
+    if f > 0.5 && let Some((face, rows)) = label(&p.tools, m, k)? {
+        p.within(0.0, 0.0, 1.0, (f - 0.5) * 2.0, |p| says(p, &face, &rows, ink(m.color.as_deref()), true, k))?;
     }
     Ok(())
+}
+/// White on something dark, and the other way round.
+pub fn other(c: Color) -> Color { if contrast(c, WHITE) > contrast(c, INK) { WHITE } else { INK } }
+/// Words with a soft edge, so that they can be read over anything.
+fn says(p: &Paint, face: &surface::Face, rows: &Rows, c: Color, halo: bool, k: f64) -> Result<()> {
+    let mut lines: Vec<Line> = vec![];
+    for (s, x, y, _) in rows { lines.extend(p.outline(face, s, *x, *y)?) }
+    if halo {
+        for (wide, solid) in [(7.0, 0.28), (3.6, 0.72)] { for line in &lines { p.stroke(line, other(c).solid(solid), wide * k)? } }
+    }
+    lines.iter().try_for_each(|line| p.fill(line, c))
 }
 
 /// The picture with Dive's own lines painted over in the color behind them, so words can be read through them.
@@ -348,7 +336,7 @@ pub fn without(picture: &Picture, area: Pixels, marks: &[Live]) -> Result<Pictur
                 }
             }
             let Some((_, (_, c))) = kinds.into_iter().max_by_key(|(kind, (n, _))| (*n, std::cmp::Reverse(*kind))) else { continue };
-            let over = Mark { color: Some(format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])), wide: Some(m.look.wide.unwrap_or(3.2) + 4.0), bare: true, label: None, fill: None, ..Mark::clone(&m.look) };
+            let over = Mark { color: Some(format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])), wide: Some(m.look.wide.unwrap_or(3.6).max(6.0 * m.k) + 4.0), bare: true, label: None, fill: None, ..Mark::clone(&m.look) };
             p.within(m.dx, m.dy, 1.0, 1.0, |p| draw(p, &over, 1.0, 1.0))?;
         }
         Ok(())
@@ -386,6 +374,8 @@ pub struct Live {
     pub takes: f64,
     /// one drawing: the space between its parts belongs to it too
     pub zone: Option<Area>,
+    /// the shape itself is this mark at the moment, so it is not drawn
+    pub held: bool,
     pub(crate) away: f64,
     pub(crate) missed: u32,
 }
@@ -408,8 +398,16 @@ pub struct World {
     pub mouse: Box<dyn Fn() -> (i32, i32, bool) + Send + Sync>,
     /// changes whenever a key or the mouse was used
     pub touched: Box<dyn Fn() -> u32 + Send + Sync>,
-    /// where the character is, with its bar
-    pub pip: Box<dyn Fn() -> Option<Pixels> + Send + Sync>,
+    /// the part of a screen that windows may take, without the taskbar
+    pub work: Box<dyn Fn(Pixels) -> Pixels + Send + Sync>,
+    /// whether a game or a film fills a screen
+    pub filled: Box<dyn Fn() -> bool + Send + Sync>,
+    /// minutes since midnight
+    pub time: Box<dyn Fn() -> f64 + Send + Sync>,
+    /// the note with this number became so large, in points
+    pub sized: Box<dyn Fn(u64, f64) + Send + Sync>,
+    /// the shape rests somewhere else, or does something else: One::seen tells
+    pub rests: Box<dyn Fn() + Send + Sync>,
     /// whether this place is on words that Dive has written there itself
     pub ours: Box<dyn Fn(Area) -> bool + Send + Sync>,
     /// they closed the note with this number
@@ -421,7 +419,7 @@ impl World {
     pub fn new(grab: impl Fn(Pixels) -> Picture + Send + Sync + 'static, find: impl Fn(&Picture, &str) -> dive_types::Result<Vec<Area>> + Send + Sync + 'static) -> Self {
         Self {
             screens: Box::new(surface::screens), scale: Box::new(surface::scale), grab: Box::new(grab), find: Box::new(find), own: Box::new(|_, _| {}), emptied: Box::new(|| {}),
-            owner: Box::new(owner), frame: Box::new(frame), mouse: Box::new(surface::mouse), touched: Box::new(surface::touched), pip: Box::new(|| None), ours: Box::new(|_| false), closed: Box::new(|_| {}), clicked: Box::new(|_| {}),
+            owner: Box::new(owner), frame: Box::new(frame), mouse: Box::new(surface::mouse), touched: Box::new(surface::touched), work: Box::new(|a| (a.0, a.1, a.2, a.3 - 48)), filled: Box::new(|| false), time: Box::new(surface::minutes), sized: Box::new(|_, _| {}), rests: Box::new(|| {}), ours: Box::new(|_| false), closed: Box::new(|_| {}), clicked: Box::new(|_| {}),
         }
     }
 }
@@ -451,6 +449,50 @@ impl Shared {
         s.changed = true;
         self.bell.ring();
     }
+    /// The shape has become these marks, or has gone on and leaves them behind as ink.
+    pub fn hold(&self, ids: &[u64], on: bool) {
+        let mut s = self.state.lock();
+        for m in s.marks.iter_mut().filter(|m| ids.contains(&m.id)) {
+            m.held = on;
+            if !on && m.on { m.seen = 1.0 }
+        }
+        s.changed = true;
+        self.bell.ring();
+    }
+    /// The lines of these marks where they are now, without those that cannot be seen.
+    pub fn lines(&self, ids: &[u64]) -> Vec<Vec<Spot>> {
+        let s = self.state.lock();
+        s.marks.iter().filter(|m| ids.contains(&m.id) && m.on && !m.gone).flat_map(|m| lines(&m.look, m.k).into_iter().map(|l| l.into_iter().map(|p| (p.0 + m.dx, p.1 + m.dy)).collect())).collect()
+    }
+    /// One mark after the other, as a single pen draws them: the way of that pen, and when it is done.
+    pub fn schedule(&self, ids: &[u64], start: f64) -> (PenWay, f64) {
+        let mut s = self.state.lock();
+        let (mut way, mut t): (PenWay, f64) = (vec![], start);
+        let pieces: Vec<(usize, Vec<Vec<Spot>>)> = s.marks.iter().enumerate().filter(|(_, m)| ids.contains(&m.id)).map(|(i, m)| {
+            let (l, top, r, b) = bounds(&m.look);
+            let mut all = lines(&m.look, m.k);
+            if all.is_empty() { all.push(vec![(l, (top + b) / 2.0), (r + 0.1, (top + b) / 2.0)]) }
+            (i, all)
+        }).collect();
+        let long: f64 = pieces.iter().flat_map(|p| &p.1).map(|l| crate::form::Along::new(l, false).length()).sum();
+        // 1,400 pixels a second, and never longer than three seconds for all of it
+        let speed = 1400f64.max(long / 2.4);
+        let gap = 0.07f64.min(0.7 / pieces.len().max(1) as f64);
+        for (i, all) in pieces {
+            let begun = t;
+            for l in all {
+                let line = crate::form::Along::new(&l, false);
+                let takes = (line.length() / speed).max(0.03);
+                way.push((t, t + takes, line));
+                t += takes;
+            }
+            (s.marks[i].born, s.marks[i].takes) = (begun, t - begun);
+            t += gap;
+        }
+        s.changed = true;
+        self.bell.ring();
+        (way, t)
+    }
     /// A mark that begins to be drawn in so many seconds.
     pub fn mark(&self, look: Mark, born: f64) -> Live {
         let (l, t, r, b) = bounds(&look);
@@ -460,7 +502,7 @@ impl Shared {
         let on = screens.iter().find(|s| s.0 as f64 <= mid.0 && mid.0 < s.2 as f64 && s.1 as f64 <= mid.1 && mid.1 < s.3 as f64).or(screens.first());
         let k = on.map_or(1.0, |s| (self.world.scale)(*s));
         let look = Arc::new(Mark { seed: look.seed.or_else(|| Some(random())), ..look });
-        Live { id: self.count.fetch_add(1, Ordering::Relaxed), look, k, dx: 0.0, dy: 0.0, seen: 0.0, on: true, gone: false, born: clock() + born, takes: 0.26 + (size * 0.12).min(0.3), zone: None, away: 0.0, missed: 0 }
+        Live { id: self.count.fetch_add(1, Ordering::Relaxed), look, k, dx: 0.0, dy: 0.0, seen: 0.0, on: true, gone: false, born: clock() + born, takes: 0.26 + (size * 0.12).min(0.3), zone: None, held: false, away: 0.0, missed: 0 }
     }
     pub fn add(s: &mut State, marks: Vec<Live>) {
         s.marks.extend(marks);
@@ -502,20 +544,40 @@ impl Glass {
         Self::parts(world, Bell::new(), follow).0
     }
 
-    pub fn show(&self, m: Show) {
+    /// Puts them on the glass. Their numbers, for the shape that becomes them or draws them.
+    pub fn show(&self, m: Show) -> Vec<u64> { self.shows(m, false) }
+    /// held: the shape is going to be them, so they are not seen until it goes on.
+    pub fn shows(&self, mut m: Show, held: bool) -> Vec<u64> {
+        // ink that can be seen where it is: white or dark, by what is behind it
+        if m.marks.iter().any(|o| o.color.as_ref().is_none_or(|c| c.is_empty()) && !matches!(o.shape.as_str(), "highlight" | "check" | "cross")) {
+            for o in m.marks.iter_mut().filter(|o| o.color.as_ref().is_none_or(|c| c.is_empty()) && !matches!(o.shape.as_str(), "highlight" | "check" | "cross")).collect::<Vec<_>>() { o.color = Some(self.ink_at(bounds(o))) }
+        }
         let gap = (0.8 / m.marks.len().max(1) as f64).min(0.09);
         let roof = m.marks.first().map_or(0.0, |o| { let x = bounds(o).0; (self.shared.world.screens)().iter().find(|s| s.0 as f64 <= x && x < s.2 as f64).map_or(0.0, |s| s.1 as f64) });
         let mut made: Vec<Live> = m.marks.iter().enumerate().map(|(i, one)| self.shared.mark(Mark { roof: Some(roof), ..one.clone() }, i as f64 * gap)).collect();
+        made.iter_mut().for_each(|o| o.held = held);
         if made.len() > 1 && m.words.is_none() {
             let zone = made.iter().map(|o| bounds(&o.look)).reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)));
             made.iter_mut().for_each(|o| o.zone = zone);
         }
-        let ids = made.iter().map(|o| o.id).collect();
+        let ids: Vec<u64> = made.iter().map(|o| o.id).collect();
         self.put(made);
+        let all = ids.clone();
         if let (Some(hwnd), Some(f)) = (m.hwnd.filter(|h| *h != 0), &self.follower) {
             let style = Mark { area: None, points: vec![], seed: None, roof: Some(roof), ..m.marks.first().cloned().unwrap_or_default() };
             f.add(ids, hwnd, m.words.filter(|w| !w.is_empty()).map(|w| (w, style)));
         }
+        all
+    }
+    fn ink_at(&self, a: Area) -> String {
+        let s = (self.shared.world.screens)().into_iter().find(|s| s.0 as f64 <= a.0 && a.0 < s.2 as f64 && s.1 as f64 <= a.1 && a.1 < s.3 as f64);
+        let Some(s) = s else { return "#ffffff".into() };
+        let e = 10.0;
+        let r = ((a.0 - e).max(s.0 as f64) as i32, (a.1 - e).max(s.1 as f64) as i32, (a.2 + e).min(s.2 as f64) as i32, (a.3 + e).min(s.3 as f64) as i32);
+        if r.2 - r.0 < 2 || r.3 - r.1 < 2 { return "#ffffff".into() }
+        let p = (self.shared.world.grab)(r);
+        let g = crate::ground::Map::new(&p, (0.0, 0.0, p.w as f64, p.h as f64), (p.w.min(p.h) as f64 / 3.0).max(1.0)).ground((0.0, 0.0, p.w as f64, p.h as f64)).1.color;
+        if contrast(g, WHITE) >= contrast(g, INK) { "#ffffff".into() } else { "#0b2630".into() }
     }
     pub fn put(&self, marks: Vec<Live>) {
         Shared::add(&mut self.shared.state.lock(), marks);
@@ -599,6 +661,7 @@ struct Drawn {
     /// all the room it takes, and how much of it was drawn at the last time
     extent: Area,
     done: f64,
+    held: bool,
 }
 impl Panes {
     fn new(shared: Arc<Shared>) -> Self {
@@ -654,7 +717,8 @@ impl Panes {
         let screen = (area.0 as f64, area.1 as f64, area.2 as f64, area.3 as f64);
         let meets = |a: &Area, m: &Live| a.0 + m.dx < screen.2 && a.2 + m.dx > screen.0 && a.1 + m.dy < screen.3 && a.3 + m.dy > screen.1;
         let k = self.open.get(&area).map_or_else(|| (self.shared.world.scale)(area), |p| p.k);
-        let here = |m: &&Live| m.seen > 0.0 && meets(&reach(&m.look, k), m);
+        // what the shape is itself needs only its words
+        let here = |m: &&Live| m.seen > 0.0 && (!m.held || m.look.label.is_some()) && meets(&reach(&m.look, k), m);
         // highlights lie under everything else
         let order: Vec<&Live> = marks.iter().filter(|m| m.look.shape == "highlight").chain(marks.iter().filter(|m| m.look.shape != "highlight")).filter(here).collect();
         if order.is_empty() && !self.open.contains_key(&area) {
@@ -693,12 +757,12 @@ impl Panes {
                 let all = extent.2 - extent.0 <= LARGE && extent.3 - extent.1 <= LARGE;
                 let a = if all { extent } else { cut(extent, 256.0) };
                 let layer = Layer::new(&dev, &pane.sheet, (a.0.floor() as i32, a.1.floor() as i32, a.2.ceil() as i32, a.3.ceil() as i32), below.and_then(|id| pane.layers.get(&id)).map(|d| &d.layer))?;
-                pane.layers.insert(m.id, Drawn { layer, extent, done: -1.0 });
+                pane.layers.insert(m.id, Drawn { layer, extent, done: -1.0, held: false });
             }
             let Some(d) = pane.layers.get_mut(&m.id) else { continue };
-            if d.done != f {
-                d.layer.draw(|p| draw(p, &m.look, f, k))?;
-                d.done = f;
+            if d.done != f || d.held != m.held {
+                d.layer.draw(|p| if m.held { named(p, &m.look, f, k) } else { draw(p, &m.look, f, k) })?;
+                (d.done, d.held) = (f, m.held);
             }
             d.layer.place(&pane.sheet, m.dx, m.dy, m.seen)?;
             below = Some(m.id);

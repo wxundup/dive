@@ -241,6 +241,21 @@ impl Tools {
     pub fn wide(&self, face: &Face, text: &str) -> f64 {
         self.line(face, text).map_or(0.0, |l| l.1)
     }
+    /// Many lines as one, drawn at once.
+    fn paths(&self, lines: &[&[Spot]]) -> Result<ID2D1Geometry> {
+        unsafe {
+            let path = self.d2d.cast::<ID2D1Factory>()?.CreatePathGeometry()?;
+            let sink = path.Open()?;
+            for l in lines.iter().filter(|l| !l.is_empty()) {
+                sink.BeginFigure(v(l[0]), D2D1_FIGURE_BEGIN_HOLLOW);
+                // a point is drawn as a very short line, because nothing at all has no round ends
+                sink.AddLines(&l[1..].iter().map(|p| if *p == l[0] { v((p.0, p.1 + 0.01)) } else { v(*p) }).collect::<Vec<_>>());
+                sink.EndFigure(D2D1_FIGURE_END_OPEN);
+            }
+            sink.Close()?;
+            path.cast()
+        }
+    }
     fn path(&self, points: &[Spot], close: bool) -> Result<ID2D1Geometry> {
         unsafe {
             let path = self.d2d.cast::<ID2D1Factory>()?.CreatePathGeometry()?;
@@ -378,6 +393,9 @@ impl Paint {
     }
     pub fn path(&self, points: &[Spot], close: bool) -> Result<Line> {
         Ok(Line(self.tools.path(points, close)?))
+    }
+    pub fn paths(&self, lines: &[&[Spot]]) -> Result<Line> {
+        Ok(Line(self.tools.paths(lines)?))
     }
     pub fn stroke(&self, line: &Line, c: Color, wide: f64) -> Result<()> {
         unsafe { self.to.DrawGeometry(&line.0, &self.brush(c)?, wide as f32, &self.tools.round) };
@@ -548,6 +566,11 @@ pub fn touched() -> u32 {
         let _ = GetLastInputInfo(&mut i);
     }
     i.dwTime
+}
+/// The time of day on this PC, in minutes since midnight.
+pub fn minutes() -> f64 {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    f64::from(t.wHour) * 60.0 + f64::from(t.wMinute) + f64::from(t.wSecond) / 60.0
 }
 /// Places in this thread are real pixels, whatever the program says about itself.
 pub fn real_pixels() {

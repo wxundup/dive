@@ -6,14 +6,16 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use windows::core::Result;
 
-use crate::cues::{Cue, Spread, accent, whole};
+use crate::cues::{Cue, Spread};
 use crate::glass::World;
+use crate::notes::{INK, WHITE};
 use crate::sketch::{Area, Spot};
 use crate::surface::{Act, Canvas, Color, Next, Paint, SEMIBOLD};
+use crate::words::whole;
 
-const PAPER: Color = Color(0x1b, 0x18, 0x16, 245);
-const LIGHT: Color = Color(0xff, 0xf8, 0xf2, 255);
-const EDGE: Color = Color(255, 236, 218, 150);
+const PAPER: Color = Color(INK.0, INK.1, INK.2, 245);
+const LIGHT: Color = WHITE;
+const EDGE: Color = Color(255, 255, 255, 170);
 /// size of the digits, in points
 const SIZE: f64 = 12.5;
 const HIGH: f64 = 17.0;
@@ -115,7 +117,7 @@ pub fn draw_grid(p: &Paint, a: Area, mark: Option<Spot>, s: f64) -> Result<()> {
     let (w, h) = ((a.2 - a.0) / 3.0, (a.3 - a.1) / 3.0);
     let small = h.min(w) < 60.0 * s;
     // two colors, so it is seen on light and on dark
-    for (c, wide) in [(Color(20, 14, 10, 190), if small { 2.4 } else { 4.0 }), (accent(), if small { 1.0 } else { 1.8 })] {
+    for (c, wide) in [(Color(INK.0, INK.1, INK.2, 190), if small { 2.4 } else { 4.0 }), (WHITE, if small { 1.0 } else { 1.8 })] {
         for i in 0..4 {
             let (x, y, i) = (a.0 + w * f64::from(i), a.1 + h * f64::from(i), i);
             let outer = if i == 0 || i == 3 { 1.25 } else { 1.0 };
@@ -144,9 +146,9 @@ pub fn draw_grid(p: &Paint, a: Area, mark: Option<Spot>, s: f64) -> Result<()> {
         }
     }
     if let Some(m) = mark {
-        p.circle(m, 8.0 * s, None, Some((Color(20, 14, 10, 200), 5.0 * s)))?;
-        p.circle(m, 8.0 * s, None, Some((accent(), 2.6 * s)))?;
-        p.circle(m, 2.4 * s, Some(accent()), Some((Color(20, 14, 10, 200), 1.0)))?;
+        p.circle(m, 8.0 * s, None, Some((Color(INK.0, INK.1, INK.2, 200), 5.0 * s)))?;
+        p.circle(m, 8.0 * s, None, Some((WHITE, 2.6 * s)))?;
+        p.circle(m, 2.4 * s, Some(WHITE), Some((Color(INK.0, INK.1, INK.2, 200), 1.0)))?;
     }
     Ok(())
 }

@@ -132,6 +132,10 @@ impl Spring {
     pub fn at_rest(v: f64) -> Spring {
         Spring { to: v, from: v, speed: 0.0, began: 0.0, pull: Pull { stiffness: 1.0, damping: 1.0, mass: 1.0 }, still: true }
     }
+    /// Already moving, so many a second.
+    pub fn thrown(from: f64, speed: f64, to: f64, pull: Pull, now: f64) -> Spring {
+        Spring { to, from, speed, began: now, pull, still: false }
+    }
     /// Value and speed (a second) at a time in milliseconds, worked out exactly, so it does not depend on how often it is asked.
     pub fn at(&self, now: f64) -> (f64, f64) {
         if self.still {
@@ -411,6 +415,8 @@ pub struct Paint {
     /// the last wide shadow, and the last drawing that was kept
     shadow: RefCell<Option<([u32; 8], ID2D1Bitmap1)>>,
     kept: RefCell<Option<Kept>>,
+    /// colors that run into each other: making them takes longer than drawing with them
+    runs: RefCell<HashMap<u64, ID2D1GradientStopCollection>>,
     letters: IDWriteRenderingParams,
 }
 
@@ -457,7 +463,7 @@ impl Paint {
             }
             let round_ends = factory.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES1 { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 10.0, ..Default::default() }, None)?;
             let letters = write.cast::<IDWriteFactory3>()?.CreateCustomRenderingParams(2.2, 0.5, 0.5, 0.0, DWRITE_PIXEL_GEOMETRY_FLAT, DWRITE_RENDERING_MODE1_NATURAL_SYMMETRIC, DWRITE_GRID_FIT_MODE_DISABLED)?.cast()?;
-            Ok(Rc::new(Paint { d3d, device, factory, side, write, fonts, formats: Default::default(), heights: Default::default(), tabular, laid: Default::default(), icons: Default::default(), round_ends, shadow: Default::default(), kept: Default::default(), letters }))
+            Ok(Rc::new(Paint { d3d, device, factory, side, write, fonts, formats: Default::default(), heights: Default::default(), tabular, laid: Default::default(), icons: Default::default(), round_ends, shadow: Default::default(), kept: Default::default(), runs: Default::default(), letters }))
         }
     }
     pub fn has_fonts(&self) -> bool {
@@ -926,12 +932,42 @@ impl<'a> Canvas<'a> {
     /// From one color at the top to others further down: (y, color).
     pub fn shape_down(&self, g: &ID2D1PathGeometry1, stops: &[(f32, Color)]) {
         let (Some(a), Some(b)) = (stops.first(), stops.last()) else { return };
-        let all: Vec<_> = stops.iter().map(|s| D2D1_GRADIENT_STOP { position: (s.0 - a.0) / (b.0 - a.0), color: s.1.d2d(self.alpha.get()) }).collect();
+        let all: Vec<_> = stops.iter().map(|s| ((s.0 - a.0) / (b.0 - a.0), s.1)).collect();
+        self.shape_along(g, (0.0, a.0), (0.0, b.0), &all);
+    }
+    fn stops(&self, t: &ID2D1RenderTarget, stops: &[(f32, Color)]) -> Result<ID2D1GradientStopCollection> {
+        let all: Vec<_> = stops.iter().map(|s| D2D1_GRADIENT_STOP { position: s.0, color: s.1.d2d(self.alpha.get()) }).collect();
+        let mut h = DefaultHasher::new();
+        all.iter().flat_map(|s| [s.position, s.color.r, s.color.g, s.color.b, s.color.a]).for_each(|v| v.to_bits().hash(&mut h));
+        let (key, mut runs) = (h.finish(), self.p.runs.borrow_mut());
+        if let Some(r) = runs.get(&key) {
+            return Ok(r.clone());
+        }
+        let made = unsafe { t.CreateGradientStopCollection(&all, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) }?;
+        if runs.len() >= 96 {
+            runs.clear(); // something fades, and every step of that is new
+        }
+        runs.insert(key, made.clone());
+        Ok(made)
+    }
+    /// From one color to others on the way from a to b: (0 to 1, color).
+    pub fn shape_along(&self, g: &ID2D1PathGeometry1, a: (f32, f32), b: (f32, f32), stops: &[(f32, Color)]) {
         unsafe {
-            let line = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2::new(0.0, a.0), endPoint: Vector2::new(0.0, b.0) };
-            let brush = self.dc.cast::<ID2D1RenderTarget>().and_then(|t| t.CreateLinearGradientBrush(&line, None, &t.CreateGradientStopCollection(&all, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?));
+            let line = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2::new(a.0, a.1), endPoint: Vector2::new(b.0, b.1) };
+            let brush = self.dc.cast::<ID2D1RenderTarget>().and_then(|t| t.CreateLinearGradientBrush(&line, None, &self.stops(&t, stops)?));
             if let Ok(b) = brush {
                 self.dc.FillGeometry(g, &b, None);
+            }
+        }
+    }
+    /// An oval without an edge: this color in the middle, nothing left of it at the rim.
+    pub fn soft(&self, x: f32, y: f32, rx: f32, ry: f32, c: Color) {
+        unsafe {
+            let round = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: Vector2::new(x, y), gradientOriginOffset: Vector2::new(0.0, 0.0), radiusX: rx, radiusY: ry };
+            let fall = [(0.0, c), (0.45, c.alpha(c.a * 0.74)), (0.75, c.alpha(c.a * 0.24)), (1.0, c.alpha(0.0))];
+            let brush = self.dc.cast::<ID2D1RenderTarget>().and_then(|t| t.CreateRadialGradientBrush(&round, None, &self.stops(&t, &fall)?));
+            if let Ok(b) = brush {
+                self.dc.FillEllipse(&D2D1_ELLIPSE { point: Vector2::new(x, y), radiusX: rx, radiusY: ry }, &b);
             }
         }
     }

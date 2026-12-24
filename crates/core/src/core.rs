@@ -33,7 +33,7 @@ use crate::side::{Lane, Over, Sides};
 pub const KEY_CODES: [(&str, u16); 7] = [("right ctrl", 0xA3), ("right alt", 0xA5), ("right shift", 0xA1), ("caps lock", 0x14), ("f8", 0x77), ("f9", 0x78), ("f10", 0x79)];
 const ESCAPE: u16 = 0x1B;
 pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| match json!({"mode": "wake", "wake": &*wake::DEFAULT, "talk_key": "right ctrl", "microphone": null, "idle_mark": false, "model": "haiku", "chatgpt_model": null, "fast": false,
-    "background_model": "opus", "decider": "free", "memory": true, "look": {"coat": "apricot", "ears": "paddle", "wear": "none"}, "hands_free": false, "patience": "normal"}) {
+    "background_model": "opus", "decider": "free", "memory": true, "look": {"coat": "apricot", "ears": "paddle", "wear": "none"}, "hands_free": false, "patience": "normal", "spot": null}) {
     Value::Object(o) => o,
     _ => Map::new(),
 });
@@ -805,6 +805,7 @@ impl Core {
             "end_teaching" => self.end_teaching(),
             "answer" => self.answer(truthy(&value)),
             "listen" => self.listen(truthy(&value)),
+            "spot" => self.stands(value),
             "set" => if let Value::Object(changes) = value { self.change(changes) },
             "forget" => { let _ = self.agent.forget_command(&text(&value)); }
             "save_key" => self.save_key(&text(&value)),
@@ -826,8 +827,8 @@ impl Core {
 
     /// Python: set(). Settings by name. Something that does not exist changes nothing.
     pub fn change(&self, changes: Map<String, Value>) {
-        // phrases have their own checks, see add_wake
-        let changes: Map<String, Value> = changes.into_iter().filter(|(k, _)| k != "wake" && DEFAULTS.contains_key(k)).collect();
+        // phrases and the place have their own checks, see add_wake and stands
+        let changes: Map<String, Value> = changes.into_iter().filter(|(k, _)| k != "wake" && k != "spot" && DEFAULTS.contains_key(k)).collect();
         let fits = |k: &str, fine: &dyn Fn(&Value) -> bool| changes.get(k).is_none_or(fine);
         let one_of = |v: &Value, all: &[&str]| v.as_str().is_some_and(|v| all.contains(&v));
         let model = |v: &Value| one_of(v, &CLAUDES) || one_of(v, &["chatgpt", "nemotron"]) || v.as_str().is_some_and(|v| cloud::about(v).is_some());
@@ -858,6 +859,14 @@ impl Core {
         self.listen(!self.get(|s| s.muted));
         self.expects();
         self.send(self.settings_event());
+    }
+    /// Where they put the character: how far from the left and from the top, as parts of the screen. Null: at the top in the middle.
+    fn stands(&self, at: Value) {
+        let inside = |v: &Value| v.as_f64().is_some_and(|v| (0.0..=1.0).contains(&v));
+        if at.is_null() || at.as_array().is_some_and(|a| a.len() == 2 && a.iter().all(inside)) {
+            self.set(|s| s.cfg.insert("spot".into(), at));
+            self.write_config();
+        }
     }
     fn write_config(&self) {
         let cfg = self.get(|s| s.cfg.clone());

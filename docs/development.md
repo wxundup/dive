@@ -70,6 +70,10 @@ A model does not answer the same way twice, so run a suite more than once before
 
 `cargo run --release -p dive-ui --example shots -- bench/shots states` draws the bar in all its states into pictures. `cards`, `research`, `look`, `code`, `ask`, `accounts` and `morph` draw the rest.
 
+`cargo run -p dive-ui --example pip -- bench/pip` draws Pip: every mood and look, every scene it plays, how it comes, goes, is carried and lands, and the bar at nine places of a screen. With `places` after the folder it draws only the last. `cargo run --release -p dive-ui --example window -- bench/pip drag` carries it through a real window far off your screen.
+
+`cargo run -p dive-ui --example readme -- bench/readme`, then `python docs/media/make.py bench/readme`, makes the pictures of the README that show Pip and the icon of `dive.exe`.
+
 `cargo run --release -p dive --example cost` shows the bar for a minute and prints start-up time, processor and memory.
 
 ## Release it

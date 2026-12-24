@@ -51,14 +51,15 @@ fn a_real_window() {
     // only the character takes the mouse
     until("the cut", || cut(hand).right > 0);
     let small = cut(hand);
-    assert!(small.right - small.left < 120 && small.bottom < 100, "{small:?}");
+    assert!(small.right - small.left < 120 && small.bottom - small.top < 110, "{small:?}");
     // a click on it opens the panel
     let send = |m, w: usize, x: i32, y: i32| unsafe { PostMessageW(Some(hand), m, WPARAM(w), LPARAM(((y << 16) | (x & 0xffff)) as isize)) }.unwrap();
-    let mid = (small.left + small.right) / 2;
-    send(WM_LBUTTONDOWN, 1, mid, 30);
-    send(WM_LBUTTONUP, 0, mid, 30);
+    let (mid, high) = ((small.left + small.right) / 2, (small.top + small.bottom) / 2);
+    send(WM_LBUTTONDOWN, 1, mid, high);
+    send(WM_LBUTTONUP, 0, mid, high);
     until("open", || has("open", Value::Null) && has("panel", json!(true)));
     until("the larger cut", || cut(hand).right - cut(hand).left > 300);
+    until("what others are told", || ui.frame().is_some_and(|f| f[2] - f[0] > 380));
     let f = ui.frame().unwrap();
     assert!(f[0] >= -6000 && f[1] == 80 && f[2] - f[0] > 380, "{f:?}");
     // keys
@@ -89,6 +90,96 @@ fn a_real_window() {
     drop(ui);
     assert!(t.elapsed() < Duration::from_secs(3));
     assert!(!unsafe { IsWindow(Some(shown)) }.as_bool());
+}
+/// Taken by the mouse, let go elsewhere, thrown over the edge, and put back.
+#[test]
+fn carried_over_the_screen() {
+    for dpi in [96, 168] {
+        let calls = Arc::new(Mutex::new(vec![]));
+        let heard = calls.clone();
+        let corner = (-20_000, 80);
+        let ui = Ui::start_with(Arc::new(move |name: &str, v: Value| heard.lock().unwrap().push((name.to_string(), v))), Options { corner: Some(corner), dpi: Some(dpi) });
+        ui.send(settings(json!({})));
+        ui.send(json!({"type": "state", "phase": "idle", "text": ""}));
+        until("the first picture", || ui.seen().first.is_some() && ui.visible());
+        let [shown, hand] = ui.seen().windows.map(|h| HWND(h as _));
+        let at = |h: HWND| { let mut r = RECT::default(); unsafe { GetWindowRect(h, &mut r) }.unwrap(); r };
+        until("the cut", || cut(hand).right > 0);
+        std::thread::sleep(Duration::from_millis(900));
+        let free = unsafe {
+            let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            GetMonitorInfoW(MonitorFromWindow(HWND::default(), MONITOR_DEFAULTTOPRIMARY), &mut i).unwrap();
+            (i.rcWork.right - i.rcWork.left, i.rcWork.bottom - i.rcWork.top)
+        };
+        let (first, k) = (at(shown), (at(shown).right - at(shown).left) as f32 / 900.0);
+        let spots = || calls.lock().unwrap().iter().filter(|c| c.0 == "spot").map(|c| c.1.clone()).collect::<Vec<_>>();
+        // the mouse, in pixels of the screen: the window that has it stands still meanwhile
+        let mouse = |m, x: i32, y: i32| {
+            let r = at(hand);
+            unsafe { PostMessageW(Some(hand), m, WPARAM(1), LPARAM((((y - r.top) << 16) | ((x - r.left) & 0xffff)) as isize)) }.unwrap()
+        };
+        let c = cut(hand);
+        let (x, y) = (first.left + (c.left + c.right) / 2, first.top + (c.top + c.bottom) / 2);
+        let drag = |from: (i32, i32), to: (i32, i32)| {
+            mouse(WM_LBUTTONDOWN, from.0, from.1);
+            for i in 1..=12 {
+                mouse(WM_MOUSEMOVE, from.0 + (to.0 - from.0) * i / 12, from.1 + (to.1 - from.1) * i / 12);
+                std::thread::sleep(Duration::from_millis(12));
+            }
+            std::thread::sleep(Duration::from_millis(350)); // the hand rests, so that it is not thrown
+        };
+        // it hangs from the mouse by the tuft
+        let to = (x - (200.0 * k) as i32, y + (220.0 * k) as i32);
+        drag((x, y), to);
+        let r = at(shown);
+        let (left, top) = (to.0 as f32 - 450.0 * k, to.1 as f32 - (1100.0 + 0.3 * 56.0) * k);
+        assert!((r.left as f32 - left).abs() <= 2.0 && (r.top as f32 - top).abs() <= 2.0, "{r:?} not {left} {top}");
+        assert_eq!(at(hand), first, "the one that has the mouse waits");
+        assert!(spots().is_empty() && !calls.lock().unwrap().iter().any(|c| c.0 == "open" || c.0 == "carry"));
+        mouse(WM_LBUTTONUP, to.0, to.1);
+        until("where it is", || spots().len() == 1);
+        until("both there", || at(hand) == at(shown));
+        std::thread::sleep(Duration::from_millis(500));
+        let r = at(shown);
+        assert!((r.left as f32 - left).abs() <= 3.0 && (r.top as f32 - top).abs() <= 3.0, "it stands where it was let go");
+        let v = &spots()[0];
+        let want = ((to.0 - corner.0) as f64 / free.0 as f64, (top as f64 + 1100.0 * k as f64 - corner.1 as f64) / free.1 as f64);
+        assert!((v[0].as_f64().unwrap() - want.0).abs() < 0.005 && (v[1].as_f64().unwrap() - want.1).abs() < 0.005, "{v} not {want:?}");
+        // the mouse finds it there: a click opens the panel, all of it on the screen
+        mouse(WM_LBUTTONDOWN, to.0, to.1 + 10);
+        mouse(WM_LBUTTONUP, to.0, to.1 + 10);
+        until("open", || calls.lock().unwrap().iter().any(|c| c.0 == "panel" && c.1 == json!(true)));
+        std::thread::sleep(Duration::from_millis(900));
+        // over the edge, with the panel open: it stays open, and all of it stays on the screen
+        let far = (corner.0 + free.0 + 500, corner.1 + free.1 + 400);
+        drag((to.0, to.1 + 10), far);
+        mouse(WM_LBUTTONUP, far.0, far.1);
+        until("where it is now", || spots().len() == 2);
+        until("both there again", || at(hand) == at(shown));
+        std::thread::sleep(Duration::from_millis(1200));
+        let f = ui.frame().unwrap();
+        assert!(f[0] > corner.0 && f[1] > corner.1 && f[2] <= corner.0 + free.0 && f[3] <= corner.1 + free.1 && f[2] - f[0] > (380.0 * k) as i32, "{f:?} in {free:?}");
+        assert!(!calls.lock().unwrap().iter().any(|c| c.0 == "panel" && c.1 == json!(false)));
+        // near to its first place it snaps to it
+        let c = cut(hand);
+        let from = (at(hand).left + (450.0 * k) as i32, at(hand).top + c.top + (30.0 * k) as i32);
+        drag(from, (corner.0 + free.0 / 2 + 12, corner.1 + (40.0 * k) as i32));
+        mouse(WM_LBUTTONUP, corner.0 + free.0 / 2 + 12, corner.1 + (40.0 * k) as i32);
+        until("home", || spots().len() == 3);
+        assert_eq!(spots()[2], Value::Null);
+        until("both home", || at(hand) == first && at(shown) == first);
+        // and it can be put there by the settings, as after a start
+        ui.send(json!({"type": "close"}));
+        ui.send(settings(json!({"settings": {"spot": [0.1, 0.5]}})));
+        until("there", || at(hand) != first && at(hand) == at(shown));
+        let r = at(shown);
+        assert!((r.left as f32 + 450.0 * k - corner.0 as f32 - free.0 as f32 * 0.1).abs() <= 2.0, "{r:?}");
+        for odd in [json!([5, "x"]), json!([-3, 9]), json!("left"), json!({})] {
+            ui.send(settings(json!({"settings": {"spot": odd}})));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(at(shown), first, "what is no place is the first one");
+    }
 }
 #[test]
 fn on_a_screen_with_larger_pixels() {

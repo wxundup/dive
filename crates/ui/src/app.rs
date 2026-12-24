@@ -4,7 +4,7 @@ use crate::boxes::{Id, Kind, Node, Run, Use, Word, id};
 use crate::field::{Field, Move};
 use crate::paint::{Canvas, Color, EASE_IN_OUT, EASE_OUT, Ease, Paint, Pull, Rect, SETTLE, Spring, rgb};
 use crate::panel::Panel;
-use crate::pip::{EDGE, Look, Mood, PAD, Pip, SIZE, TOP, Want, draw_paws, draw_pip};
+use crate::pip::{Act, EDGE, FAR, Look, Mood, PAD, Pip, SIZE, TOP, Want, draw_paws, draw_pip};
 use crate::state::State;
 use accesskit::Role;
 use dive_types::{Value, json};
@@ -22,12 +22,20 @@ const BAD: Color = rgb(0xff7d70);
 const GOOD: Color = rgb(0x7fd6a0);
 const SPRING: Pull = Pull { stiffness: 400.0, damping: 30.0, mass: 1.0 }; // cult-ui dynamic-island
 const TALL: Pull = Pull { stiffness: 550.0, damping: 45.0, mass: 0.7 }; // cult-ui morph-surface
-/// Where the bar begins, under the character.
-pub const GAP: f32 = 51.0;
+/// Where the bar begins, below the top of the character. It covers its chin.
+const CHIN: f32 = EDGE * SIZE;
+/// The same below the top edge of the screen, for how much room the bar has.
+pub const GAP: f32 = TOP + CHIN;
+/// How near the bar comes to the edges of the screen, and the character: to the sides from its middle, and below with its feet.
+const SIDE: f32 = 8.0;
+const LOW: f32 = 8.0;
+pub const REACH: (f32, f32) = (42.0, 68.0);
 /// The bar at rest is hidden behind Pip's body.
 const REST: (f32, f32) = (30.0, 12.0);
-/// Where the character is from top to bottom.
-const HEAD: (f32, f32) = (6.0, 58.0);
+/// Where the character takes the mouse from top to bottom, seen from its place: with its feet while it stands, and what looks over the bar.
+const HEAD: (f32, f32, f32) = (-3.0, 66.0, 58.0);
+/// How far the mouse has to move before a click on it carries it away.
+const TAKES: f32 = 4.0;
 /// How far around it a click still counts: one more than LEAVE of the window.
 const NEAR: f32 = 13.0;
 pub const PIP: Id = 3;
@@ -131,6 +139,19 @@ pub struct App {
     pub pip: Pip,
     /// size of the window in Dive's own pixels
     pub inner: (f32, f32),
+    /// where in it the character stands: its middle, and its top
+    pub spot: (f32, f32),
+    /// the part of the screen that is free for it, seen from the window
+    pub room: Rect,
+    /// how much of it the character and the bar take at most from top to bottom
+    pub tall: f32,
+    /// somebody carries it, or it is on its way to where it will stand
+    pub carried: bool,
+    /// it went out of the way, or is just going
+    pub away: bool,
+    /// how fast it is carried, and where the mouse is when it is not on the window
+    pub speed: (f32, f32),
+    pub pointer: Option<(f32, f32)>,
     pub now: f64,
     /// milliseconds since 1970 at 0 of the own clock
     pub epoch0: f64,
@@ -166,6 +187,9 @@ pub struct App {
     caret_since: f64,
     pub scrolls: HashMap<Id, f32>,
     old: Rect,
+    pip_was: Rect,
+    /// where the mouse was pressed on the character
+    grab: Option<(f32, f32)>,
     pip_next: Option<f64>,
     look: Option<Look>,
     pub words: Vec<(String, f64)>,
@@ -188,10 +212,10 @@ pub struct App {
 impl App {
     pub fn new(p: Rc<Paint>, inner: (f32, f32), now: f64, epoch: f64, calm: bool) -> App {
         App {
-            p, s: State::default(), open: false, page: Page::Tasks, panel: Panel::default(), pip: Pip::new(now), inner, now, epoch0: epoch - now, calm, active: false, blink: 530.0, views: vec![], calls: vec![("ready", json!("dive"))],
+            p, s: State::default(), open: false, page: Page::Tasks, panel: Panel::default(), pip: Pip::new(now), inner, spot: (inner.0 / 2.0, TOP), room: Rect::new(0.0, 0.0, inner.0, inner.1), tall: inner.1, carried: false, away: false, speed: (0.0, 0.0), pointer: None, now, epoch0: epoch - now, calm, active: false, blink: 530.0, views: vec![], calls: vec![("ready", json!("dive"))],
             focus: 0, focus_seen: false, mark: None, level: 0.0, hover: false, w: Spring::at_rest(REST.0 as f64), h: Spring::at_rest(REST.1 as f64),
             fill: Tween { from: 0.0, to: 0.0, began: now - 1000.0, ms: 1.0, ease: EASE_IN_OUT, seen: 0 }, size: REST, tone: (rgb(0xf7b27f), rgb(0xf7b27f), now - 1000.0), tweens: HashMap::new(), count: 0,
-            dirty: true, moving: false, living: false, next: 0.0, hot: vec![], down: None, drag: Drag::None, mouse: None, turned: -1e6, caret_since: now, scrolls: HashMap::new(), old: Rect::default(), pip_next: None,
+            dirty: true, moving: false, living: false, next: 0.0, hot: vec![], down: None, drag: Drag::None, mouse: None, turned: -1e6, caret_since: now, scrolls: HashMap::new(), old: Rect::default(), pip_was: Rect::default(), grab: None, pip_next: None,
             look: None, words: vec![], think_since: None, kept: None, picked: None, act: vec![], below: vec![], bars: [0.0; 4], bars_at: now, rests: (0, now), tip: None, caret_at: Rect::default(),
         }
     }
@@ -280,15 +304,18 @@ impl App {
             "close" => self.set_open(false),
             kind => {
                 let (settings, hears) = (kind == "settings", self.s.set("mode") != "key");
+                let said = (self.s.phase == "say").then(|| self.s.text.clone());
                 if !self.s.take(m, self.now, self.epoch()) {
                     return;
                 }
                 if kind == "state" {
                     let s = &self.s;
-                    if s.phase == "done" || s.phase == "working" && !s.kind.is_empty() {
-                        self.pip.nod(self.now);
-                        self.pip_next = None;
+                    if s.phase == "working" && !s.kind.is_empty() {
+                        self.pip.works(&s.kind, self.now);
+                    } else if s.phase == "say" && said.as_ref() != Some(&s.text) {
+                        self.pip.talk(self.now, (s.text.chars().count() as f64 * 55.0).clamp(700.0, 5000.0));
                     }
+                    self.pip_next = None;
                     if self.s.phase == "asking" || self.s.phase == "working" {
                         self.set_open(false);
                     }
@@ -345,6 +372,9 @@ impl App {
     // ---- what shows ----
 
     pub fn view(&self) -> View {
+        if self.carried || self.away {
+            return View::Idle;
+        }
         if self.open {
             return View::Panel;
         }
@@ -406,15 +436,15 @@ impl App {
         let look = self.look_now();
         let view = self.view();
         // the character
-        let mut damage = Rect::default();
+        let (mut damage, mut turned) = (Rect::default(), false);
         let changed = self.dirty || self.moving;
         if changed || self.pip_next.is_none_or(|at| at <= now) {
-            let want = Want { mood: self.mood(), look: &look, held: view != View::Idle, level: self.level, calm: self.calm };
+            let face = (self.spot.0, self.spot.1 - self.raise() + SIZE * 0.55);
+            let mouse = self.mouse.or(self.pointer).map(|(x, y)| (x - face.0, y - face.1, self.is_hot(PIP)));
+            let want = Want { mood: self.mood(), look: &look, held: view != View::Idle, level: self.level, calm: self.calm, speed: self.speed, mouse };
             let was = self.pip.pose;
             self.pip_next = self.pip.step(now, &want);
-            if self.pip.pose != was || self.look.as_ref() != Some(&look) {
-                damage = self.pip_box();
-            }
+            turned = self.pip.pose != was || self.look.as_ref() != Some(&look);
         }
         if self.look.as_ref() != Some(&look) {
             self.call("look", json!({ "accent": format!("#{:06x}", look.accent()) }));
@@ -437,19 +467,43 @@ impl App {
             }
             self.old = shape;
         }
-        let next = if self.moving || self.dirty || self.pip_next.is_none() { now } else {
-            // dots that only pulse need no 180 pictures a second, whatever the screen can show. Whatever moves gets them all
-            self.next.min(self.pip_next.unwrap_or(f64::INFINITY)).min(if self.living { now + LOOPS } else { f64::INFINITY })
+        let pip = self.pip_box();
+        if turned || pip != self.pip_was {
+            // it may stand elsewhere than before, or have reached further
+            damage = damage.around(&pip).around(&self.pip_was);
+            self.pip_was = pip;
+        }
+        let next = if self.moving || self.dirty || self.carried || self.pip.travels() { now } else {
+            // dots that only pulse and a rabbit that scratches itself need no 180 pictures a second, whatever the screen can show. Whatever moves across it gets them all
+            self.next.min(self.pip_next.unwrap_or(now + LOOPS)).min(if self.living { now + LOOPS } else { f64::INFINITY })
         };
         Frame { damage: damage.both(&Rect::new(0.0, 0.0, self.inner.0, self.inner.1)), next }
     }
+    /// Where the character is drawn, with room for its ears and its shadow, and for more while it swings or jumps.
     pub fn pip_box(&self) -> Rect {
-        Rect::new(self.inner.0 / 2.0 - SIZE / 2.0 - PAD, TOP - PAD, SIZE + PAD * 2.0, SIZE + PAD * 2.0)
+        let pad = if self.pip.pose.far() { FAR } else { PAD };
+        Rect::new(self.spot.0 - SIZE / 2.0 - pad, self.spot.1 - self.raise() - pad, SIZE + pad * 2.0, SIZE + pad * 2.0)
+    }
+    /// Every part of the window with something in it.
+    pub fn everything(&self) -> Rect {
+        self.pip_box().around(&self.bounds()).around(&self.tip.as_ref().map_or(Rect::default(), |t| t.1.grow(2.0)))
     }
     /// Where the bar is now.
     pub fn body(&self) -> Rect {
-        let (w, h) = ((self.w.at(self.now).0 as f32).max(REST.0), (self.h.at(self.now).0 as f32).max(REST.1));
-        Rect::new((self.inner.0 - w) / 2.0, GAP, w, h)
+        self.placed(((self.w.at(self.now).0 as f32).max(REST.0), (self.h.at(self.now).0 as f32).max(REST.1)))
+    }
+    /// Where a bar of this size goes: below the character, and like a menu further in where the screen ends.
+    /// With too little room below it goes up, and the character rides up on it.
+    fn placed(&self, (w, h): (f32, f32)) -> Rect {
+        let (r, left, top) = (self.room, self.spot.0 - w / 2.0, self.spot.1 + CHIN);
+        if self.carried {
+            return Rect::new(left, top, w, h);
+        }
+        Rect::new(left.min(r.right() - SIDE - w).max(r.x + SIDE), top.min(r.bottom() - LOW - h).max(r.y + GAP).min(top), w, h)
+    }
+    /// How far the character is above its place now.
+    fn raise(&self) -> f32 {
+        self.spot.1 + CHIN - self.body().y
     }
     /// The bar with its shadow.
     fn bounds(&self) -> Rect {
@@ -535,6 +589,16 @@ impl App {
         for v in &mut self.views {
             v.node.place_again(at.x, at.y);
         }
+        if !self.moving {
+            // a list that got shorter has less to scroll
+            let mut most = vec![];
+            if let Some(n) = self.node() {
+                n.walk(at, &mut |n, _| if n.scroll.is_some() { most.push((n.id, (n.full - n.r.h).max(0.0))) });
+            }
+            for (id, most) in most {
+                self.scrolls.entry(id).and_modify(|v| *v = v.min(most));
+            }
+        }
         self.refresh_hot();
         self.find_caret();
         self.find_hint();
@@ -548,10 +612,11 @@ impl App {
     }
     /// What takes the mouse: the character, and the bar while there is one, at the size it is going to have.
     pub fn boxes(&self) -> Vec<Rect> {
-        let wide = self.wide();
-        let mut out = vec![Rect::new((self.inner.0 - wide) / 2.0, HEAD.0, wide, HEAD.1)];
-        if self.view() != View::Idle {
-            out.push(Rect::new((self.inner.0 - self.size.0) / 2.0, GAP, self.size.0, self.size.1));
+        let (wide, stands) = (self.wide(), self.view() == View::Idle);
+        let bar = self.placed(if stands { REST } else { self.size });
+        let mut out = vec![Rect::new(self.spot.0 - wide / 2.0, bar.y - CHIN + HEAD.0, wide, if stands { HEAD.1 } else { HEAD.2 })];
+        if !stands {
+            out.push(bar);
         }
         out
     }
@@ -561,8 +626,11 @@ impl App {
 
     pub fn draw(&self, c: &Canvas) {
         let (look, pose) = (self.look_now(), &self.pip.pose);
-        let (left, fill, body) = (self.inner.0 / 2.0 - SIZE / 2.0, self.fill.at(self.now).clamp(0.0, 1.0), self.body());
-        c.kept(pose.key(&look), self.pip_box(), 1.5, 1.0, rgb(0x0e0905).alpha(0.38), |c| c.moved(left, TOP, |c| draw_pip(c, SIZE, pose, &look)));
+        let (fill, body) = (self.fill.at(self.now).clamp(0.0, 1.0), self.body());
+        let (left, top) = (self.spot.0 - SIZE / 2.0, body.y - CHIN);
+        if !self.pip.gone() {
+            c.kept(pose.key(&look), self.pip_box(), 1.5, 1.0, rgb(0x0e0905).alpha(0.38), |c| c.moved(left, top, |c| draw_pip(c, SIZE, pose, &look, EDGE * 100.0)));
+        }
         if fill > 0.0 {
             c.fade(fill, |c| {
                 let dark = rgb(0x0e0905);
@@ -583,7 +651,7 @@ impl App {
                 }
             }));
         }
-        c.moved(left, TOP, |c| draw_paws(c, SIZE, pose, &look, EDGE * 100.0));
+        c.moved(left, top, |c| draw_paws(c, SIZE, pose, &look, EDGE * 100.0));
         if let Some((t, r)) = &self.tip {
             c.fill(r.grow(1.0), 9.0, rgb(0x57504a));
             c.fill(*r, 8.0, rgb(0x2b2521));
@@ -676,11 +744,7 @@ impl App {
     }
     /// The parts a click on the character counts in, and while only the greeting shows, that bar too.
     fn on_head(&self, x: f32, y: f32) -> bool {
-        let view = self.view();
-        if view == View::Ask {
-            return false;
-        }
-        let b = self.boxes();
+        let (view, b) = (self.view(), self.boxes());
         b[0].grow(NEAR).has(x, y) || view == View::Peek && b.get(1).is_some_and(|b| b.grow(NEAR).has(x, y))
     }
     /// The innermost thing at this place that does something. The character is PIP.
@@ -723,6 +787,13 @@ impl App {
     }
     pub fn mouse_moved(&mut self, x: f32, y: f32) -> Cursor {
         self.mouse = Some((x, y));
+        if self.carried {
+            return Cursor::Hand;
+        }
+        if self.grab.is_some_and(|(a, b)| (x - a).hypot(y - b) > TAKES) {
+            self.take();
+            return Cursor::Hand;
+        }
         self.refresh_hot();
         match self.drag {
             Drag::Field(id) => {
@@ -804,6 +875,7 @@ impl App {
             }
             (Some(id), _) => {
                 self.down = Some(id);
+                self.grab = (id == PIP).then_some((x, y));
                 (self.focus, self.focus_seen) = (id, false);
             }
             _ => (self.focus, self.focus_seen) = (0, false),
@@ -811,7 +883,7 @@ impl App {
     }
     pub fn mouse_up(&mut self, x: f32, y: f32) {
         self.mouse_moved(x, y);
-        self.drag = Drag::None;
+        (self.drag, self.grab) = (Drag::None, None);
         if let Some(id) = self.down.take() {
             self.dirty = true;
             if self.at(x, y) == Some(id) {
@@ -819,10 +891,48 @@ impl App {
             }
         }
     }
+    /// Somebody takes the character by the tuft. Everything else folds away until it stands again.
+    fn take(&mut self) {
+        // it may have been up on the bar, and stays where it is seen
+        self.spot.1 -= self.raise();
+        (self.carried, self.away, self.down, self.grab, self.tip) = (true, false, None, None, None);
+        (self.dirty, self.pip_next) = (true, None);
+        self.hot.clear();
+        self.pip.carry(self.now);
+        self.call("carry", Value::Null);
+    }
+    /// Lets go of it. It is still on its way until `stands`.
+    pub fn let_go(&mut self) {
+        (self.speed, self.pip_next, self.dirty) = ((0.0, 0.0), None, true);
+        self.pip.drop(self.now, 0.12);
+    }
+    /// It stands where it was let go, and what was open opens again, to where there is room.
+    pub fn stands(&mut self) {
+        (self.carried, self.dirty, self.mouse) = (false, true, None);
+        if self.open {
+            self.focus_on(crate::panel::LINE, false); // to write on where they were
+        }
+    }
+    /// It goes out of the way. at_once: without saying goodbye.
+    pub fn leave(&mut self, at_once: bool) {
+        (self.away, self.pip_next, self.dirty) = (true, None, true);
+        self.pip.leave(self.now, at_once);
+    }
+    /// It is there again.
+    pub fn come(&mut self) {
+        (self.away, self.pip_next, self.dirty) = (false, None, true);
+        self.pip.come(self.now, self.calm);
+    }
+
     /// What a click or Enter on this does.
     pub fn press_on(&mut self, id: Id) {
         self.dirty = true;
         if id == PIP {
+            if !self.open && (self.s.running || self.view() == View::Ask) {
+                // the panel is not for now. It has noticed
+                self.pip_next = None;
+                return self.pip.act(Act::Wave(1.0), self.now);
+            }
             // the second half of a double click does not undo the first
             if self.now - self.turned >= 350.0 {
                 self.turned = self.now;
@@ -1073,8 +1183,9 @@ impl App {
         let Some((x, y)) = self.mouse else { return };
         let t = self.p.text(&words, HINT, 300.0, crate::paint::ALL);
         let (w, h) = (t.w + 16.0, t.h + 10.0);
-        let low = if y + 22.0 + h > self.inner.1 { y - h - 8.0 } else { y + 22.0 };
-        self.tip = Some((t, Rect::new((x - w / 2.0).clamp(1.0, (self.inner.0 - w - 1.0).max(1.0)).round(), low.round(), w, h)));
+        let r = self.room;
+        let low = if y + 22.0 + h > r.bottom().min(self.inner.1) { y - h - 8.0 } else { y + 22.0 };
+        self.tip = Some((t, Rect::new((x - w / 2.0).min(r.right().min(self.inner.0) - w - 1.0).max(r.x.max(0.0) + 1.0).round(), low.round(), w, h)));
     }
 }
 fn holds(n: &Node, id: Id) -> bool {

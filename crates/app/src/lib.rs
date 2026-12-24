@@ -31,6 +31,8 @@ impl App {
         let mine = Arc::downgrade(&app);
         let _ = app.ui.set(Ui::start_with(Arc::new(move |name, value| if let Some(app) = mine.upgrade() { app.called(name, value) }), options));
         let mine = Arc::downgrade(&app);
+        dive_desk::hands::before_the_mouse(move || if let Some(ui) = mine.upgrade().as_ref().and_then(|a| a.ui.get()) { ui.give_way() });
+        let mine = Arc::downgrade(&app);
         dive_desk::screen::shape(move || mine.upgrade()?.ui.get()?.seen().area.map(|[l, t, r, b]| (l, t, r, b)));
         let mine = app.clone();
         let _ = thread::Builder::new().name("dive-load".into()).spawn(move || mine.load(folder, listen)); // the shape appears at once, the speech models load behind it
@@ -53,6 +55,11 @@ impl App {
     }
 
     fn load(self: Arc<Self>, folder: PathBuf, listen: bool) {
+        if let Some(saved) = dive_core::files::read_json(&folder.join("config.json")) {
+            // it looks as they chose it, and stands where they put it, from the first picture on
+            let known: dive_types::Map<String, Value> = ["look", "spot"].iter().filter_map(|k| Some((k.to_string(), saved.get(k)?.clone()))).collect();
+            self.send(json!({"type": "settings", "settings": known}));
+        }
         self.send(json!({"type": "state", "phase": "starting", "text": "Starting", "hint": "", "running": false})); // it shows itself with the first message
         let problem = if listen { self.get_models().err() } else { None };
         let (mine, at) = (Arc::downgrade(&self), Arc::downgrade(&self));

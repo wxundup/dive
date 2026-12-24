@@ -19,12 +19,15 @@ const FRAME: f64 = 1000.0 / 120.0;
 impl Stage {
     pub fn new(soft: bool, inner: (f32, f32), epoch: f64) -> Stage {
         let p = Paint::new(soft).expect("Direct2D");
-        Stage { app: App::new(p, inner, 0.0, epoch, false), now: 0.0, drawn: 0, next: 0.0 }
+        let mut app = App::new(p, inner, 0.0, epoch, false);
+        app.pip.seed(7);
+        Stage { app, now: 0.0, drawn: 0, next: 0.0 }
     }
     pub fn paint(&self) -> Rc<Paint> {
         self.app.p.clone()
     }
     pub fn send(&mut self, m: Value) {
+        self.app.now = self.now;
         self.app.message(&m);
         self.next = self.now;
     }
@@ -67,10 +70,11 @@ impl Stage {
     }
     /// The mouse goes there.
     pub fn mouse(&mut self, x: f32, y: f32) {
-        self.next = self.now;
+        (self.next, self.app.now) = (self.now, self.now);
         self.app.mouse_moved(x, y);
     }
     pub fn click(&mut self, x: f32, y: f32) {
+        self.app.now = self.now;
         self.app.mouse_down(x, y, 1, Held::default());
         self.next = self.now;
         self.go(30.0);

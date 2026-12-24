@@ -50,8 +50,64 @@ fn picture(h: HWND) -> image::RgbaImage {
         out
     }
 }
+/// A drag through the real window, as a strip of what would be on the screen every so many milliseconds. Nothing of it is on the screen.
+fn drag(folder: &str, open: bool) {
+    let corner = (-20_000, 80);
+    let ui = Ui::start_with(Arc::new(|_, _| {}), Options { corner: Some(corner), dpi: Some(144) });
+    ui.send(json!({"type": "settings", "settings": {"idle_mark": true}, "claude": true}));
+    ui.send(json!({"type": "listening", "on": true}));
+    ui.send(json!({"type": "state", "phase": "idle", "text": "", "running": false}));
+    std::thread::sleep(Duration::from_millis(1500));
+    if open { ui.open() }
+    std::thread::sleep(Duration::from_millis(900));
+    let [shown, hand] = ui.seen().windows.map(|h| HWND(h as _));
+    let at = |h: HWND| { let mut r = RECT::default(); unsafe { GetWindowRect(h, &mut r) }.expect("a window"); r };
+    let first = at(hand);
+    let f = ui.frame().expect("it shows");
+    let from = ((f[0] + f[2]) / 2, f[1] + 60);
+    // down and to the right, a stop, back to the left, and let go near the lower right corner
+    let way = |t: f64| -> (i32, i32) {
+        let ease = |a: f64, b: f64| { let k = ((t - a) / (b - a)).clamp(0.0, 1.0); k * k * (3.0 - 2.0 * k) };
+        ((from.0 as f64 + 420.0 * ease(0.0, 450.0) - 260.0 * ease(800.0, 1150.0) + 880.0 * ease(1150.0, 1600.0)) as i32, (from.1 as f64 + 330.0 * ease(0.0, 450.0) + 640.0 * ease(1150.0, 1600.0)) as i32)
+    };
+    let send = |m, (x, y): (i32, i32)| unsafe { let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(hand), m, WPARAM(1), LPARAM((((y - first.top) << 16) | ((x - first.left) & 0xffff)) as isize)); };
+    send(0x201, from);
+    let (began, mut up, mut all) = (Instant::now(), false, vec![]);
+    while began.elapsed() < Duration::from_millis(3000) {
+        let t = began.elapsed().as_secs_f64() * 1000.0;
+        if t < 1700.0 { send(0x200, way(t)) } else if !up { up = true; send(0x202, way(t)) }
+        if t >= all.len() as f64 * 100.0 {
+            all.push((at(shown), picture(shown), (!up).then(|| way(t))));
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    let (w, h) = (2560u32, 1392u32);
+    let mut sheet = image::RgbaImage::from_pixel(6 * 430, 5 * 240, image::Rgba([80, 88, 98, 255]));
+    for (i, (r, p, mouse)) in all.iter().enumerate() {
+        let mut screen = image::RgbaImage::from_pixel(w, h, image::Rgba([214, 220, 226, 255]));
+        for (x, y, c) in p.enumerate_pixels() {
+            let (a, b) = (r.left - corner.0 + x as i32, r.top - corner.1 + y as i32);
+            if a >= 0 && b >= 0 && a < w as i32 && b < h as i32 && (c[0] | c[1] | c[2]) != 0 { screen.put_pixel(a as u32, b as u32, *c) }
+        }
+        if let Some((x, y)) = mouse {
+            for n in 0..10 { for m in 0..=n { let (a, b) = (x - corner.0 + m, y - corner.1 + n); if a >= 0 && b >= 0 && a < w as i32 && b < h as i32 { screen.put_pixel(a as u32, b as u32, image::Rgba([220, 30, 30, 255])) } } }
+        }
+        let small = image::imageops::resize(&screen, 424, 231, image::imageops::FilterType::Triangle);
+        image::imageops::overlay(&mut sheet, &small, (i as i64 % 6) * 430 + 3, (i as i64 / 6) * 240 + 3);
+        if [4, 9, 13, 19].contains(&i) {
+            let c = (((r.left + r.right) / 2 - corner.0).max(300) - 300, ((r.top - corner.1) + 1500).max(0));
+            image::imageops::crop_imm(&screen, (c.0 as u32).min(w - 600), (c.1 as u32).min(h - 500), 600, 500).to_image().save(std::path::Path::new(folder).join(format!("drag-{}{i}.png", if open { "open-" } else { "" }))).expect("a file");
+        }
+    }
+    sheet.save(std::path::Path::new(folder).join(if open { "drag-open.png" } else { "drag.png" })).expect("a file");
+}
 fn main() {
     let folder = std::env::args().nth(1);
+    if std::env::args().nth(2).as_deref() == Some("drag") {
+        let f = folder.expect("a folder");
+        std::thread::scope(|s| { for open in [false, true] { let f = &f; s.spawn(move || drag(f, open)); } });
+        return;
+    }
     let began = Instant::now();
     let ui = Ui::start_with(Arc::new(|_, _| {}), Options { corner: Some((-6000, 80)), dpi: std::env::args().nth(2).and_then(|v| v.parse().ok()) });
     let st = |phase: &str, text: &str, more: Value| {

@@ -5,7 +5,7 @@ use crate::text::{self, split};
 use crate::win::{self, Held, h};
 use dive_types::{Area, Fault, Result, difflib, failed, now, py, re};
 use parking_lot::{Mutex, RwLock};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 use windows::Win32::Foundation::*;
@@ -137,14 +137,25 @@ pub trait Device: Send + Sync {
     /// left, top, width and height of all screens together
     fn desktop(&self) -> (i32, i32, i32, i32);
 }
+/// What gets out of the way before the real mouse goes anywhere: Dive's own character, which can be carried around.
+static WAY: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+pub fn before_the_mouse(f: impl Fn() + Send + Sync + 'static) {
+    let _ = WAY.set(Box::new(f));
+}
+fn way_free() {
+    if let Some(f) = WAY.get() { f() }
+}
 pub struct Real;
 impl Device for Real {
     fn cursor(&self) -> (i32, i32) { win::cursor() }
-    fn set_cursor(&self, x: i32, y: i32) { unsafe { let _ = SetCursorPos(x, y); } }
+    fn set_cursor(&self, x: i32, y: i32) { way_free(); unsafe { let _ = SetCursorPos(x, y); } }
     fn down(&self, vk: i32) -> bool { unsafe { GetAsyncKeyState(vk) as u16 & 0x8000 != 0 } }
     fn clicked(&self) -> bool { [1, 2, 4].map(|b| unsafe { GetAsyncKeyState(b) } != 0).contains(&true) }
     fn caps(&self) -> bool { unsafe { GetKeyState(0x14) & 1 != 0 } }
-    fn send(&self, items: &[INPUT]) -> bool { unsafe { SendInput(items, size_of::<INPUT>() as i32) as usize == items.len() } }
+    fn send(&self, items: &[INPUT]) -> bool {
+        if items.iter().any(|i| i.r#type == INPUT_MOUSE) { way_free() }
+        unsafe { SendInput(items, size_of::<INPUT>() as i32) as usize == items.len() }
+    }
     fn desktop(&self) -> (i32, i32, i32, i32) {
         let [l, t, w, h] = [SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN].map(|n| unsafe { GetSystemMetrics(n) });
         (l, t, w.max(1), h.max(1))

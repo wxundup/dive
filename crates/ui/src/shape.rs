@@ -1,9 +1,10 @@
-//! Dive on the screen. Two windows of the same size at the top of the screen: one shows the picture and lets every click through,
+//! Dive on the screen. Two windows of the same size around the character: one shows the picture and lets every click through,
 //! the other shows nothing, is cut to the character and the bar, and takes the mouse and the keyboard there.
 //! So nothing has to ask all the time where the mouse is, and at rest nothing runs at all.
-use crate::app::{App, Cursor, Held, Key};
+//! The character is always at the same place in them. Carrying it moves the windows, and they may hang over the edges of the screen.
+use crate::app::{App, Cursor, Held, Key, REACH};
 use crate::boxes::Use;
-use crate::paint::{Canvas, Paint, Rect, Vector2, pixels};
+use crate::paint::{Canvas, EASE_OUT, Paint, Pull, Rect, Spring, Vector2, pixels};
 use crate::panel::KEY;
 use crate::tray::{Face, Icon};
 use crate::{pip, reader};
@@ -33,8 +34,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result, w};
 
-/// Size of the window at most, in pixels of a normal screen. It is larger than the shape, so nothing in it needs to scroll.
-const SIZE: (f32, f32) = (760.0, 1100.0);
+/// Size of the windows in Dive's own pixels, and where in them the character is: its middle, and its top.
+/// The largest bar fits to every side of it. Only the parts with something in them take memory.
+const SIZE: (f32, f32) = (900.0, 2240.0);
+const SPOT: (f32, f32) = (450.0, 1100.0);
+/// How much of a screen the character and the bar take at most from top to bottom.
+const TALLEST: f32 = 1100.0;
 /// How near the mouse has to come, and how far it has to go, so that no edge can flicker.
 const ENTER: f32 = 8.0;
 const LEAVE: f32 = 12.0;
@@ -46,6 +51,15 @@ const GRACE: f64 = 200.0;
 const HIDES: f64 = 700.0;
 /// how long work in the background stays on show when Dive is to hide
 const READS: f64 = 6000.0;
+/// So near to its first place, at the top in the middle, it snaps back to it.
+const HOME: f64 = 26.0;
+/// How long the tuft takes to get to the mouse that carries it.
+const TAKEN: f64 = 130.0;
+/// To where it will stand.
+const GLIDE: Pull = Pull { stiffness: 380.0, damping: 32.0, mass: 1.0 };
+/// How long it stays out of the way of Dive's own mouse, and how often it looks whether theirs is on it while a task runs.
+const YIELDS: f64 = 700.0;
+const LOOKS: f64 = 120.0;
 
 type Call = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
@@ -73,6 +87,8 @@ pub struct Seen {
 enum In {
     Message(Value),
     Open,
+    /// the window that takes the mouse is gone for a moment
+    Way,
     Stop,
     Act(ActionRequest),
 }
@@ -127,6 +143,16 @@ impl Ui {
     pub fn open(&self) {
         self.post.put(In::Open);
     }
+    /// Dive's own mouse is about to click somewhere: nothing of this may lie there. Comes back once it is out of the way.
+    pub fn give_way(&self) {
+        let hand = HWND(self.seen().windows[1] as _);
+        unsafe {
+            if !hand.is_invalid() && IsWindowVisible(hand).as_bool() {
+                self.post.put(In::Way);
+                let _ = ShowWindow(hand, SW_HIDE);
+            }
+        }
+    }
     pub fn seen(&self) -> Seen {
         *self.post.seen.lock()
     }
@@ -158,6 +184,8 @@ enum Event {
     Left,
     Down(i32, i32, u32),
     Up(i32, i32),
+    /// something else took the mouse away in the middle of it
+    Lost,
     Wheel(i32, i32, f32),
     Key(u16, bool),
     Text(String),
@@ -225,9 +253,10 @@ extern "system" fn on_message(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESULT
                 push(Event::Down(x, y, GetMessageTime() as u32));
             }
             WM_LBUTTONUP => {
+                push(Event::Up(x, y)); // before the next one: that it is let go is no loss
                 let _ = ReleaseCapture();
-                push(Event::Up(x, y));
             }
+            WM_CAPTURECHANGED => push(Event::Lost),
             WM_MOUSEWHEEL => {
                 let mut at = POINT { x, y };
                 let _ = ScreenToClient(h, &mut at);
@@ -301,7 +330,7 @@ struct Glass {
     device: IDCompositionDesktopDevice,
     _target: IDCompositionTarget,
     visual: IDCompositionVisual2,
-    surface: Option<(IDCompositionSurface, i32, i32)>,
+    surface: Option<(IDCompositionVirtualSurface, i32, i32)>,
 }
 impl Glass {
     fn new(p: &Paint, h: HWND) -> Result<Glass> {
@@ -318,12 +347,12 @@ impl Glass {
         unsafe {
             let whole = self.surface.as_ref().is_none_or(|s| (s.1, s.2) != (w, h));
             if whole {
-                let s = self.device.CreateSurface(w as u32, h as u32, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED)?;
+                let s = self.device.CreateVirtualSurface(w as u32, h as u32, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED)?;
                 self.visual.SetContent(&s)?;
                 self.surface = Some((s, w, h));
             }
             let Some((surface, _, _)) = &self.surface else { return Ok(()) };
-            let r = if whole { RECT { left: 0, top: 0, right: w, bottom: h } } else { pixels(part, scale, w, h) };
+            let r = pixels(if whole { app.everything() } else { part }, scale, w, h);
             if r.right <= r.left || r.bottom <= r.top {
                 return Ok(());
             }
@@ -342,6 +371,30 @@ impl Glass {
             self.device.Commit()
         }
     }
+    /// Gives back what the picture took.
+    fn empty(&mut self) {
+        self.surface = None;
+        unsafe {
+            let _ = (self.visual.SetContent(None), self.device.Commit());
+        }
+    }
+}
+
+/// What moves the character over the screen.
+enum Going {
+    No,
+    Carried(Hand),
+    /// to where it will stand
+    Glides(Spring, Spring),
+}
+/// The mouse that carries it.
+struct Hand {
+    since: f64,
+    /// from the mouse to its place when it was taken, in Dive's own pixels
+    from: (f32, f32),
+    was: (i32, i32, f64),
+    /// own pixels a second
+    speed: (f32, f32),
 }
 
 // ---- the window ----
@@ -361,8 +414,22 @@ struct Shape {
     at: RECT,
     scale: f32,
     dpr: f32,
-    /// the screen it is on
+    /// the same for the window that takes the mouse, which comes after once the character stands
+    hand_at: RECT,
+    /// where the character is, in screen pixels
+    pos: (f64, f64),
+    going: Going,
+    /// where the mouse was last
+    point: (i32, i32),
+    /// the screen it is on, and the part of it that the task bar leaves
     screen: HMONITOR,
+    area: RECT,
+    /// it was carried away from the screen with this window, and stays there until another one comes to the front
+    stays: HWND,
+    /// it is on its way to another screen, through its hole
+    moves: bool,
+    /// until when it is out of the way of Dive's own mouse
+    yields: f64,
     visible: bool,
     hides: Option<f64>,
     /// when something has to be drawn next
@@ -416,9 +483,13 @@ impl Shape {
             let glass = Glass::new(&paint, shown)?;
             let epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0);
             let mut me = Shape {
-                app: App::new(paint, SIZE, began.elapsed().as_secs_f64() * 1000.0, epoch, calm()), post, to, options, glass: Some(glass), shown, hand, began, at: RECT::default(), scale: 1.0, dpr: 1.0, screen: HMONITOR::default(),
+                app: App::new(paint, SIZE, began.elapsed().as_secs_f64() * 1000.0, epoch, calm()), post, to, options, glass: Some(glass), shown, hand, began, at: RECT::default(), scale: 1.0, dpr: 1.0,
+                hand_at: RECT::default(), pos: (0.0, 0.0), going: Going::No, point: (0, 0), screen: HMONITOR::default(), area: RECT::default(), stays: HWND::default(), moves: false, yields: 0.0,
                 visible: false, hides: None, next: 0.0, over: false, left: None, cut: vec![], handing: false, back: HWND::default(), clicks: (0, 0, 0, 0), eat: false, ime: None, icon: None, face: None, told: 0.0, seen: Seen::default(),
             };
+            me.app.spot = SPOT;
+            me.app.away = true; // it comes with the first message
+            me.app.pip.vanish();
             me.seen.windows = [shown.0 as isize, hand.0 as isize];
             me.blinking();
             let hook = options.corner.is_none().then(|| SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_front), 0, 0, WINEVENT_OUTOFCONTEXT));
@@ -460,10 +531,16 @@ impl Shape {
             }
             loop {
                 let next = self.post.all.lock().pop_front();
+                self.app.now = self.now();
                 match next {
                     Some(In::Stop) => return,
                     Some(In::Message(m)) => self.message(m),
                     Some(In::Open) => self.open(),
+                    Some(In::Way) if !matches!(self.going, Going::Carried(_)) => {
+                        (self.yields, self.next) = (self.now() + YIELDS, 0.0);
+                        self.touch();
+                    }
+                    Some(In::Way) => {}
                     Some(In::Act(a)) => {
                         reader::act(&mut self.app, a);
                         self.next = 0.0;
@@ -473,6 +550,7 @@ impl Shape {
                 self.calls();
             }
             while let Some(e) = EVENTS.with(|q| q.borrow_mut().pop_front()) {
+                self.app.now = self.now();
                 self.event(e);
                 self.calls();
             }
@@ -481,12 +559,16 @@ impl Shape {
                 self.hover(false);
             }
             if self.hides.is_some_and(|t| now >= t) {
-                if self.over { self.hides = Some(now + HIDES) } else { self.hide() } // not from under the mouse
+                if self.over || !matches!(self.going, Going::No) { self.hides = Some(now + HIDES) } else { self.leave() } // not from under the mouse
             }
             let drew = self.visible && now >= self.next;
             if drew {
+                self.travel(now);
                 self.draw(now);
                 self.calls();
+                if self.app.away && self.app.pip.gone() {
+                    self.gone();
+                }
             }
             let moving = self.visible && self.next <= now;
             if moving {
@@ -499,7 +581,11 @@ impl Shape {
                 }
                 continue;
             }
-            let wake = [Some(self.next).filter(|_| self.visible), self.left.map(|t| t + GRACE), self.hides].into_iter().flatten().fold(f64::INFINITY, f64::min);
+            let looks = Some(now + LOOKS).filter(|_| self.visible && self.app.s.running && self.options.corner.is_none());
+            if looks.is_some() {
+                self.touch();
+            }
+            let wake = [Some(self.next).filter(|_| self.visible), self.left.map(|t| t + GRACE), self.hides, looks, Some(self.yields).filter(|t| *t > now)].into_iter().flatten().fold(f64::INFINITY, f64::min);
             let ms = if wake.is_finite() { (wake - self.now()).max(0.0).ceil() as u32 } else { u32::MAX };
             unsafe {
                 MsgWaitForMultipleObjectsEx(Some(&[bell]), ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
@@ -507,8 +593,13 @@ impl Shape {
         }
     }
     fn draw(&mut self, now: f64) {
+        if self.options.corner.is_none() {
+            // it glances at the mouse now and then
+            let mut at = POINT::default();
+            self.app.pointer = unsafe { GetCursorPos(&mut at) }.is_ok().then(|| ((at.x - self.at.left) as f32 / self.scale, (at.y - self.at.top) as f32 / self.scale));
+        }
         let f = self.app.frame(now);
-        self.next = f.next;
+        self.next = if matches!(self.going, Going::No) { f.next } else { now };
         self.touch();
         if !f.damage.empty() {
             let size = (self.at.right - self.at.left, self.at.bottom - self.at.top);
@@ -549,6 +640,10 @@ impl Shape {
         for (name, value) in std::mem::take(&mut self.app.calls) {
             match name {
                 "open" => self.open(),
+                "carry" => {
+                    self.carry();
+                    continue;
+                }
                 "panel" if value == json!(false) => self.shut(),
                 _ => {}
             }
@@ -577,7 +672,11 @@ impl Shape {
             self.settle();
             self.touch();
         } else {
+            let spot = self.app.s.settings.get("spot").cloned();
             self.app.message(&m);
+            if self.visible && self.app.s.settings.get("spot") != spot.as_ref() {
+                self.place();
+            }
         }
         if m["type"] != "level" {
             self.next = 0.0;
@@ -588,45 +687,213 @@ impl Shape {
 
     // ---- where it is ----
 
-    /// Top centre of the screen being worked on. It moves over only between tasks, never while it is showing something.
+    /// The free part of a screen, and how many pixels of it one of a normal screen is. A test has one of its own, far off the others.
+    fn measure(&self, screen: HMONITOR) -> (RECT, f32) {
+        let mut area = monitor(screen).1;
+        if let Some((left, top)) = self.options.corner {
+            area = RECT { left, top, right: left + area.right - area.left, bottom: top + area.bottom - area.top };
+        }
+        let (mut dpi, mut same) = (96, 96);
+        unsafe {
+            let _ = GetDpiForMonitor(screen, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
+        }
+        (area, self.options.dpi.unwrap_or(dpi) as f32 / 96.0)
+    }
+    /// Where they put it on the screen being worked on, or at the top in the middle. It moves over only between tasks, never while it is showing something.
     fn place(&mut self) {
+        if !matches!(self.going, Going::No) {
+            return;
+        }
+        let mut screen = self.screen;
         unsafe {
             let front = GetForegroundWindow();
-            if self.options.corner.is_none() && (self.screen.is_invalid() || !front.is_invalid() && front != self.hand) {
-                self.screen = MonitorFromWindow(front, MONITOR_DEFAULTTOPRIMARY);
-                if !front.is_invalid() {
-                    self.screen = MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST);
-                }
+            if self.options.corner.is_none() && (screen.is_invalid() || !front.is_invalid() && front != self.hand && front != self.stays) {
+                self.stays = HWND::default();
+                screen = if front.is_invalid() { MonitorFromWindow(front, MONITOR_DEFAULTTOPRIMARY) } else { MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) };
             }
-            let mut area = monitor(self.screen).1;
+            let area = monitor(screen).1;
             if area.right <= area.left {
                 // that screen is gone
-                self.screen = MonitorFromWindow(HWND::default(), MONITOR_DEFAULTTOPRIMARY);
-                area = monitor(self.screen).1;
+                screen = MonitorFromWindow(HWND::default(), MONITOR_DEFAULTTOPRIMARY);
             }
-            let (mut dpi, mut same) = (96, 96);
-            let _ = GetDpiForMonitor(self.screen, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
-            let dpr = self.options.dpi.unwrap_or(dpi) as f32 / 96.0;
-            let (room_w, room_h) = ((area.right - area.left) as f32 / dpr, (area.bottom - area.top) as f32 / dpr);
-            let (w, h) = (SIZE.0.min(room_w).floor(), SIZE.1.min(room_h).floor());
-            let left = area.left + ((((room_w - 1.0) / 2.0).floor() - (w / 2.0).floor()) * dpr).round() as i32;
-            let (left, top) = self.options.corner.unwrap_or((left, area.top));
-            let at = RECT { left, top, right: left + (w * dpr).round() as i32, bottom: top + (h * dpr).round() as i32 };
-            let zoom = (h / WHOLE).clamp(0.75, 1.0);
-            if at != self.at || dpr != self.dpr {
-                (self.at, self.dpr, self.scale) = (at, dpr, dpr * zoom);
-                self.app.inner = (w / zoom, h / zoom);
+        }
+        let over = self.visible && screen != self.screen && !self.screen.is_invalid();
+        if over && self.app.s.phase == "idle" && !self.app.open && !self.app.away && !self.app.calm {
+            // into its hole here, and out of it there
+            self.moves = true;
+            return self.leave();
+        }
+        self.on_screen(screen);
+        let (l, t, w, h) = (self.area.left as f64, self.area.top as f64, (self.area.right - self.area.left) as f64, (self.area.bottom - self.area.top) as f64);
+        let saved = self.app.s.settings.get("spot").and_then(Value::as_array).and_then(|v| Some((v.first()?.as_f64()?, v.get(1)?.as_f64()?)));
+        self.pos = match saved {
+            Some((x, y)) => self.inside((l + x * w, t + y * h)),
+            None => self.home(),
+        };
+        self.put(true);
+        if over {
+            self.moves = false;
+            self.app.pip.vanish();
+            self.app.come();
+        }
+    }
+    /// How large everything is there. On a low screen it is drawn smaller.
+    fn on_screen(&mut self, screen: HMONITOR) {
+        let (area, dpr) = self.measure(screen);
+        let high = ((area.bottom - area.top) as f32 / dpr).min(TALLEST);
+        let scale = dpr * (high / WHOLE).clamp(0.75, 1.0);
+        if scale != self.scale {
+            self.app.change();
+            self.cut.clear();
+        }
+        (self.screen, self.area, self.dpr, self.scale) = (screen, area, dpr, scale);
+    }
+    fn home(&self) -> (f64, f64) {
+        (((self.area.left + self.area.right) as f64 / 2.0).floor(), self.area.top as f64 + (pip::TOP * self.scale).round() as f64)
+    }
+    /// The nearest place where all of it is on the screen.
+    fn inside(&self, (x, y): (f64, f64)) -> (f64, f64) {
+        let (side, low, r) = ((REACH.0 * self.scale) as f64, (REACH.1 * self.scale) as f64, self.area);
+        let top = self.home().1;
+        (x.min(r.right as f64 - side).max(r.left as f64 + side).round(), y.min(r.bottom as f64 - low).max(top).round())
+    }
+    fn window(&self, (x, y): (f64, f64)) -> RECT {
+        let (left, top) = ((x - (SPOT.0 * self.scale) as f64).round() as i32, (y - (SPOT.1 * self.scale) as f64).round() as i32);
+        RECT { left, top, right: left + (SIZE.0 * self.scale).ceil() as i32, bottom: top + (SIZE.1 * self.scale).ceil() as i32 }
+    }
+    /// Moves the picture to where the character is now, and with it the window that takes the mouse.
+    fn put(&mut self, hand: bool) {
+        let to = self.window(self.pos);
+        let (r, k) = (self.area, self.scale);
+        let room = Rect::new((r.left - to.left) as f32 / k, (r.top - to.top) as f32 / k, (r.right - r.left) as f32 / k, (r.bottom - r.top) as f32 / k);
+        let tall = room.h.min(TALLEST / k * self.dpr);
+        if self.app.inner != SIZE || self.app.room != room || self.app.tall != tall {
+            (self.app.inner, self.app.room, self.app.tall) = (SIZE, room, tall);
+            if !self.app.carried {
                 self.app.change();
                 self.next = 0.0;
-                for h in [self.shown, self.hand] {
-                    let _ = SetWindowPos(h, Some(HWND_TOPMOST), at.left, at.top, at.right - at.left, at.bottom - at.top, SWP_NOACTIVATE);
-                }
-                self.cut.clear();
+            }
+        }
+        let go = |h: HWND, to: RECT| unsafe {
+            let _ = SetWindowPos(h, Some(HWND_TOPMOST), to.left, to.top, to.right - to.left, to.bottom - to.top, SWP_NOACTIVATE);
+        };
+        if to != self.at {
+            self.at = to;
+            go(self.shown, to);
+        }
+        if hand {
+            self.hand_to(to);
+        }
+    }
+    fn hand_to(&mut self, to: RECT) {
+        if to != self.hand_at {
+            self.hand_at = to;
+            unsafe {
+                let _ = SetWindowPos(self.hand, Some(HWND_TOPMOST), to.left, to.top, to.right - to.left, to.bottom - to.top, SWP_NOACTIVATE);
             }
         }
     }
+
+    // ---- being carried ----
+
+    /// The mouse took the character by the tuft.
+    fn carry(&mut self) {
+        let (now, k) = (self.now(), self.scale as f64);
+        // it was up on the bar: from here on the window goes with it
+        self.pos.1 -= ((SPOT.1 - self.app.spot.1) as f64 * k).round();
+        self.app.spot = SPOT;
+        self.put(false);
+        let from = (((self.pos.0 - self.point.0 as f64) / k) as f32, ((self.pos.1 - self.point.1 as f64) / k) as f32);
+        self.going = Going::Carried(Hand { since: now, from, was: (self.point.0, self.point.1, now), speed: (0.0, 0.0) });
+        (self.left, self.next, self.moves) = (None, 0.0, false);
+    }
+    /// One picture further, in the hand or on the way to where it will stand.
+    fn travel(&mut self, now: f64) {
+        match std::mem::replace(&mut self.going, Going::No) {
+            Going::No => {}
+            Going::Carried(mut c) => {
+                if self.options.corner.is_none() {
+                    let mut at = POINT::default();
+                    if unsafe { GetCursorPos(&mut at) }.is_ok() {
+                        self.point = (at.x, at.y);
+                    }
+                    let screen = unsafe { MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST) };
+                    if screen != self.screen {
+                        self.on_screen(screen);
+                    }
+                }
+                let ((x, y), (a, b, then)) = (self.point, c.was);
+                if now > then {
+                    let (dt, k) = ((now - then) as f32, self.scale);
+                    let part = 1.0 - (-dt / 45.0).exp();
+                    c.speed.0 += ((x - a) as f32 / k / dt * 1000.0 - c.speed.0) * part;
+                    c.speed.1 += ((y - b) as f32 / k / dt * 1000.0 - c.speed.1) * part;
+                    c.was = (x, y, now);
+                }
+                self.app.speed = c.speed;
+                let t = if self.app.calm { 1.0 } else { EASE_OUT.at(((now - c.since) / TAKEN) as f32) };
+                let held = (0.0, -crate::fur::GRIP / 100.0 * pip::SIZE);
+                let off = (c.from.0 + (held.0 - c.from.0) * t, c.from.1 + (held.1 - c.from.1) * t);
+                self.pos = (x as f64 + (off.0 * self.scale) as f64, y as f64 + (off.1 * self.scale) as f64);
+                self.going = Going::Carried(c);
+                self.put(false);
+            }
+            Going::Glides(mut x, mut y) => {
+                self.pos = (x.step(now), y.step(now));
+                if x.still && y.still { self.stands() } else {
+                    self.put(false);
+                    self.going = Going::Glides(x, y);
+                }
+            }
+        }
+    }
+    /// It was let go. It stands where that was, or at the nearest place where all of it can be seen, and that is remembered.
+    fn release(&mut self) {
+        let now = self.now();
+        self.travel(now);
+        let Going::Carried(c) = std::mem::replace(&mut self.going, Going::No) else { return };
+        let k = self.scale as f64;
+        let speed = (c.speed.0 as f64 * k, c.speed.1 as f64 * k);
+        // thrown a little, it flies on a little
+        let mut to = self.inside((self.pos.0 + speed.0 * 0.05, self.pos.1 + speed.1 * 0.05));
+        let (home, r) = (self.home(), self.area);
+        let mut spot = json!([(to.0 - r.left as f64) / (r.right - r.left).max(1) as f64, (to.1 - r.top as f64) / (r.bottom - r.top).max(1) as f64]);
+        if (to.0 - home.0).hypot(to.1 - home.1) <= HOME * k {
+            (to, spot) = (home, Value::Null);
+        }
+        self.app.s.settings.insert("spot".into(), spot.clone());
+        self.app.call("spot", spot);
+        self.stays = match unsafe { GetForegroundWindow() } {
+            front if front == self.hand => self.back,
+            front => front,
+        };
+        self.app.now = now;
+        self.app.let_go();
+        self.next = 0.0;
+        self.hand_to(self.window(to));
+        if self.app.calm {
+            self.pos = to;
+            return self.stands();
+        }
+        self.going = Going::Glides(Spring::thrown(self.pos.0, speed.0, to.0, GLIDE, now), Spring::thrown(self.pos.1, speed.1, to.1, GLIDE, now));
+    }
+    fn stands(&mut self) {
+        self.app.stands();
+        self.put(true);
+        self.next = 0.0;
+        self.settle();
+        self.cut.clear(); // looks where the mouse is now
+        self.touch();
+    }
+
+    // ---- coming and going ----
+
     fn appear(&mut self) {
         self.hides = None;
+        if self.app.away && !self.moves {
+            self.app.come();
+            self.next = 0.0;
+        }
         if !self.visible {
             self.place();
             self.visible = true;
@@ -646,12 +913,32 @@ impl Shape {
             self.publish();
         }
     }
+    /// Hops into its hole. With a film or a game in front it says no goodbye.
+    fn leave(&mut self) {
+        self.hides = None;
+        self.app.now = self.now();
+        self.app.leave(self.moves || self.options.corner.is_none() && dive_desk::screen::filled());
+        self.next = 0.0;
+    }
+    /// The hole has closed over it.
+    fn gone(&mut self) {
+        if std::mem::take(&mut self.moves) {
+            self.place();
+            self.app.come();
+            self.next = 0.0;
+        } else {
+            self.hide();
+        }
+    }
     fn hide(&mut self) {
         (self.hides, self.visible, self.handing) = (None, false, false);
         self.hover(false);
         unsafe {
             let _ = KillTimer(Some(self.hand), 1);
             let _ = (ShowWindow(self.hand, SW_HIDE), ShowWindow(self.shown, SW_HIDE));
+        }
+        if let Some(g) = &mut self.glass {
+            g.empty();
         }
         self.publish();
     }
@@ -660,7 +947,7 @@ impl Shape {
         let filled = matches!(s.phase.as_str(), "idle" | "research") && self.options.corner.is_none() && dive_desk::screen::filled();
         let reads = s.phase == "research" && !s.is_on("idle_mark"); // seen to begin, then out of the way until there is something to show
         if !self.app.open && (filled || reads || s.phase == "idle" && !s.idle_mark) {
-            if self.visible && self.hides.is_none() {
+            if self.visible && self.hides.is_none() && !self.app.away {
                 self.hides = Some(self.now() + if reads && !filled { READS } else { HIDES });
             }
         } else {
@@ -672,16 +959,18 @@ impl Shape {
     }
     fn publish(&mut self) {
         self.seen.visible = self.visible;
-        let boxes = self.app.boxes();
-        let zoom = self.scale / self.dpr;
-        let edges = boxes.iter().fold((f32::MAX, f32::MIN, f32::MIN, 0.0f32), |a, b| (a.0.min(b.x), a.1.max(b.right()), a.2.max(b.bottom()), a.3.max(b.w)));
-        let frame = |side: f32, low: f32| {
-            let px = |v: f32| (v * self.dpr) as i32;
-            [self.at.left + px(edges.0 * zoom - side), self.at.top, self.at.left + px(edges.1 * zoom + side), self.at.top + px(edges.2 * zoom + low)]
+        let (boxes, now, pip) = (self.app.boxes(), self.app.body(), self.app.pip_box());
+        let around = |all: &[Rect], side: f32, low: f32| {
+            let r = all.iter().fold(Rect::default(), |a, b| a.around(b));
+            let (at, free, px) = (self.at, self.area, |v: f32| (v * self.scale) as i32);
+            let (side, low) = ((side * self.dpr) as i32, (low * self.dpr) as i32);
+            [(at.left + px(r.x) - side).max(free.left), (at.top + px(r.y) - low).max(free.top), (at.left + px(r.right()) + side).min(free.right), (at.top + px(r.bottom()) + low).min(free.bottom)]
         };
         // room for the shadow and the shape on its way to a new size
-        let far = (260.0 - edges.3 * zoom).max(0.0) / 2.0 + 24.0;
-        (self.seen.frame, self.seen.area) = if self.visible { (Some(frame(LEAVE, LEAVE)), Some(frame(far, 34.0))) } else { (None, None) };
+        let wide = boxes.iter().fold(0.0f32, |a, b| a.max(b.w)) * self.scale / self.dpr;
+        let alone = boxes.len() == 1 && now.h < 20.0;
+        let area = if alone { around(&[pip], 0.0, 0.0) } else { around(&[boxes.clone(), vec![now, pip]].concat(), (260.0 - wide).max(0.0) / 2.0 + 24.0, 34.0) };
+        (self.seen.frame, self.seen.area) = if self.visible { (Some(around(&boxes, LEAVE, LEAVE)), Some(area)) } else { (None, None) };
         let mut post = self.post.seen.lock();
         if self.seen != *post {
             *post = self.seen;
@@ -695,13 +984,14 @@ impl Shape {
     /// when only the bar did, opening it left a mouse on the character outside, which closed it again.
     fn touch(&mut self) {
         let open = self.app.open || self.app.s.phase == "asking" || !self.app.s.running;
-        if !open {
+        let carried = matches!(self.going, Going::Carried(_));
+        let hand = self.visible && (carried || self.now() >= self.yields && (open || self.on_it()));
+        if !hand {
             self.hover(false);
         }
-        let hand = open && self.visible;
-        if hand {
+        if hand && !carried {
             let far = if self.over { LEAVE } else { ENTER } * self.dpr;
-            let cut: Vec<[i32; 5]> = self.app.boxes().iter().map(|b| {
+            let cut: Vec<[i32; 5]> = self.app.boxes().iter().take(if open { 2 } else { 1 }).map(|b| {
                 let (w, h) = (b.w * self.scale, b.h * self.scale);
                 // the character is narrow: with corners that round there was little of it left at the edge of the screen
                 let c = (if w > h { 24.0 } else { 12.0 } * self.dpr).min(w / 2.0).min(h / 2.0) + far;
@@ -738,6 +1028,15 @@ impl Shape {
             }
         }
     }
+    /// Whether the mouse is on the character. While a task runs it can be carried away too, and all else there lets clicks through.
+    fn on_it(&self) -> bool {
+        let mut at = POINT::default();
+        if self.options.corner.is_some() || unsafe { GetCursorPos(&mut at) }.is_err() {
+            return false;
+        }
+        let k = self.scale;
+        self.app.boxes()[0].grow(4.0).has((at.x - self.at.left) as f32 / k, (at.y - self.at.top) as f32 / k)
+    }
     /// The mouse may lie still where the shape just came or went.
     fn look_for_mouse(&mut self) {
         if self.options.corner.is_some() {
@@ -750,7 +1049,7 @@ impl Shape {
             }
             let on = self.handing && WindowFromPoint(at) == self.hand;
             if on {
-                self.event(Event::Move(at.x - self.at.left, at.y - self.at.top));
+                self.event(Event::Move(at.x - self.hand_at.left, at.y - self.hand_at.top));
             } else if self.over {
                 self.event(Event::Left);
             }
@@ -762,6 +1061,11 @@ impl Shape {
             self.over = on;
             self.app.message(&json!({"type": "hover", "on": on}));
             self.next = 0.0;
+            if on && self.app.away && !self.moves {
+                // called back by the mouse while it was going
+                self.appear();
+                self.settle();
+            }
         }
     }
 
@@ -839,6 +1143,16 @@ impl Shape {
         let scale = self.scale;
         let own = |v: i32| v as f32 / scale;
         self.next = self.next.min(self.now());
+        if let Event::Move(x, y) | Event::Down(x, y, _) | Event::Up(x, y) = e {
+            self.point = (self.hand_at.left + x, self.hand_at.top + y);
+        }
+        if matches!(self.going, Going::Carried(_)) {
+            match e {
+                Event::Move(..) | Event::Left | Event::Down(..) | Event::Wheel(..) | Event::Look | Event::Screens => return,
+                Event::Up(..) | Event::Lost => return self.release(),
+                _ => {}
+            }
+        }
         match e {
             Event::Move(x, y) => {
                 self.left = None;
@@ -859,6 +1173,7 @@ impl Shape {
                 self.app.mouse_down(own(x), own(y), n, Self::held());
             }
             Event::Up(x, y) => self.app.mouse_up(own(x), own(y)),
+            Event::Lost => {}
             Event::Wheel(x, y, turns) => {
                 let mut lines = 3u32;
                 unsafe {

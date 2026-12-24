@@ -324,9 +324,13 @@ fn it_comes_as_on_the_page() {
     assert_eq!(picture(&s).unwrap().2.bars, [1.0; 3]);
     // at rest nothing is drawn but what blinks
     s.go(1500.0);
-    let before = s.drawn;
-    s.go(1000.0);
-    assert!(s.drawn - before < 40, "{} frames in a second of rest", s.drawn - before);
+    let (card, end) = (s.app.body(), s.now + 1000.0);
+    while s.now < end {
+        // the character may do something above it
+        let r = s.app.frame(s.now).damage.both(&card);
+        assert!(r.h <= 12.0, "the card stays as it is: {r:?}");
+        s.now += 16.0;
+    }
     let line = view(json!({"kind": "line", "items": [["a", 1], ["b", 2]]}));
     st(&mut s, "say", "x", json!({"card": line}));
     s.go(100.0);

@@ -4,11 +4,14 @@ Everything you can say and set. To install it, see the [README](../README.md).
 
 ## Use
 
-- Start it from the Start menu. Dive is Pip, a small character that comes to the top of the screen when you call it and leaves when it is done. Say "Hey Dive", hold Right Ctrl while you talk, or click its tray icon to type a command, see past ones or change settings. Click elsewhere or press Esc to close it. Quit from the tray icon.
+- Start it from the Start menu. Dive is Pip, a small character that climbs out of a hole at the top of the screen when you call it and hops back in when it is done. Say "Hey Dive", hold Right Ctrl while you talk, or click its tray icon to type a command, see past ones or change settings. Click elsewhere or press Esc to close it. Quit from the tray icon.
 - Pip stays in its place and a dark bar grows out from under it with what it hears and does. Its ears tell you who it thinks you are talking to: both up means it is listening to you, one up with the eyes turned away means it takes your words for talk with someone else, folded means asleep. Steps already done stay as small icons, key presses show as keycaps.
+- Drag Pip to put it somewhere else, on any screen. It dangles from the mouse while you carry it. It stays where you let go, and is there again after a restart. Near the top in the middle it snaps back to its first place. The bar, answers and questions open to the side where there is room: to the left at the right edge, to the right at the left edge, and upward at the bottom.
+- While a task runs you can still carry Pip out of the way. A click does not open the bar then, and clicks Dive makes itself go through Pip to what is behind it.
 - Settings, Character changes Pip's color, ears and what it wears. The color is also used for the marks on the screen and the tray icon.
 - While you do not need it, nothing of Dive is on the screen. To keep Pip there, turn on Settings, Character, **Stay on screen when idle**. It still leaves while a game or film fills the screen.
-- Pip moves to the screen you are working on, and shows in recordings and screen shares.
+- Pip moves to the screen you are working on, to the same spot there, and shows in recordings and screen shares.
+- On show and with nothing to do, Pip does small things of its own. If animations are switched off in Windows (Settings, Accessibility, Visual effects), it keeps still and comes and goes at once.
 - On the screen itself, Dive outlines each control it uses, and marks clicks, drags and scrolling where they happen.
 - "Hey Dive, open Notepad" works hands-free. You can also hold Right Ctrl while you talk.
 - Call it what you like. Settings, **Wake phrase** takes up to five: "Hey Jarvis", "Computer", "Assistant" or a word you made up. Or say "from now on I call you Jarvis". The microphone beside a phrase learns how you say it: say it three times and Dive keeps how it was heard. With an everyday word such as "computer", a sentence that only begins with that word is checked before Dive acts on it.

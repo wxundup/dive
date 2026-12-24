@@ -1,4 +1,4 @@
-<img src="docs/media/banner.webp" width="100%" alt="The word Dive in large letters. Pip, an orange rabbit, sits on the i as its dot, raises its ears, looks around and smiles.">
+<img src="docs/media/banner.webp" width="100%" alt="The word Dive in large letters. Pip, an orange rabbit, sits on the i as its dot, waves, watches a butterfly land on his nose, hops and washes his face.">
 
 Say "Hey Dive" and what you want done. Dive clicks, types, drags and draws on your Windows PC while you talk. It hears you with speech models that run on your own machine, and the model you choose decides what to do.
 
@@ -80,7 +80,15 @@ Drawings lie over any window, follow it while it scrolls, and show in recordings
 
 <img src="docs/media/chart.webp" width="100%" alt="A bar chart of loaves sold from January to June grows out of Pip's bar, with June the best month at 2,130.">
 
-These clips are real runs, unedited in speed. A Windows voice speaks, and Dive hears it, decides with Claude Haiku and acts. The bakery is made up. They were filmed with the Python version of Dive, which looks the same and is slower. [How they were filmed](https://github.com/wxundup/dive/tree/python/docs/film).
+These clips are real runs, unedited in speed. A Windows voice speaks, and Dive hears it, decides with Claude Haiku and acts. The bakery is made up. They were filmed with the Python version of Dive, which is slower and shows Pip as he looked then. [How they were filmed](https://github.com/wxundup/dive/tree/python/docs/film).
+
+## Put Pip where you want him
+
+<img src="docs/media/carry.webp" width="100%" alt="The mouse picks Pip up by the tuft of hair and he dangles behind it. At the right edge his bar opens to the left, and in the lower left corner a card opens to the right and upward.">
+
+Drag him to any spot on any screen and he stays there, also after a restart. His bar opens to the side where there is room, the way a right-click menu does. When you do not need him he hops into a hole and pulls it shut.
+
+Left alone he washes his face, nibbles a carrot, watches a butterfly, reads or stretches. There are 37 of these small scenes, and which one comes depends on what Dive is doing.
 
 ## Pip's ears tell you what it heard
 

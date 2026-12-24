@@ -162,10 +162,14 @@ fn only_the_shape_takes_the_mouse() {
 #[test]
 fn at_rest_nothing_is_drawn() {
     let mut s = stage();
-    // it blinks and moves an ear now and then, and does nothing in between
+    // it has a life of its own, which gets quieter the longer nothing happens, and does nothing in between
     let was = s.drawn;
     s.go(20_000.0);
-    assert!(s.drawn - was < 20 * 12, "{} pictures in 20 s", s.drawn - was);
+    assert!(s.drawn - was < 20 * 25, "{} pictures in 20 s", s.drawn - was);
+    s.go(300_000.0);
+    let was = s.drawn;
+    s.go(300_000.0);
+    assert!(s.drawn - was < 300 * 12, "{} pictures in 5 minutes", s.drawn - was);
     s.send(json!({"type": "listening", "on": false, "problem": null}));
     s.go(3000.0);
     let was = s.drawn;
@@ -177,7 +181,7 @@ fn at_rest_nothing_is_drawn() {
     s.go(1000.0);
     let was = s.drawn;
     s.go(5000.0);
-    assert!(s.drawn - was < 5 * 12);
+    assert!(s.drawn - was < 5 * 35, "{} pictures in 5 s with the panel open", s.drawn - was);
     // what turns only draws itself
     s.send(json!({"type": "close"}));
     st(&mut s, "listening", "Write", json!({}));

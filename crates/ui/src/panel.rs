@@ -232,13 +232,13 @@ impl App {
     }
     /// The settings have rows of one height, less on a low screen.
     fn row_high(&self) -> f32 {
-        if self.inner.1 <= 800.0 { 29.0 } else { 33.0 }
+        if self.tall <= 800.0 { 29.0 } else { 33.0 }
     }
     fn group_gap(&self) -> f32 {
-        if self.inner.1 <= 800.0 { 0.0 } else { 8.0 }
+        if self.tall <= 800.0 { 0.0 } else { 8.0 }
     }
     fn plain_row(&self, kids: Vec<Node>) -> Node {
-        let y = if self.inner.1 <= 800.0 { 3.0 } else { 5.0 };
+        let y = if self.tall <= 800.0 { 3.0 } else { 5.0 };
         Node::row(kids).gap(9.0).at_least(self.row_high()).pad(y, 10.0, y, 10.0)
     }
     /// A row of the settings that opens: what it is, and what is set.
@@ -641,7 +641,7 @@ impl App {
     /// Settings are as tall as what is in them. When an open row does not fit under the others, they step aside until it is closed.
     /// Only when even that is too tall does the list scroll, and then it ends between two rows. others: height of all that is not the list.
     fn settings_list(&mut self, others: f32) -> Node {
-        let (room, gap, p) = (self.inner.1 - GAP - 14.0 - others, self.group_gap(), self.p.clone());
+        let (room, gap, p) = (self.tall - GAP - 14.0 - others, self.group_gap(), self.p.clone());
         let mut rows = self.settings_rows();
         let open = rows.iter().position(|r| r.0.id == nth("item", &self.panel.open));
         let tall: Vec<f32> = rows.iter_mut().enumerate().map(|(i, (r, _))| {

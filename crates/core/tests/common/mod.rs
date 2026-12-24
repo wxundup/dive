@@ -692,7 +692,7 @@ pub fn event(m: Value) -> Value {
                 out[k] = m[k].clone();
             }
             if let Some(s) = out["settings"].as_object_mut() {
-                s.retain(|k, v| !(k == "hands_free" && *v == false || k == "patience" && *v == "normal")); // Python never had these
+                s.retain(|k, v| !(k == "hands_free" && *v == false || k == "patience" && *v == "normal" || k == "spot" && v.is_null())); // Python never had these
             }
             out
         }

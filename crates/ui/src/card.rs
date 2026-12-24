@@ -93,7 +93,7 @@ impl App {
     }
     /// A card that is taller than the screen: title and buttons stay, what is between them is scrolled.
     fn to_fit(&mut self, n: &mut Node) {
-        let (p, room) = (self.p.clone(), self.inner.1 - GAP - 14.0);
+        let (p, room) = (self.p.clone(), self.tall - GAP - 14.0);
         n.lay_out(&p, 0.0, 0.0, None);
         let over = n.r.h - room;
         if over <= 0.0 {

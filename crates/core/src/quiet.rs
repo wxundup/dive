@@ -51,6 +51,7 @@ pats! {
     /// nothing to do but say so
     pub TELL_ME = r"(?i)^\W*(?:(?:tell|let|notify|alert|warn|remind|inform|ping)\b|say\b|$)";
     pub JUST_PRESS = r"(?i)^(?:please )?(?:click|press|hit|tap|push|claim|take|grab)\b(?:(?!\b(?:and|then|unless|if|but|or)\b)[^.,;])*$";
+    TAKES = r"(?i)^(?:please )?(?:take|grab|claim)\b";
     pub CALLED_OFF = r"(?i)\b(?:stop|cancel|forget|call off|never ?mind|quit|no need to|don't|do not|dont)\b[^.?!]*\b(?:wait(?:ing)?|watch(?:ing)?|conditions?|timer|keep an eye|look(?:ing)? out)\b";
     pub NOT_ANY_MORE = r"(?i)^(?:(?:no|okay|ok|actually|wait|please|oh)[, ]+)*(?:don't|do not|dont|no need to) (?P<verb>\w+)\b.*\b(?:any ?more|after all|when|once|then)\b";
     APPEARS = r"(?i)\b(?:appears?|shows?(?: up)?|pops? up|comes? up|turns? up|is (?:there|visible|available|back|on (?:the )?screen)|becomes?)\b";
@@ -128,9 +129,10 @@ pub fn due(condition: &str, now: f64) -> Option<f64> {
     Some(at)
 }
 
-/// When all there is to do is to press something, it has to be there. A model sometimes takes the words about a button for the button.
-pub fn pressable(then: &str, shown: &str) -> bool {
-    if !JUST_PRESS.is_match(then) { return true }
+/// When they wait for a thing to press, it has to be there. A model sometimes takes the words about a button for the button.
+/// "Grab the file" when an export is finished is no such thing: the page may call its button "Download".
+pub fn pressable(condition: &str, then: &str, shown: &str) -> bool {
+    if !JUST_PRESS.is_match(then) || !APPEARS.is_match(condition) && TAKES.is_match(then) { return true }
     let words: Vec<String> = then.split(|c: char| !c.is_alphanumeric()).skip(1).filter(|w| w.chars().count() > 3 && !["button", "that", "this", "when", "once"].contains(w)).map(str::to_lowercase).collect();
     words.is_empty() || shown.lines().filter(|l| l.starts_with("button") || l.starts_with("link")).any(|l| { let l = l.to_lowercase(); 2 * words.iter().filter(|w| l.contains(w.as_str())).count() >= words.len() })
 }
@@ -577,7 +579,7 @@ impl Quiet {
                 let mut fresh = old.as_deref().map_or(vec![], |old| news(&w.shows, old, &shown));
                 fresh.sort_by_key(|l| !presses(l));
                 // a line of text can be news by itself, but not when the thing they want pressed is not there yet
-                if let Some(new) = fresh.first().filter(|l| presses(l) || pressable(&w.then, &shown)) {
+                if let Some(new) = fresh.first().filter(|l| presses(l) || pressable(&w.condition, &w.then, &shown)) {
                     return Ok(new.split_once(" \"").and_then(|x| x.1.rsplit_once('"')).filter(|_| presses(new)).map(|x| x.0.into()));
                 }
                 if awaits(&w.condition, &w.then) && let Some(name) = old.as_deref().and_then(|old| popped_up(&w.then, &w.shows, old, &shown)) {
@@ -608,7 +610,7 @@ impl Quiet {
             same = if alike { same + 1 } else { 0 };
             before = Some(shown);
             again = core.now() + 15.0 * 4f64.powi(same.min(4)); // the same window is judged again, ever less often: a wrong no must not stay for good
-            if truth && pressable(&w.then, before.as_deref().unwrap_or("")) {
+            if truth && pressable(&w.condition, &w.then, before.as_deref().unwrap_or("")) {
                 return Ok(None);
             }
         }

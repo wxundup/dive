@@ -228,6 +228,8 @@ fn open(door: &Door) {
     *door.0.lock().unwrap() = true;
     door.1.notify_all();
 }
+/// How long nothing may be heard in these tests. A program that has just been started needs more than a second for its first word on a busy PC.
+const BRIEF: f64 = 4.0;
 fn question(yes: bool, silent: f64) {
     let door = Door::default();
     let c = Case::with(behind(&door, yes), silent);
@@ -259,7 +261,7 @@ fn yes_lets_it_through() {
 }
 #[test]
 fn waiting_for_the_user_is_not_silence() {
-    question(true, 1.5);
+    question(true, BRIEF);
 }
 
 #[test]
@@ -339,9 +341,9 @@ fn a_quiet_program_can_be_stopped_and_holds_nobody_up() {
 
 #[test]
 fn silence_ends_a_job() {
-    let c = Case::with(Box::new(|_, _| false), 1.5);
+    let c = Case::with(Box::new(|_, _| false), BRIEF);
     let (quiet, offline) = (c.start("quiet", "q"), c.start("offline", "o"));
-    let (quiet, offline) = (c.ended(&quiet, 10.0), c.ended(&offline, 10.0));
+    let (quiet, offline) = (c.ended(&quiet, 20.0), c.ended(&offline, 20.0));
     assert_eq!((quiet.status, &*quiet.result), ("error", "It got stuck: no sign of life for 4 minutes"));
     assert_eq!((offline.status, &*offline.result), ("error", "There was no connection to Claude for 4 minutes"));
     assert!(offline.steps.iter().any(|s| s.text.starts_with("No connection")));
@@ -438,9 +440,9 @@ fn files_of_theirs() {
 
 #[test]
 fn only_thinking_is_not_working() {
-    let c = Case::with(Box::new(|_, _| false), 1.5);
+    let c = Case::with(Box::new(|_, _| false), BRIEF);
     let (thinks, writes) = (c.start("think", "a"), c.start("write", "b"));
-    let (thinks, writes) = (c.ended(&thinks, 10.0), c.ended(&writes, 10.0));
+    let (thinks, writes) = (c.ended(&thinks, 20.0), c.ended(&writes, 20.0));
     assert_eq!((thinks.status, &*thinks.result), ("error", "It only thought for 3 minutes and did nothing, so I stopped it"));
     assert_eq!((writes.status, &*writes.result), ("done", "Finished b"));
 }

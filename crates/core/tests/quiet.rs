@@ -613,7 +613,10 @@ fn signs_in_for_the_background() {
 #[test]
 fn presses_only_what_is_there() {
     let page = "text \"Courier delivery slots open every few minutes\"\nbutton \"Refresh\"\n";
-    assert!(!quiet::pressable("click the delivery slot button", page));
-    assert!(quiet::pressable("click the delivery slot button", &format!("{page}button \"Claim 14:00 slot\"")));
-    assert!(quiet::pressable("click it", page) && quiet::pressable("close the window", page));
+    assert!(!quiet::pressable("the slot appears", "click the delivery slot button", page));
+    assert!(quiet::pressable("the slot appears", "click the delivery slot button", &format!("{page}button \"Claim 14:00 slot\"")));
+    assert!(quiet::pressable("the slot appears", "click it", page) && quiet::pressable("the slot appears", "close the window", page));
+    let done = "text \"Ready to download\"\nbutton \"Download report\"\n";
+    assert!(quiet::pressable("the quarterly report export has finished", "grab the exported report file", done), "the button has a name of its own");
+    assert!(!quiet::pressable("the export has finished", "click the save button", done) && !quiet::pressable("a delivery slot shows up", "claim the slot", done));
 }

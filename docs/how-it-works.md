@@ -23,6 +23,7 @@ Everything else is dropped. A model is only called for a real command, and for t
 
 - **Whose words.** `lanes.rs` decides on this PC, without a model, whether words said during a task belong to it. A question or a drawing never does. When it is unclear, the words go beside the task, and the conversation there can hand them back.
 - **A conversation beside the task.** It has a model process of its own, taken from the ones Dive keeps ready, and knows the task and its last steps. It never uses the mouse. At most two run at once.
+- **Your window is yours.** The task does not go into the window you are using, unless you speak of it or it has worked there before. A window you open while it thinks is yours too. When a program hands a drag over to Windows, which would drop it where your mouse is, Dive calls it off.
 - **Working in a window behind yours.** Dive sends clicks and keys as messages to that one window and lets the window paint itself for the picture. Browsers put a covered page to sleep, so Dive keeps it awake for the time of the task. When a step brings the window to the front, yours is put back.
 - **Two windows of one browser.** They share one keyboard, so each step borrows it: about 6 ms for a click, up to 0.3 s for a drag or the label of a shape. Your window stays above the other one meanwhile, and `loan.rs` holds the keys you press and hands them to your window as soon as it has the keyboard again. That hook exists only during such a step.
 - **Waiting for something.** "When the export is done, ..." reads the window as text, also when others cover it. When it comes true while you are in another window, Dive does the rest behind yours.
@@ -87,6 +88,10 @@ To repeat the measurement of the whole program, run `cargo run --release -p dive
 A task takes 5.9 seconds on average. Before it was 4.7, but the old version often stopped halfway.
 
 **Out of your sight**, Haiku finished 92 of 94 and, of the new ones, 33 of 33. That takes three times as long: 22 and 14 seconds a task, four at a time. During the new ones the test looked at the desktop 5,555 times. No window came up, nothing came to the front and the mouse did not move by itself. The tasks where something is circled on your screen are left out, and balloons that move are too quick there.
+
+**While you use the PC**, Haiku finished 114 and 112 of 127 in two runs. In this test somebody goes to a window of their own after the first step, writes a letter there and asks Dive for something else. In the second run nothing came in front of their window, the letter held exactly what they had typed, and every request got its answer: a question after 0.9 seconds, a circle after 1.1, a button pressed after 0.4 and "what model are you?" after 0.3. While Dive waits for a yes, an answer takes 2.8 seconds. The tasks that failed there were done again, beside somebody and in front of you: 12 of 15 both times. In the first run Dive once went into the letter by itself and typed a word there. It now stays out of the window you are in, unless you speak of it or the task has been there before.
+
+On the morning of 24 December the 135 tasks in front of you came out at 124. The 11 that failed ran three more times with this version and with the one before it: 23 of 33 for both. So that was the model, not Dive.
 
 | Kind, Haiku in front of you | Before | Now |
 | --- | --- | --- |

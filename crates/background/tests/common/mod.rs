@@ -105,7 +105,7 @@ impl Case {
             controls: vec!["C:\\made up\\dive.exe".into(), "--controls".into()],
             desk: vec![FAKE.into(), "--on-desk".into()],
             silent,
-            thinks: silent.min(dive_background::THINKS),
+            thinks: if silent < 10.0 { 1.5 } else { dive_background::THINKS },
             ..Default::default()
         });
         Self { jobs, changes, done, asked, dir, out, folder, tmp }

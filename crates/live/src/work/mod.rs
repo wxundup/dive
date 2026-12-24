@@ -21,7 +21,7 @@ use dive_types::{Value, json, now, py};
 use parking_lot::Mutex;
 
 use crate::pretend::nap;
-use crate::util::{Args, median, temp};
+use crate::util::{Args, median, temp, untemp};
 use site::Site;
 
 fn bench() -> PathBuf {
@@ -170,7 +170,7 @@ fn back(todo: &[Value], model: &str, lanes: usize, out: &Path) -> Vec<Value> {
     if !asked.is_empty() { println!("\nasked:\n{}", asked.iter().map(|a| py::head(a, 300)).collect::<Vec<_>>().join("\n")) }
     jobs.close();
     web.close();
-    let _ = std::fs::remove_dir_all(&root);
+    untemp(&root);
     println!("\n{}", lookout.end().1);
     got.into_inner()
 }
@@ -199,7 +199,7 @@ fn own(tasks: &[String], model: &str, yes: bool, out: &Path) -> bool {
     }
     jobs.close();
     web.close();
-    let _ = std::fs::remove_dir_all(&root);
+    untemp(&root);
     println!("\n{}", lookout.end().1);
     good
 }

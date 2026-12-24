@@ -61,6 +61,14 @@ pub fn temp(prefix: &str) -> std::path::PathBuf {
     folder
 }
 
+/// Takes such a folder away. A browser that was just closed writes to its profile for a moment longer.
+pub fn untemp(folder: &std::path::Path) {
+    for _ in 0..50 {
+        if std::fs::remove_dir_all(folder).is_ok() || !folder.exists() { return }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 /// Runs the jobs, at most `at_once` side by side, each worker with a state of its own, and hands every result over in the order of the jobs as soon as it can.
 pub fn side_by_side<S, J: Sync, R: Send>(jobs: &[J], at_once: usize, make: impl Fn() -> S + Sync, run: impl Fn(&mut S, &J) -> R + Sync, mut told: impl FnMut(&J, &R), close: impl Fn(S) + Sync) -> Vec<R> {
     let next = std::sync::atomic::AtomicUsize::new(0);

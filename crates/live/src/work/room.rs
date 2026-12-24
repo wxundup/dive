@@ -13,7 +13,7 @@ use parking_lot::Mutex;
 use super::site::Site;
 use crate::pretend::nap;
 use crate::session::{Body, FakeEars, Scene, Setting};
-use crate::util::temp;
+use crate::util::{temp, untemp};
 
 /// Says what a file says, one reply after the other with an empty line between them, and then only done. So that a tool can be tried without a model: DIVE_SCRIPT names the file. All it is told goes to standard error.
 struct Script {
@@ -229,7 +229,7 @@ pub fn serve(site: Arc<Site>, tasks: &[Value], model: &str, out: PathBuf) -> boo
         rack.clear();
     }
     rack.browser.close();
-    let _ = std::fs::remove_dir_all(&folder);
+    untemp(&folder);
     true
 }
 

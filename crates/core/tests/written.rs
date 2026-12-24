@@ -262,7 +262,9 @@ fn a_list_stays_and_is_ticked_off() {
         wait(s, 15.0);
         assert!(screen.lock().is_empty(), "and then it goes");
         assert!(s.core.write(Writing { n: Some(id), color: Some("red".into()), ..Default::default() }).unwrap_err().to_string().contains("nothing with n"));
-        assert!(s.core.write(Writing { text: Some("x".into()), font: Some("wobbly bobbly".into()), ..Default::default() }).is_err());
+        let told = s.core.write(Writing { text: Some("x".into()), font: Some("wobbly bobbly".into()), color: Some("hot pink".into()), paper: Some("plaid".into()), ..Default::default() }).unwrap_err().to_string();
+        assert!(told.contains("no font called wobbly bobbly") && told.contains("plaid is no color"), "{told}");
+        assert_eq!(only(screen).style, Style { color: Some("#ff2c84".into()), ..Default::default() }, "the rest of it is there");
     });
 }
 #[test]

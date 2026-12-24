@@ -223,9 +223,9 @@ impl Core {
         }
         let a = self.around(now);
         let names = judge::telling(rest, a.view.iter().flat_map(|v| &v.elements).map(|e| e.name.as_str()));
-        let called = wake::called();
+        let (called, notes) = (wake::called(), self.kept_there());
         let context = Context {
-            told: &a.told, running: a.running, asked: &a.asked, window: a.view.as_ref().map_or("", |v| &v.title), names: &names, aside: a.aside, call: a.call, since: a.since, called: called.as_deref(), everyday: !a.everyday.is_empty(),
+            told: &a.told, running: a.running, asked: &a.asked, window: a.view.as_ref().map_or("", |v| &v.title), names: &names, aside: a.aside, call: a.call, since: a.since, called: called.as_deref(), everyday: !a.everyday.is_empty(), notes: &notes,
         };
         self.judge.ask(rest, self.asking(judge::question(if a.everyday.is_empty() { rest } else { &a.everyday }, context)));
         self.consider(rest);

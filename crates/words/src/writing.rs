@@ -52,22 +52,36 @@ fn color(shade: Option<&str>, name: &str) -> Option<String> {
         None => return Some(if COLORS.iter().position(|c| c.0 == *n).is_some_and(|i| i < 10) { (*n).into() } else { (*hex).into() }),
         Some("dark" | "deep") => (0.0, 0.45),
         Some("light" | "pale" | "soft") => (255.0, 0.5),
-        Some(_) => (128.0, -0.35), // bright, hot, neon: away from gray
+        Some(_) => (0.0, 0.0),
     };
-    let part = |i: usize| { let v = u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0) as f64; (v + (toward - v) * k).round().clamp(0.0, 255.0) as u8 };
-    Some(format!("#{:02x}{:02x}{:02x}", part(1), part(3), part(5)))
+    let all = [1, 3, 5].map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0) as f64);
+    let (low, high) = (all.iter().copied().fold(255.0, f64::min), all.iter().copied().fold(0.0, f64::max));
+    let [r, g, b] = all.map(|v| {
+        // bright, hot, neon: as far from gray as it goes
+        let v = if k == 0.0 && high - low > 20.0 { low * 0.35 + (v - low) / (high - low) * (255.0 - low * 0.35) } else { v + (toward - v) * k };
+        v.round().clamp(0.0, 255.0) as u8
+    });
+    Some(format!("#{r:02x}{g:02x}{b:02x}"))
+}
+
+/// A color by the words people use for it, or as #rrggbb: "red", "dark green", "hot pink". None: that is no color.
+pub fn color_of(text: &str) -> Option<String> {
+    let low = text.trim().to_lowercase().replace(['-', '_'], " ");
+    if low.strip_prefix('#').is_some_and(|h| [3, 6, 8].contains(&h.len()) && h.bytes().all(|c| c.is_ascii_hexdigit())) { return Some(low) }
+    let m = re!(r"^(?P<shade>dark|deep|light|pale|soft|bright|hot|neon|vivid)? ?(?P<name>[a-z]+)$").captures(low.as_str()).ok()??;
+    color(m.name("shade").map(|s| s.as_str()), &m["name"])
 }
 
 /// Nothing is lost when these words are left out at the beginning or the end.
 fn bare(text: &str) -> String {
     let low: String = text.to_lowercase().replace('’', "'").chars().map(|c| if c.is_alphanumeric() || "'#%.-".contains(c) { c } else { ' ' }).collect();
     let low = low.split_whitespace().map(|w| w.trim_matches(|c| ".-".contains(c))).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
-    let first = re!(r"^(?:(?:okay|ok|nice|great|cool|perfect|good|yeah|yes|yep|now|and|also|hey|so|well|oh|hmm|um|uh|no(?! (?:back|plate|box|bubble|paper|bold|ital|underl))|wait|actually|alright|right|then|but|(?:can|could|would|will) you|please|just|maybe|try to|try|i(?:'d| would) (?:like|prefer|want)(?: you)?(?: to)?|i (?:want|need)(?: you)?(?: to)?|let's|go ahead and|how about|what about|what if|actually|quickly|quick)\b ?)+");
+    let first = re!(r"^(?:(?:okay|ok|nice|great|cool|perfect|good|yeah|yes|yep|now|and|also|hey|so|well|oh|hmm|um|uh|no(?! (?:back|plate|box|bubble|paper|bold|ital|underl))|wait|actually|alright|right|then|but|(?:can|could|would|will) you|you (?:can|could|may)|please|just|maybe|try to|try|i(?:'d| would) (?:like|prefer|want)(?: you)?(?: to)?|i (?:want|need)(?: you)?(?: to)?|let's|go ahead and|how about|what about|what if|actually|quickly|quick)\b ?)+");
     let last = re!(r"(?: (?:please|for me|now|then|thanks|thank you|instead|actually|too|as well|okay|ok|if you can|real quick|again please))+$");
     last.replace(&first.replace(&low, ""), "").trim().to_string()
 }
 const NAMED: &str = r"(?:your (?:own )?(?:text|words?|writing|handwriting|answers?|repl(?:y|ies)|messages?|responses?|notes?|letters|lettering|font)|the (?:answer|note|reply|response|text you (?:wrote|typed)|words you (?:wrote|typed)|text on (?:the|my) screen|words on (?:the|my) screen)|what you(?:'ve)? (?:just )?(?:wrote|write|written|said|say|typed))";
-const IT: &str = r"(?:it(?:'s)?|this(?: one)?|that(?: one)?|these|those|them|the (?:text|words|writing|letters|lettering|message|font)|text|letters|that text|this text|those words)";
+const IT: &str = r"(?:(?:the|that|this) (?:whole )?(?:list|checklist|sign|note)|it(?:'s)?|this(?: one)?|that(?: one)?|these|those|them|the (?:text|words|writing|letters|lettering|message|font)|text|letters|that text|this text|those words)";
 const NAME: &str = r"(?:red|orange|yellow|green|blue|purple|pink|white|black|gray|grey|brown|gold|golden|silver|teal|cyan|turquoise|magenta|violet|navy|lime|maroon|beige|coral|salmon|indigo|lavender|mint|olive|crimson|peach|cream|rose)";
 const SHADE: &str = r"(?:(?P<shade>dark|deep|light|pale|soft|bright|hot|neon|vivid)(?:er)? )?";
 const BEHIND: &str = r"(?:background|backdrop|back|plate|box|bubble|paper)";
@@ -82,6 +96,14 @@ macro_rules! built {
 }
 
 pub fn read(text: &str) -> Option<Asked> {
+    understood(text).or_else(|| {
+        // "I'm back, so that can go": why it goes is nothing to do
+        let why = re!(r"(?i)^(?:(?:okay|ok|alright|right|well|so|yeah)[, ]+)*(?:i(?:'|’)?m|i(?:'|’)?ve|i (?:am|have|got|did)|we(?:'|’)?(?:re|ve)|we (?:are|have|got|did)|that(?:'|’)?s|all|everything)\b[^.!?]{2,60}?(?:[.,!] *(?:so |and )?| so | and )(?=\S+ \S)");
+        let rest = &text[why.find(text).ok()??.end()..];
+        understood(rest).filter(|a| a.changes == [Change::Off])
+    })
+}
+fn understood(text: &str) -> Option<Asked> {
     let whole = bare(text);
     if whole.is_empty() || whole.split(' ').count() > 24 { return None }
     let mut out = Asked::default();
@@ -106,7 +128,7 @@ pub fn read(text: &str) -> Option<Asked> {
         let mut add = |c: Change| { out.changes.push(c); true };
         // --- away and back
         let _ = take(built!(r"(?:(?:clear|wipe|empty)(?: (?:the|my))? screen|(?:clear|wipe|hide|dismiss|put away|get rid of|remove|delete|erase|close)(?: all(?: of)?)? ", NAMED, r"|(?:clear|wipe|hide|dismiss) ", IT, r"|take ", IT, r" (?:away|off|down)(?: (?:the|my) screen)?|take (?:away|off|down) ", IT, r"|get rid of (?:the (?:text|words|writing|message)|that text|this text)|(?:clear|get|take) ", IT, r" off (?:the|my) screen)(?: (?:from|off) (?:the|my) screen| away)?"), &mut |m| { said_off = m[0].contains("screen") || hit(re!(r"\byour\b|\bwritten?\b|\bwrote\b|answer|note|reply"), &m[0]); add(Change::Off) })
-            || take(built!(r"(?:get rid of|lose|drop) ", IT), &mut |_| add(Change::Off))
+            || take(built!(r"(?:get rid of|lose|drop) ", IT, "|", IT, " can (?:go|come (?:down|off))(?: away)?"), &mut |_| add(Change::Off))
             || take(built!(r"(?:bring|put|get) (?:", IT, "|", NAMED, r") back(?: (?:up|on (?:the|my) screen))?|(?:show|write|type)(?: me)? (?:", IT, "|", NAMED, r") again|what did you (?:just )?(?:say|write)"), &mut |_| add(Change::Back))
             || take(built!(r"(?:(?:back|go back|change back|switch back|return) )?(?:to )?(?:(?:the|your) )?(?:normal|usual|default|regular|standard)(?: (?:text|writing|style|look|size|font|way))?(?: again)?|(?:back )?(?:to )?(?:how|the way) (?:it|you) (?:was|were|wrote)(?: before)?|reset(?: (?:", IT, "|", NAMED, r"))?(?: style)?"), &mut |m| add(if m[0].contains("size") { Change::Points(20.0) } else { Change::Normal }))
         // --- what is behind the words

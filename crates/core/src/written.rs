@@ -219,6 +219,10 @@ impl Core {
     }
 
     // --- what the model writes ---------------------------------------------------
+    /// What they wanted to have there, in one line each.
+    pub(crate) fn kept_there(&self) -> Vec<String> {
+        self.get(|s| s.written.all.iter().filter(|o| o.kind == Kind::Wanted).map(|o| py::head(&o.note.text.replace("\n- ", ", ").replace('\n', " "), 200).to_string()).collect())
+    }
     /// For its messages: what stands there now.
     pub(crate) fn written_lines(&self) -> Vec<String> {
         self.get(|s| s.written.all.iter().map(|o| {
@@ -229,8 +233,16 @@ impl Core {
     }
     pub fn write(&self, w: Writing) -> Result {
         let now = self.now();
-        if let Some(f) = w.font.as_deref().filter(|f| !f.is_empty() && !has_font(f)) {
-            return Err(Fault::Failed(format!("there is no font called {f} on this PC")));
+        // what cannot be had is left out and told, and the rest is done
+        let mut w = w;
+        let mut without = vec![];
+        if let Some(f) = w.font.take_if(|f| !f.is_empty() && f != "auto" && !has_font(f)) {
+            without.push(format!("there is no font called {f} on this PC. Handwriting, serif and typewriter are there"));
+        }
+        for color in [&mut w.color, &mut w.paper] {
+            let Some(name) = color.take_if(|c| !["", "auto", "none"].contains(&&**c)) else { continue };
+            *color = writing::color_of(&name);
+            if color.is_none() { without.push(format!("{name} is no color it knows. Give #rrggbb")) }
         }
         let styled = |mut s: Style| {
             let word = |now: &mut Option<String>, new: &Option<String>| if let Some(new) = new { *now = Some(new.clone()).filter(|n| !n.is_empty() && n != "auto") };
@@ -253,7 +265,7 @@ impl Core {
                 if let Some(t) = &w.text { o.note.text.clone_from(t) }
                 if let Some(d) = &w.done { o.note.ticks = lines(&o.note.text, d) }
                 if let Some(p) = &w.place { o.note.place = p.clone() }
-                if o.kind != Kind::Wanted { o.lasts(now) }
+                o.lasts(now);
                 let all = points(&o.note.text).len();
                 o.until = if o.kind == Kind::Wanted && all > 0 && o.note.ticks.len() >= all { now + 15.0 } else { o.until }; // the list is done with
                 out.push(Do::Write(o.note.clone()));
@@ -266,6 +278,7 @@ impl Core {
         });
         if w.always { self.write_config() }
         self.pen(out);
+        if found && !without.is_empty() { return Err(Fault::Failed(format!("the words stand there, but {}. Go on without it, unless they asked for exactly that", without.join(", and ")))) }
         if found { Ok(()) } else { Err(Fault::Failed(format!("nothing with n {} is written on the screen now", w.n.unwrap_or(0)))) }
     }
 

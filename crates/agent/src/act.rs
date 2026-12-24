@@ -654,7 +654,7 @@ impl Agent {
                 self.st(|s| s.said = line);
             }
             "mark" => self.mark(a)?,
-            "write" => self.write(a)?,
+            "overlay" => self.write(a)?,
             "research" => self.research(a)?,
             "when" => {
                 let (what, then) = (one_line(&or_empty(a, "if")), one_line(&or_empty(a, "then")));

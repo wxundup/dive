@@ -249,6 +249,7 @@ fn judge_questions() {
             since: c["since"].as_f64(),
             called: c["called"].as_str(),
             everyday: c["everyday"].as_bool().unwrap(),
+            notes: &[],
         };
         let (asked, call) = (context.asked, context.call);
         d.same("question", w, json!(judge::question(w, context)), &row["question"]);

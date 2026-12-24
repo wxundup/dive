@@ -19,7 +19,7 @@ fn main() {
     }
     let mut args = Args(std::env::args().skip(1).collect());
     if args.0.is_empty() {
-        eprintln!("dive-live <answers|sim|coherence|everyday|talking|practice|remembering|waiting|background_real|quiz|listening|reflexes|work> ...");
+        eprintln!("dive-live <answers|sim|coherence|everyday|talking|practice|remembering|waiting|background_real|quiz|listening|reflexes|work|writing> ...");
         std::process::exit(2);
     }
     let suite = args.0.remove(0);
@@ -40,6 +40,7 @@ fn main() {
         "waiting" => dive_live::waiting::run(&args),
         "sim" => dive_live::sim::run(&args),
         "talking" => dive_live::talking::run(&args),
+        "writing" => dive_live::writing::run(&args),
         _ => {
             eprintln!("there is no suite {suite}");
             false

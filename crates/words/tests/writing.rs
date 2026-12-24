@@ -1,5 +1,5 @@
 //! What is said about the words on the screen, and what sounds like it but is about something else.
-use dive_words::writing::{Asked, Change::*, read};
+use dive_words::writing::{Asked, Change::*, color_of, read};
 
 fn of(text: &str) -> Vec<dive_words::writing::Change> { read(text).unwrap_or_else(|| panic!("not understood: {text}")).changes }
 fn times(text: &str) -> f64 { match &of(text)[..] { [Times(n)] => *n, other => panic!("{text}: {other:?}") } }
@@ -18,6 +18,11 @@ fn colors_and_what_is_behind() {
     }
     assert_eq!(of("black text on a yellow background"), [Color("black".into()), Paper("yellow".into())]);
     assert_eq!(of("make it white on blue"), [Color("white".into()), Paper("blue".into())]);
+}
+#[test]
+fn colors_by_name() {
+    assert_eq!(["red", "Dark Blue", "#FF2BD6", "hot pink", "lightblue", "neon-green"].map(|t| color_of(t).unwrap()), ["red", "#2a5a8c", "#ff2bd6", "#ff2c84", "#a6d1ff", "#1cff71"]);
+    for t in ["wobbly", "", "#12", "red blue", "none"] { assert_eq!(color_of(t), None, "{t}") }
 }
 #[test]
 fn sizes() {
@@ -51,7 +56,7 @@ fn letters_places_and_several_things_at_once() {
 }
 #[test]
 fn away_back_and_always() {
-    for t in ["Okay, nice. Get rid of that.", "clear that", "wipe it", "hide the text", "take that away", "clear the screen", "take it off the screen", "get rid of the text", "remove your text"] { assert_eq!(of(t), [Off], "{t}") }
+    for t in ["Okay, nice. Get rid of that.", "clear that", "wipe it", "hide the text", "take that away", "clear the screen", "take it off the screen", "get rid of the text", "remove your text", "you can take the list down", "so that can go now", "that list can come down", "okay I'm back so that can go", "Okay, I've bought all of it, you can take the list down.", "I'm done with that. Get rid of it."] { assert_eq!(of(t), [Off], "{t}") }
     for t in ["bring it back", "write that again", "what did you say", "show me that again"] { assert_eq!(of(t), [Back], "{t}") }
     for t in ["back to normal", "go back to the usual text", "normal again", "reset it", "reset your text"] { assert_eq!(of(t), [Normal], "{t}") }
     for t in ["always write in red", "write in red from now on", "write your answers in red", "from now on make your text red", "write in red"] { assert!(read(t).unwrap().always, "{t}") }
@@ -62,7 +67,7 @@ fn away_back_and_always() {
 }
 #[test]
 fn everything_else_is_left_to_the_model() {
-    for t in ["make the window bigger", "make the logo red", "open the red folder", "write a poem in red", "delete that", "remove it", "delete that email", "turn it up", "make it louder", "put it in the bin", "move it to the archive", "write hello in big letters", "get rid of that tab", "close it", "move that file to the left folder", "bold the first line", "make the heading bigger", "change the background of my desktop", "highlight it in yellow and send it", "scroll down", "go back", "what did you find", "turn the volume down", "remove the background from this photo", "", "and", "it", "okay nice", "write that down", "make it a table", "color the cells red", "move the mouse to the left", "the red one", "put the red one on the left", "bigger picture please", "what about the green lamp"] {
+    for t in ["make the window bigger", "make the logo red", "open the red folder", "write a poem in red", "delete that", "remove it", "delete that email", "turn it up", "make it louder", "put it in the bin", "move it to the archive", "write hello in big letters", "get rid of that tab", "close it", "move that file to the left folder", "bold the first line", "make the heading bigger", "change the background of my desktop", "highlight it in yellow and send it", "scroll down", "go back", "what did you find", "turn the volume down", "remove the background from this photo", "", "and", "it", "okay nice", "write that down", "make it a table", "color the cells red", "move the mouse to the left", "the red one", "put the red one on the left", "bigger picture please", "what about the green lamp", "I'm back, so open the door", "I've sent it, and that can go in the bin", "I'm cold, make it red"] {
         assert_eq!(read(t), None, "{t}");
     }
 }

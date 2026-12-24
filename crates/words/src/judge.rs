@@ -56,6 +56,8 @@ pub struct Context<'a> {
     pub since: Option<f64>,
     pub called: Option<&'a str>,
     pub everyday: bool,
+    /// what Dive has written on the screen because they wanted it there
+    pub notes: &'a [String],
 }
 
 /// str() of a list of strings
@@ -88,6 +90,9 @@ pub fn question(words: &str, c: Context) -> String {
     }
     if !c.names.is_empty() {
         out.push(format!("Some things in it: {}", list(&c.names[..c.names.len().min(24)])));
+    }
+    if !c.notes.is_empty() {
+        out.push(format!("Dive keeps this written on their screen for them: {}. Words that tell it something about that are for Dive: a point that is done, got or booked, one more, or that it is no longer true.", list(c.notes)));
     }
     if c.call {
         out.push("Another app is using the microphone now, so they are probably on a call with someone.".into());

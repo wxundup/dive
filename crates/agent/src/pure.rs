@@ -172,7 +172,7 @@ pub fn describe(a: &Value, view: Option<&View>) -> String {
             format!("{does} {what}")
         }
         "unmark" => "Clear the drawings".into(),
-        "write" => if has("off") { "Take the words away" } else if has("n") && has("done") { "Tick it off" } else if has("n") { "Change the words" } else { "Write it down" }.into(),
+        "overlay" => if has("off") { "Take the words away" } else if has("n") && has("done") { "Tick it off" } else if has("n") { "Change the words" } else { "Write it down" }.into(),
         "draw" => if has("flow") { "Draw a diagram" } else { "Draw" }.into(),
         "board" => if has("edit") || has("add") { "Change the board" } else { "Read the board" }.into(),
         "show" => format!("Show {}", full(a, "title").map_or("the answer".into(), str_)),

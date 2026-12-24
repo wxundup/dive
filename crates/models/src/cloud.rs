@@ -107,7 +107,7 @@ pub fn to_pixels(a: &Value, view: &View) -> Option<Value> {
         a["path"] = path(&a["path"], wide, tall)?;
     }
     let act = a.get("a").and_then(Value::as_str).unwrap_or("").to_string();
-    if act == "write" && a.get("at").is_some_and(Value::is_array) {
+    if act == "overlay" && a.get("at").is_some_and(Value::is_array) {
         a["at"] = point(&a["at"], wide, tall)?;
     }
     if ["mark", "draw", "board"].contains(&act.as_str()) {

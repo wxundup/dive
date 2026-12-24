@@ -24,3 +24,4 @@ pub mod listening_talk;
 pub mod waiting;
 pub mod work;
 pub mod sim;
+pub mod writing;

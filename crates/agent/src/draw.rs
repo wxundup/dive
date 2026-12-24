@@ -6,7 +6,8 @@ use dive_glass::cues::Cue;
 use dive_glass::glass::{MOST, Mark};
 use dive_glass::sketch::{self, Item};
 use dive_reflex as reflex;
-use dive_types::{Area, Hands, Picture, Result, Value, View, json, py};
+use dive_models::nemotron;
+use dive_types::{Area, Hands, Picture, Result, Value, View, json, py, re};
 
 use dive_glass::notes::Place;
 
@@ -259,7 +260,20 @@ To run exactly the same code again, now or when they ask later: {{\"a\":\"reflex
         let place = if let Some(at) = some(a, "at") {
             Some(match at {
                 Value::Array(_) => { let (x, y) = place(at).and_then(|(x, y)| self.spot(&*self.view()?, x, y))?; Place::At(x, y) }
-                Value::String(s) if s.parse::<f64>().is_err() => if s.contains("mouse") { let (x, y) = self.hands.cursor(); Place::At(x as f64 + 14.0, y as f64 + 14.0) } else { Place::Side(s.to_lowercase()) },
+                Value::String(s) if s.parse::<f64>().is_err() => {
+                    let s = s.trim().to_lowercase();
+                    if re!(r"^(?:the )?(?:mouse|cursor|pointer)$").is_match(&s).unwrap_or(false) {
+                        let (x, y) = self.hands.cursor();
+                        Place::At(x as f64 + 14.0, y as f64 + 14.0)
+                    } else if re!(r"^(?:the )?(?:top|upper|bottom|lower|left|right|middle|center|centre)\b").is_match(&s).unwrap_or(false) {
+                        Place::Side(s)
+                    } else {
+                        // the name of something on the screen
+                        let view = self.view()?;
+                        let Ok(i) = nemotron::find(&s, &view, &[]) else { return val(format!("at is top, bottom, left, right, middle, a corner, an id, mouse, or [x,y], not {}", py::repr(&s))) };
+                        Place::Near(wide(view.elements[i].area()))
+                    }
+                }
                 id => Place::Near(wide(element(&*self.view()?, id)?.area())),
             })
         } else if let (Some(x), Some(y)) = (some(a, "x"), some(a, "y")) {
@@ -270,7 +284,7 @@ To run exactly the same code again, now or when they ask later: {{\"a\":\"reflex
             n: some(a, "n").map(num).transpose()?.map(|n| n as u64), text, color: word("color"), paper: word("background"), font: word("font"), size: full(a, "size").map(num).transpose()?,
             bold: on("bold"), italic: on("italic"), underline: on("underline"), place, done, off: on("off") == Some(true), always: on("always") == Some(true),
         };
-        if w.n.is_none() && w.text.is_none() && !w.off && !w.always { return val("write needs text, or the number n of what is written already") }
+        if w.n.is_none() && w.text.is_none() && !w.off && !w.always { return val("overlay needs text, or the number n of what is written already") }
         Ok(on_write(w)?)
     }
     fn spot(&self, view: &View, x: f64, y: f64) -> R<(f64, f64)> {

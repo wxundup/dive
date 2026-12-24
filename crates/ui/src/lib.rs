@@ -1,21 +1,16 @@
-//! What is seen of Dive: Pip at the top of the screen, the bar that grows out from under it, the panel with history and settings, and the tray icon.
-//! Drawn straight on the graphics card, only when something changed or moves.
-pub mod acts;
+//! Dive's own window with history and settings, the handle that the shape on the screen is clicked and carried with, and the icon next to the clock.
+//! The window is drawn straight on the graphics card, only when something changed or moves. While it is closed nothing of it is there.
 pub mod app;
-pub mod bar;
 pub mod boxes;
-pub mod card;
-pub mod chart;
 pub mod field;
-pub mod fur;
+pub mod hold;
 pub mod icons;
 pub mod paint;
 pub mod panel;
-pub mod pip;
 pub mod reader;
-pub mod shape;
 pub mod stage;
 pub mod state;
 pub mod tray;
+pub mod window;
 
-pub use shape::{Options, Seen, Ui};
+pub use window::{Dot, Options, Seen, Ui};

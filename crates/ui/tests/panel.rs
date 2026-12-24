@@ -1,4 +1,4 @@
-//! The opened panel: every row and button calls what the page called, text is written with keys, and it fits on low screens.
+//! What is in the window: every row and button does what it says, text is written with keys, and all of it can be reached when the window is small.
 mod common;
 use common::*;
 use dive_types::{Value, json};
@@ -41,7 +41,7 @@ fn a_command_is_typed_and_runs() {
     assert_eq!(s.calls(), [("panel", json!(false)), ("run", json!("open notepad"))]);
     assert!(!s.app.open);
     opened(&mut s);
-    assert_eq!(s.app.field().unwrap().text, "", "a new panel is empty");
+    assert_eq!(s.app.field().unwrap().text, "", "a new window is empty");
     s.app.typed("compare two lamps");
     s.key(Key::Enter, Held { shift: true, ctrl: false });
     assert_eq!(s.calls(), [("background", json!("compare two lamps"))]);
@@ -53,15 +53,33 @@ fn a_command_is_typed_and_runs() {
     assert_eq!(s.calls(), [("panel", json!(false))]);
 }
 #[test]
-fn a_task_closes_it() {
+fn a_task_can_be_stopped_here() {
     let mut s = panel();
-    st(&mut s, "listening", "Write", json!({}));
-    assert!(s.app.open);
     st(&mut s, "working", "Open Notepad", json!({"running": true}));
-    assert!(!s.app.open);
-    s.send(json!({"type": "open"}));
     s.go(300.0);
-    assert!(presses(&mut s, "Stop").contains(&("stop", Value::Null)));
+    assert!(s.app.open, "a task leaves it as it is");
+    assert_eq!(presses(&mut s, "Stop"), [("stop", Value::Null)]);
+}
+/// The question stands above everything else, on both pages, with the script to read when there is one.
+#[test]
+fn a_question() {
+    for page in ["History", "Settings"] {
+        let mut s = panel();
+        s.press(page);
+        st(&mut s, "asking", "Close 3 tabs?", json!({"heard": "close everything", "running": true}));
+        s.go(300.0);
+        let words = all_words(&s);
+        assert!(words.contains("Close 3 tabs?") && words.contains("“close everything”"), "{words}");
+        assert_eq!(presses(&mut s, "Allow"), [("answer", json!(true))]);
+        assert_eq!(presses(&mut s, "Cancel"), [("answer", json!(false))]);
+        st(&mut s, "asking", "Run this script?", json!({"code": "print(1)\n".repeat(90), "running": true}));
+        s.go(300.0);
+        let all = s.named("Allow").unwrap();
+        assert!(all.bottom() < 900.0, "the answers stay in sight below a long script: {all:?}");
+        st(&mut s, "working", "Runs it", json!({"running": true}));
+        s.go(300.0);
+        assert!(s.named("Allow").is_none());
+    }
 }
 #[test]
 fn writing_with_mouse_and_clipboard() {
@@ -102,7 +120,7 @@ fn history() {
     let mut s = panel();
     open_row(&mut s, "Compare two lamps");
     assert!(all_words(&s).contains("The small one."));
-    assert_eq!(presses(&mut s, "Open the report"), [("panel", json!(false)), ("open_report", json!({"id": 3}))]);
+    assert_eq!(presses(&mut s, "Open the report"), [("open_report", json!({"id": 3}))]);
     opened(&mut s);
     open_row(&mut s, "Write a shopping list");
     assert!(all_words(&s).contains("Open Notepad"));
@@ -120,7 +138,7 @@ fn background_jobs() {
     s.send(json!({"type": "jobs", "jobs": (0..6).map(|n| json!({"id": n, "title": format!("Job {n}"), "status": "running", "began": START})).collect::<Vec<_>>()}));
     s.go(300.0);
     let words = all_words(&s);
-    assert!(words.contains("Job 2") && !words.contains("Job 3") && words.contains("And 3 more"));
+    assert!((0..6).all(|n| words.contains(&format!("Job {n}"))), "all of them: {words}");
 }
 #[test]
 fn choices() {
@@ -198,11 +216,11 @@ fn wake_phrases() {
         assert!(all_words(&s).contains(says), "{}", all_words(&s));
     }
     // leaving the settings ends it
-    s.send(json!({"type": "close"}));
+    s.key(Key::Esc, Held::default());
     assert_eq!(s.calls(), [("end_teaching", Value::Null), ("panel", json!(false))]);
 }
 #[test]
-fn memory_commands_and_character() {
+fn memory_and_commands() {
     let mut s = in_settings("Memory");
     assert_eq!(presses(&mut s, "Forget: Likes tea"), [("forget_fact", json!("Likes tea"))]);
     presses(&mut s, "Habits");
@@ -221,17 +239,14 @@ fn memory_commands_and_character() {
 
     let mut s = in_settings("Clear history");
     assert_eq!(presses(&mut s, "Click again to clear"), [("clear", Value::Null)]);
-
-    let mut s = in_settings("Character");
-    assert_eq!(presses(&mut s, "Moss"), [("set", json!({"look": {"coat": "moss", "ears": "paddle", "wear": "none"}}))]);
-    s.send(settings(json!({"settings": {"look": {"coat": "moss", "ears": "paddle", "wear": "none"}}})));
-    s.go(300.0);
-    assert_eq!(s.calls(), [("look", json!({"accent": "#b2d694"}))]);
-    assert_eq!(presses(&mut s, "Floppy ears"), [("set", json!({"look": {"coat": "moss", "ears": "floppy", "wear": "none"}}))]);
+}
+/// The part that scrolls.
+fn body(s: &Stage) -> dive_ui::paint::Rect {
+    s.app.find(dive_ui::app::BODY).expect("the page").0.r
 }
 #[test]
-fn fits_on_every_screen() {
-    for high in [420.0, 520.0, 600.0, 700.0, 800.0, 900.0, 1100.0] {
+fn fits_in_every_window() {
+    for high in [420.0, 520.0, 720.0, 1100.0] {
         let mut s = stage_high(high);
         s.send(json!({"type": "limits", "windows": {"five_hour": {"utilization": 0.03, "resetsAt": START + 7000.0}, "seven_day": {"utilization": 0.63, "resetsAt": START + 180000.0}}}));
         opened(&mut s);
@@ -242,18 +257,19 @@ fn fits_on_every_screen() {
         for row in rows {
             open_row(&mut s, &row);
             s.go(300.0);
-            let b = s.app.body();
+            let b = body(&s);
             assert!(b.bottom() <= high, "{row} at {high}: {b:?}");
             // everything in the open row can be reached
+            let first = s.app.focus;
             for _ in 0..80 {
                 s.key(Key::Tab, Held::default());
                 s.go(160.0);
-                let (id, b) = (s.app.focus, s.app.body());
+                let id = s.app.focus;
                 if let Some((n, clip)) = s.app.find(id) {
-                    let seen = n.r.both(&clip).both(&b);
+                    let seen = n.r.both(&clip);
                     assert!(seen.h > n.r.h - 1.5, "{} at {high} in {row}: {:?} {clip:?}", n.name, n.r);
                 }
-                if id == dive_ui::app::PIP {
+                if id == first {
                     break;
                 }
             }

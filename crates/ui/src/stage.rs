@@ -1,10 +1,9 @@
-//! Dive without a window: plays messages, mouse and keys at a made-up time and draws what would be on the screen into a picture.
+//! What is in Dive's window without the window: plays messages, mouse and keys at a made-up time and draws what would be in it into a picture.
 //! For the tests, and for looking at it (examples/shots.rs).
 use crate::app::{App, Frame, Held, Key};
-use crate::boxes::{Kind, Node};
-use crate::chart::Mark;
+use crate::boxes::Node;
 use crate::paint::{Paint, Rect, Shot};
-use dive_types::{Value, json};
+use dive_types::Value;
 use std::rc::Rc;
 
 pub struct Stage {
@@ -20,7 +19,9 @@ impl Stage {
     pub fn new(soft: bool, inner: (f32, f32), epoch: f64) -> Stage {
         let p = Paint::new(soft).expect("Direct2D");
         let mut app = App::new(p, inner, 0.0, epoch, false);
-        app.pip.seed(7);
+        app.set_open(true);
+        app.activate(true);
+        app.calls.clear();
         Stage { app, now: 0.0, drawn: 0, next: 0.0 }
     }
     pub fn paint(&self) -> Rc<Paint> {
@@ -44,14 +45,14 @@ impl Stage {
         }
         self.next = self.app.frame(self.now).next;
     }
-    pub fn picture(&self, high: f32, scale: f32) -> Shot {
-        let (w, h) = (self.app.inner.0, if high > 0.0 { high } else { self.app.inner.1 });
+    pub fn picture(&self, scale: f32) -> Shot {
+        let (w, h) = self.app.inner;
         self.app.p.picture((w * scale) as u32, (h * scale) as u32, scale, |c| self.app.draw(c)).expect("a picture")
     }
     pub fn nodes<T>(&self, mut see: impl FnMut(&Node, Rect) -> Option<T>) -> Vec<T> {
         let mut out = vec![];
-        if let Some(v) = self.app.views.last() {
-            v.node.walk(Rect::new(-1e6, -1e6, 2e6, 2e6), &mut |n, clip| out.extend(see(n, clip)));
+        if let Some(n) = &self.app.root {
+            n.walk(Rect::new(-1e6, -1e6, 2e6, 2e6), &mut |n, clip| out.extend(see(n, clip)));
         }
         out
     }
@@ -61,7 +62,8 @@ impl Stage {
     }
     /// Does what a click on it does, without the mouse going there.
     pub fn press(&mut self, name: &str) -> bool {
-        let id = self.nodes(|n, _| (n.run.is_some() && n.name.starts_with(name)).then_some(n.id)).into_iter().next();
+        let all = self.nodes(|n, _| (n.run.is_some() && n.name.starts_with(name)).then_some((n.name != name, n.id)));
+        let id = all.into_iter().min_by_key(|a| a.0).map(|a| a.1);
         if let Some(id) = id {
             self.app.press_on(id);
             self.next = self.now;
@@ -88,38 +90,5 @@ impl Stage {
     /// Everything that was called since the last time.
     pub fn calls(&mut self) -> Vec<(&'static str, Value)> {
         std::mem::take(&mut self.app.calls)
-    }
-    /// Where every line of text is: left, top of the letters, width, height of the letters.
-    pub fn dump(&self) -> Value {
-        let p = &self.app.p;
-        let mut out = vec![];
-        let r = |v: f32| (v as f64 * 100.0).round() / 100.0;
-        for v in self.nodes(|n, _| Some(match &n.kind {
-            Kind::Text { text, t, laid: Some(l), right, .. } if n.alpha > 0.0 => {
-                let (up, down) = p.reach(t.face, t.size);
-                let x = if *right { n.r.right() - n.pad[1] - l.w } else { n.r.x + n.pad[3] };
-                let y = n.r.y + n.pad[0] + l.base - up - n.scroll.unwrap_or(0.0);
-                let rows: Vec<Value> = l.lines.iter().enumerate().map(|(i, line)| json!([r(x), r(y + i as f32 * l.line), r(line.w), up + down])).collect();
-                vec![json!({"t": text, "r": rows, "f": format!("{:?} {}px", t.face, t.size), "dots": l.clipped})]
-            }
-            Kind::Words { all, at, .. } => at.iter().map(|&(i, x, y)| {
-                let l = &all[i].t;
-                let (up, down) = p.reach(crate::paint::Face::Strong, 15.0);
-                json!({"t": l.part(0, usize::MAX), "r": [[r(n.r.x + x), r(n.r.y + y + l.base - up), r(l.w), up + down]], "f": "Strong 15px"})
-            }).collect(),
-            Kind::Picture(s, play) => s.shown(play).filter_map(|m| {
-                let Mark::Words { text, rows, k, .. } = m else { return None };
-                let all: Vec<Value> = rows.iter().flat_map(|(l, x, y)| {
-                    let up = l.base - l.tall.0;
-                    l.lines.iter().enumerate().map(move |(i, line)| json!([r(n.r.x + x), r(n.r.y + y + (up + i as f32 * l.line) * k), r(line.w * k), r((l.tall.0 + l.tall.1) * k)]))
-                }).collect();
-                Some(json!({"t": text, "r": all, "f": "picture", "dots": rows.iter().any(|l| l.0.clipped)}))
-            }).collect(),
-            _ => vec![],
-        })) {
-            out.extend(v);
-        }
-        let b = self.app.body();
-        json!({"w": self.app.inner.0, "h": self.app.inner.1, "body": [r(b.x), r(b.y), r(b.w), r(b.h)], "out": out})
     }
 }

@@ -12,7 +12,7 @@ pub fn tasks() -> Value {
     ])
 }
 pub fn settings(more: Value) -> Value {
-    let mut m = json!({"type": "settings", "settings": {"mode": "wake", "wake": [{"say": "Hey Dive", "heard": []}], "talk_key": "right ctrl", "microphone": "Mic A, MME", "idle_mark": true, "model": "glm", "memory": true}, "cloud": true, "claude": true,
+    let mut m = json!({"type": "settings", "settings": {"mode": "wake", "wake": [{"say": "Hey Dive", "heard": []}], "talk_key": "right ctrl", "microphone": "Mic A, MME", "model": "glm", "memory": true}, "cloud": true, "claude": true,
         "commands": [{"name": "morning setup", "about": "Opens mail", "inputs": [], "script": false}, {"name": "tidy", "about": "Sorts files", "inputs": ["folder"], "script": true}],
         "keys": ["right ctrl", "f8"], "mics": [["Mic A, MME", "Mic A"], ["Mic B, MME", "Mic B"]], "memory": {"about": ["Likes tea"], "habits": ["Starts with mail"], "recent": []}});
     for (k, v) in more.as_object().into_iter().flatten() {
@@ -27,7 +27,7 @@ pub fn settings(more: Value) -> Value {
     m
 }
 pub fn stage_high(high: f32) -> Stage {
-    let mut s = Stage::new(true, (760.0, high), START * 1000.0);
+    let mut s = Stage::new(true, (620.0, high), START * 1000.0);
     s.send(settings(json!({})));
     s.send(json!({"type": "listening", "on": true, "problem": null}));
     s.send(json!({"type": "history", "tasks": tasks()}));
@@ -46,9 +46,9 @@ pub fn st(s: &mut Stage, phase: &str, text: &str, more: Value) {
     }
     s.send(m);
 }
-/// Its panel, open and with the keyboard.
+/// The window, open and with the keyboard.
 pub fn opened(s: &mut Stage) {
-    s.send(json!({"type": "open"}));
+    s.app.set_open(true);
     s.app.activate(true);
     s.go(900.0);
     s.calls();
@@ -57,5 +57,5 @@ pub fn names(s: &Stage) -> Vec<String> {
     s.nodes(|n, _| (n.run.is_some()).then(|| n.name.clone()))
 }
 pub fn all_words(s: &Stage) -> String {
-    s.app.views.last().map(|v| v.node.words()).unwrap_or_default()
+    s.app.root.as_ref().map(|n| n.words()).unwrap_or_default()
 }

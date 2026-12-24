@@ -1,10 +1,8 @@
-//! The opened panel: a line for commands, what goes on in the background, what was done, and the settings.
-use crate::app::{App, DEEP, GAP, INK, Page, SOFT, TEXT, WELL, WELL_2, nth};
-use crate::bar::{note, step_icon};
-use crate::boxes::{Id, Node, Use};
+//! What is in the window: a question that is open, a line for commands, what goes on in the background, what was done, and the settings.
+use crate::app::{App, BODY, Held, Page, nth};
+use crate::boxes::{Id, Kind, Node, Use, id};
 use crate::field::Field;
-use crate::paint::{ALL, Color, EASE_OUT, Face, ONE, PRETTY, Rect, SETTLE, Type, rgb};
-use crate::pip::{COATS, EARS, Look, Mood, WEARS, still};
+use crate::paint::{ALL, Color, EASE_OUT, Face, ONE, PRETTY, Rect, SETTLE, Type};
 use crate::state::{Job, State, Task, Used, title};
 use accesskit::Role;
 use dive_types::{Value, json};
@@ -25,24 +23,30 @@ const NEMOTRON: Offer = ["nemotron", "Nemotron", "simple commands only", "", "Fr
 const BEHIND: [Offer; 3] = [["opus", "Claude Opus 5.6", "", "", ""], ["sonnet", "Claude Sonnet 5.6", "", "", ""], ["auto", "Picked per task", "", "", ""]];
 const DECIDERS: [Offer; 3] = [["free", "Free model", "Perplexity Decider", "", "Free"], ["jev", "Paid model", "Jev", "", "About $0.01 per 1,000"], ["off", "Off", "", "", ""]];
 const KINDS: [(&str, &str); 3] = [("about", "About you"), ("habits", "Habits"), ("recent", "Recent")];
-const CALLED: [(&str, &str); 15] = [("apricot", "Apricot"), ("oat", "Oat"), ("butter", "Butter"), ("rose", "Rose"), ("moss", "Moss"), ("sky", "Sky"), ("slate", "Slate"), ("paddle", "Paddle ears"), ("round", "Round ears"),
-    ("pointed", "Pointed ears"), ("floppy", "Floppy ears"), ("none", "Nothing"), ("headphones", "Headphones"), ("beanie", "Beanie"), ("bow", "Bow tie")];
 
-const WIDE: f32 = 388.0;
-pub const INSET: f32 = 12.0;
-pub const WRITTEN: Type = Type::new(Face::Strong, 15.0);
-const NAME: Type = Type::new(Face::Strong, 14.0);
-const SMALL: Type = Type::new(Face::Text, 13.0);
-const PICK: Type = Type::new(Face::Text, 13.5);
-const BOLD: Type = Type::new(Face::Strong, 13.5);
-const TINY: Type = Type::new(Face::Text, 12.5);
-/// The line for commands, the key and the new wake phrase.
+/// The room at both sides, and how wide lines get at most.
+const SIDE: f32 = 26.0;
+const WIDEST: f32 = 640.0;
+const HEAD: f32 = 54.0;
+/// The corners of everything that has some, as on the page of the film.
+const ROUND: f32 = 9.0;
+pub const INSET: f32 = 13.0;
+pub const WRITTEN: Type = Type::new(Face::Strong, 15.5);
+const TAB: Type = Type::new(Face::Strong, 17.0);
+const NAME: Type = Type::new(Face::Strong, 15.0);
+const ASKED: Type = Type::new(Face::Strong, 19.0);
+const SMALL: Type = Type::new(Face::Text, 14.0);
+const PICK: Type = Type::new(Face::Text, 14.5);
+const BOLD: Type = Type::new(Face::Strong, 14.5);
+const TINY: Type = Type::new(Face::Text, 13.0);
+/// The line for commands, the key and the new wake phrase, and the two answers.
 pub const LINE: Id = 21;
 pub const KEY: Id = 23;
 pub const PHRASE: Id = 25;
-pub const LIST: Id = 27;
+pub const YES: Id = 17;
+pub const NO: Id = 19;
 
-/// What was opened, picked and written in the panel. Gone when it closes.
+/// What was opened, picked and written in the window. Gone when it closes.
 pub struct Panel {
     /// the row that is open
     pub open: String,
@@ -93,8 +97,25 @@ impl Panel {
         (self.busy, self.kind) = (false, "about");
     }
 }
-fn called(k: &str) -> &'static str {
-    CALLED.iter().find(|c| c.0 == k).map_or("", |c| c.1)
+/// The icon of each kind of step.
+fn step_icon(kind: &str) -> &'static str {
+    match kind {
+        "research" | "search" => "magnifying-glass-bold",
+        "read" => "book-open-text-bold",
+        "wake" => "microphone-fill",
+        "mark" | "draw" | "board" | "overlay" => "pencil-simple-line-bold",
+        "unmark" => "eraser-bold",
+        "show" => "chart-bar-bold",
+        "reflex" => "lightning-bold",
+        "click" | "drag" | "hover" => "cursor-click-bold",
+        "type" | "key" => "keyboard-bold",
+        "scroll" => "arrows-down-up-bold",
+        "open" | "focus" | "move" | "aside" => "app-window-bold",
+        "url" => "globe-simple-bold",
+        "say" => "chat-circle-text-bold",
+        "you" => "arrow-bend-down-right-bold",
+        _ => "check-bold",
+    }
 }
 fn text(s: impl Into<String>, t: Type, c: Color) -> Node {
     Node::text(s, t, ONE, c)
@@ -136,11 +157,10 @@ impl App {
             self.call("background", json!(line));
             self.panel.line.clear();
             self.panel.open.clear();
-            self.go_to(Page::Tasks);
         }
     }
     /// Enter in a text field.
-    pub fn enter_in(&mut self, id: Id, held: crate::app::Held) {
+    pub fn enter_in(&mut self, id: Id, held: Held) {
         match id {
             LINE if held.shift && self.s.claude && !self.panel.line.text.trim().is_empty() => self.later(),
             LINE => {
@@ -170,116 +190,155 @@ impl App {
 
     // ---- pieces ----
 
-    /// A round button inside a text field, for what Enter does.
-    fn send(&mut self, id: Id, icon: &'static str, name: &str, run: impl Fn(&mut App) + 'static) -> Node {
-        let n = Node::row(vec![Node::icon(icon, 15.0, INK)]).middle().wide(30.0).high(30.0).margin(0.0, 3.0, 0.0, 0.0).fill(self.accent(), 10.0);
+    /// The light behind something the mouse is on.
+    fn shade(&mut self, id: Id) -> Color {
+        let k = self.ease(id, "shade", if self.is_hot(id) { 1.0 } else { 0.0 }, 120.0, EASE_OUT);
+        self.l.hover.alpha(k)
+    }
+    /// A button with only an icon.
+    fn small_button(&mut self, id: Id, icon: &'static str, name: &str, hint: &str, run: impl Fn(&mut App) + 'static) -> Node {
+        let n = Node::row(vec![Node::icon(icon, 17.0, self.l.ink)]).middle().wide(36.0).high(36.0).fill(self.shade(id), ROUND);
         let mut n = self.button(n, id, name, run);
-        let to = self.press(id);
-        n.size = self.ease(id, "press", to, 100.0, EASE_OUT);
-        n.focus = self.ring(id, TEXT);
+        (n.size, n.hint) = (self.press(id), hint.into());
+        n
+    }
+    /// A button with words. main: the one that is meant to be pressed.
+    fn big_button(&mut self, id: Id, icon: Option<&'static str>, name: &str, main: bool, run: impl Fn(&mut App) + 'static) -> Node {
+        let l = self.l;
+        let ink = if main { l.on_main } else { l.ink };
+        let mut kids: Vec<Node> = icon.map(|i| Node::icon(i, 16.0, ink)).into_iter().collect();
+        kids.push(text(name, BOLD, ink));
+        let fill = if main { l.main } else { self.shade(id) };
+        let mut n = Node::row(kids).gap(8.0).middle().high(40.0).pad(0.0, 18.0, 0.0, 18.0).fill(fill, ROUND);
+        if !main {
+            n = n.line(l.edge, 1.5);
+        }
+        let mut n = self.button(n, id, name, run);
+        n.size = self.press(id);
+        if main {
+            n.focus = self.ring(id, l.accent);
+        }
+        n
+    }
+    /// Words that can be selected.
+    fn words(&mut self, id: Id, s: impl Into<String>, t: Type, c: Color) -> Node {
+        let s = s.into();
+        let mut n = Node::text(s.clone(), t, ALL, c).named(id, Role::Label, s);
+        n.kind_of = Use::Words;
+        n.mark = self.mark.filter(|m| m.0 == id).map(|m| (m.1, m.2, self.l.accent));
+        n
+    }
+    /// A note in a row.
+    fn note(&self, s: impl Into<String>, soft: bool) -> Node {
+        Node::text(s, if soft { SMALL } else { BOLD }, PRETTY, if soft { self.l.soft } else { self.l.ink }).pad(4.0, 0.0, 8.0, 0.0)
+    }
+    fn alert(&self, s: String) -> Option<Node> {
+        (!s.is_empty()).then(|| {
+            let mut n = self.note(s.clone(), false);
+            (n.id, n.role, n.name) = (nth("alert", &s), Role::Alert, s);
+            n
+        })
+    }
+    /// Why a choice does not do what it says.
+    fn why(&self, s: &str) -> Option<Node> {
+        (!s.is_empty()).then(|| Node::text(s, SMALL, PRETTY, self.l.soft).pad(0.0, 40.0, 12.0, 0.0))
+    }
+    /// What Enter does, at the end of a text field.
+    fn send(&mut self, id: Id, icon: &'static str, name: &str, run: impl Fn(&mut App) + 'static) -> Node {
+        let n = Node::row(vec![Node::icon(icon, 15.0, self.l.on_main)]).middle().wide(34.0).high(34.0).margin(0.0, 5.0, 0.0, 0.0).fill(self.l.main, 6.0);
+        let mut n = self.button(n, id, name, run);
+        (n.size, n.focus) = (self.press(id), self.ring(id, self.l.accent));
         n
     }
     /// A text field with what is written in it, the caret and the selection.
     fn field_box(&mut self, id: Id, empty: &'static str, name: &'static str, send: Option<Node>) -> Node {
         let here = self.focus == id && self.active;
         let caret = here && self.caret_on();
-        let (p, accent) = (self.p.clone(), self.accent());
+        let (p, l) = (self.p.clone(), self.l);
         let Some(f) = self.panel.field(id) else { return Node::column(vec![]) };
         let (shown, slid, long) = (f.shown(), f.slid.clone(), if f.secret { String::new() } else { f.text.clone() });
         let words = p.text(&shown.text, WRITTEN, f32::INFINITY, ONE);
-        let hint = shown.text.is_empty().then(|| p.text(empty, Type::new(Face::Text, 15.0), f32::INFINITY, ONE));
-        let mut n = Node::draw(0.0, 36.0, move |c, r| {
-            let (x, y) = (r.x + INSET - slid.get(), r.y + ((r.h - words.h) / 2.0).ceil() + 1.0);
+        let hint = shown.text.is_empty().then(|| p.text(empty, Type::new(Face::Text, 15.5), f32::INFINITY, ONE));
+        let mut n = Node::draw(0.0, 44.0, move |c, r| {
+            let (x, y) = (r.x + INSET - slid.get(), r.y + ((r.h - words.h) / 2.0).ceil());
             if let Some(h) = &hint {
-                c.clip(Rect::new(r.x + INSET, r.y, r.w - INSET - 4.0, r.h), |c| c.text(h, r.x + INSET, y, SOFT));
+                c.clip(Rect::new(r.x + INSET, r.y, r.w - INSET - 4.0, r.h), |c| c.text(h, r.x + INSET, y, l.soft));
             }
             c.clip(Rect::new(r.x + INSET, r.y, r.w - INSET - 3.0, r.h), |c| {
-                c.text(&words, x, y, TEXT);
                 let (a, b) = (words.caret(shown.marked.0).0, words.caret(shown.marked.1).0);
                 if here && b > a {
-                    let light = Rect::new(x + a, r.y + (r.h - 19.0) / 2.0, b - a, 19.0);
-                    c.fill(light, 0.0, accent);
-                    c.clip(light, |c| c.text(&words, x, y, INK));
+                    c.fill(Rect::new(x + a, r.y + (r.h - 22.0) / 2.0, b - a, 22.0), 0.0, l.accent.alpha(0.35));
                 }
+                c.text(&words, x, y, l.ink);
                 if let Some((a, b)) = shown.composing {
                     let (a, b) = (words.caret(a).0, words.caret(b).0);
-                    c.fill(c.snap(Rect::new(x + a, r.y + 27.0, b - a, 1.0)), 0.0, TEXT);
+                    c.fill(c.snap(Rect::new(x + a, r.y + 32.0, b - a, 1.0)), 0.0, l.ink);
                 }
                 if caret {
-                    c.fill(c.snap(Rect::new(x + words.caret(shown.caret).0, r.y + (r.h - 19.0) / 2.0, 1.0, 19.0)), 0.0, TEXT);
+                    c.fill(c.snap(Rect::new(x + words.caret(shown.caret).0, r.y + (r.h - 22.0) / 2.0, 2.0, 22.0)), 0.0, l.accent);
                 }
             });
         });
         n.w = None;
-        n.h = Some(36.0);
         let mut n = n.rest().named(id, if id == KEY { Role::PasswordInput } else { Role::TextInput }, name);
-        (n.kind_of, n.value) = (Use::Field, Some(if long.is_empty() { String::new() } else { long }));
+        (n.kind_of, n.value) = (Use::Field, Some(long));
         let mut kids = vec![n];
         kids.extend(send);
-        let to = if self.focus == id { WELL_2.a } else { WELL.a };
-        Node::row(kids).high(36.0).fill(self.shade(nth("box", id), to), 12.0)
+        let on = self.focus == id && self.active;
+        Node::row(kids).high(44.0).fill(l.ground, ROUND).line(if on { l.ink } else { l.edge }, if on { 2.5 } else { 1.5 })
     }
     /// What opens under a row, and folds away again.
     fn fold(&mut self, id: Id, on: bool, make: impl FnOnce(&mut App) -> Vec<Node>) -> (Node, f32) {
-        let k = self.ease(id, "fold", if on { 1.0 } else { 0.0 }, 260.0, SETTLE);
+        let k = self.ease(id, "fold", if on { 1.0 } else { 0.0 }, 240.0, SETTLE);
         let mut n = Node::column(if k > 0.0 { make(self) } else { vec![] });
         (n.fold, n.inert) = (Some(k), !on);
         (n, k)
     }
-    fn item(&mut self, id: Id, on: bool, kids: Vec<Node>) -> Node {
-        let fill = self.shade(id, if on || self.is_hot(id) { WELL.a } else { 0.0 });
-        Node::column(kids).fill(fill, 14.0).named(id, Role::GenericContainer, "")
-    }
-    /// The settings have rows of one height, less on a low screen.
-    fn row_high(&self) -> f32 {
-        if self.tall <= 800.0 { 29.0 } else { 33.0 }
-    }
-    fn group_gap(&self) -> f32 {
-        if self.tall <= 800.0 { 0.0 } else { 8.0 }
+    /// A line between two rows.
+    fn rule(&self) -> Node {
+        let c = self.l.rule;
+        let mut n = Node::draw(0.0, 1.0, move |k, r| k.fill(k.snap(r), 0.0, c));
+        n.w = None;
+        n
     }
     fn plain_row(&self, kids: Vec<Node>) -> Node {
-        let y = if self.tall <= 800.0 { 3.0 } else { 5.0 };
-        Node::row(kids).gap(9.0).at_least(self.row_high()).pad(y, 10.0, y, 10.0)
+        Node::row(kids).gap(12.0).at_least(50.0).pad(6.0, 10.0, 6.0, 10.0).margin(0.0, -10.0, 0.0, -10.0)
     }
     /// A row of the settings that opens: what it is, and what is set.
     fn setting(&mut self, key: &'static str, name: &'static str, now: String, under: &str, make: impl FnOnce(&mut App) -> Vec<Node>) -> Node {
-        let (on, id) = (self.panel.open == key, nth("row", key));
+        let (on, id, l) = (self.panel.open == key, nth("row", key), self.l);
         let turn = self.ease(id, "turn", if on { 180.0 } else { 0.0 }, 240.0, SETTLE);
-        let mut car = Node::icon("caret-down-bold", 12.0, TEXT);
-        if let crate::boxes::Kind::Icon { turn: t, .. } = &mut car.kind {
+        let mut car = Node::icon("caret-down-bold", 13.0, l.soft);
+        if let Kind::Icon { turn: t, .. } = &mut car.kind {
             *t = turn;
         }
-        let head = self.plain_row(vec![text(name, NAME, TEXT).rest_whole(), text(now.clone(), SMALL, SOFT), car]).fill(Color::NONE, 14.0);
+        let head = self.plain_row(vec![text(name, NAME, l.ink).rest_whole(), text(now.clone(), SMALL, l.soft), car]).fill(self.shade(id), ROUND);
         let mut head = self.button(head, id, format!("{name} {now}"), move |a| a.toggle(key));
         head.expanded = Some(on);
-        let (fold, _) = self.fold(id, on, |a| vec![Node::column(make(a)).pad(0.0, 4.0, 5.0, 4.0)]);
+        let (fold, _) = self.fold(id, on, |a| vec![Node::column(make(a)).pad(2.0, 0.0, 16.0, 0.0)]);
         let mut kids = vec![head];
-        kids.extend(why(under));
+        kids.extend(self.why(under));
         kids.push(fold);
-        self.item(nth("item", key), on, kids)
+        Node::column(kids).named(nth("item", key), Role::GenericContainer, "")
     }
     /// One line to click in an open row.
-    fn pick(&mut self, id: Id, name: &str, kids: Vec<Node>, run: impl Fn(&mut App) + 'static) -> Node {
-        let set = self.page == Page::Settings;
-        let fill = if self.is_hot(id) { WELL } else { Color::NONE };
-        let y = if set { 4.0 } else { 5.0 };
-        let n = Node::row(kids).gap(8.0).at_least(if set { 30.0 } else { 32.0 }).pad(y, 10.0, y, 10.0).fill(fill, 10.0);
-        let mut n = self.button(n, id, name, run);
-        (n.size, n.stop) = (self.press(id), true);
-        n
+    fn pick(&mut self, id: Id, name: &str, on: bool, kids: Vec<Node>, run: impl Fn(&mut App) + 'static) -> Node {
+        let fill = if on { self.l.picked } else { self.shade(id) };
+        let n = Node::row(kids).gap(10.0).at_least(38.0).pad(6.0, 12.0, 6.0, 12.0).fill(fill, ROUND);
+        self.button(n, id, name, run)
     }
     fn act_row(&mut self, id: Id, icon: &'static str, name: &str, run: impl Fn(&mut App) + 'static) -> Node {
-        self.pick(id, name, vec![Node::text(name, BOLD, ALL, TEXT).rest(), Node::icon(icon, 13.5, TEXT)], run)
+        let ink = self.l.ink;
+        self.pick(id, name, false, vec![Node::text(name, BOLD, ALL, ink).rest(), Node::icon(icon, 15.0, ink)], run)
     }
     fn switch(&mut self, id: Id, on: bool) -> Node {
-        let (k, wide, accent) = (self.ease(id, "slide", if on { 1.0 } else { 0.0 }, 260.0, SETTLE), if self.is_down(id) { 19.0 } else { 16.0 }, self.accent());
-        let (light, wide) = (self.ease(id, "light", if on { 1.0 } else { 0.0 }, 200.0, EASE_OUT), self.ease(id, "wide", wide, 160.0, SETTLE));
-        Node::draw(36.0, 22.0, move |c, r| {
+        let (k, l) = (self.ease(id, "slide", if on { 1.0 } else { 0.0 }, 220.0, SETTLE), self.l);
+        Node::draw(42.0, 24.0, move |c, r| {
             let r = c.snap(r);
-            // colors mix by how much of each is there, as in a browser
-            let a = WELL_2.a + (1.0 - WELL_2.a) * light;
-            c.fill(r, 11.0, WELL_2.alpha(1.0).mix(accent, light / a).alpha(a));
-            c.fill(Rect::new(r.x + 3.0 + 14.0 * k, r.y + 3.0, wide, 16.0), 8.0, TEXT);
+            // off: an empty line with a dot at its beginning. On: full, and the dot at its end
+            c.fill(r, 12.0, l.main.alpha(k));
+            c.ring(r, 12.0, 1.5, l.edge.mix(l.main, k));
+            c.oval(r.x + 12.0 + 18.0 * k, r.y + 12.0, 6.5, 6.5, l.soft.mix(l.accent, k));
         })
     }
     /// Cannot be undone, so it takes a second click.
@@ -298,7 +357,7 @@ impl App {
             }
         };
         if setting {
-            let n = self.plain_row(vec![text(name, NAME, TEXT).rest_whole(), Node::icon("trash-bold", 14.0, TEXT)]).fill(Color::NONE, 14.0);
+            let n = self.plain_row(vec![text(name, NAME, self.l.ink).rest_whole(), Node::icon("trash-bold", 15.0, self.l.ink)]).fill(self.shade(id), ROUND);
             self.button(n, id, name, run)
         } else {
             self.act_row(id, "trash-bold", name, run)
@@ -310,26 +369,27 @@ impl App {
     fn choice(&mut self, key: &'static str, name: &'static str, value: String, options: Vec<[String; 5]>, under: &str, hint: &'static str, set: &'static str) -> Node {
         let now = options.iter().find(|o| o[0] == value).map_or(value.clone(), |o| o[1].clone());
         self.setting(key, name, now, under, move |a| {
+            let l = a.l;
             let mut kids: Vec<Node> = options.into_iter().map(|[v, label, but, start, price]| {
-                let id = nth(key, &v);
-                let mut words = vec![Node::text(label.clone(), PICK, ALL, TEXT)];
+                let (id, on) = (nth(key, &v), v == value);
+                let mut words = vec![Node::text(label.clone(), if on { BOLD } else { PICK }, ALL, l.ink)];
                 if !but.is_empty() {
                     // on the same line as the name, smaller
                     let down = a.p.text("a", PICK, f32::INFINITY, ONE).base - a.p.text("a", TINY, f32::INFINITY, ONE).base;
-                    words.push(text(but, TINY, SOFT).margin(down, 0.0, 0.0, 7.0));
+                    words.push(text(but, TINY, l.soft).margin(down, 0.0, 0.0, 8.0));
                 }
                 let mut row = vec![if words.len() > 1 { Node::row(words).top().rest() } else { words.remove(0).rest() }];
                 if !start.is_empty() {
-                    row.push(text(start, SMALL.tabular(), SOFT).right());
+                    row.push(text(start, SMALL.tabular(), l.soft).right());
                 }
                 if !price.is_empty() {
-                    let mut n = text(price, SMALL.tabular(), SOFT).right();
-                    n.min_w = 58.0;
+                    let mut n = text(price, SMALL.tabular(), l.soft).right();
+                    n.min_w = 66.0;
                     row.push(n);
                 }
-                row.push(Node::icon("check-bold", 13.5, if v == value { TEXT } else { Color::NONE }));
-                let (on, pick) = (v == value, v.clone());
-                let mut n = a.pick(id, &label, row, move |a| {
+                row.push(Node::icon("check-bold", 15.0, if on { l.accent } else { Color::NONE }));
+                let pick = v.clone();
+                let mut n = a.pick(id, &label, on, row, move |a| {
                     let v = if set == "microphone" && pick.is_empty() { Value::Null } else { json!(pick) };
                     a.call("set", json!({ set: v }));
                     a.toggle(key);
@@ -338,7 +398,7 @@ impl App {
                 n
             }).collect();
             if !hint.is_empty() {
-                kids.push(note(hint, true));
+                kids.push(a.note(hint, true));
             }
             kids
         })
@@ -346,7 +406,7 @@ impl App {
     fn wake_row(&mut self) -> Node {
         let all = self.s.wake();
         self.setting("wake", "Wake phrase", all.iter().map(|p| p.say.clone()).collect::<Vec<_>>().join(", "), "", move |a| {
-            let (many, teach) = (all.len() > 1, a.s.teach.clone());
+            let (many, teach, l) = (all.len() > 1, a.s.teach.clone(), a.l);
             let mut kids = vec![];
             for p in all {
                 let learns = teach.as_ref().filter(|t| t.say == p.say);
@@ -359,54 +419,48 @@ impl App {
                 } else {
                     String::new()
                 };
-                let mut words = vec![Node::text(p.say.clone(), PICK, ALL, TEXT)];
+                let mut words = vec![Node::text(p.say.clone(), PICK, ALL, l.ink)];
                 if !small.is_empty() {
-                    words.push(Node::text(small, TINY, ALL, SOFT));
+                    words.push(Node::text(small, TINY, ALL, l.soft));
                 }
-                let id = nth("wake", &p.say);
-                let hot = a.is_hot(id);
-                let (mut own, on, say) = (vec![Node::row(vec![Node::column(words).rest()]).at_least(30.0).pad(4.0, 10.0, 4.0, 10.0).fill(if hot { WELL } else { Color::NONE }, 10.0).named(id, Role::GenericContainer, "").rest()], learns.is_some(), p.say.clone());
-                let mut n = a.small_button(nth("teach", &p.say), "microphone-fill", 18.0, TEXT, &format!("Teach Dive how you say {}", p.say), move |a| if on { a.call("end_teaching", Value::Null) } else { a.call("teach", json!(say)) });
+                let (on, say) = (learns.is_some(), p.say.clone());
+                let mut own = vec![Node::row(vec![Node::column(words).rest()]).at_least(38.0).pad(4.0, 12.0, 4.0, 12.0).named(nth("wake", &p.say), Role::GenericContainer, "").rest()];
+                let mut n = a.small_button(nth("teach", &p.say), "microphone-fill", &format!("Teach Dive how you say {}", p.say), "Teach Dive how you say it", move |a| if on { a.call("end_teaching", Value::Null) } else { a.call("teach", json!(say)) });
                 if on {
-                    n.fill = WELL_2;
+                    n.fill = l.picked;
                 }
-                n.hint = "Teach Dive how you say it".into();
                 own.push(n);
                 if many {
                     let say = p.say.clone();
-                    let mut n = a.small_button(nth("drop", &p.say), "trash-bold", 18.0, TEXT, &format!("Remove {}", p.say), move |a| a.call("drop_wake", json!(say)));
-                    n.hint = "Remove".into();
-                    own.push(n);
+                    own.push(a.small_button(nth("drop", &p.say), "trash-bold", &format!("Remove {}", p.say), "Remove", move |a| a.call("drop_wake", json!(say))));
                 }
-                let mut n = Node::row(own).gap(4.0);
-                n.stop = true;
-                kids.push(n);
+                kids.push(Node::row(own).gap(4.0));
             }
             let send = (!a.panel.phrase.text.trim().is_empty()).then(|| {
                 let mut n = a.send(nth("send", 1), "check-bold", "Add the phrase", |a| a.enter_in(PHRASE, Default::default()));
                 n.hint = "Add".into();
                 n
             });
-            let mut n = a.field_box(PHRASE, "Add one, like Hey Jarvis", "New wake phrase", send).margin(2.0, 6.0, 5.0, 6.0);
-            n.stop = true;
-            kids.push(n);
-            kids.extend(alert(a.s.note("wake")));
+            kids.push(a.field_box(PHRASE, "Add one, like Hey Jarvis", "New wake phrase", send).margin(6.0, 0.0, 0.0, 0.0));
+            kids.extend(a.alert(a.s.note("wake")));
             kids
         })
     }
     fn chatgpt_row(&mut self) -> Node {
         let c = self.s.chatgpt.clone();
         self.setting("chatgpt", "ChatGPT", (if c.busy { "Waiting for the browser" } else if c.on { "Signed in" } else { "Not signed in" }).into(), "", move |a| {
-            let mut kids: Vec<Node> = alert(a.s.note("chatgpt")).into_iter().collect();
+            let mut kids: Vec<Node> = a.alert(a.s.note("chatgpt")).into_iter().collect();
             if c.on {
-                kids.push(note(c.email, true));
+                kids.push(a.note(c.email, true));
                 kids.push(a.act_row(nth("gpt", "usage"), "arrow-square-out-bold", "Manage usage", |a| a.call("browse", json!("usage"))));
                 kids.push(a.act_row(nth("gpt", "out"), "sign-out-bold", "Sign out", |a| a.call("sign_out", Value::Null)));
             } else if c.busy {
-                kids.push(a.cta(nth("gpt", "cancel"), None, "Cancel", |a| a.call("cancel_sign_in", Value::Null)).margin(2.0, 6.0, 5.0, 6.0));
+                let n = a.big_button(nth("gpt", "cancel"), None, "Cancel", false, |a| a.call("cancel_sign_in", Value::Null));
+                kids.push(Node::row(vec![n]));
             } else {
-                kids.push(note("Uses the plan you already have. No API key needed.", true));
-                kids.push(a.cta(nth("gpt", "in"), Some("open-ai-logo-bold"), "Continue with ChatGPT", |a| a.call("sign_in", Value::Null)).margin(2.0, 6.0, 5.0, 6.0));
+                kids.push(a.note("Uses the plan you already have. No API key needed.", true));
+                let n = a.big_button(nth("gpt", "in"), Some("open-ai-logo-bold"), "Continue with ChatGPT", true, |a| a.call("sign_in", Value::Null));
+                kids.push(Node::row(vec![n]));
             }
             kids
         })
@@ -420,10 +474,8 @@ impl App {
                 (n.hint, n.off) = ("Save".into(), busy);
                 n
             });
-            let mut n = a.field_box(KEY, if cloud { "Replace the key" } else { "Paste your API key" }, "OpenRouter API key", send).margin(2.0, 6.0, 5.0, 6.0);
-            n.stop = true;
-            let mut kids = vec![n];
-            kids.extend(alert(a.s.note("openrouter")));
+            let mut kids = vec![a.field_box(KEY, if cloud { "Replace the key" } else { "Paste your API key" }, "OpenRouter API key", send).margin(2.0, 0.0, 6.0, 0.0)];
+            kids.extend(a.alert(a.s.note("openrouter")));
             kids.push(a.act_row(nth("router", "get"), "arrow-square-out-bold", "Get a key", |a| a.call("browse", json!("key"))));
             if cloud {
                 kids.push(a.act_row(nth("router", "drop"), "trash-bold", "Remove the key", |a| a.call("remove_key", Value::Null)));
@@ -435,7 +487,7 @@ impl App {
     fn browser_row(&mut self) -> Node {
         self.setting("browser", "Background browser", String::new(), "", |a| {
             vec![
-                note("Background tasks work in this browser, out of your sight. Sign in once to each site where they should work for you, then close it.", false),
+                a.note("Background tasks work in this browser, out of your sight. Sign in once to each site where they should work for you, then close it.", true),
                 a.act_row(nth("browser", "open"), "arrow-square-out-bold", "Open it to sign in", |a| {
                     a.close();
                     a.call("browser_sign_in", json!(""));
@@ -443,96 +495,50 @@ impl App {
             ]
         })
     }
-    /// The real one above shows every choice at once.
-    fn character_row(&mut self) -> Node {
-        let look = self.look_now();
-        self.setting("look", "Character", called(&look.coat).into(), "", move |a| {
-            let row = |a: &mut App, key: &'static str, name: &'static str, all: Vec<&'static str>| {
-                let first = key == "coat";
-                let faces = all.into_iter().map(|v| {
-                    let (mut new, id) = (look.clone(), nth(key, v));
-                    let on = match key {
-                        "coat" => std::mem::replace(&mut new.coat, v.into()) == v,
-                        "ears" => std::mem::replace(&mut new.ears, v.into()) == v,
-                        _ => std::mem::replace(&mut new.wear, v.into()) == v,
-                    };
-                    let face = if first {
-                        let c = rgb(COATS.iter().find(|c| c.0 == v).map_or(0, |c| c.1[0]));
-                        Node::draw(22.0, 22.0, move |k, r| {
-                            let r = k.snap(r);
-                            if on {
-                                k.fill(r.grow(4.0), 15.0, TEXT);
-                                k.fill(r.grow(2.0), 13.0, DEEP);
-                            }
-                            k.fill(r, 11.0, c);
-                        })
-                    } else {
-                        let mut shown = new.clone();
-                        if key == "ears" {
-                            shown.wear = "none".into();
-                        }
-                        Node::draw(44.0, 44.0, move |k, r| k.moved(r.x, r.y, |k| still(k, 44.0, &shown, if key == "ears" { Mood::Hear } else { Mood::Idle }, false)))
-                    };
-                    let fill = a.shade(id, if on && !first { WELL_2.a } else if a.is_hot(id) && !(on && first) { WELL.a } else { 0.0 });
-                    let n = Node::row(vec![face]).middle().high(if first { 36.0 } else { 48.0 }).fill(fill, 12.0).rest();
-                    let v = json!({"look": {"coat": new.coat, "ears": new.ears, "wear": new.wear}});
-                    let mut n = a.button(n, id, called(v_name(key, &new)), move |a| a.call("set", v.clone()));
-                    (n.size, n.role, n.checked, n.hint) = (a.press(id), Role::RadioButton, Some(on), n.name.clone());
-                    n
-                }).collect();
-                let mut n = Node::row(faces).gap(4.0).pad(3.0, 6.0, 5.0, 6.0);
-                (n.stop, n.role, n.name, n.id) = (true, Role::RadioGroup, name.into(), nth("faces", key));
-                n
-            };
-            let mut kids = vec![row(a, "coat", "Color", COATS.iter().map(|c| c.0).collect()), row(a, "ears", "Ears", EARS.to_vec()), row(a, "wear", "Wears", WEARS.to_vec())];
-            kids.push(a.flip(nth("look", "idle"), "Stay on screen when idle", a.s.is_on("idle_mark"), "idle_mark"));
-            kids
-        })
-    }
     /// A line with a switch in an open row.
     fn flip(&mut self, id: Id, name: &'static str, on: bool, set: &'static str) -> Node {
-        let sw = self.switch(id, on);
-        let mut n = self.pick(id, name, vec![Node::text(name, PICK, ALL, TEXT).rest(), sw], move |a| a.call("set", json!({ set: !on })));
+        let (sw, ink) = (self.switch(id, on), self.l.ink);
+        let mut n = self.pick(id, name, false, vec![Node::text(name, PICK, ALL, ink).rest(), sw], move |a| a.call("set", json!({ set: !on })));
         (n.role, n.checked) = (Role::Switch, Some(on));
         n
     }
-    /// One kind at a time, so that a full memory still fits on the screen.
+    /// One kind at a time, so that a full memory stays easy to read.
     fn memory_row(&mut self) -> Node {
         let all = [self.s.about.clone(), self.s.habits.clone(), self.s.recent.clone()];
         let (keeps, facts) = (self.s.is_on("memory"), all[0].len() + all[1].len());
         let head = if !keeps { "Off".into() } else if facts > 0 { format!("{facts} fact{}", if facts == 1 { "" } else { "s" }) } else { "On".into() };
         self.setting("memory", "Memory", head, "", move |a| {
+            let l = a.l;
             let mut kids = vec![a.flip(nth("memory", "keep"), "Remember things about me", keeps, "memory")];
             let there: Vec<usize> = (0..3).filter(|i| !all[*i].is_empty()).collect();
             let now = there.iter().copied().find(|i| KINDS[*i].0 == a.panel.kind).or(there.first().copied());
             if there.len() > 1 {
                 let tabs = there.iter().map(|&i| {
                     let (id, on) = (nth("kind", i), Some(i) == now);
-                    let fill = a.shade(id, if on { WELL_2.a } else if a.is_hot(id) { WELL.a } else { 0.0 });
-                    let n = Node::row(vec![text(KINDS[i].1, BOLD, if on { TEXT } else { SOFT })]).middle().high(28.0).fill(fill, 10.0).rest_whole();
+                    let fill = if on { l.picked } else { a.shade(id) };
+                    let n = Node::row(vec![text(KINDS[i].1, BOLD, if on { l.ink } else { l.soft })]).middle().high(34.0).fill(fill, ROUND).rest_whole();
                     let mut n = a.button(n, id, KINDS[i].1, move |a| a.panel.kind = KINDS[i].0);
-                    (n.size, n.checked) = (a.press(id), Some(on));
+                    n.checked = Some(on);
                     n
                 }).collect();
-                kids.push(Node::row(tabs).gap(4.0).pad(3.0, 6.0, 5.0, 6.0));
+                kids.push(Node::row(tabs).gap(6.0).pad(6.0, 0.0, 6.0, 0.0));
             }
             if let Some(i) = now {
                 let facts = all[i].iter().enumerate().map(|(n, f)| {
-                    let drop = nth("forget", format!("{n}{f}"));
-                    let color = if a.is_hot(drop) || a.focus == drop && a.focus_seen { TEXT } else { SOFT };
-                    let fact = f.clone();
-                    let mut x = a.small_button(drop, "x-bold", 11.0, color, &format!("Forget: {f}"), move |a| a.call("forget_fact", json!(fact))).wide(26.0).high(22.0);
-                    (x.radius, x.hint) = (8.0, "Forget".into());
-                    let mut li = Node::row(vec![a.words(nth("fact", format!("{n}{f}")), f.clone(), PICK.line(1.3), ALL, TEXT).pad(2.0, 0.0, 2.0, 0.0).rest(), x]).gap(6.0).top().pad(3.0, 4.0, 3.0, 10.0);
-                    li.stop = true;
-                    li
+                    let (drop, fact) = (nth("forget", format!("{n}{f}")), f.clone());
+                    let mut x = a.small_button(drop, "x-bold", &format!("Forget: {f}"), "Forget", move |a| a.call("forget_fact", json!(fact))).wide(28.0).high(26.0);
+                    if let Kind::Icon { size, color, .. } = &mut x.kids[0].kind {
+                        (*size, *color) = (11.0, l.soft);
+                        (x.kids[0].w, x.kids[0].h) = (Some(11.0), Some(11.0));
+                    }
+                    Node::row(vec![a.words(nth("fact", format!("{n}{f}")), f.clone(), PICK.line(1.35), l.ink).pad(3.0, 0.0, 3.0, 0.0).rest(), x]).gap(8.0).top().pad(3.0, 6.0, 3.0, 12.0)
                 }).collect();
-                let mut list = Node::column(facts).pad(0.0, 0.0, 3.0, 0.0);
+                let mut list = Node::column(facts).pad(0.0, 0.0, 4.0, 0.0);
                 (list.role, list.name, list.id) = (Role::List, KINDS[i].1.into(), nth("facts", i));
                 kids.push(list);
                 kids.push(a.twice(nth("twice", "memory"), "Forget everything", "Click again to forget everything", false, "forget_all"));
             } else if keeps {
-                kids.push(note("Nothing yet. Passwords, addresses and health are never kept.", true));
+                kids.push(a.note("Nothing yet. Passwords, addresses and health are never kept.", true));
             }
             kids
         })
@@ -540,14 +546,11 @@ impl App {
     fn commands_row(&mut self) -> Node {
         let all = self.s.commands.clone();
         self.setting("commands", "Saved commands", all.len().to_string(), "", move |a| all.into_iter().map(|c| {
-            let (name, gone) = (c.name.clone(), c.name.clone());
-            let mut n = a.pick(nth("saved", &c.name), &c.name, vec![Node::column(vec![Node::text(c.name.clone(), PICK, ALL, TEXT), Node::text(c.about.clone(), TINY, ALL, SOFT)]).rest()], move |a| a.run(&name)).rest();
+            let (name, gone, l) = (c.name.clone(), c.name.clone(), a.l);
+            let mut n = a.pick(nth("saved", &c.name), &c.name, false, vec![Node::column(vec![Node::text(c.name.clone(), PICK, ALL, l.ink), Node::text(c.about.clone(), TINY, ALL, l.soft)]).rest()], move |a| a.run(&name)).rest();
             (n.off, n.hint) = (c.asks, c.about);
-            let mut x = a.small_button(nth("unsave", &c.name), "trash-bold", 18.0, TEXT, &format!("Delete {}", c.name), move |a| a.call("forget", json!(gone)));
-            x.hint = "Delete".into();
-            let mut own = Node::row(vec![n, x]).gap(4.0);
-            own.stop = true;
-            own
+            let x = a.small_button(nth("unsave", &c.name), "trash-bold", &format!("Delete {}", c.name), "Delete", move |a| a.call("forget", json!(gone)));
+            Node::row(vec![n, x]).gap(4.0)
         }).collect())
     }
     /// All models that can be used now.
@@ -566,168 +569,120 @@ impl App {
         }
         out
     }
-    /// All rows of the settings, and whether a little air goes before each.
     /// A row that is only a switch. under: what to know while it is on.
-    fn switched(&mut self, key: &'static str, name: &'static str, under: &str) -> Node {
-        let (id, on) = (nth("row", key), self.s.is_on(key));
+    fn switched(&mut self, key: &'static str, name: &'static str, on: bool, under: &str) -> Node {
+        let id = nth("row", key);
         let sw = self.switch(id, on);
-        let mut n = self.plain_row(vec![text(name, NAME, TEXT).rest_whole(), sw]).fill(Color::NONE, 14.0);
-        (n.pad[0], n.pad[2]) = (0.0, 0.0);
+        let n = self.plain_row(vec![text(name, NAME, self.l.ink).rest_whole(), sw]).fill(self.shade(id), ROUND);
         let mut n = self.button(n, id, name, move |a| a.call("set", json!({ key: !on })));
         (n.role, n.checked) = (Role::Switch, Some(on));
         let mut kids = vec![n];
-        kids.extend(why(if on { under } else { "" }));
-        self.item(nth("item", key), false, kids)
+        kids.extend(self.why(if on { under } else { "" }));
+        Node::column(kids).named(nth("item", key), Role::GenericContainer, "")
     }
-    fn settings_rows(&mut self) -> Vec<(Node, bool)> {
+    /// All rows of the settings.
+    fn settings_rows(&mut self) -> Vec<Node> {
         let owned = |all: &[Offer]| all.iter().map(|o| o.map(str::to_string)).collect::<Vec<_>>();
         let two = |a: &str, b: String| [a.to_string(), b, String::new(), String::new(), String::new()];
         let set = |s: &State, k: &str, or: &str| Some(s.set(k)).filter(|v| !v.is_empty()).unwrap_or(or).to_string();
         let mut rows = vec![];
         let say = self.s.first_wake();
         let modes = vec![two("wake", format!("After “{say}”")), two("open", "To any command".into()), two("key", "Only while I hold a key".into())];
-        rows.push((self.choice("mode", "Listen", set(&self.s, "mode", ""), modes, "", "", "mode"), false));
+        rows.push(self.choice("mode", "Listen", set(&self.s, "mode", ""), modes, "", "", "mode"));
         if self.s.set("mode") != "key" {
-            rows.push((self.wake_row(), false));
+            rows.push(self.wake_row());
         }
         let keys = self.s.keys.iter().map(|k| two(k, title(k))).collect();
-        rows.push((self.choice("key", "Talk key", set(&self.s, "talk_key", ""), keys, "", "", "talk_key"), false));
-        rows.push((self.switched("hands_free", "Hands-free", "Say “what can I say” to see the commands"), false));
+        rows.push(self.choice("key", "Talk key", set(&self.s, "talk_key", ""), keys, "", "", "talk_key"));
+        rows.push(self.switched("hands_free", "Hands-free", self.s.is_on("hands_free"), "Say “what can I say” to see the commands"));
         let pauses = vec![two("quick", "Go ahead quickly".into()), two("normal", "Normal".into()), two("more", "Give me more time".into())];
-        rows.push((self.choice("patience", "When I pause", set(&self.s, "patience", "normal"), pauses, "", "", "patience"), false));
+        rows.push(self.choice("patience", "When I pause", set(&self.s, "patience", "normal"), pauses, "", "", "patience"));
         let (mic, mut mics) = (set(&self.s, "microphone", ""), vec![two("", "Windows default".into())]);
         mics.extend(self.s.mics.iter().map(|m| two(&m.0, m.1.clone())));
         if !mic.is_empty() && !mics.iter().any(|m| m[0] == mic) {
             mics.push(two(&mic, format!("{mic} (not connected)")));
         }
-        rows.push((self.choice("mic", "Microphone", mic, mics, "", "", "microphone"), false));
+        rows.push(self.choice("mic", "Microphone", mic, mics, "", "", "microphone"));
+        rows.push(self.switched("captions", "Show what I say", self.s.settings.get("captions") != Some(&json!(false)), ""));
         let (model, mut ready) = (set(&self.s, "model", ""), owned(&self.ready()));
         if ready.is_empty() {
-            rows.push((self.item(nth("item", "none"), false, vec![note("Dive needs a model. Sign in or add a key below.", false)]), true));
+            rows.push(self.note("Dive needs a model. Sign in or add a key below.", false).pad(16.0, 0.0, 16.0, 0.0));
         } else {
             if !ready.iter().any(|r| r[0] == model) {
                 ready.push(two(&model, "Not set up".into()));
             }
             let hint = if self.s.cloud { "Seconds until it starts. Prices are for 1,000 replies." } else if self.s.claude { "Seconds until it starts." } else { "" };
-            rows.push((self.choice("model", "Model", model.clone(), ready, "", hint, "model"), true));
+            rows.push(self.choice("model", "Model", model.clone(), ready, "", hint, "model"));
         }
         let gpt = self.s.chatgpt.clone();
         if model == "chatgpt" && gpt.on && gpt.models.len() > 1 {
             let all = gpt.models.iter().map(|m| two(&m.0, m.1.clone())).collect();
-            rows.push((self.choice("gpt", "ChatGPT model", gpt.model, all, "", "", "chatgpt_model"), false));
+            rows.push(self.choice("gpt", "ChatGPT model", gpt.model, all, "", "", "chatgpt_model"));
         }
         if self.s.claude {
-            rows.push((self.choice("behind", "Background model", set(&self.s, "background_model", "opus"), owned(&BEHIND), "", "", "background_model"), false));
-            rows.push((self.browser_row(), false));
+            rows.push(self.choice("behind", "Background model", set(&self.s, "background_model", "opus"), owned(&BEHIND), "", "", "background_model"));
+            rows.push(self.browser_row());
             let problem = Some(self.s.fast_problem.clone()).filter(|p| !p.is_empty());
-            rows.push((self.switched("fast", "Fast mode", problem.as_deref().unwrap_or("Paid with usage credits, not your plan")), false));
+            rows.push(self.switched("fast", "Fast mode", self.s.is_on("fast"), problem.as_deref().unwrap_or("Paid with usage credits, not your plan")));
         }
         let (decider, problem) = (set(&self.s, "decider", "free"), self.s.decider_problem.clone());
         let problem = if decider == "off" { String::new() } else { problem };
-        rows.push((self.choice("decide", "Decisions", decider, owned(&DECIDERS), &problem, "Checks if you are talking to Dive and if you are done.", "decider"), false));
-        rows.push((self.chatgpt_row(), true));
-        rows.push((self.openrouter_row(), false));
-        rows.push((self.character_row(), true));
-        rows.push((self.memory_row(), false));
+        rows.push(self.choice("decide", "Decisions", decider, owned(&DECIDERS), &problem, "Checks if you are talking to Dive and if you are done.", "decider"));
+        rows.push(self.chatgpt_row());
+        rows.push(self.openrouter_row());
+        rows.push(self.memory_row());
         if !self.s.commands.is_empty() {
-            rows.push((self.commands_row(), false));
+            rows.push(self.commands_row());
         }
         if !self.s.tasks.is_empty() {
-            let n = self.twice(nth("twice", "history"), "Clear history", "Click again to clear", true, "clear");
-            rows.push((self.item(nth("item", "clear"), false, vec![n]), false));
+            rows.push(self.twice(nth("twice", "history"), "Clear history", "Click again to clear", true, "clear"));
         }
         rows
-    }
-    /// Settings are as tall as what is in them. When an open row does not fit under the others, they step aside until it is closed.
-    /// Only when even that is too tall does the list scroll, and then it ends between two rows. others: height of all that is not the list.
-    fn settings_list(&mut self, others: f32) -> Node {
-        let (room, gap, p) = (self.tall - GAP - 14.0 - others, self.group_gap(), self.p.clone());
-        let mut rows = self.settings_rows();
-        let open = rows.iter().position(|r| r.0.id == nth("item", &self.panel.open));
-        let tall: Vec<f32> = rows.iter_mut().enumerate().map(|(i, (r, _))| {
-            r.lay_out(&p, 0.0, 0.0, Some(WIDE - 12.0));
-            r.kids.iter().map(|k| if k.fold.is_none() { k.r.h } else if Some(i) == open { k.full } else { 0.0 }).sum()
-        }).collect();
-        let mut y = 0.0;
-        let ends: Vec<f32> = rows.iter().zip(&tall).map(|(r, h)| { y += h + if r.1 { gap } else { 0.0 }; y }).collect();
-        let alone = open.is_some() && y > room;
-        let mut most = None;
-        if let Some(i) = open.filter(|i| alone && tall[*i] > room) {
-            let mut inside = vec![];
-            rows[i].0.walk(Rect::new(-1e6, -1e6, 2e6, 2e6), &mut |n, _| if n.stop { inside.push(n.r.bottom()) });
-            most = Some(inside);
-        } else if !alone && y > room {
-            most = Some(ends);
-        }
-        let most = most.map(|all| all.into_iter().filter(|v| *v <= room).fold(120.0, f32::max).floor());
-        let kids = rows.into_iter().enumerate().map(|(i, (mut n, air))| {
-            let away = alone && Some(i) != open;
-            let there = self.ease(n.id, "there", if away { 0.0 } else { 1.0 }, 260.0, SETTLE);
-            let air = self.ease(n.id, "air", if air && !alone { gap } else { 0.0 }, 260.0, SETTLE);
-            n.alpha = self.ease(n.id, "alpha", if away { 0.0 } else { 1.0 }, 140.0, EASE_OUT);
-            if there < 1.0 {
-                n.fold = Some(there);
-            }
-            n.inert = away;
-            n.margin(air, 0.0, 0.0, 0.0)
-        }).collect();
-        let mut list = Node::column(kids);
-        if let Some(most) = most {
-            (list.max_h, list.scroll) = (most, Some(self.scrolled(LIST)));
-        }
-        list
     }
 
     // ---- what was done, and what is going on ----
 
     fn task(&mut self, t: &Task) -> Node {
-        let key = t.at.to_string();
+        let (key, l) = (t.at.to_string(), self.l);
         let (on, id) = (self.panel.open == key, nth("task", &key));
-        let icon = match t.status.as_str() {
-            "done" => "check-bold",
-            "error" => "warning-bold",
-            _ => "hand-palm-fill",
+        let (icon, color) = match t.status.as_str() {
+            "done" => ("check-bold", l.accent),
+            "error" => ("x-bold", l.accent),
+            _ => ("stop-fill", l.soft),
         };
         let secs = format!("{:.1} s", t.secs);
-        let head = Node::row(vec![Node::icon(icon, 14.0, TEXT), Node::text(t.command.clone(), NAME, if on { ALL } else { ONE }, TEXT).rest(), text(secs.clone(), SMALL, SOFT).at_most(150.0)]).gap(9.0).at_least(34.0).pad(6.0, 10.0, 6.0, 10.0).fill(Color::NONE, 14.0);
-        let mut head = self.button(head, id, format!("{} {secs}", t.command), move |a| a.toggle(&key));
+        let when = clock(t.at);
+        let head = self.plain_row(vec![Node::icon(icon, 15.0, color), Node::text(t.command.clone(), NAME, if on { ALL } else { ONE }, l.ink).rest(), text(when.clone(), SMALL.tabular(), l.soft)]).fill(self.shade(id), ROUND);
+        let mut head = self.button(head, id, format!("{} {when}", t.command), move |a| a.toggle(&key));
         head.expanded = Some(on);
         let (fold, _) = self.fold(id, on, |a| {
             let mut kids = vec![];
             if t.result != "Done" {
-                kids.push(a.words(nth("result", t.at), t.result.clone(), PICK, ALL, TEXT));
+                kids.push(a.words(nth("result", t.at), t.result.clone(), PICK, l.ink).margin(0.0, 0.0, 6.0, 0.0));
             }
+            kids.extend(t.steps.iter().map(|s| Node::row(vec![Node::icon(step_icon(&s.kind), 14.0, l.soft), Node::text(s.text.clone(), PICK, ALL, l.soft).rest(), text(s.t.clone(), SMALL.tabular(), l.soft)]).gap(9.0).pad(3.0, 0.0, 3.0, 0.0)));
             if !t.steps.is_empty() {
-                kids.push(Node::column(t.steps.iter().map(|s| Node::row(vec![Node::icon(step_icon(&s.kind), 13.5, SOFT), Node::text(s.text.clone(), PICK, ALL, SOFT).rest(), text(s.t.clone(), PICK.tabular(), SOFT)]).gap(7.0).pad(2.0, 0.0, 2.0, 0.0)).collect()).pad(5.0, 0.0, 0.0, 0.0));
+                kids.push(text(format!("Took {secs}"), SMALL, l.soft).pad(4.0, 0.0, 0.0, 23.0));
             }
             let mut both = vec![];
             if t.report.is_some() || t.files > 0 {
                 let (report, job) = (t.report.clone(), t.job.clone());
                 let name = if report.is_some() { "Open the report" } else if t.files > 1 { "Open the folder" } else { "Open the file" };
-                both.push(a.again(nth("show", t.at), "arrow-square-out-bold", name, move |a| {
-                    a.close();
-                    match &report {
-                        Some(r) => a.call("open_report", r.clone()),
-                        None => a.call("open_job", job.clone()),
-                    }
+                both.push(a.big_button(nth("show", t.at), Some("arrow-square-out-bold"), name, false, move |a| match &report {
+                    Some(r) => a.call("open_report", r.clone()),
+                    None => a.call("open_job", job.clone()),
                 }));
             }
             let line = t.command.clone();
-            both.push(a.again(nth("again", t.at), "arrow-clockwise-bold", "Run again", move |a| a.run(&line)));
-            kids.push(Node::row(both).gap(6.0));
-            vec![Node::column(kids).pad(0.0, 10.0, 9.0, 33.0)]
+            both.push(a.big_button(nth("again", t.at), Some("arrow-clockwise-bold"), "Run again", false, move |a| a.run(&line)));
+            kids.push(Node::row(both).gap(8.0).margin(10.0, 0.0, 0.0, 0.0));
+            vec![Node::column(kids).pad(0.0, 0.0, 16.0, 27.0)]
         });
-        self.item(nth("item", t.at), on, vec![head, fold])
-    }
-    fn again(&mut self, id: Id, icon: &'static str, name: &'static str, run: impl Fn(&mut App) + 'static) -> Node {
-        let n = Node::row(vec![Node::icon(icon, 13.5, TEXT), text(name, BOLD, TEXT)]).gap(6.0).high(30.0).pad(0.0, 11.0, 0.0, 11.0).margin(7.0, 0.0, 0.0, 0.0).fill(WELL_2, 10.0);
-        let mut n = self.button(n, id, name, run);
-        n.size = self.press(id);
-        n
+        Node::column(vec![head, fold]).named(nth("item", t.at), Role::GenericContainer, "")
     }
     /// One that is going on in the background.
     fn job(&mut self, j: &Job) -> Node {
-        let (asks, key) = (j.status == "asking", j.id.to_string());
+        let (asks, key, l) = (j.status == "asking", j.id.to_string(), self.l);
         let secs = match j.began {
             Some(b) => {
                 let n = self.epoch() / 1000.0 - b;
@@ -736,53 +691,69 @@ impl App {
             }
             None => j.secs,
         }.floor().max(0.0);
-        let mut icon = Node::icon(if asks { "question-bold" } else { "circle-notch-bold" }, 14.0, self.accent());
+        let mut icon = Node::icon(if asks { "question-bold" } else { "circle-notch-bold" }, 16.0, if asks { l.ink } else { l.accent });
         if !asks {
             let round = self.turning();
-            if let crate::boxes::Kind::Icon { turn, .. } = &mut icon.kind {
+            if let Kind::Icon { turn, .. } = &mut icon.kind {
                 *turn = round;
             }
             icon.alive = true;
         }
-        let mut name = text(j.title.clone(), NAME, TEXT).named(nth("job", &key), Role::Label, j.title.clone());
+        let mut name = text(j.title.clone(), NAME, l.ink).named(nth("job", &key), Role::Label, j.title.clone());
         name.hint = j.title.clone();
         let (open, stop) = (j.id.clone(), j.id.clone());
         let second = if asks {
-            let mut n = text("Waiting for your answer", SMALL, TEXT);
-            if let crate::boxes::Kind::Text { line_below, .. } = &mut n.kind {
+            let mut n = text("Waiting for your answer", SMALL, l.ink);
+            if let Kind::Text { line_below, .. } = &mut n.kind {
                 *line_below = true;
             }
-            let id = nth("answer", &key);
-            let mut n = self.button(n, id, "Waiting for your answer", move |a| a.call("open_job", open.clone()));
-            n.size = self.press(id);
-            Node::row(vec![n])
+            Node::row(vec![self.button(n, nth("answer", &key), "Waiting for your answer", move |a| a.call("open_job", open.clone()))])
         } else {
-            text(if j.step.is_empty() { "Starting".into() } else { j.step.clone() }, SMALL, SOFT)
+            text(if j.step.is_empty() { "Starting".into() } else { j.step.clone() }, SMALL, l.soft)
         };
-        let mut x = self.small_button(nth("stop", &key), "stop-fill", 14.0, TEXT, &format!("Stop: {}", j.title), move |a| a.call("stop_job", stop.clone()));
-        x.hint = "Stop".into();
+        let x = self.small_button(nth("stop", &key), "stop-fill", &format!("Stop: {}", j.title), "Stop", move |a| a.call("stop_job", stop.clone()));
         let time = if secs < 60.0 { format!("{secs} s") } else { format!("{} min", (secs / 60.0).floor()) };
-        Node::row(vec![icon, Node::column(vec![name, second]).rest(), text(time, SMALL.tabular(), SOFT), x]).gap(9.0).pad(5.0, 4.0, 5.0, 10.0)
+        Node::row(vec![icon, Node::column(vec![name, second]).rest(), text(time, SMALL.tabular(), l.soft), x]).gap(12.0).pad(7.0, 0.0, 7.0, 0.0)
     }
     /// How much of a plan is used up.
     fn used(&mut self, name: &'static str, u: Option<Used>) -> Option<Node> {
-        let u = u?;
-        let (part, accent) = (self.ease(nth("used", name), "part", u.part.min(1.0) as f32, 400.0, SETTLE), self.accent());
-        let mut bar = Node::draw(0.0, 5.0, move |c, r| {
+        let (u, l) = (u?, self.l);
+        let part = self.ease(nth("used", name), "part", u.part.min(1.0) as f32, 400.0, SETTLE);
+        let mut bar = Node::draw(0.0, 7.0, move |c, r| {
             let r = c.snap(r);
-            c.fill(r, 3.0, WELL_2);
-            // the full one squeezed to its share, as it always was: round ends get narrow with it
-            c.clip_round(r, 3.0, |c| c.fill(Rect::new(r.x, r.y, r.w * part, r.h), 0.0, accent));
-        }).margin(5.0, 0.0, 0.0, 0.0);
+            c.fill(r, 3.5, l.rule);
+            c.fill(Rect::new(r.x, r.y, (r.w * part).max(7.0), r.h), 3.5, l.accent);
+        }).margin(6.0, 0.0, 5.0, 0.0);
         bar.w = None;
-        let head = Node::row(vec![text(name, SMALL, TEXT).rest(), text(format!("{}%", (u.part * 100.0 + 0.5).floor()), SMALL, SOFT)]);
-        Some(Node::column(vec![head, bar, Node::text(format!("Resets {}", clock(u.again)), SMALL, ALL, SOFT).margin(3.0, 0.0, 0.0, 0.0)]).rest())
+        let head = Node::row(vec![text(name, BOLD, l.ink).rest(), text(format!("{}%", (u.part * 100.0 + 0.5).floor()), BOLD.tabular(), l.ink)]);
+        Some(Node::column(vec![head, bar, Node::text(format!("Resets {}", clock(u.again)), SMALL, ALL, l.soft)]).rest())
+    }
+    /// The question that is open. With a script this is where it is read.
+    fn ask_box(&mut self) -> Node {
+        let (l, wide) = (self.l, !self.s.code.is_empty());
+        let mut kids = vec![Node::text(self.s.text.clone(), ASKED, ALL, l.ink)];
+        if wide {
+            let (id, code) = (id("ask/code"), self.s.code.clone());
+            let mut n = self.words(id, code, Type::new(Face::Mono, 13.0).line(1.45), l.ink).pad(11.0, 13.0, 11.0, 13.0).margin(10.0, 0.0, 4.0, 0.0).line(l.edge, 1.5);
+            (n.kind_of, n.max_h, n.scroll, n.radius) = (Use::Reading, (self.inner.1 - 330.0).clamp(120.0, 420.0), Some(self.scrolled(id)), ROUND);
+            (n.role, n.name, n.focus) = (Role::Document, "The script".into(), self.ring(id, l.ink));
+            kids.push(n);
+        }
+        let small = if self.s.heard.is_empty() { self.s.hint.clone() } else { format!("“{}”", self.s.heard) };
+        if !small.is_empty() {
+            kids.push(Node::text(small, SMALL, ALL, l.soft).margin(4.0, 0.0, 0.0, 0.0));
+        }
+        let yes = self.big_button(YES, None, "Allow", true, |a| a.call("answer", json!(true)));
+        let no = self.big_button(NO, None, "Cancel", false, |a| a.call("answer", json!(false)));
+        kids.push(Node::row(vec![yes, no]).gap(8.0).margin(14.0, 0.0, 0.0, 0.0));
+        let mut n = Node::column(kids).pad(20.0, 0.0, 22.0, 0.0);
+        (n.role, n.name, n.id) = (Role::AlertDialog, self.s.text.clone(), id("ask"));
+        n
     }
 
-    pub fn panel_view(&mut self) -> Node {
-        let at = self.page == Page::Settings;
-        let (filled, key_only) = (!self.panel.line.text.trim().is_empty(), self.s.set("mode") == "key");
-        // the line
+    fn history_page(&mut self) -> Vec<Node> {
+        let l = self.l;
+        let filled = !self.panel.line.text.trim().is_empty();
         let send = if self.s.running {
             Some(self.send(nth("send", 0), "stop-fill", "Stop", |a| a.call("stop", Value::Null)))
         } else if filled {
@@ -790,103 +761,111 @@ impl App {
         } else {
             None
         };
-        let mut form = vec![self.field_box(LINE, "Type a command", "Command", send).rest()];
-        if !key_only {
-            let on = self.s.listening;
-            let name = if on { "Stop listening" } else { "Start listening" };
-            let mut n = self.small_button(nth("form", "mic"), if on { "microphone-fill" } else { "microphone-slash-fill" }, 18.0, TEXT, name, move |a| a.call("listen", json!(!on))).margin(0.0, 0.0, 0.0, 3.0);
-            n.hint = name.into();
-            form.push(n);
-        }
-        let gear = nth("form", "gear");
-        let mut n = self.small_button(gear, "gear-six-fill", 18.0, TEXT, "Settings", move |a| {
-            a.panel.open.clear();
-            a.go_to(if at { Page::Tasks } else { Page::Settings });
-        });
-        if at {
-            n.fill = self.shade(nth("on", gear), WELL_2.a);
-        }
-        (n.hint, n.checked) = ("Settings".into(), Some(at));
-        form.push(n);
-        let mut kids = vec![Node::row(form).pad(9.0, 7.0, 7.0, 7.0).at_least(46.0)];
+        let mut kids = vec![self.field_box(LINE, "Type a command", "Command", send).margin(20.0, 0.0, 0.0, 0.0)];
         // in the background
         let behind = self.s.claude && filled;
         let (fold, k) = self.fold(nth("later", 0), behind, |a| {
             let id = nth("later", 1);
-            let n = Node::row(vec![Node::icon("arrow-bend-down-right-bold", 14.0, TEXT), text("Do this in the background", NAME, TEXT).rest(), text("Shift+Enter", SMALL, SOFT).at_most(150.0)]).gap(9.0).at_least(34.0).pad(6.0, 10.0, 6.0, 10.0).fill(Color::NONE, 14.0);
-            let n = a.button(n, id, "Do this in the background", |a| a.later());
-            vec![a.item(nth("later", 2), false, vec![n])]
+            let n = a.plain_row(vec![Node::icon("arrow-bend-down-right-bold", 15.0, l.ink), text("Do this in the background", NAME, l.ink).rest(), text("Shift+Enter", SMALL, l.soft)]).fill(a.shade(id), ROUND);
+            vec![a.button(n, id, "Do this in the background", |a| a.later())]
         });
         if k > 0.0 {
-            kids.push(Node::column(vec![fold]).pad(0.0, 6.0, 0.0, 6.0));
+            kids.push(fold.margin(4.0, 0.0, 0.0, 0.0));
         }
         if self.s.problem {
-            let mut n = Node::text("Can't open the microphone. Pick another one in settings.", BOLD, ALL, TEXT).margin(2.0, 10.0, 6.0, 10.0);
-            (n.id, n.role, n.name) = (nth("form", "problem"), Role::Alert, "Can't open the microphone. Pick another one in settings.".into());
-            kids.push(n);
+            kids.extend(self.alert("Can't open the microphone. Pick another one in settings.".into()).map(|n| n.margin(12.0, 0.0, 0.0, 0.0)));
+        }
+        if self.s.ink {
+            let n = self.big_button(nth("form", "wipe"), Some("eraser-bold"), "Clear drawing", false, |a| a.call("wipe", Value::Null));
+            kids.push(Node::row(vec![n]).margin(12.0, 0.0, 0.0, 0.0));
+        }
+        if self.s.phase == "research" {
+            let n = self.big_button(nth("form", "research"), Some("stop-fill"), "Stop the research", false, |a| a.call("stop_research", Value::Null));
+            kids.push(Node::row(vec![n]).margin(12.0, 0.0, 0.0, 0.0));
         }
         let jobs: Vec<Job> = self.s.jobs.iter().filter(|j| j.runs()).cloned().collect();
-        if !at && !jobs.is_empty() {
-            let mut rows: Vec<Node> = jobs.iter().take(if jobs.len() > 4 { 3 } else { 4 }).map(|j| self.job(j)).collect();
-            if jobs.len() > 4 {
-                rows.push(note(format!("And {} more", jobs.len() - 3), true));
-            }
-            let mut n = Node::column(rows).pad(2.0, 6.0, 0.0, 6.0);
+        if !jobs.is_empty() {
+            let rows = jobs.iter().map(|j| self.job(j)).collect();
+            let mut n = Node::column(rows).margin(12.0, 0.0, 0.0, 0.0);
             (n.role, n.name, n.id) = (Role::Group, "In the background".into(), nth("form", "jobs"));
             kids.push(n);
         }
-        if !at {
-            let rows = if !self.s.tasks.is_empty() {
-                let all: Vec<Task> = self.s.tasks.iter().take(40).cloned().collect();
-                all.iter().map(|t| self.task(t)).collect()
-            } else if self.ready().is_empty() {
-                let n = Node::row(vec![text("Pick a model to start", NAME, TEXT).rest(), Node::icon("gear-six-fill", 14.0, TEXT)]).gap(9.0).at_least(34.0).pad(6.0, 10.0, 6.0, 10.0).fill(Color::NONE, 14.0);
-                let n = self.button(n, nth("form", "start"), "Pick a model to start", |a| {
-                    a.panel.open = "chatgpt".into();
-                    a.go_to(Page::Settings);
-                });
-                vec![self.item(nth("item", "start"), false, vec![n])]
-            } else if jobs.is_empty() {
-                vec![Node::text(format!("Nothing done yet. Say “{}, open Notepad”.", self.s.first_wake()), NAME, ALL, TEXT).pad(9.0, 10.0, 6.0, 10.0)]
-            } else {
-                vec![]
-            };
-            let mut list = Node::column(rows).pad(0.0, 6.0, 0.0, 6.0).margin(2.0, 0.0, 8.0, 0.0).named(LIST, Role::List, "");
-            (list.max_h, list.scroll) = (238.0, Some(self.scrolled(LIST)));
-            kids.push(list);
-            return Node::column(kids).pad(3.0, 0.0, 0.0, 0.0).wide(WIDE);
+        let mut rows = vec![];
+        if !self.s.tasks.is_empty() {
+            let all: Vec<Task> = self.s.tasks.iter().take(40).cloned().collect();
+            for t in &all {
+                rows.push(self.rule());
+                rows.push(self.task(t));
+            }
+            rows.remove(0);
+        } else if self.ready().is_empty() {
+            let n = self.big_button(nth("form", "start"), None, "Pick a model to start", true, |a| {
+                a.panel.open = "chatgpt".into();
+                a.go_to(Page::Settings);
+            });
+            rows.push(Node::row(vec![n]));
+        } else if jobs.is_empty() {
+            rows.push(Node::text(format!("Nothing done yet. Say “{}, open Notepad”.", self.s.first_wake()), NAME, ALL, l.ink));
         }
-        let mut foot = vec![];
+        let n = Node::column(rows).margin(14.0, 0.0, 24.0, 0.0).named(nth("form", "tasks"), Role::List, "History");
+        kids.push(n);
+        kids
+    }
+    fn settings_page(&mut self) -> Vec<Node> {
+        let mut kids = vec![];
         if let Some((five, week)) = self.s.limits.filter(|_| self.s.claude) {
             let both: Vec<Node> = [self.used("5 hours", five), self.used("Week", week)].into_iter().flatten().collect();
-            foot.push(Node::row(both).gap(14.0).top().pad(5.0, 16.0, 14.0, 16.0));
+            kids.push(Node::row(both).gap(28.0).top().margin(20.0, 0.0, 14.0, 0.0));
         }
-        let mut others = 3.0 + 10.0;
-        for n in kids.iter_mut().chain(&mut foot) {
-            n.lay_out(&self.p, 0.0, 0.0, Some(WIDE - n.margin[1] - n.margin[3]));
-            others += n.r.h + n.margin[0] + n.margin[2];
+        let mut rows = vec![];
+        for (i, n) in self.settings_rows().into_iter().enumerate() {
+            if i > 0 {
+                rows.push(self.rule());
+            }
+            rows.push(n);
         }
-        let list = self.settings_list(others);
-        kids.push(list.pad(0.0, 6.0, 0.0, 6.0).margin(2.0, 0.0, 8.0, 0.0).named(LIST, Role::List, "Settings"));
-        kids.extend(foot);
-        Node::column(kids).pad(3.0, 0.0, 0.0, 0.0).wide(WIDE)
+        kids.push(Node::column(rows).margin(6.0, 0.0, 24.0, 0.0).named(nth("form", "settings"), Role::List, "Settings"));
+        kids
     }
-}
-fn v_name<'a>(key: &str, look: &'a Look) -> &'a str {
-    match key {
-        "coat" => &look.coat,
-        "ears" => &look.ears,
-        _ => &look.wear,
+    /// Everything in the window.
+    pub fn window_view(&mut self) -> Node {
+        let (l, wide) = (self.l, (self.inner.0 - SIDE * 2.0).min(WIDEST));
+        let left = (self.inner.0 - wide) / 2.0;
+        // the head: two pages, with a line under the one that is open
+        let mut head = vec![];
+        let (mut x, mut line) = (0.0, (0.0, 0.0));
+        for (page, name) in [(Page::History, "History"), (Page::Settings, "Settings")] {
+            let (id, on) = (nth("page", name), self.page == page);
+            let t = self.p.text(name, TAB, f32::INFINITY, ONE);
+            if on {
+                line = (x, t.w);
+            }
+            x += t.w + 28.0;
+            let n = Node::row(vec![text(name, TAB, if on || self.is_hot(id) { l.ink } else { l.soft })]).high(HEAD - 3.0).margin(0.0, 28.0, 0.0, 0.0);
+            let mut n = self.button(n, id, name, move |a| {
+                a.panel.open.clear();
+                a.go_to(page);
+            });
+            (n.role, n.checked) = (Role::Tab, Some(on));
+            head.push(n);
+        }
+        head.push(Node::column(vec![]).rest());
+        if self.s.set("mode") != "key" {
+            let on = self.s.listening;
+            let name = if on { "Stop listening" } else { "Start listening" };
+            head.push(self.small_button(nth("form", "mic"), if on { "microphone-fill" } else { "microphone-slash-fill" }, name, name, move |a| a.call("listen", json!(!on))));
+        }
+        let (a, w) = (self.ease(nth("head", "line"), "x", line.0, 260.0, SETTLE), self.ease(nth("head", "line"), "w", line.1, 260.0, SETTLE));
+        let mut under = Node::draw(0.0, 3.0, move |c, r| {
+            c.fill(c.snap(Rect::new(r.x, r.y + 2.0, r.w, 1.0)), 0.0, l.rule);
+            c.fill(c.snap(Rect::new(r.x + left + a, r.y, w, 3.0)), 1.5, l.accent);
+        });
+        under.w = None;
+        let mut kids = if self.s.phase == "asking" { vec![self.ask_box(), self.rule()] } else { vec![] };
+        kids.extend(if self.page == Page::Settings { self.settings_page() } else { self.history_page() });
+        let page = Node::row(vec![Node::column(kids).wide(wide)]).top().pad(0.0, 0.0, 0.0, left);
+        let mut body = Node::column(vec![page]).named(BODY, Role::ScrollView, if self.page == Page::Settings { "Settings" } else { "History" });
+        (body.max_h, body.scroll) = ((self.inner.1 - HEAD).max(60.0), Some(self.scrolled(BODY)));
+        Node::column(vec![Node::row(head).pad(0.0, left, 0.0, left), under, body])
     }
-}
-/// Why a choice does not do what it says.
-fn why(s: &str) -> Option<Node> {
-    (!s.is_empty()).then(|| Node::text(s, SMALL, PRETTY, SOFT).pad(0.0, 10.0, 8.0, 10.0))
-}
-fn alert(s: String) -> Option<Node> {
-    (!s.is_empty()).then(|| {
-        let mut n = note(s.clone(), false);
-        (n.id, n.role, n.name) = (nth("alert", &s), Role::Alert, s);
-        n
-    })
 }

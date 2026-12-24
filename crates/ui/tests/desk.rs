@@ -95,38 +95,42 @@ fn on_its_own_desktop() {
     }
     let calls = Arc::new(Mutex::new(vec![]));
     let heard = calls.clone();
-    let ui = Ui::start_with(Arc::new(move |name: &str, v: Value| heard.lock().unwrap().push((name.to_string(), v))), Options { corner: Some((-6000, 80)), dpi: None });
+    let ui = Ui::start(Arc::new(move |name: &str, v: Value| heard.lock().unwrap().push((name.to_string(), v))), Arc::new(|_: &str, _: Value| ()), Options { corner: Some((-6000, 80)), dpi: None });
     let ran = |s: &str| calls.lock().unwrap().iter().any(|c| c.0 == "run" && c.1 == s);
     ui.send(settings(json!({})));
     ui.send(json!({"type": "state", "phase": "idle", "text": ""}));
-    until("the first picture", || ui.seen().first.is_some());
-    let hand = HWND(ui.seen().windows[1] as _);
-    let thread = unsafe { GetWindowThreadProcessId(hand, None) };
-    unsafe { AttachThreadInput(GetCurrentThreadId(), thread, true) }.unwrap();
+    ui.open();
+    until("the first picture", || ui.seen().drawn > 0);
+    // here nobody else needs the keyboard
     let open = || {
         ui.open();
+        until("the window", || ui.seen().window != 0);
+        let hand = HWND(ui.seen().window as _);
         // nothing counts as visible on a desktop that is not shown, but the window has the mark for it
         until("the window", || unsafe { GetWindowLongPtrW(hand, GWL_STYLE) } as u32 & WS_VISIBLE.0 != 0);
-        // here nobody else needs it
-        let _ = unsafe { (SetForegroundWindow(hand), SetFocus(Some(hand))) };
+        unsafe {
+            let _ = AttachThreadInput(GetCurrentThreadId(), GetWindowThreadProcessId(hand, None), true);
+            let _ = (SetForegroundWindow(hand), SetFocus(Some(hand)));
+        }
         until("the keyboard", || unsafe { GetFocus() } == hand);
         std::thread::sleep(Duration::from_millis(300));
+        hand
     };
-    let send = |m, w: usize| unsafe { SendMessageW(hand, m, Some(WPARAM(w)), Some(LPARAM(0))) };
-    let with_ctrl = |k: u8| {
+    let mut hand = open();
+    let send = |hand, m, w: usize| unsafe { SendMessageW(hand, m, Some(WPARAM(w)), Some(LPARAM(0))) };
+    let with_ctrl = |hand, k: u8| {
         let mut keys = [0u8; 256];
         keys[VK_CONTROL.0 as usize] = 0x80;
         unsafe { SetKeyboardState(&keys) }.unwrap();
-        send(WM_KEYDOWN, k as usize);
+        send(hand, WM_KEYDOWN, k as usize);
         // it is dealt with after the message is over
         std::thread::sleep(Duration::from_millis(60));
         unsafe { SetKeyboardState(&[0; 256]) }.unwrap();
     };
-    open();
     clipboard(Some("open näxt 日本 tab"));
-    with_ctrl(b'V');
-    with_ctrl(b'A');
-    with_ctrl(b'C');
+    with_ctrl(hand, b'V');
+    with_ctrl(hand, b'A');
+    with_ctrl(hand, b'C');
     until("the copy", || clipboard(None) == "open näxt 日本 tab");
     clipboard(Some("x"));
     // another program has the clipboard for a moment
@@ -135,17 +139,20 @@ fn on_its_own_desktop() {
     let mut keys = [0u8; 256];
     keys[VK_CONTROL.0 as usize] = 0x80;
     unsafe { SetKeyboardState(&keys) }.unwrap();
-    send(WM_KEYDOWN, b'X' as usize);
+    send(hand, WM_KEYDOWN, b'X' as usize);
     late.join().unwrap();
     unsafe { CloseClipboard() }.unwrap();
     std::thread::sleep(Duration::from_millis(60));
     unsafe { SetKeyboardState(&[0; 256]) }.unwrap();
     until("the cut", || clipboard(None) == "open näxt 日本 tab");
-    with_ctrl(b'V');
-    send(WM_KEYDOWN, VK_RETURN.0 as usize);
+    with_ctrl(hand, b'V');
+    send(hand, WM_KEYDOWN, VK_RETURN.0 as usize);
     until("the pasted task", || ran("open näxt 日本 tab"));
 
     // an input method may help in the field and nowhere else, and one that is given up leaves nothing behind
+    until("closed", || ui.seen().window == 0);
+    hand = open();
+    let thread = unsafe { GetWindowThreadProcessId(hand, None) };
     let hook = unsafe { SetWindowsHookExW(WH_GETMESSAGE, Some(on_its_thread), None, thread) }.unwrap();
     let helped = || {
         *HELPED.lock().unwrap() = None;
@@ -153,16 +160,20 @@ fn on_its_own_desktop() {
         until("an answer", || HELPED.lock().unwrap().is_some());
         HELPED.lock().unwrap().unwrap()
     };
-    assert!(!helped(), "closed");
-    open();
     assert!(helped(), "in the field");
-    for c in "go on".encode_utf16() {
-        send(WM_CHAR, c as usize);
-    }
-    send(WM_IME_STARTCOMPOSITION, 0);
-    send(WM_IME_ENDCOMPOSITION, 0);
+    send(hand, WM_KEYDOWN, VK_TAB.0 as usize);
     std::thread::sleep(Duration::from_millis(60));
-    send(WM_KEYDOWN, VK_RETURN.0 as usize);
-    until("the task", || ran("go on"));
+    assert!(!helped(), "on a button");
+    let _ = unsafe { PostMessageW(Some(hand), WM_CLOSE, WPARAM(0), LPARAM(0)) };
     unsafe { UnhookWindowsHookEx(hook) }.unwrap();
+    until("closed", || ui.seen().window == 0);
+    hand = open();
+    for c in "go on".encode_utf16() {
+        send(hand, WM_CHAR, c as usize);
+    }
+    send(hand, WM_IME_STARTCOMPOSITION, 0);
+    send(hand, WM_IME_ENDCOMPOSITION, 0);
+    std::thread::sleep(Duration::from_millis(60));
+    send(hand, WM_KEYDOWN, VK_RETURN.0 as usize);
+    until("the task", || ran("go on"));
 }

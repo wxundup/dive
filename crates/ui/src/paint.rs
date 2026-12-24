@@ -1,5 +1,5 @@
 //! The base everything of Dive that is seen is drawn with: Direct2D on the graphics card, text with DirectWrite in General Sans,
-//! icons, soft shadows, springs. The same scene can be drawn into a window or into a picture in memory.
+//! icons, curves of movement. The same scene can be drawn into a window or into a picture in memory.
 use crate::icons::ICONS;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -95,7 +95,6 @@ pub struct Ease(pub f32, pub f32, pub f32, pub f32);
 /// The one most of Dive moves with: starts fast, settles long.
 pub const SETTLE: Ease = Ease(0.2, 0.0, 0.0, 1.0);
 pub const EASE_OUT: Ease = Ease(0.0, 0.0, 0.58, 1.0);
-pub const EASE_IN_OUT: Ease = Ease(0.42, 0.0, 0.58, 1.0);
 impl Ease {
     pub fn at(self, x: f32) -> f32 {
         if x <= 0.0 || x >= 1.0 {
@@ -108,78 +107,6 @@ impl Ease {
             if f(self.0, self.2, t) < x { lo = t } else { hi = t }
         }
         f(self.1, self.3, (lo + hi) / 2.0)
-    }
-}
-
-/// How a spring pulls.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Pull {
-    pub stiffness: f64,
-    pub damping: f64,
-    pub mass: f64,
-}
-/// A value on a spring. It always starts from where it is and how fast it moves now, so it can be sent somewhere else at any time.
-#[derive(Clone, Copy, Debug)]
-pub struct Spring {
-    pub to: f64,
-    from: f64,
-    speed: f64,
-    began: f64,
-    pull: Pull,
-    pub still: bool,
-}
-impl Spring {
-    pub fn at_rest(v: f64) -> Spring {
-        Spring { to: v, from: v, speed: 0.0, began: 0.0, pull: Pull { stiffness: 1.0, damping: 1.0, mass: 1.0 }, still: true }
-    }
-    /// Already moving, so many a second.
-    pub fn thrown(from: f64, speed: f64, to: f64, pull: Pull, now: f64) -> Spring {
-        Spring { to, from, speed, began: now, pull, still: false }
-    }
-    /// Value and speed (a second) at a time in milliseconds, worked out exactly, so it does not depend on how often it is asked.
-    pub fn at(&self, now: f64) -> (f64, f64) {
-        if self.still {
-            return (self.to, 0.0);
-        }
-        let (t, p) = (((now - self.began) / 1000.0).max(0.0), self.pull);
-        let (w, x0) = ((p.stiffness / p.mass).sqrt(), self.to - self.from);
-        let (z, v0) = (p.damping / (2.0 * (p.stiffness * p.mass).sqrt()), -self.speed);
-        // x: how far it still has to go
-        let (x, v) = if z < 1.0 {
-            let (d, e) = (w * (1.0 - z * z).sqrt(), (-z * w * t).exp());
-            let b = (v0 + z * w * x0) / d;
-            let (s, c) = (d * t).sin_cos();
-            (e * (x0 * c + b * s), e * ((b * d - z * w * x0) * c - (x0 * d + z * w * b) * s))
-        } else if z == 1.0 {
-            let (e, b) = ((-w * t).exp(), v0 + w * x0);
-            (e * (x0 + b * t), e * (b - w * (x0 + b * t)))
-        } else {
-            let d = w * (z * z - 1.0).sqrt();
-            let (r1, r2) = (-z * w + d, -z * w - d);
-            let a = (v0 - r2 * x0) / (r1 - r2);
-            let (e1, e2) = ((r1 * t).exp(), (r2 * t).exp());
-            (a * e1 + (x0 - a) * e2, a * r1 * e1 + (x0 - a) * r2 * e2)
-        };
-        (self.to - x, -v)
-    }
-    pub fn send(&mut self, to: f64, pull: Pull, now: f64) {
-        if self.to == to {
-            return;
-        }
-        let (v, speed) = self.at(now);
-        *self = Spring { to, from: v, speed, began: now, pull, still: false };
-    }
-    pub fn jump(&mut self, to: f64) {
-        *self = Spring::at_rest(to);
-    }
-    /// Where it is now. It comes to rest once nobody could see it move.
-    pub fn step(&mut self, now: f64) -> f64 {
-        let (v, speed) = self.at(now);
-        if !self.still && (self.to - v).abs() <= 0.5 && speed.abs() <= 2.0 && now > self.began {
-            self.still = true;
-            return self.to;
-        }
-        v
     }
 }
 
@@ -208,11 +135,11 @@ impl Type {
     pub const fn new(face: Face, size: f32) -> Type {
         Type { face, size, line: 1.35, tabular: false }
     }
-    pub const fn tabular(self) -> Type {
-        Type { tabular: true, ..self }
-    }
     pub const fn line(self, line: f32) -> Type {
         Type { line, ..self }
+    }
+    pub const fn tabular(self) -> Type {
+        Type { tabular: true, ..self }
     }
 }
 /// Where lines end when a text is wider than its room.
@@ -402,7 +329,7 @@ pub struct Paint {
     pub d3d: ID3D11Device,
     pub device: ID2D1Device,
     factory: ID2D1Factory1,
-    /// Draws into pictures and records what gets a shadow. The window brings a context of its own.
+    /// Draws into pictures. The window brings a context of its own.
     side: ID2D1DeviceContext,
     write: IDWriteFactory5,
     fonts: Option<IDWriteFontCollection1>,
@@ -411,12 +338,7 @@ pub struct Paint {
     tabular: IDWriteTypography,
     laid: RefCell<HashMap<u64, Rc<Laid>>>,
     icons: RefCell<HashMap<&'static str, ID2D1PathGeometry1>>,
-    round_ends: ID2D1StrokeStyle1,
-    /// the last wide shadow, and the last drawing that was kept
-    shadow: RefCell<Option<([u32; 8], ID2D1Bitmap1)>>,
-    kept: RefCell<Option<Kept>>,
     /// colors that run into each other: making them takes longer than drawing with them
-    runs: RefCell<HashMap<u64, ID2D1GradientStopCollection>>,
     letters: IDWriteRenderingParams,
 }
 
@@ -461,13 +383,9 @@ impl Paint {
             for tag in [DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, DWRITE_FONT_FEATURE_TAG_KERNING, DWRITE_FONT_FEATURE_TAG_STANDARD_LIGATURES, DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_ALTERNATES] {
                 tabular.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: tag, parameter: 1 })?;
             }
-            let round_ends = factory.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES1 { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 10.0, ..Default::default() }, None)?;
             let letters = write.cast::<IDWriteFactory3>()?.CreateCustomRenderingParams(2.2, 0.5, 0.5, 0.0, DWRITE_PIXEL_GEOMETRY_FLAT, DWRITE_RENDERING_MODE1_NATURAL_SYMMETRIC, DWRITE_GRID_FIT_MODE_DISABLED)?.cast()?;
-            Ok(Rc::new(Paint { d3d, device, factory, side, write, fonts, formats: Default::default(), heights: Default::default(), tabular, laid: Default::default(), icons: Default::default(), round_ends, shadow: Default::default(), kept: Default::default(), runs: Default::default(), letters }))
+            Ok(Rc::new(Paint { d3d, device, factory, side, write, fonts, formats: Default::default(), heights: Default::default(), tabular, laid: Default::default(), icons: Default::default(), letters }))
         }
-    }
-    pub fn has_fonts(&self) -> bool {
-        self.fonts.is_some()
     }
     fn family(&self, face: Face) -> (PCWSTR, Option<&IDWriteFontCollection1>, DWRITE_FONT_WEIGHT) {
         let weight = if face == Face::Strong { DWRITE_FONT_WEIGHT_SEMI_BOLD } else { DWRITE_FONT_WEIGHT_MEDIUM };
@@ -696,9 +614,6 @@ impl Path {
     pub fn curve(&self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
         unsafe { self.sink.AddBezier(&D2D1_BEZIER_SEGMENT { point1: Vector2::new(x1, y1), point2: Vector2::new(x2, y2), point3: Vector2::new(x, y) }) }
     }
-    pub fn quad(&self, x1: f32, y1: f32, x: f32, y: f32) {
-        unsafe { self.sink.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT { point1: Vector2::new(x1, y1), point2: Vector2::new(x, y) }) }
-    }
     #[allow(clippy::too_many_arguments)]
     pub fn arc(&self, rx: f32, ry: f32, turn: f32, large: bool, sweep: bool, x: f32, y: f32) {
         let (sweep, large) = (if sweep { D2D1_SWEEP_DIRECTION_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE }, if large { D2D1_ARC_SIZE_LARGE } else { D2D1_ARC_SIZE_SMALL });
@@ -844,37 +759,11 @@ impl<'a> Canvas<'a> {
         self.base.set(was);
         unsafe { self.dc.SetTransform(&was) }
     }
-    pub fn moved(&self, x: f32, y: f32, draw: impl FnOnce(&Self)) {
-        self.with(Matrix3x2::translation(x, y), draw);
-    }
     /// Everything in here is this much there, each piece for itself.
     pub fn faint(&self, alpha: f32, draw: impl FnOnce(&Self)) {
         let was = self.alpha.replace(self.alpha.get() * alpha);
         draw(self);
         self.alpha.set(was);
-    }
-    /// Everything in here is this much there, as one picture.
-    pub fn fade(&self, alpha: f32, draw: impl FnOnce(&Self)) {
-        if alpha >= 0.999 {
-            return draw(self);
-        }
-        if alpha > 0.001 {
-            self.layer(None, alpha, draw);
-        }
-    }
-    fn layer(&self, shape: Option<&ID2D1Geometry>, opacity: f32, draw: impl FnOnce(&Self)) {
-        let all = D2D_RECT_F { left: f32::NEG_INFINITY, top: f32::NEG_INFINITY, right: f32::INFINITY, bottom: f32::INFINITY };
-        let mut l = D2D1_LAYER_PARAMETERS1 { contentBounds: all, maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: Matrix3x2::identity(), opacity, layerOptions: D2D1_LAYER_OPTIONS1_NONE, ..Default::default() };
-        l.geometricMask = std::mem::ManuallyDrop::new(shape.cloned());
-        unsafe {
-            self.dc.PushLayer(&l, None);
-            std::mem::ManuallyDrop::drop(&mut l.geometricMask);
-            draw(self);
-            self.dc.PopLayer();
-        }
-    }
-    pub fn clip(&self, r: Rect, draw: impl FnOnce(&Self)) {
-        self.cut(self.snap(r), draw);
     }
     /// The same, exactly there and not on whole pixels.
     pub fn cut(&self, r: Rect, draw: impl FnOnce(&Self)) {
@@ -884,18 +773,8 @@ impl<'a> Canvas<'a> {
             self.dc.PopAxisAlignedClip();
         }
     }
-    /// Only what is inside a shape with round corners shows.
-    pub fn clip_round(&self, r: Rect, radius: f32, draw: impl FnOnce(&Self)) {
-        let shape = unsafe { self.p.factory.CreateRoundedRectangleGeometry(&rounded(r, radius)) };
-        match shape.and_then(|s| s.cast::<ID2D1Geometry>()) {
-            Ok(s) => self.layer(Some(&s), 1.0, draw),
-            Err(_) => self.clip(r, draw),
-        }
-    }
-    pub fn clip_path(&self, g: &ID2D1PathGeometry1, draw: impl FnOnce(&Self)) {
-        if let Ok(g) = g.cast::<ID2D1Geometry>() {
-            self.layer(Some(&g), 1.0, draw);
-        }
+    pub fn clip(&self, r: Rect, draw: impl FnOnce(&Self)) {
+        self.cut(self.snap(r), draw);
     }
     /// With its edges on whole pixels of the screen, so that they are sharp.
     pub fn snap(&self, r: Rect) -> Rect {
@@ -920,56 +799,8 @@ impl<'a> Canvas<'a> {
     pub fn oval(&self, x: f32, y: f32, rx: f32, ry: f32, c: Color) {
         unsafe { self.dc.FillEllipse(&D2D1_ELLIPSE { point: Vector2::new(x, y), radiusX: rx, radiusY: ry }, self.paint(c)) }
     }
-    pub fn line(&self, a: (f32, f32), b: (f32, f32), wide: f32, c: Color) {
-        unsafe { self.dc.DrawLine(Vector2::new(a.0, a.1), Vector2::new(b.0, b.1), self.paint(c), wide, None) }
-    }
     pub fn shape(&self, g: &ID2D1PathGeometry1, c: Color) {
         unsafe { self.dc.FillGeometry(g, self.paint(c), None) }
-    }
-    pub fn stroke(&self, g: &ID2D1PathGeometry1, wide: f32, round: bool, c: Color) {
-        unsafe { self.dc.DrawGeometry(g, self.paint(c), wide, if round { self.p.round_ends.cast::<ID2D1StrokeStyle>().ok() } else { None }.as_ref()) }
-    }
-    /// From one color at the top to others further down: (y, color).
-    pub fn shape_down(&self, g: &ID2D1PathGeometry1, stops: &[(f32, Color)]) {
-        let (Some(a), Some(b)) = (stops.first(), stops.last()) else { return };
-        let all: Vec<_> = stops.iter().map(|s| ((s.0 - a.0) / (b.0 - a.0), s.1)).collect();
-        self.shape_along(g, (0.0, a.0), (0.0, b.0), &all);
-    }
-    fn stops(&self, t: &ID2D1RenderTarget, stops: &[(f32, Color)]) -> Result<ID2D1GradientStopCollection> {
-        let all: Vec<_> = stops.iter().map(|s| D2D1_GRADIENT_STOP { position: s.0, color: s.1.d2d(self.alpha.get()) }).collect();
-        let mut h = DefaultHasher::new();
-        all.iter().flat_map(|s| [s.position, s.color.r, s.color.g, s.color.b, s.color.a]).for_each(|v| v.to_bits().hash(&mut h));
-        let (key, mut runs) = (h.finish(), self.p.runs.borrow_mut());
-        if let Some(r) = runs.get(&key) {
-            return Ok(r.clone());
-        }
-        let made = unsafe { t.CreateGradientStopCollection(&all, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) }?;
-        if runs.len() >= 96 {
-            runs.clear(); // something fades, and every step of that is new
-        }
-        runs.insert(key, made.clone());
-        Ok(made)
-    }
-    /// From one color to others on the way from a to b: (0 to 1, color).
-    pub fn shape_along(&self, g: &ID2D1PathGeometry1, a: (f32, f32), b: (f32, f32), stops: &[(f32, Color)]) {
-        unsafe {
-            let line = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2::new(a.0, a.1), endPoint: Vector2::new(b.0, b.1) };
-            let brush = self.dc.cast::<ID2D1RenderTarget>().and_then(|t| t.CreateLinearGradientBrush(&line, None, &self.stops(&t, stops)?));
-            if let Ok(b) = brush {
-                self.dc.FillGeometry(g, &b, None);
-            }
-        }
-    }
-    /// An oval without an edge: this color in the middle, nothing left of it at the rim.
-    pub fn soft(&self, x: f32, y: f32, rx: f32, ry: f32, c: Color) {
-        unsafe {
-            let round = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: Vector2::new(x, y), gradientOriginOffset: Vector2::new(0.0, 0.0), radiusX: rx, radiusY: ry };
-            let fall = [(0.0, c), (0.45, c.alpha(c.a * 0.74)), (0.75, c.alpha(c.a * 0.24)), (1.0, c.alpha(0.0))];
-            let brush = self.dc.cast::<ID2D1RenderTarget>().and_then(|t| t.CreateRadialGradientBrush(&round, None, &self.stops(&t, &fall)?));
-            if let Ok(b) = brush {
-                self.dc.FillEllipse(&D2D1_ELLIPSE { point: Vector2::new(x, y), radiusX: rx, radiusY: ry }, &b);
-            }
-        }
     }
     /// x, y: the top left corner of the text's box.
     pub fn text(&self, t: &Laid, x: f32, y: f32, c: Color) {
@@ -985,163 +816,6 @@ impl<'a> Canvas<'a> {
             self.with(m, |k| k.shape(&g, c));
         }
     }
-    /// The soft shadow of a box with round corners, as in CSS: moved down by dy, blurred.
-    pub fn shadow(&self, r: Rect, radius: f32, dy: f32, blur: f32, c: Color) {
-        let (soft, r) = (blur / 2.0, Rect::new(r.x, r.y + dy, r.w, r.h));
-        if soft * self.scale > 3.0 {
-            let _ = self.wide_shadow(r, radius, soft, c);
-            return;
-        }
-        // a thin one: boxes over each other, each a pixel larger and fainter. What lies under the box itself is covered anyway
-        let (step, mut under) = (1.0 / self.scale, 0.0);
-        for n in (0..=(soft * 3.0 * self.scale).ceil() as i32).rev() {
-            let at = n as f32 * step;
-            let want = c.a * beyond(at / soft);
-            self.fill(r.grow(at + step / 2.0), radius + at + step / 2.0, c.alpha((want - under) / (1.0 - under)));
-            under = want;
-        }
-    }
-    /// Worked out here on a coarse grid, which is all that so soft a thing needs, and kept until its size changes.
-    /// Its middle is the same everywhere, so a large box takes no longer than a small one.
-    fn wide_shadow(&self, r: Rect, radius: f32, soft: f32, c: Color) -> Result<()> {
-        const CELL: f32 = 4.0;
-        let (far, radius) = ((soft * 3.0 / CELL).ceil() * CELL, radius.min(r.w / 2.0).min(r.h / 2.0));
-        let most = 2.0 * (far + (radius / CELL).ceil() * CELL) + CELL * 2.0;
-        let (w, h) = (r.w.min(most), r.h.min(most));
-        let (nx, ny) = (((w + far * 2.0) / CELL).ceil() as usize, ((h + far * 2.0) / CELL).ceil() as usize);
-        let key = [w, h, radius, soft, c.r, c.g, c.b, c.a].map(f32::to_bits);
-        let mut kept = self.p.shadow.borrow_mut();
-        if kept.as_ref().is_none_or(|k| k.0 != key) {
-            let mut a = vec![0.0f32; nx * ny];
-            for (i, v) in a.iter_mut().enumerate() {
-                // how far this cell is outside of the box
-                let (x, y) = (((i % nx) as f32 + 0.5) * CELL - far - w / 2.0, ((i / nx) as f32 + 0.5) * CELL - far - h / 2.0);
-                let (x, y) = (x.abs() - w / 2.0 + radius, y.abs() - h / 2.0 + radius);
-                let out = x.max(0.0).hypot(y.max(0.0)) + x.max(y).min(0.0) - radius;
-                *v = (0.5 - out / CELL).clamp(0.0, 1.0);
-            }
-            // drawing it larger makes it a little softer again
-            let s = (soft * soft - CELL * CELL / 6.0).sqrt() / CELL;
-            let mut k: Vec<f32> = (0..=(s * 3.0).ceil() as i32).map(|n| (-(n * n) as f32 / (2.0 * s * s)).exp()).collect();
-            let sum = k[0] + 2.0 * k[1..].iter().sum::<f32>();
-            k.iter_mut().for_each(|v| *v /= sum);
-            let mut b = vec![0.0f32; nx * ny];
-            for (from, to) in a.chunks_exact(nx).zip(b.chunks_exact_mut(nx)) {
-                for (n, k) in k.iter().enumerate() {
-                    for x in 0..nx {
-                        let (l, r) = (x.checked_sub(n).map_or(0.0, |i| from[i]), from.get(x + n).copied().unwrap_or(0.0));
-                        to[x] += k * if n == 0 { l } else { l + r };
-                    }
-                }
-            }
-            a.fill(0.0);
-            for (n, k) in k.iter().enumerate() {
-                for y in 0..ny {
-                    for from in [y.checked_sub(n), Some(y + n).filter(|v| *v < ny && n > 0)].into_iter().flatten() {
-                        for x in 0..nx {
-                            a[y * nx + x] += k * b[from * nx + x];
-                        }
-                    }
-                }
-            }
-            let pixels: Vec<u8> = a.iter().flat_map(|v| [c.b, c.g, c.r, 1.0].map(|p| (p * c.a * v * 255.0).round() as u8)).collect();
-            let size = D2D_SIZE_U { width: nx as u32, height: ny as u32 };
-            let look = D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, ..Default::default() };
-            *kept = Some((key, unsafe { self.p.side.CreateBitmap(size, Some(pixels.as_ptr().cast()), nx as u32 * 4, &look)? }));
-        }
-        let Some((_, picture)) = kept.as_ref() else { return Ok(()) };
-        // left and top part, the middle drawn as long as it takes, right and bottom part: (from in the picture, how much of it, where to, how long)
-        let cuts = |n: usize, small: f32, whole: f32| {
-            let all = n as f32 * CELL;
-            let half = ((small + far * 2.0) / 2.0 / CELL).floor() * CELL;
-            if whole <= small { vec![(0.0, all, 0.0, all)] } else { vec![(0.0, half, 0.0, half), (half, CELL, half, whole - small + CELL), (half + CELL, all - half - CELL, half + CELL + whole - small, all - half - CELL)] }
-        };
-        for (sx, sw, x, w) in cuts(nx, w, r.w) {
-            for &(sy, sh, y, h) in &cuts(ny, h, r.h) {
-                let from = Rect::new(sx / CELL, sy / CELL, sw / CELL, sh / CELL);
-                let to = Rect::new(r.x - far + x, r.y - far + y, w, h);
-                unsafe { self.dc.DrawBitmap(picture, Some(&to.d2d()), self.alpha.get(), D2D1_INTERPOLATION_MODE_LINEAR, Some(&from.d2d()), None) }
-            }
-        }
-        Ok(())
-    }
-    /// Draws something that stands still most of the time, with its soft shadow under it, and keeps the picture until key changes.
-    /// room: how far it reaches, with the shadow.
-    pub fn kept(&self, key: u64, room: Rect, soft: f32, dy: f32, c: Color, draw: impl Fn(&Canvas)) {
-        let m = self.base.get();
-        // the same part of a pixel, so that it is as sharp as drawn here
-        let (x, y) = (room.x * m.m11 + m.m31, room.y * m.m22 + m.m32);
-        let (left, top) = (x.floor(), y.floor());
-        let size = D2D_SIZE_U { width: (room.w * self.scale).ceil() as u32 + 2, height: (room.h * self.scale).ceil() as u32 + 2 };
-        let mut h = DefaultHasher::new();
-        (key, size.width, size.height, ((x - left) * 64.0) as i32, ((y - top) * 64.0) as i32, self.scale.to_bits()).hash(&mut h);
-        let key = h.finish();
-        let mut kept = self.p.kept.borrow_mut();
-        if kept.as_ref().is_none_or(|k| k.key != key) {
-            let was = kept.take();
-            match self.keep(was, key, size, Vector2::new(m.m31 - left, m.m32 - top), soft, dy, c, &draw) {
-                Ok(k) => *kept = Some(k),
-                Err(_) => return draw(self),
-            }
-        }
-        if let Some(k) = kept.as_ref() {
-            unsafe {
-                self.dc.SetTransform(&Matrix3x2::identity());
-                let to = D2D_RECT_F { left, top, right: left + size.width as f32, bottom: top + size.height as f32 };
-                self.dc.DrawBitmap(&k.whole, Some(&to), self.alpha.get(), D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None);
-                self.dc.SetTransform(&m);
-            }
-        }
-    }
-    #[allow(clippy::too_many_arguments)]
-    fn keep(&self, was: Option<Kept>, key: u64, size: D2D_SIZE_U, at: Vector2, soft: f32, dy: f32, c: Color, draw: &dyn Fn(&Canvas)) -> Result<Kept> {
-        unsafe {
-            let side = &self.p.side;
-            let mut k = match was.filter(|k| k.size == (size.width, size.height)) {
-                Some(k) => k,
-                None => {
-                    let look = D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET, ..Default::default() };
-                    let (plain, whole) = (side.CreateBitmap(size, None, 0, &look)?, side.CreateBitmap(size, None, 0, &look)?);
-                    let blur = side.CreateEffect(&CLSID_D2D1Shadow)?;
-                    blur.SetInput(0, &plain, true);
-                    Kept { key, size: (size.width, size.height), plain, whole, blur }
-                }
-            };
-            k.key = key;
-            k.blur.SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION.0 as u32, D2D1_PROPERTY_TYPE_UNKNOWN, &(soft * self.scale).to_ne_bytes())?;
-            let color: Vec<u8> = [c.r, c.g, c.b, c.a].iter().flat_map(|v| v.to_ne_bytes()).collect();
-            k.blur.SetValue(D2D1_SHADOW_PROP_COLOR.0 as u32, D2D1_PROPERTY_TYPE_UNKNOWN, &color)?;
-            side.SetTarget(&k.plain);
-            side.BeginDraw();
-            side.SetTransform(&Matrix3x2::identity());
-            side.Clear(None);
-            let canvas = Canvas::new(self.p, side, at, self.scale)?;
-            draw(&canvas);
-            side.SetTransform(&Matrix3x2::identity());
-            side.SetTarget(&k.whole);
-            side.Clear(None);
-            side.SetTransform(&Matrix3x2::translation(0.0, dy * self.scale));
-            side.DrawImage(&k.blur.GetOutput()?, None, None, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
-            side.SetTransform(&Matrix3x2::identity());
-            side.DrawBitmap(&k.plain, None, 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None);
-            let done = side.EndDraw(None, None);
-            side.SetTarget(None);
-            done.map(|_| k)
-        }
-    }
-}
-/// A drawing that is kept as a picture: without its shadow, and with it.
-struct Kept {
-    key: u64,
-    size: (u32, u32),
-    plain: ID2D1Bitmap1,
-    whole: ID2D1Bitmap1,
-    blur: ID2D1Effect,
-}
-/// How much of a soft edge is left this many times its softness outside of it.
-fn beyond(x: f32) -> f32 {
-    let t = 1.0 / (1.0 + 0.2316419 * x);
-    0.398_942_3 * (-x * x / 2.0).exp() * t * (0.319_381_53 + t * (-0.356_563_78 + t * (1.781_477_9 + t * (-1.821_256 + t * 1.330_274_4))))
 }
 /// Turned by this many degrees around a point.
 pub fn spin(degrees: f32, x: f32, y: f32) -> Matrix3x2 {

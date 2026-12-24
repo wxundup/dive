@@ -1,40 +1,16 @@
-//! The base: movement, lines of text, the paths of icons, colors, shadows.
+//! The base: movement, lines of text, the paths of icons.
 mod common;
 use dive_ui::icons::ICONS;
 use dive_ui::paint::*;
 
 #[test]
 fn easing_as_in_css() {
-    for (e, want) in [(EASE_IN_OUT, [0.1292, 0.5, 0.8708]), (EASE_OUT, [0.3786, 0.6849, 0.9069])] {
+    for (e, want) in [(Ease(0.42, 0.0, 0.58, 1.0), [0.1292, 0.5, 0.8708]), (EASE_OUT, [0.3786, 0.6849, 0.9069])] {
         for (x, y) in [0.25, 0.5, 0.75].into_iter().zip(want) {
             assert!((e.at(x) - y).abs() < 0.002, "{e:?} {x} {}", e.at(x));
         }
     }
     assert_eq!((SETTLE.at(-1.0), SETTLE.at(0.0), SETTLE.at(1.0), SETTLE.at(9.0)), (0.0, 0.0, 1.0, 1.0));
-}
-#[test]
-fn springs_do_not_depend_on_how_often_they_are_asked() {
-    for p in [Pull { stiffness: 400.0, damping: 30.0, mass: 1.0 }, Pull { stiffness: 550.0, damping: 45.0, mass: 0.7 }, Pull { stiffness: 100.0, damping: 20.0, mass: 1.0 }, Pull { stiffness: 50.0, damping: 40.0, mass: 1.0 }] {
-        let mut s = Spring::at_rest(30.0);
-        s.send(400.0, p, 0.0);
-        // the same worked out in very small steps
-        let (mut x, mut v) = (30.0, 0.0);
-        for n in 1..=100_000 {
-            v += (p.stiffness * (400.0 - x) - p.damping * v) / p.mass * 5e-6;
-            x += v * 5e-6;
-            if n % 20_000 == 0 {
-                let at = s.at(n as f64 * 0.005);
-                assert!((at.0 - x).abs() < 0.05 && (at.1 - v).abs() < 2.0, "{p:?} {n}: {at:?}, not {x} {v}");
-            }
-        }
-        // sent elsewhere on its way it goes on from where it is, as fast as it is
-        let was = s.at(60.0);
-        s.send(100.0, p, 60.0);
-        let is = s.at(60.0);
-        assert!((was.0 - is.0).abs() < 1e-6 && (was.1 - is.1).abs() < 1e-6);
-        assert_eq!(s.step(5000.0), 100.0);
-        assert!(s.still);
-    }
 }
 fn pieces(s: &str) -> Vec<Piece> {
     s.split_inclusive(' ').flat_map(|w| {
@@ -88,32 +64,4 @@ fn text_is_cut_and_measured() {
         assert_eq!(one.index(one.caret(i).0 + 0.1, 0.0), i);
     }
     assert_eq!(one.part(1, 4), "\u{1f44d}b");
-}
-#[test]
-fn shadow_is_as_soft_as_asked() {
-    let p = Paint::new(true).unwrap();
-    // large and small, on a sharp screen too: half as dark at the edge of a straight side, gone three times its softness away
-    for scale in [1.0, 1.5] {
-        for (w, h) in [(300.0, 200.0), (120.0, 90.0)] {
-            let s = p.picture((400.0 * scale) as u32, (300.0 * scale) as u32, scale, |c| c.shadow(Rect::new(50.0, 50.0, w, h), 24.0, 0.0, 24.0, rgb(0).alpha(0.8))).unwrap();
-            let at = |x: f32, y: f32| s.at((x * scale) as u32, (y * scale) as u32)[3] as f32 / 255.0;
-            let middle = 50.0 + h / 2.0;
-            assert!((at(50.0 + w / 2.0, middle) - 0.8).abs() < 0.03, "{w} {}", at(50.0 + w / 2.0, middle));
-            assert!((at(50.0, middle) - 0.4).abs() < 0.03, "{w} {}", at(50.0, middle));
-            assert!((at(50.0 - 12.0, middle) - 0.8 * 0.1587).abs() < 0.03, "{}", at(38.0, middle));
-            assert!(at(12.0, middle) < 0.01);
-            // the same on both sides
-            assert!((at(50.0 - 12.0, middle) - at(50.0 + w + 11.5, middle)).abs() < 0.03);
-        }
-    }
-}
-#[test]
-fn faded_things_do_not_show_through_each_other() {
-    let p = Paint::new(true).unwrap();
-    let s = p.picture(20, 20, 1.0, |c| c.fade(0.5, |c| {
-        c.fill(Rect::new(0.0, 0.0, 20.0, 20.0), 0.0, rgb(0xff0000));
-        c.fill(Rect::new(0.0, 0.0, 20.0, 20.0), 0.0, rgb(0x0000ff));
-    })).unwrap();
-    let [r, g, b, a] = s.at(10, 10);
-    assert!(r < 3 && g < 3 && (125..=130).contains(&b.max(a).min(a)), "{r} {g} {b} {a}");
 }

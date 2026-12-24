@@ -1,49 +1,73 @@
-//! What a screen reader is told: the same boxes that are drawn, with their names, and what is written in them.
-use crate::app::{App, PIP, View};
-use crate::chart::Part;
+//! What a screen reader is told: in the window the same boxes that are drawn, with their names and what is written in them, and at the shape on the screen what it does and says.
+use crate::app::App;
 use crate::boxes::{Id, Kind, Node as Box, Use, id};
 use crate::paint::{ONE, Rect};
+use crate::state::State;
 use accesskit::{Action, ActionData, ActionRequest, Live, Node, NodeId, Role, TextPosition, TextSelection, Toggled, Tree, TreeId, TreeUpdate};
 
 const ROOT: NodeId = NodeId(1);
 const RUN: u64 = 0x5555_5555_5555_5554;
+/// At the shape: the button that opens the window, what it says, and the question with its two answers.
+pub const OPEN: Id = 3;
+const SAYS: Id = 5;
+const ASKS: Id = 7;
+pub const ALLOW: Id = 9;
+pub const CANCEL: Id = 11;
 
 fn bounds(r: Rect, scale: f32) -> accesskit::Rect {
     let s = scale as f64;
     accesskit::Rect { x0: r.x as f64 * s, y0: r.y as f64 * s, x1: r.right() as f64 * s, y1: r.bottom() as f64 * s }
 }
-/// Everything that is there now. scale: from Dive's pixels to those of the screen.
-pub fn tree(app: &mut App, scale: f32) -> TreeUpdate {
-    let (mut nodes, mut top) = (vec![], vec![]);
-    if app.view() != View::Ask {
+/// What Dive says, does or asks at this moment, in words.
+pub fn says(s: &State, shows: &str) -> String {
+    let both = |a: &str, b: &str| if a.is_empty() || b.is_empty() { format!("{a}{b}") } else { format!("{a}. {b}") };
+    match s.phase.as_str() {
+        "idle" | "" => shows.into(),
+        "listening" => "Listening".into(),
+        "asking" => both(&both(&s.text, &s.code), &s.hint),
+        "say" if !shows.is_empty() && !s.text.contains(shows) => both(&s.text, shows),
+        "say" | "error" | "stopped" => both(&s.text, &s.hint),
+        _ => s.text.clone(),
+    }
+}
+/// The tree of the shape. open: the window is open. size: of the window it is told in, in pixels.
+pub fn at_the_dot(s: &State, shows: &str, open: bool, size: (f32, f32)) -> TreeUpdate {
+    let (all, asks) = (bounds(Rect::new(0.0, 0.0, size.0, size.1), 1.0), s.phase == "asking");
+    let mut nodes = vec![];
+    let mut button = |id: Id, name: &str| {
         let mut n = Node::new(Role::Button);
-        n.set_label(if app.open { "Close Dive" } else { "Open Dive" });
-        n.set_bounds(bounds(app.boxes()[0], scale));
+        n.set_label(name);
+        n.set_bounds(all);
         n.add_action(Action::Click);
-        n.add_action(Action::Focus);
-        nodes.push((NodeId(PIP), n));
-        top.push(NodeId(PIP));
+        nodes.push((NodeId(id), n));
+        NodeId(id)
+    };
+    let mut top = vec![button(OPEN, if open { "Close Dive" } else { "Open Dive" })];
+    let answers = if asks { vec![button(ALLOW, "Allow"), button(CANCEL, "Cancel")] } else { vec![] };
+    let mut said = Node::new(Role::Status);
+    said.set_live(if asks || s.phase == "error" { Live::Assertive } else { Live::Polite });
+    said.set_value(says(s, shows));
+    said.set_bounds(all);
+    nodes.push((NodeId(SAYS), said));
+    top.push(NodeId(SAYS));
+    if asks {
+        let mut n = Node::new(Role::AlertDialog);
+        n.set_label(s.text.clone());
+        n.set_bounds(all);
+        n.set_children(answers);
+        nodes.push((NodeId(ASKS), n));
+        top.push(NodeId(ASKS));
     }
-    let mut bar = Node::new(if app.open { Role::Group } else { Role::Status });
-    if !app.open {
-        bar.set_live(Live::Polite);
-    }
-    let mut kids = vec![];
-    if let Some(v) = app.views.last().filter(|_| app.view() != View::Idle) {
-        kids = walk(&v.node, scale, id("bar"), &mut nodes);
-        bar.set_bounds(bounds(v.node.r, scale));
-    }
-    if app.s.written && !app.open {
-        // it is typed on the screen, where only eyes find it
-        let mut said = Node::new(Role::Label);
-        said.set_value(app.s.text.clone());
-        said.set_bounds(bounds(app.boxes()[0], scale));
-        nodes.push((NodeId(id("said")), said));
-        kids.insert(0, NodeId(id("said")));
-    }
-    bar.set_children(kids);
-    top.push(NodeId(id("bar")));
-    nodes.push((NodeId(id("bar")), bar));
+    let mut root = Node::new(Role::Window);
+    root.set_label("Dive");
+    root.set_children(top);
+    nodes.push((ROOT, root));
+    TreeUpdate { nodes, tree: Some(Tree::new(ROOT)), tree_id: TreeId::ROOT, focus: ROOT }
+}
+/// Everything that is in the window now. scale: from Dive's pixels to those of the screen.
+pub fn tree(app: &mut App, scale: f32) -> TreeUpdate {
+    let mut nodes = vec![];
+    let top = app.root.as_ref().map_or(vec![], |n| walk(n, scale, id("window"), &mut nodes));
     let mut root = Node::new(Role::Window);
     root.set_label("Dive");
     root.set_children(top);
@@ -85,13 +109,9 @@ fn walk(b: &Box, scale: f32, parent: Id, out: &mut Vec<(NodeId, Node)>) -> Vec<N
     let named = b.id != 0 && (b.role != Role::GenericContainer || b.kind_of != Use::Area);
     let words = match &b.kind {
         Kind::Text { text, .. } => text.clone(),
-        Kind::Words { .. } => b.words(),
         _ if !b.name.is_empty() && b.id == 0 => b.name.clone(),
         _ => String::new(),
     };
-    if let Kind::Picture(s, _) = &b.kind {
-        return vec![part(&s.part, b.r, scale, id(&format!("{parent}.picture")), out)];
-    }
     if !named && words.is_empty() {
         for (n, k) in b.kids.iter().enumerate() {
             mine.extend(walk(k, scale, id(&format!("{parent}.{n}")), out));
@@ -148,18 +168,6 @@ fn walk(b: &Box, scale: f32, parent: Id, out: &mut Vec<(NodeId, Node)>) -> Vec<N
     out.push((me, n));
     mine.push(me);
     mine
-}
-/// A picture, or a row or cell of it.
-fn part(p: &Part, at: Rect, scale: f32, me: Id, out: &mut Vec<(NodeId, Node)>) -> NodeId {
-    let mut n = Node::new(p.role);
-    n.set_bounds(bounds(Rect::new(at.x + p.r.x, at.y + p.r.y, p.r.w, p.r.h), scale));
-    if !p.name.is_empty() {
-        n.set_label(p.name.clone());
-    }
-    let kids: Vec<NodeId> = p.kids.iter().enumerate().map(|(i, k)| part(k, at, scale, id(&format!("{me}.{i}")), out)).collect();
-    n.set_children(kids);
-    out.push((NodeId(me), n));
-    NodeId(me)
 }
 /// Does what a screen reader asks for.
 pub fn act(app: &mut App, a: ActionRequest) {

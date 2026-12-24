@@ -71,7 +71,8 @@ impl Teller {
         let on = |k: &str| m[k] == true;
         let was = std::mem::replace(&mut self.phase, phase.into());
         self.reads = phase == "research";
-        self.acts = match m["kind"].as_str() { Some(k) => !matches!(k, "you" | "say" | "aside"), None => m["steps"].as_u64().unwrap_or(0) > 0 };
+        // what they say into a running task does not make it begin anew
+        self.acts = match m["kind"].as_str() { Some("you") if was != "listening" => self.acts, Some(k) => !matches!(k, "you" | "say" | "aside"), None => m["steps"].as_u64().unwrap_or(0) > 0 };
 
         // --- what they said, at the foot of the screen
         let hears = phase == "listening" && !on("mode") || phase == "asking" && !word("heard").is_empty();

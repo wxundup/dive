@@ -93,7 +93,7 @@ impl Written {
 fn kept(v: &Value) -> (Style, Option<String>) {
     let word = |k: &str| v[k].as_str().filter(|s| !s.is_empty()).map(String::from);
     let on = |k: &str| v[k] == true;
-    (Style { size: v["size"].as_f64().map(|n| n.clamp(SMALLEST, LARGEST)), color: word("color"), paper: word("background"), font: word("font"), bold: on("bold"), italic: on("italic"), underline: on("underline") }, word("at"))
+    (Style { size: v["size"].as_f64().map(|n| n.clamp(SMALLEST, LARGEST)), color: word("color"), paper: word("background"), font: word("font"), bold: on("bold"), italic: on("italic"), underline: on("underline"), fits: false }, word("at"))
 }
 fn keeps(s: &Style, at: Option<&str>) -> Value {
     let mut out = Map::new();
@@ -216,9 +216,12 @@ impl Core {
         self.set(|s| s.written.drops(now, |o| o.note.id == id, &mut out));
         self.pen(out);
     }
-    /// The glass has found a size for words that nobody gave one.
+    /// The glass has found a size for words that nobody gave one, or that were only to be larger.
     pub fn sized(&self, id: u64, points: f64) {
-        self.set(|s| if let Some(o) = s.written.all.iter_mut().find(|o| o.note.id == id) { o.large = Some(points) });
+        self.set(|s| if let Some(o) = s.written.all.iter_mut().find(|o| o.note.id == id) {
+            o.large = Some(points);
+            if o.note.style.fits { o.note.style.size = o.note.style.size.map(|s| s.min(points)) }
+        });
     }
     /// They clicked on what is below it. Dive's own clicks change nothing, and what they asked for stays.
     pub fn clicked_through(&self, id: u64) {
@@ -354,8 +357,8 @@ impl Core {
             let (mut style, mut at, now_large) = (o.note.style.clone(), None, o.points());
             for c in &asked.changes {
                 match c {
-                    Change::Times(f) => style.size = Some((style.size.unwrap_or(now_large) * f).clamp(SMALLEST, LARGEST)),
-                    Change::Points(n) => style.size = Some(n.clamp(SMALLEST, LARGEST)),
+                    Change::Times(f) => (style.size, style.fits) = (Some((style.size.unwrap_or(now_large) * f).clamp(SMALLEST, LARGEST)), true),
+                    Change::Points(n) => (style.size, style.fits) = (Some(n.clamp(SMALLEST, LARGEST)), false),
                     Change::Color(c) => style.color = Some(c.clone()),
                     Change::Paper(p) => style.paper = Some(if p == "plate" { "#12100f".into() } else { p.clone() }),
                     Change::Font(_) => if let Some((f, n)) = &font { (style.font, s.written.fonts) = (Some(f.clone()), *n) },

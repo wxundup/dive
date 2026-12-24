@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use dive_core::Options;
 use dive_desk::{apart, screen, win};
+use dive_glass::{ground::Ground, notes::{Style, WHITE}, surface::Color};
 use dive_types::{Area, Brain, Check, Result, json};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, HBRUSH};
@@ -28,43 +29,46 @@ struct Scene {
     page: &'static str,
     /// that page is there from the start on, and the dot rests in its corner
     open: bool,
+    /// the color the words get
+    tint: Option<&'static str>,
     secs: f64,
 }
 const FILM: Scene = Scene {
     said: &[(1.0, 3.3, "Hey Dive, what’s the weather in Porto this week?"), (13.1, 14.95, "Thursday looks good. Find me a train."), (24.5, 25.5, "Yes, that one."), (30.3, 31.0, "Go ahead.")],
     replies: &[
-        r#"~250
+        r#"~100
 {"a":"show","title":"High each day in Porto","text":"Sunny until Friday","views":[{"kind":"icon","name":"sun"},{"kind":"icon","name":"cloud rain"},{"kind":"bars","items":[["Mon",24],["Tue",25],["Wed",26],["Thu",27],["Fri",25],["Sat",17],["Sun",16]],"unit":"°C","mark":"Thu"}]}
 {"a":"done"}"#,
-        r#"~150
+        r#"~400
 {"a":"focus","title":"Trains"}
-{"a":"wait","ms":900}
+{"a":"wait","ms":700}
 {"a":"look"}"#,
         r#"~870
 {"a":"type","id":"To","text":"Porto"}
-~2050
+~1500
 {"a":"click","id":"Thu"}
 ~870
 {"a":"click","id":"Search"}
-{"a":"wait","ms":300}
+{"a":"wait","ms":700}
 {"a":"look"}"#,
         r#"~50
 {"a":"mark","find":"€24.50"}
 {"a":"done"}"#,
-        r#"~1330
+        r#"~950
 {"a":"click","on":"09:10 to 12:10"}
 ~150
 {"a":"look"}"#,
         r#"~50
 {"a":"click","on":"Buy ticket","risk":"Buy it for €24.50"}
-~200
+~1150
 {"a":"show","text":"","views":[{"kind":"icon","name":"check"},{"kind":"clock","from":"7:50","to":"9:10"},{"kind":"map","stops":[["Lisbon",38.71,-9.14,"09:10"],["Coimbra",40.21,-8.43,"10:50"],["Aveiro",40.64,-8.65,"11:20"],["Porto",41.15,-8.61,"12:10"]],"way":[[38.71,-9.14],[38.95,-8.99],[39.24,-8.69],[39.46,-8.47],[39.69,-8.5],[39.92,-8.63],[40.21,-8.43],[40.45,-8.47],[40.64,-8.65],[40.86,-8.63],[41.15,-8.61]]}]}
 {"a":"say","text":"You leave Thursday at 09:10"}
 {"a":"done"}"#,
     ],
     page: "trains",
     open: false,
-    secs: 48.0,
+    tint: None,
+    secs: 46.0,
 };
 /// An answer that is changed by voice.
 const WRITES: Scene = Scene {
@@ -79,6 +83,7 @@ const WRITES: Scene = Scene {
     ],
     page: "orders",
     open: true,
+    tint: Some("green"),
     secs: 19.5,
 };
 /// Rings on what is on the screen.
@@ -96,6 +101,7 @@ const MARKS: Scene = Scene {
     ],
     page: "orders",
     open: true,
+    tint: None,
     secs: 15.0,
 };
 /// Pictures of things nobody prepared.
@@ -103,7 +109,7 @@ const THINGS: Scene = Scene {
     said: &[(0.8, 2.8, "Hey Dive, what do I pack for the beach?"), (12.6, 13.9, "And when is high tide?")],
     replies: &[
         r#"~250
-{"a":"show","text":"Sunscreen, a parasol, a book and something to drink","views":[{"kind":"icon","name":"sun"},{"kind":"icon","name":"beach umbrella"},{"kind":"icon","name":"book"},{"kind":"icon","name":"bottle"}]}
+{"a":"show","text":"Sunscreen, a parasol, a book and something to drink","views":[{"kind":"icon","name":"sunscreen"},{"kind":"icon","name":"beach umbrella"},{"kind":"icon","name":"open book"},{"kind":"icon","name":"soda"}]}
 {"a":"done"}"#,
         r#"~250
 {"a":"show","title":"Water level today","text":"High tide is at 3 in the afternoon","view":{"kind":"line","unit":"m","items":[["9",0.6],["11",1.3],["13",2.2],["15",2.7],["17",2.1],["19",1.2],["21",0.5]]}}
@@ -111,6 +117,7 @@ const THINGS: Scene = Scene {
     ],
     page: "orders",
     open: true,
+    tint: None,
     secs: 24.0,
 };
 
@@ -176,15 +183,22 @@ fn glass() -> Vec<HWND> {
 /// What is on them at this moment, cut to the part with something on it: its left and top corner, width, and blue, green, red and how much it covers.
 struct Ink { at: (i32, i32), w: usize, px: Vec<[u8; 4]> }
 /// The picture of a see-through window is what it shows on black. Its few colors tell how much of what is below still comes through.
-fn covers(p: [u8; 4]) -> u8 {
+fn covers(p: [u8; 4], tint: Option<Color>) -> u8 {
     let (b, g, r) = (p[0] as f32, p[1] as f32, p[2] as f32);
     let most = r.max(g).max(b);
     if most == 0.0 { return 0 }
+    if let Some(Color(tr, tg, tb, _)) = tint {
+        let k = most / tr.max(tg).max(tb) as f32;
+        if k <= 1.02 && [(r, tr), (g, tg), (b, tb)].iter().all(|(v, t)| (v - *t as f32 * k).abs() < 3.0) { return (k * 255.0).min(255.0) as u8 }
+    }
     // the dark ink of the film is 0b2630. Everything else has one channel that is full, or nearly
     if b >= g && g >= r && b <= 50.0 && r < b * 0.42 { return (b / 48.0 * 255.0).min(255.0) as u8 }
+    // that ink on its light edge: how much there is of each
+    let (ink, edge) = ((b - r) / 37.0, (r - (b - r) / 37.0 * 11.0) / 255.0);
+    if b > r && edge > 0.0 && ink + edge <= 1.02 && (g - ink * 38.0 - edge * 255.0).abs() < 5.0 { return ((ink + edge) * 255.0).min(255.0) as u8 }
     most as u8
 }
-fn shape() -> Vec<Ink> {
+fn shape(tint: Option<Color>) -> Vec<Ink> {
     glass().into_iter().filter_map(|h| {
         let mut r = RECT::default();
         unsafe { GetWindowRect(h, &mut r).ok()? };
@@ -203,7 +217,7 @@ fn shape() -> Vec<Ink> {
             if let Some(x) = row.iter().rposition(filled) { right = right.max(x + 1) }
         }
         let mut out = Vec::with_capacity((right - left) * (end - top));
-        for y in top..end { out.extend(px[y * w as usize + left..y * w as usize + right].iter().map(|p| [p[0], p[1], p[2], covers(*p)])) }
+        for y in top..end { out.extend(px[y * w as usize + left..y * w as usize + right].iter().map(|p| [p[0], p[1], p[2], covers(*p, tint)])) }
         Some(Ink { at: (r.left + left as i32, r.top + top as i32), w: right - left, px: out })
     }).collect()
 }
@@ -261,6 +275,7 @@ fn main() {
     // the pictures: the shape as often as asked, the windows below it whenever they changed
     let (start, over) = (Instant::now(), Arc::new(AtomicBool::new(false)));
     let secs = scene.secs;
+    let tint = scene.tint.map(|c| dive_glass::words::colors(&Style { color: Some(c.into()), ..Default::default() }, Ground { calm: true, color: WHITE }).0);
     let below = { let over = over.clone(); std::thread::spawn(move || {
         let mut out: Vec<(f64, Vec<u8>)> = vec![];
         while !over.load(SeqCst) {
@@ -277,7 +292,7 @@ fn main() {
         let mut n = 0;
         while !over.load(SeqCst) {
             let t = start.elapsed().as_secs_f64();
-            out.push((t, shape()));
+            out.push((t, shape(tint)));
             n = (n + 1).max((start.elapsed().as_secs_f64() * fps) as u64);
             std::thread::sleep(Duration::from_secs_f64(n as f64 / fps).saturating_sub(start.elapsed()));
         }

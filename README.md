@@ -1,6 +1,10 @@
-<img src="docs/media/banner.webp" width="100%" alt="The word Dive in large letters. Pip, an orange rabbit, sits on the i as its dot, waves, watches a butterfly land on his nose, hops and washes his face.">
+# Dive
+
+<img src="docs/media/weather.webp" width="100%" alt="Somebody asks what the weather in Porto is this week. An orange dot listens, runs across the screen and leaves the words Sunny until Friday behind it. Then it stretches into a line, which turns into a sun, a rain cloud and a bar chart of the week with Thursday marked.">
 
 Say "Hey Dive" and what you want done. Dive clicks, types, drags and draws on your Windows PC while you talk. It hears you with speech models that run on your own machine, and the model you choose decides what to do.
+
+All you see of it is one small orange shape. It rests as a dot in a corner, and turns into whatever it does or wants to show you.
 
 ## Install it with one line
 
@@ -10,9 +14,9 @@ Open PowerShell and paste:
 irm https://raw.githubusercontent.com/wxundup/dive/main/install.ps1 | iex
 ```
 
-You need 64-bit Windows 10 or 11 and 8 GB of free space, of which Dive keeps 5.3 GB. The installer needs no administrator. It downloads Dive (18 MB) and, once, 1.4 GB of speech models. When it is done, Pip appears at the top of your screen.
+You need 64-bit Windows 10 or 11 and 8 GB of free space, of which Dive keeps 5.3 GB. The installer needs no administrator. It downloads Dive (18 MB) and, once, 1.4 GB of speech models. When it is done, an orange dot appears in the lower right corner of your screen.
 
-Then click Pip, open Settings and connect one of these:
+Then click the dot, open Settings and connect one of these:
 
 | | What you need | What it costs |
 | --- | --- | --- |
@@ -34,27 +38,33 @@ Read [install.ps1](install.ps1) before you run it, as with any script from the i
 
 </details>
 
-## It starts before you finish the sentence
+## It works in your windows, and you see where
 
-> "Hey Dive, put Anna Smith in the name field, then set the size to large, pick up on Saturday, and turn on gift wrap."
+> "Thursday looks good. Find me a train." "Yes, that one." "Go ahead."
 
-<img src="docs/media/order.webp" width="100%" alt="An order form for a cake. While the words appear under Pip, the name is typed, Large is chosen, then gift wrap and Saturday are clicked.">
+<img src="docs/media/train.webp" width="100%" alt="The dot turns into a triangle, flies to the field of a train website, types Porto as a dot, clicks Thu and Search, draws a ring around €24.50, picks that train after a yes, and turns yellow beside the Buy button to ask: Buy it for €24.50? After Go ahead it clicks the button.">
+
+A triangle means it clicks or points at something, the dot in a field means it types there. Dive begins while you are still talking, and its clicks never wait for the shape: it flies along behind them.
+
+## It asks before anything that counts, right beside the button
+
+Dive turns yellow and asks before it sends, deletes, buys or runs a script. Say "go ahead", "no", or "yes, but on Friday". The buttons that belong to your task, such as Submit in "finish this exercise", need no second yes. It recognizes these steps by rules and by the model's own warning, and can miss one, so keep an eye on it.
+
+## It shows you anything
+
+> "What do I pack for the beach?" "And when is high tide?"
+
+<img src="docs/media/things.webp" width="100%" alt="The dot becomes a line, and the line a tube of sunscreen, a parasol, a book and a cup, one after the other, with a sentence below. Then it becomes the curve of the water level, highest at 15:00.">
+
+Charts, clocks, maps, tables, steps, diagrams and over 2,000 drawings of things. For what has no drawing, the model gives the lines itself.
 
 ## It writes its answers on your screen, the way you want them
 
 > "What's left to bake for Saturday?" "Make it bigger." "Green, and in handwriting." "The rye is done." "Get rid of it."
 
-<img src="docs/media/writes.webp" width="100%" alt="A list of orders. Dive types what is left to bake beside it, letter by letter, makes the words bigger, types them again in green handwriting, ticks the rye loaves, and wipes the list away.">
+<img src="docs/media/writes.webp" width="100%" alt="Beside a list of orders the dot writes what is left to bake and ends as the last period. The words get bigger, are written again in green handwriting, the rye loaves are ticked, and all of it is wiped away.">
 
-Answers are typed into free room beside your work and make way when you move on. Size, color, font and place change by voice, most of it without asking the model again. [All you can ask for](docs/guide.md#what-it-writes-on-your-screen)
-
-## It asks before anything that counts, and you can answer out loud
-
-> "Place the order." "Yes, but make it a lemon cake." "Yes, go ahead."
-
-<img src="docs/media/yes.webp" width="100%" alt="Dive asks whether to place the order for a carrot cake. After the spoken change it picks lemon, asks again, and places the order after a yes.">
-
-Dive asks before it sends, deletes, buys or runs a script. The buttons that belong to your task, such as Submit in "finish this exercise", need no second yes. It recognizes these steps by rules and by the model's own warning, and can miss one, so keep an eye on it.
+Answers stand in free room beside your work, in letters that can be read on light and on dark windows, and make way when you move on. Size, color, font and place change by voice, most of it without asking the model again. [All you can ask for](docs/guide.md#what-it-writes-on-your-screen)
 
 ## You can go on talking, and working
 
@@ -66,7 +76,7 @@ Ask something else while a task runs and the answer comes at once, with the task
 
 > "In the background, put the launch date Priya posted into my calendar and invite Samira."
 
-Each task gets a hidden Windows desktop with its own browser, mouse and keyboard, and up to four run side by side. Your mouse, your windows and your clipboard stay yours meanwhile. It fills in forms, moves data between websites and files, writes Excel, Word and PDF files, changes the ones you name, and draws on Excalidraw and tldraw. Sign in once in Dive's own browser to the sites it should use. When a task is done, Pip tells you, but never over a game or a film. [What it can do there, and what it cannot](docs/guide.md#work-in-the-background).
+Each task gets a hidden Windows desktop with its own browser, mouse and keyboard, and up to four run side by side. Your mouse, your windows and your clipboard stay yours meanwhile. It fills in forms, moves data between websites and files, writes Excel, Word and PDF files, changes the ones you name, and draws on Excalidraw and tldraw. Sign in once in Dive's own browser to the sites it should use. When a task is done, Dive tells you, but never over a game or a film. [What it can do there, and what it cannot](docs/guide.md#work-in-the-background).
 
 ## You can use the whole PC without hands
 
@@ -74,39 +84,27 @@ Each task gets a hidden Windows desktop with its own browser, mouse and keyboard
 
 Turn on **Hands-free** and every button can be pressed by its name or its number, any spot by a grid, and any text written, corrected and spelled out by voice. These commands run on your PC, without a model or the internet, and start about 0.3 s after you stop talking. "What can I say" shows them. [All of them, and how well they are heard](docs/guide.md#working-by-voice-alone).
 
-## It draws on your screen
+## It marks what you ask about
 
-> "Circle the month with the most refunds in red." "Also point an arrow at the export button that says click here."
+> "Which of these still have to be baked?"
 
-<img src="docs/media/marks.webp" width="100%" alt="A sales table. A red circle labeled Most refunds is drawn around 31, then an arrow labeled Click here points at the Export button.">
+<img src="docs/media/marks.webp" width="100%" alt="The dot draws a ring around each No in the column Baked and writes: Three of them. Asked for the biggest one, it draws a ring around 30 almond rolls.">
 
-Drawings lie over any window, follow it while it scrolls, and show in recordings and screen shares.
+Marks lie over any window, follow it while it scrolls, and show in recordings and screen shares.
 
-## It answers with pictures
+## You can tell what it is doing without reading
 
-> "Show me a chart of the loaves sold each month."
+<img src="docs/media/moods.webp" width="100%" alt="The dot in eight moods side by side: resting, listening, thinking, working, asking, finished, something went wrong, and asleep.">
 
-<img src="docs/media/chart.webp" width="100%" alt="A bar chart of loaves sold from January to June grows out of Pip's bar, with June the best month at 2,130.">
+Each mood has its own way of moving. Drag the dot to any spot on any screen and it stays there, also after a restart. If your Windows shows no animations, Dive shows none either.
 
-The clips of the order form, the question, the circles and the chart are real runs, unedited in speed. A Windows voice speaks, and Dive hears it, decides with Claude Haiku and acts. The bakery is made up. They were filmed with the Python version of Dive, which is slower and shows Pip as he looked then. [How they were filmed](https://github.com/wxundup/dive/tree/python/docs/film).
+## Click it for the past and the settings
 
-## Put Pip where you want him
+<img src="docs/media/window.webp" width="100%" alt="Two views of Dive's window: past commands in the light look, and the settings in the dark one.">
 
-<img src="docs/media/carry.webp" width="100%" alt="The mouse picks Pip up by the tuft of hair and he dangles behind it. At the right edge his bar opens to the left, and in the lower left corner a card opens to the right and upward.">
+Talk to someone else in the middle of a task and Dive leaves it alone. It answers to any name you teach it.
 
-Drag him to any spot on any screen and he stays there, also after a restart. His bar opens to the side where there is room, the way a right-click menu does. When you do not need him he hops into a hole and pulls it shut.
-
-Left alone he washes his face, nibbles a carrot, watches a butterfly, reads or stretches. There are 37 of these small scenes, and which one comes depends on what Dive is doing.
-
-## Pip's ears tell you what it heard
-
-<img src="docs/media/moods.webp" width="100%" alt="Six Pips. Both ears up: that's for me. One ear up, eyes away: that's for someone else. Then thinking, asking for a yes, done, and asleep.">
-
-Talk to someone else in the middle of a task and Dive leaves it alone. Pip comes in seven colors with four kinds of ears, and Dive answers to any name you teach it.
-
-## All of it fits in one small bar
-
-<img src="docs/media/panels.webp" width="100%" alt="Four views of Dive's bar: past commands, a flow chart as an answer, the list of models, and the choice of colors, ears and hats for Pip.">
+The clips are recordings of the real app at real speed. The trains and the bakery are made up, and the replies of the model were written beforehand, so that every recording comes out the same. [How they were made](docs/development.md#look-at-it).
 
 ## More things to say
 
@@ -132,13 +130,13 @@ Dive was first written in Python and is now Rust throughout: one `dive.exe` of 4
 
 | | Python | Rust |
 | --- | --- | --- |
-| The bar appears after | 1.5 to 3.0 s | 0.2 to 0.35 s |
-| It listens after | 7.5 to 8.3 s | 2.0 s |
-| Memory | 2,625 MB in 3 processes | 395 MB in 1 |
-| Processor while it is quiet | 6 % of one core | 1.6 % |
+| The dot appears after | 1.5 to 3.0 s | 0.35 s |
+| It listens after | 7.5 to 8.3 s | 2.2 s |
+| Memory | 2,625 MB in 3 processes | 400 MB in 1 |
+| Processor while it is quiet | 6 % of one core | about 1 % |
 | Processor while somebody talks without a break | 246 % of one core | 90 % |
 
-The 395 MB are Dive's own. Windows also keeps up to 2 GB of the speech model files in memory and gives that room to other programs when they need it. The model you chose takes as long to answer as before. [What was measured](docs/how-it-works.md#what-it-takes).
+The 400 MB are Dive's own while it is in use, and about 230 MB 45 seconds later. Windows also keeps up to 2 GB of the speech model files in memory and gives that room to other programs when they need it. The model you chose takes as long to answer as before. [What was measured](docs/how-it-works.md#what-it-takes).
 
 ## What leaves your PC
 

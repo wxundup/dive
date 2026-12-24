@@ -69,15 +69,18 @@ A model does not answer the same way twice, so run a suite more than once before
 
 ### Look at it
 
-`cargo run --release -p dive-ui --example shots -- bench/shots states` draws the bar in all its states into pictures. `cards`, `research`, `look`, `code`, `ask`, `accounts` and `morph` draw the rest.
+The shape has one model to follow: [docs/look](look), a film of 46 seconds and the page that draws it. Its sizes, times and colors are the ones in `crates/glass/src/one.rs`.
 
-`cargo run -p dive-ui --example pip -- bench/pip` draws Pip: every mood and look, every scene it plays, how it comes, goes, is carried and lands, and the bar at nine places of a screen. With `places` after the folder it draws only the last. `cargo run --release -p dive-ui --example window -- bench/pip drag` carries it through a real window far off your screen.
+| Command | What it makes |
+| --- | --- |
+| `cargo run --release -p dive --example film -- film.mp4` | All of Dive doing what the film in `docs/look` shows, on a hidden desktop: the real program on a real page in a real browser. Only the model's replies are written beforehand, and the words come as text instead of sound. `writes`, `marks` and `things` after the file name are other scenes, and a number after that is how many pictures a second. Needs ffmpeg |
+| `cargo run -p dive-glass --example shape -- bench/shape moods 10` | Single pictures of the shape alone, without a window. The scenes are `film`, `moods`, `things`, `asks` and `states` |
+| `cargo run -p dive-ui --example shots -- bench/shots` | Dive's window: the past, the settings, a question, an error, light and dark |
+| `cargo run -p dive --example talk -- bench/talk "what is the capital of Peru?" "make it red"` | All of Dive on a hidden desktop in front of a made-up page, with these sentences typed to it. It asks a real Claude Haiku |
+| `cargo run --release -p dive --example cost` | Start-up time, processor and memory over a minute |
+| `FILM=bench/shape cargo test -p dive-glass --test shape` | Pictures from the tests of the shape |
 
-`cargo run -p dive-ui --example readme -- bench/readme`, then `python docs/media/make.py bench/readme`, makes the pictures of the README that show Pip and the icon of `dive.exe`. With `cargo run -p dive --example writes -- bench/readme` before it, also the clip in which an answer is typed.
-
-`cargo run -p dive --example talk -- bench/talk "what is the capital of Peru?" "make it red"` runs all of Dive on a hidden desktop, types these sentences to it in front of a made-up page, and saves pictures of what it writes. It asks a real Claude Haiku. In between, `FILM=bench/notes cargo test -p dive-glass --test notes` saves the writing alone, without a model.
-
-`cargo run --release -p dive --example cost` shows the bar for a minute and prints start-up time, processor and memory.
+The head of [`docs/media/make.py`](media/make.py) says how the clips of the README and the icon are made.
 
 ## Release it
 

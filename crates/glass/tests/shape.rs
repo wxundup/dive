@@ -247,6 +247,31 @@ fn a_named_side_is_kept_as_far_as_there_is_room() {
     s.save("3 sides");
 }
 
+/// "Make it bigger" stays beside the text of the window as long as that can be larger there. A size they name is that size.
+#[test]
+fn larger_words_stay_beside_what_is_there() {
+    let mut s = Stage::new("white");
+    let list = "Still to bake\n- 12 rye loaves\n- 30 almond rolls\n- 2 lemon cakes";
+    let mut n = Note { style: Style { size: Some(40.0), ..Default::default() }, ..note(1, list) };
+    s.note(n.clone());
+    s.run(4.0);
+    let small = s.area(1);
+    assert!(!hit(small, WORDS), "{small:?}");
+    n.style = Style { size: Some(68.0), fits: true, ..Default::default() };
+    s.note(n.clone());
+    s.run(2.0);
+    s.keep();
+    let large = s.area(1);
+    assert!((large.2 - large.0) / (small.2 - small.0) > 1.18 && !hit(large, WORDS), "{small:?} {large:?}");
+    n.style = Style { size: Some(110.0), ..Default::default() };
+    s.note(n);
+    s.run(2.0);
+    s.keep();
+    let named = s.area(1);
+    assert!((named.3 - named.1) / (small.3 - small.1) > 2.6, "{small:?} {named:?}");
+    s.save("3 larger");
+}
+
 #[test]
 fn words_can_still_be_read_when_the_page_changes_behind_them() {
     let mut s = Stage::new("white");
@@ -309,6 +334,10 @@ fn a_question_stands_at_its_button() {
         let c = s.actor.shape(s.now).c;
         assert!(c[0] > 240.0 && c[1] > 190.0 && c[2] < 80.0, "yellow: {c:?}");
         s.save(&format!("6 asks {}", button.0));
+        // the answer is there, and the state that says so comes a while later
+        s.one.say(Say::Cue(Cue { k: "clear".into(), ..Default::default() }));
+        s.run(2.0);
+        assert!(s.what() == "working", "{}", s.what());
         s.mood(Mood::Works);
         s.run(1.0);
         assert!(s.seen().words.is_empty() && s.seen().answers.is_none());
@@ -325,7 +354,7 @@ fn a_ring_turns_into_what_comes_next() {
         s.ring((900.0, 300.0, 1000.0, 330.0));
         s.run(3.0);
         assert_eq!(s.what(), "marking");
-        if spoken { s.mood(Mood::Listens); s.run(0.5) }
+        if spoken { s.mood(Mood::Listens); s.run(0.5); s.mood(Mood::Thinks); s.run(1.5) }
         s.mood(Mood::Works);
         s.cue("click", (700.0, 500.0, 780.0, 530.0), None);
         s.run(1.5);

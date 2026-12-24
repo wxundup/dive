@@ -212,7 +212,7 @@ impl Script {
                     if pass { p.write(face, text, x, r.y, color(r.item))? }
                     if pass && !look.bold { return Ok(()) }
                     let mut all = self.edges.borrow_mut();
-                    let lines = match all.entry((i, j.map_or(usize::MAX, |j| j))) { std::collections::hash_map::Entry::Occupied(e) => e.into_mut(), std::collections::hash_map::Entry::Vacant(e) => e.insert(p.outline(face, text, x, r.y)?) };
+                    let lines = match all.entry((i, j.unwrap_or(usize::MAX))) { std::collections::hash_map::Entry::Occupied(e) => e.into_mut(), std::collections::hash_map::Entry::Vacant(e) => e.insert(p.outline(face, text, x, r.y)?) };
                     if pass { return lines.iter().try_for_each(|l| p.stroke(l, color(r.item), self.px * 0.045)) }
                     // a soft edge: wide and faint, then narrow and firm
                     for (wide, solid) in [(0.26, 0.16), (0.16, 0.24), (0.075, 0.6)] {

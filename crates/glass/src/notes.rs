@@ -28,6 +28,8 @@ pub struct Style {
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
+    /// the size is a wish: a little smaller will do where there is no room for it
+    pub fits: bool,
 }
 impl Style {
     pub fn points(&self) -> f64 {

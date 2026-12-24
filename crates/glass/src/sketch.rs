@@ -626,7 +626,13 @@ pub fn card(a: &Value) -> Result<Value> {
     // models also put the list where the one picture belongs
     let many = [get(a, "views"), get(a, "view")].into_iter().find(|v| v.is_array());
     let views: Vec<Value> = match many {
-        Some(v) => first(list(v), 6).iter().map(view).collect::<Result<Vec<_>>>()?.into_iter().filter(|v| !v.is_null()).collect(),
+        Some(v) => {
+            // one of several without a drawing is left out, because the words say it too
+            let all: Vec<Result<Value>> = first(list(v), 6).iter().map(view).collect();
+            let some = all.iter().any(|v| v.as_ref().is_ok_and(|v| !v.is_null()));
+            let icon = |i: usize| list(v).get(i).is_some_and(|v| v["kind"] == "icon");
+            all.into_iter().enumerate().filter(|(i, v)| !(some && v.is_err() && icon(*i))).map(|(_, v)| v).collect::<Result<Vec<_>>>()?.into_iter().filter(|v| !v.is_null()).collect()
+        }
         None => vec![view(get(a, "view"))?],
     };
     let one = views.iter().rev().find(|v| v["kind"] != "icon").or(views.last()).cloned().unwrap_or(Value::Null);

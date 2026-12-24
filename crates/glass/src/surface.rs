@@ -720,6 +720,7 @@ impl Layer {
             let on = dev.comp.CreateSurface((area.2 - area.0).max(1) as u32, (area.3 - area.1).max(1) as u32, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED)?;
             look.SetContent(&on)?;
             look.SetEffect(&fade)?;
+            look.SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR)?;
             match above {
                 Some(l) => sheet.root.AddVisual(&look, true, &l.look)?,
                 None => sheet.root.AddVisual(&look, true, None::<&IDCompositionVisual>)?, // "above nothing" is behind all the others
@@ -740,8 +741,10 @@ impl Layer {
         }
     }
     /// Its area moved by that much, on that sheet. Says whether anything is different.
-    pub fn place(&mut self, sheet: &Sheet, dx: f64, dy: f64, opacity: f64) -> Result<bool> {
-        let at = ((self.area.0 as f64 + dx).round() as f32 - sheet.area.0 as f32, (self.area.1 as f64 + dy).round() as f32 - sheet.area.1 as f32);
+    pub fn place(&mut self, sheet: &Sheet, dx: f64, dy: f64, opacity: f64) -> Result<bool> { self.glide(sheet, dx.round(), dy.round(), opacity) }
+    /// The same between two pixels, for something that moves so slowly that whole ones would be seen.
+    pub fn glide(&mut self, sheet: &Sheet, dx: f64, dy: f64, opacity: f64) -> Result<bool> {
+        let at = ((self.area.0 as f64 + dx) as f32 - sheet.area.0 as f32, (self.area.1 as f64 + dy) as f32 - sheet.area.1 as f32);
         let (moved, faded) = (at != self.at, opacity as f32 != self.opacity);
         unsafe {
             if moved {

@@ -391,11 +391,11 @@ fn run_talk(talk: &Talk, model: &str) -> Result_ {
             nap(0.2); // it looks around for what is left to do
             let lead = scene.core.get(|s| s.lead.clone());
             if !lead.is_empty() {
-                answer = Some(lead); // a next step that Dive found without the model shows only in the bar
+                answer = Some(lead); // a next step that Dive found without the model shows only on the screen
             }
         }
         if turn.has("opener") {
-            // nothing runs, so what it says shows only in the bar
+            // nothing runs, so what it says shows only on the screen
             answer = scene.events.lock().iter().skip(seen).find(|(_, m)| m["type"] == "state" && matches!(m["phase"].as_str(), Some("listening" | "say")) && m["text"].as_str().is_some_and(|t| !t.is_empty())).map(|(_, m)| m["text"].as_str().unwrap_or("").to_string());
         }
         if turn.has("drop") && dropped.is_none() && !suggestion.is_empty() {

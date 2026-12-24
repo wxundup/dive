@@ -23,8 +23,11 @@ const RATHER: [(&str, &str); 46] = [
 fn words(s: &str) -> Vec<String> {
     s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !matches!(*w, "" | "a" | "an" | "the" | "of")).map(|w| w.strip_suffix('s').filter(|s| s.len() > 2).unwrap_or(w).to_string()).collect()
 }
-/// The name of the drawing that fits these words best, or None when none does.
+/// The name of the drawing that fits these words best, or None when none does. A "leather boot" is a boot.
 pub fn find(what: &str) -> Option<&'static str> {
+    best(what).or_else(|| what.trim().rsplit_once([' ', '-', '_']).and_then(|(_, last)| best(last)))
+}
+fn best(what: &str) -> Option<&'static str> {
     let plain = what.trim().to_lowercase().replace(['_', '-'], " ");
     let plain = RATHER.iter().find(|r| r.0 == plain).map_or(plain, |r| r.1.replace('-', " "));
     let want = words(&plain);
@@ -38,7 +41,9 @@ pub fn find(what: &str) -> Option<&'static str> {
         let tag = i.tags.iter().position(|t| words(t) == want).map_or(0.0, |n| 90.0 - n.min(30) as f64);
         let near = want.iter().filter(|w| i.tags.iter().any(|t| words(t).contains(w))).count() as f64 / want.len() as f64;
         let named = if hits == want.len() { 100.0 - extra * 3.0 } else { hits as f64 / want.len() as f64 * 50.0 - extra };
-        named.max(tag) + near * 20.0
+        // "beach umbrella": both stand for it, each by itself
+        let both = if want.len() > 1 && near > 0.99 { 40.0 } else { 0.0 };
+        named.max(tag).max(both) + near * 20.0
     };
     ALL.iter().map(|i| (score(i), i.name)).max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.len().cmp(&a.1.len()))).filter(|b| b.0 >= 38.0).map(|b| b.1)
 }
@@ -186,7 +191,7 @@ mod tests {
     }
     #[test]
     fn it_finds_what_is_meant() {
-        for (what, name) in [("umbrella", "umbrella"), ("rain", "cloud-rain"), ("sun", "sun"), ("plane", "plane"), ("Pizza", "pizza"), ("cats", "cat"), ("tree", "tree-deciduous"), ("money", "banknote"), ("a coffee", "coffee"), ("football", ""), ("shopping cart", "shopping-cart"), ("battery low", "battery-low"), ("rocket", "rocket"), ("music", "eighth-notes"), ("mountain", "mountain"), ("guitar", "guitar"), ("fish", "fish"), ("calendar", "calendar"), ("zxqv", "")] {
+        for (what, name) in [("umbrella", "umbrella"), ("rain", "cloud-rain"), ("sun", "sun"), ("plane", "plane"), ("Pizza", "pizza"), ("cats", "cat"), ("tree", "tree-deciduous"), ("money", "banknote"), ("a coffee", "coffee"), ("football", ""), ("shopping cart", "shopping-cart"), ("battery low", "battery-low"), ("rocket", "rocket"), ("music", "eighth-notes"), ("mountain", "mountain"), ("guitar", "guitar"), ("fish", "fish"), ("calendar", "calendar"), ("beach umbrella", "parasol"), ("sunscreen", "tube-lotion"), ("wooden sailboat", "sailboat"), ("zxqv", "")] {
             let got = find(what).unwrap_or("");
             if name.is_empty() { println!("{what}: {got:?}") } else { assert_eq!(got, name, "for {what}") }
         }

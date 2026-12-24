@@ -53,6 +53,10 @@ fn excalidraw() {
 #[test]
 fn card() {
     assert_eq!(sketch::card(&json!({"title": "T", "view": {"kind": "bars", "items": [["a", "3"]]}})).unwrap()["view"]["items"], json!([["a", 3.0]]));
+    let two = json!({"views": [{"kind": "icon", "name": "sun"}, {"kind": "icon", "name": "zxqv"}]});
+    assert_eq!(sketch::card(&two).unwrap()["view"]["name"], "sun", "the one that has a drawing is shown");
+    assert!(sketch::card(&json!({"views": [{"kind": "icon", "name": "zxqv"}]})).is_err());
+    assert_eq!(sketch::card(&json!({"view": {"kind": "pie", "items": [["a", 1], ["b", 2]]}})).unwrap()["view"]["kind"], "bars");
     for bad in [json!({}), json!({"view": {"kind": "pie", "items": []}}), json!({"title": "x"}), json!({"view": {"kind": "bars", "items": [["a", "many"]]}}), json!({"view": {"kind": "table"}})] {
         assert!(sketch::card(&bad).is_err(), "{bad}");
     }

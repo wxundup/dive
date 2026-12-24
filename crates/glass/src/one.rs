@@ -18,7 +18,7 @@ use crate::picture::{Picture, Side};
 use crate::script::{End, Pace, Script};
 use crate::sketch::{Area, Spot};
 use crate::surface::{self, Act, Bell, Button, Canvas, Color, Layer, Next, Paint, REGULAR, SEMIBOLD, Sheet, Tools};
-use crate::words::{Asked, CLEAR, LEAVES, Way, Words, colors, cross, room, unit, whole};
+use crate::words::{Asked, CLEAR, EMPTY, LEAVES, Way, Words, colors, cross, room, unit, whole};
 
 /// What Dive is doing, as far as the shape has a way of moving for it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -42,7 +42,8 @@ pub enum Mood {
     /// it only takes notes of what others say
     Overhears,
 }
-/// What the shape is told.
+/// What the shape is told. A few of these come in a second, so their size does not matter.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug)]
 pub enum Say {
     Mood(Mood),
@@ -240,8 +241,8 @@ impl Actor {
                 Is::Writes(id) => if let Some(w) = self.words.iter_mut().find(|w| w.note.id == id) { (w.held, w.drawn) = (false, false) },
                 Is::Asks => if let Some(w) = self.words.iter_mut().find(|w| w.note.id == ASK) { (w.held, w.drawn) = (false, false) },
                 Is::Shows if is != Is::Line => if let Some(s) = &mut self.shown { s.inked.get_or_insert(now); s.drawn = false },
-                // what was marked for the last thing they said goes on as the triangle, and only within one task it stays behind
-                Is::Marks if self.spoken && matches!(is, Is::Acts | Is::Types | Is::Drags | Is::Works) => { self.shared.finish(&self.marks); self.marks.clear() }
+                // what was marked for the last thing they said turns into what comes next, and only within one task it stays behind
+                Is::Marks if self.spoken && !matches!(is, Is::Marks | Is::Held | Is::Rests | Is::Sleeps | Is::Hid | Is::Hears) => { self.shared.finish(&self.marks); self.marks.clear() }
                 Is::Marks => { self.shared.hold(&self.marks, false); if is != Is::Marks { self.marks.clear() } }
                 _ => {}
             }
@@ -358,6 +359,8 @@ impl Actor {
     fn answered(&mut self, now: f64) {
         self.ask = None;
         self.scenes.retain(|s| !matches!(s, Scene::Ask(_)));
+        // it goes on with what it asked about, also before the next step is told
+        if self.mood == Mood::Asks { (self.mood, self.mooded) = (Mood::Works, now) }
         for w in self.words.iter_mut().filter(|w| w.note.id == ASK) { w.gone.get_or_insert(now + 0.1); }
         if self.is == Is::Asks { self.busy = now }
     }
@@ -568,7 +571,7 @@ impl Actor {
             if (w > (screen.2 - screen.0) * 0.94 || h > (screen.3 - screen.1) * 0.86) && g > 0.51 * u { continue }
             let (at, busy) = room(&map, (w, h), mid, &not, k);
             if best.as_ref().is_none_or(|b| busy < b.2 * 0.6) { best = Some((g, at, busy, script, (w, h))) }
-            if busy <= CLEAR { break }
+            if busy <= EMPTY || busy <= CLEAR && g < 0.8 * u { break }
         }
         let Some((g, at, _, script, size)) = best else { return Ok(()) };
         let room = (at.0, at.1, at.0 + size.0, at.1 + size.1);
@@ -773,7 +776,10 @@ impl Actor {
         }
         // nothing to say: it moves as Dive feels
         let stays = match self.is { Is::Writes(id) => self.words.iter().any(|w| w.note.id == id && w.gone.is_none_or(|t| now < t)), Is::Shows => self.shown.as_ref().is_some_and(|s| s.gone.is_none()), Is::Marks => !self.marks.is_empty() && !self.shared.lines(&self.marks).is_empty(), _ => false };
-        match self.mood {
+        // the ring around what they talk about turns into the triangle as soon as they have said what is to happen with it
+        let begins = self.mood == Mood::Thinks && (self.is == Is::Marks && self.spoken || self.is == Is::Works && now - self.since < 3.0);
+        if begins && now - self.mooded < 0.3 { return Ok(()) }
+        match if begins { Mood::Works } else { self.mood } {
             // what it shows it is until it has something else to do, or thinks for longer
             Mood::Thinks if matches!(self.is, Is::Shows | Is::Marks | Is::Writes(_)) && now - self.mooded < 0.9 => {}
             Mood::Thinks | Mood::Starts if !matches!(self.is, Is::Thinks) => {
@@ -789,7 +795,7 @@ impl Actor {
                 // nothing to point at for a while: it turns, so that it is seen that something is being done
                 if now - self.since > 1.1 && let Look::Tri(t) = &mut self.morph.to { t.turns.get_or_insert(now); }
             }
-            Mood::Works if stays && now - self.busy < if self.is == Is::Marks { 5.0 } else { 2.0 } => {}
+            Mood::Works if stays && !begins && now - self.busy < if self.is == Is::Marks { 5.0 } else { 2.0 } => {}
             Mood::Works => {
                 // a picture that goes turns into it, one that stays needs its place
                 let at = if self.shown.as_ref().is_some_and(|s| s.gone.is_none()) || matches!(self.is, Is::Rests | Is::Sleeps | Is::Hid | Is::Hears) { self.spot(now) } else { self.middle(now) };
@@ -798,7 +804,7 @@ impl Actor {
                 let d = takes(self.morph.to.kind(), Kind::Tri);
                 let t = self.triangle(k, false, now);
                 t.k = k;
-                t.go(now, now, d.min(0.3), at, if large { DOWN } else { POINTER });
+                t.go(now, now, d.min(0.3), if begins { (at.0, at.1 + 10.0 * k) } else { at }, if large && !begins { DOWN } else { POINTER });
                 t.turns = Some(now + d + 0.8);
                 self.go(Is::Works, now);
                 self.busy = now + d.min(0.4);
@@ -893,6 +899,13 @@ impl Actor {
         Ok(self.wants(now))
     }
     fn away(&self, now: f64) -> bool { now - self.touched.1 > NOBODY }
+    /// While it rests and does nothing but breathe: where its middle is, and how deep the breath is from 0 to 1.
+    fn breathes(&self, now: f64) -> Option<(Spot, f64)> {
+        let Look::Dot(d) = &self.morph.to else { return None };
+        if self.is != Is::Rests || self.mood == Mood::Rolls || self.edge.moves(now) || self.voice > 0.0 || !self.morph.over(now) || d.r.breath <= 0.0 || d.r.then.iter().any(|s| now < s.0 + s.1) { return None }
+        let (t, r) = (self.time(now), d.r.first + d.r.then.last().map_or(0.0, |s| s.2 - d.r.first));
+        Some((self.middle(t), ((d.r.at(t) - r) / d.r.breath / 2.0 + 0.5).clamp(0.0, 1.0)))
+    }
     fn wants(&self, now: f64) -> Next {
         let quick = !self.morph.over(now) || self.voice > 0.0 || self.level > 0.0 || now < self.busy || !self.scenes.is_empty() || !self.acts.is_empty() || self.edge.moves(now) || self.held.is_some()
             || self.words.iter().any(|w| w.lives(now) || w.sliding(now)) || self.shown.as_ref().is_some_and(|s| self.picture_moves(s, now)) || self.heard.as_ref().is_some_and(|h| self.heard_moves(h, now))
@@ -1037,7 +1050,7 @@ impl Actor {
             for i in 0..6 { (self.world.own)(&format!("note{i}"), seen.words.get(i).map(|(_, a)| { let e = 14.0; whole((a.0 - e, a.1 - e, a.2 + e, a.3 + e)) })) }
             (self.world.own)("answers", seen.answers.map(|a| whole((a[0].0, a[0].1, a[1].2, a[1].3))));
             (self.world.own)("picture", self.shown.as_ref().filter(|s| s.gone.is_none()).map(|s| whole(s.room)));
-            for w in &self.words { if w.note.id != ASK && !self.told.words.iter().any(|o| o.0 == w.note.id) { (self.world.sized)(w.note.id, w.px / w.k) } }
+            for w in &mut self.words { if w.note.id != ASK && w.told != w.px { w.told = w.px; (self.world.sized)(w.note.id, w.px / w.k) } }
             self.seen.lock().clone_from(&seen);
             self.told = seen;
             (self.world.rests)();
@@ -1216,7 +1229,17 @@ pub fn paint_form(p: &Paint, m: &Form, c: Color, edge: Option<(Color, f64, f64)>
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Part { Words(u64), Answers, Picture, Heard, Shape, Stops }
 /// The window it is on, which is small while it rests, and a layer for each part.
-struct Pane { sheet: Sheet, layers: HashMap<Part, Layer> }
+struct Pane { sheet: Sheet, layers: HashMap<Part, Layer>, breath: Breath }
+/// The dot at rest in each depth of its breath, drawn once, with where its middle was then. After that a breath only moves them and shows one after the other.
+#[derive(Default)]
+struct Breath { of: Option<(bool, Color)>, deep: Vec<Option<(Layer, Spot)>>, shows: Option<usize> }
+impl Breath {
+    const DEPTHS: usize = 12;
+    fn hide(&mut self, sheet: &Sheet) -> Result<()> {
+        if let Some(i) = self.shows.take() && let Some((l, _)) = &mut self.deep[i] { l.place(sheet, 0.0, 0.0, 0.0)?; }
+        Ok(())
+    }
+}
 pub(crate) struct Panes { actor: Actor, pane: Option<Pane>, old: Option<Pane>, button: Option<(u64, Pixels, Button)> }
 impl Panes {
     pub(crate) fn new(actor: Actor) -> Self { Self { actor, pane: None, old: None, button: None } }
@@ -1249,9 +1272,29 @@ impl Act for Panes {
         };
         if self.pane.as_ref().is_none_or(|p| if small { p.sheet.area != want } else { !holds(p.sheet.area, want) }) {
             self.old = self.pane.take();
-            self.pane = Some(Pane { sheet: Sheet::new(&dev, want)?, layers: HashMap::new() });
+            self.pane = Some(Pane { sheet: Sheet::new(&dev, want)?, layers: HashMap::new(), breath: Breath::default() });
         }
         let Some(pane) = &mut self.pane else { return Ok(next) };
+        if let Some((mid, depth)) = self.actor.breathes(now).filter(|_| small) {
+            for (_, l) in pane.layers.drain() { l.remove(&pane.sheet) }
+            let look = Some((self.actor.edge.to > 0.0, self.actor.rim));
+            if pane.breath.of != look || pane.breath.deep.is_empty() {
+                for (l, _) in pane.breath.deep.drain(..).flatten() { l.remove(&pane.sheet) }
+                pane.breath = Breath { of: look, deep: (0..Breath::DEPTHS).map(|_| None).collect(), shows: None };
+            }
+            let i = (depth * (Breath::DEPTHS - 1) as f64).round() as usize;
+            if pane.breath.shows != Some(i) { pane.breath.hide(&pane.sheet)? }
+            if pane.breath.deep[i].is_none() {
+                let e = 18.0 * self.actor.u;
+                let layer = Layer::new(&dev, &pane.sheet, whole((mid.0 - e, mid.1 - e, mid.0 + e, mid.1 + e)), None)?;
+                layer.draw(|p| self.actor.paint_part(Part::Shape, p, now))?;
+                pane.breath.deep[i] = Some((layer, mid));
+            }
+            if let Some((l, drawn)) = &mut pane.breath.deep[i] { l.glide(&pane.sheet, mid.0 - drawn.0, mid.1 - drawn.1, 1.0)?; }
+            pane.breath.shows = Some(i);
+            return Ok(if self.old.is_some() { Next::Frame } else { next });
+        }
+        pane.breath.hide(&pane.sheet)?;
         let gone: Vec<Part> = pane.layers.keys().copied().filter(|k| !parts.iter().any(|p| p.0 == *k)).collect();
         for k in gone { if let Some(l) = pane.layers.remove(&k) { l.remove(&pane.sheet) } }
         let mut below: Option<Part> = None;

@@ -33,6 +33,6 @@ const days=$('.day'),rows=$('.row');
 days.forEach(d=>d.onclick=()=>days.forEach(o=>o.classList.toggle('on',o===d)));
 go.onclick=()=>{hint.hidden=true;rows.forEach((r,i)=>setTimeout(()=>r.classList.add('in'),60+i*90))};
 rows.forEach(r=>{r.hidden=false;r.onclick=()=>{rows.forEach(o=>o.classList.toggle('pick',o===r));buy.classList.add('in')}});
-buy.onclick=()=>{buy.textContent='Bought';setTimeout(()=>b.className='down',1200)};
+buy.onclick=()=>{buy.textContent='Bought';setTimeout(()=>b.className='down',450)};
 onkeydown=e=>{if(e.key==='F8')b.className='up'};
 </script></body></html>

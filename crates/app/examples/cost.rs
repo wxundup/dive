@@ -80,6 +80,7 @@ fn main() {
         }
         let after = so_far();
         println!("{name:10} {:.1} % of one core, {} MB, {}", 100.0 * (after.1 - before.1) / (after.0 - before.0), memory(), app.cues().one.seen().what);
+        if std::env::var("DIVE_COST_TELL").is_ok() { println!("{:?}", app.cues().one.seen()) }
     }
     let _ = std::fs::remove_dir_all(folder);
     std::process::exit(0);

@@ -67,7 +67,7 @@ fn an_answer_is_typed_and_goes_when_the_next_one_comes() {
         assert_eq!(only(screen).text, "Lima");
         assert_eq!(last_state(s)["written"], true);
         wait(s, 6.0);
-        assert_eq!(last_state(s)["phase"], "idle", "the bar is done with it");
+        assert_eq!(last_state(s)["phase"], "idle", "nothing else is said about it");
         assert_eq!(texts(screen), ["Lima"], "and it stands there");
         s.core.submit("and of chile");
         wait(s, 0.5);

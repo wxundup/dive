@@ -41,6 +41,8 @@ pub struct Words {
     pub k: f64,
     pub u: f64,
     pub px: f64,
+    /// the size that was told to whoever changes them
+    pub told: f64,
     pub ground: Ground,
     pub ink: Color,
     edge: Option<Color>,
@@ -94,10 +96,9 @@ pub fn room(map: &Map, (w, h): Spot, near: Spot, not: &[Area], k: f64) -> (Spot,
     let (mut best, mut out, mut own) = (f64::MAX, (a.0 + edge, a.1 + edge), 1.0);
     let mut look = |x: f64, y: f64| {
         let r = (x, y, x + w, y + h);
-        let (busy, ground) = map.ground((r.0 - 26.0 * k, r.1 - 10.0 * k, r.2 + 26.0 * k, r.3 + 10.0 * k));
-        let busy = busy + if not.iter().any(|n| meet(r, *n)) { 4.0 } else { 0.0 };
+        let busy = map.ground((r.0 - 26.0 * k, r.1 - 10.0 * k, r.2 + 26.0 * k, r.3 + 10.0 * k)).0 + if not.iter().any(|n| meet(r, *n)) { 4.0 } else { 0.0 };
         // a place with nothing in it, even a thin line, is worth a way
-        let cost = busy * 2.4 + if busy > CLEAR { 0.2 } else if !ground.calm { 0.06 } else { 0.0 } + ((r.0 + r.2) / 2.0 - near.0).hypot((r.1 + r.3) / 2.0 - near.1) / far * 0.8;
+        let cost = busy * 2.4 + if busy > CLEAR { 0.2 } else if busy > EMPTY { 0.06 } else { 0.0 } + ((r.0 + r.2) / 2.0 - near.0).hypot((r.1 + r.3) / 2.0 - near.1) / far * 0.8;
         if cost < best - 1e-9 { (best, out, own) = (cost, (x, y), busy) }
     };
     look((near.0 - w / 2.0).clamp(a.0 + edge, most_x), (near.1 - h / 2.0).clamp(a.1 + edge, most_y));
@@ -111,6 +112,8 @@ pub fn room(map: &Map, (w, h): Spot, near: Spot, not: &[Area], k: f64) -> (Spot,
 }
 /// So little is in the way that words can stand there.
 pub const CLEAR: f64 = 0.004;
+/// Not even a thin line.
+pub const EMPTY: f64 = 1e-5;
 
 pub struct Asked<'a> { pub world: &'a World, pub tools: &'a Tools, pub others: &'a [Area], pub now: f64, pub calm: bool, /// where the dot is
     pub dot: Spot }
@@ -129,7 +132,7 @@ impl Words {
         let (ink, edge, paper) = colors(&note.style, ground);
         let px = script.px;
         let stand = Stand { script: Arc::new(script), pace, x: Way::still(at.0), y: Way::still(at.1), grown: Way::still(1.0) };
-        Self { screen, k, u: unit(screen, k), px, ground, ink, edge, paper, stand: Arc::new(Mutex::new(stand)), old: None, ticked: note.ticks.iter().map(|i| (*i, a.now)).collect(), gone: None, held: true, looked: a.now, over: None, pressed: false, cross: Way::still(0.0), drawn: false, calm: a.calm, under: note.place == Place::Under, leaves: false, note }
+        Self { screen, k, u: unit(screen, k), px, told: 0.0, ground, ink, edge, paper, stand: Arc::new(Mutex::new(stand)), old: None, ticked: note.ticks.iter().map(|i| (*i, a.now)).collect(), gone: None, held: true, looked: a.now, over: None, pressed: false, cross: Way::still(0.0), drawn: false, calm: a.calm, under: note.place == Place::Under, leaves: false, note }
     }
     /// Finds a place for them, as large as there is room for in peace, near the middle of the screen or near what they are about.
     /// `most`: no larger than this, in units. lead: seconds until the dot is there.
@@ -167,7 +170,8 @@ impl Words {
             };
             let better = found.as_ref().is_none_or(|f| busy < f.2 * 0.6);
             if better { found = Some((script, at, busy)) }
-            if busy <= CLEAR || matches!(note.place, Place::At(..)) { break }
+            // a thin line behind them is no harm, but a little smaller beside it looks better
+            if busy <= EMPTY || busy <= CLEAR && i > 1 || matches!(note.place, Place::At(..)) { break }
         }
         let Some((script, at, _)) = found else { return Err(windows::core::Error::empty()) };
         let at = inside(at, (script.w, script.h), screen, k);
@@ -233,6 +237,24 @@ impl Words {
         let texts = (items(&was.text), items(&self.note.text));
         (self.gone, self.drawn) = (None, false);
         let px = match (new.size, old.size) { (Some(s), _) => s.clamp(crate::notes::SMALLEST, crate::notes::LARGEST) * self.k, (None, None) => self.px, (None, Some(_)) => 48.0 * self.u };
+        let map = std::cell::OnceCell::new();
+        let map = || map.get_or_init(|| Map::new(&(a.world.grab)(whole(self.screen)), self.screen, 12.0 * self.k));
+        let not = taken(a.world, a.others, self.k);
+        // larger, but beside what is there if that can be: then a little less will do
+        let px = if px > self.px * 1.2 && self.note.style.fits && !matches!(self.note.place, Place::At(..) | Place::By(..)) {
+            let mut found = (px, f64::MAX);
+            for px in [1.0, 0.9, 0.8, 0.72, 0.65].map(|f| px * f).into_iter().filter(|p| *p >= self.px * 1.19) {
+                let script = Script::new(a.tools, &self.note.text, &self.note.style, px, (self.screen.2 - self.screen.0) * 0.84, None)?;
+                let size = (script.w + px * 0.3, script.h);
+                let busy = match &self.note.place {
+                    Place::Side(name) => { let at = aside(map(), name, size, &not, self.k); let r = (at.0, at.1, at.0 + size.0, at.1 + size.1); map().ground(r).0 + if not.iter().any(|n| meet(r, *n)) { 4.0 } else { 0.0 } }
+                    _ => { let s = self.stand.lock(); room(map(), size, (s.x.to + s.script.w / 2.0, s.y.to + s.script.h / 2.0), &not, self.k).1 }
+                };
+                if busy < found.1 * 0.6 { found = (px, busy) }
+                if busy <= CLEAR { break }
+            }
+            found.0
+        } else { px };
         let grows = (px - self.px).abs() > 0.5;
         let takes = if a.calm { 0.0 } else { GROWS };
         let mut s = self.stand.lock();
@@ -259,11 +281,14 @@ impl Words {
         }
         let size = (s.script.w, s.script.h);
         let to = match (&self.note.place, was.place == self.note.place) {
-            (Place::Side(name), false) => Some(aside(&Map::new(&(a.world.grab)(whole(self.screen)), self.screen, 12.0 * self.k), name, size, &taken(a.world, a.others, self.k), self.k)),
+            (Place::Side(name), same) if !same || grows => Some(aside(map(), name, size, &not, self.k)),
             (Place::At(x, y), false) => Some((*x, *y)),
             (Place::By(x, y), _) => Some((s.x.to + x * wide_, s.y.to + y * (self.screen.3 - self.screen.1))),
-            // it grows around its middle
-            _ if grows => Some((s.x.to - (size.0 - old_width) / 2.0, s.y.to - (size.1 - size.1 * self.px / px) / 2.0)),
+            // it grows around its middle, or as close to that as there is room
+            (at, _) if grows => {
+                let (x, y) = (s.x.to - (size.0 - old_width) / 2.0, s.y.to - (size.1 - size.1 * self.px / px) / 2.0);
+                Some(if matches!(at, Place::At(..)) || px < self.px { (x, y) } else { room(map(), size, (x + size.0 / 2.0, y + size.1 / 2.0), &not, self.k).0 })
+            }
             _ => None,
         };
         let to = inside(to.unwrap_or((s.x.to, s.y.to)), size, self.screen, self.k);

@@ -244,12 +244,12 @@ impl Room {
         self.say(text);
         self.pc.done()
     }
-    /// What stands on the bar.
+    /// What stands on the screen.
     pub fn bar(&self) -> String {
         let s = self.s.core.get(|s| s.state.clone());
         format!("{}: {}", s["phase"].as_str().unwrap(), s["text"].as_str().unwrap())
     }
-    /// The last thing it said, even if it is gone from the bar.
+    /// The last thing it said, even if it is gone from the screen.
     pub fn told(&self) -> String {
         self.s.w.log.lock().iter().rev().find(|e| e[1] == "send" && e[2]["type"] == "state" && ["say", "done", "stopped"].contains(&e[2]["phase"].as_str().unwrap())).map(|e| e[2]["text"].as_str().unwrap().to_string()).unwrap_or_default()
     }

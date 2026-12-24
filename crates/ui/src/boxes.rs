@@ -218,7 +218,7 @@ impl Node {
         self.full = h;
         self.r.h = h;
         if h > self.max_h && self.scroll.is_some() {
-            // the bar at the side takes 6 of the width
+            // the column at the side takes 6 of the width
             let less = match inner {
                 Room::Exact(w) => Room::Exact(w - 6.0),
                 Room::Most(w) => Room::Most(w - 6.0),

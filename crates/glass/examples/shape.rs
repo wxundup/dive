@@ -1,5 +1,5 @@
 //! Films the shape without a window, on a made-up screen: cargo run -p dive-glass --example shape -- <folder> [scene] [pictures a second]
-//! Scenes: film (the story of docs/look/dive-loop.html), moods, things, asks.
+//! Scenes: film (the story of docs/look/dive-loop.html), moods, things, asks, and states, which saves only the part around the dot for docs/media/make.py.
 use std::path::Path;
 use std::sync::Arc;
 
@@ -70,6 +70,7 @@ fn page(p: &Paint, t: f64, did: &[(f64, &str)]) -> Result<()> {
     })
 }
 
+#[allow(clippy::large_enum_variant)]
 enum What { Say(Say), Marks(Vec<Mark>), Wipe, Page(&'static str), Back(&'static str) }
 fn cue(k: &str, area: (f64, f64, f64, f64)) -> Cue { let area = at(area); Cue { k: k.into(), area: Some(area), x: (area.0 + area.2) / 2.0, y: (area.1 + area.3) / 2.0, ..Default::default() } }
 fn say(id: u64, text: &str) -> What { What::Say(Say::Note(Do::Write(Note { id, text: text.into(), ..Default::default() }))) }
@@ -87,6 +88,10 @@ fn heard(from: f64, to: f64, text: &'static str) -> Vec<(f64, What)> {
     out
 }
 fn show(title: &str, views: dive_types::Value) -> What { What::Say(Say::Show(Some((title.into(), views.as_array().cloned().unwrap_or_default())))) }
+
+/// The moods of the scene "states", each for this many seconds, from the resting dot and back to it.
+const STATES: [Mood; 8] = [Mood::Rest, Mood::Listens, Mood::Thinks, Mood::Works, Mood::Asks, Mood::Done, Mood::Wrong, Mood::Sleeps];
+const SLOT: f64 = 6.0;
 
 fn story(scene: &str) -> (Vec<(f64, What)>, f64) {
     let mut s: Vec<(f64, What)> = vec![];
@@ -158,6 +163,17 @@ fn story(scene: &str) -> (Vec<(f64, What)>, f64) {
             s.push((31.0, mood(Mood::Rolls)));
             (s, 34.0)
         }
+        "states" => {
+            s.push((0.0, What::Back("white")));
+            for (i, m) in STATES.into_iter().enumerate() {
+                let t = i as f64 * SLOT;
+                if m == Mood::Done { s.push((t + 0.4, mood(Mood::Works))) }
+                s.push((t + if m == Mood::Done { 1.8 } else { 0.4 }, mood(m)));
+                if m == Mood::Listens { s.extend((0..90).map(|n| { let v = n as f64 * 0.03; (t + 0.4 + v, What::Say(Say::Voice((0.5 + 0.3 * (v * 21.0).sin() + 0.2 * (v * 34.0 + 1.0).sin()) * (v / 0.3).min(1.0) * ((2.7 - v) / 0.3).min(1.0)))) })) }
+                s.push((t + if m == Mood::Asks { 4.6 } else { 3.2 }, mood(Mood::Rest))); // it turns yellow by itself only when no question came with it
+            }
+            (s, STATES.len() as f64 * SLOT)
+        }
         "asks" => {
             s.push((0.0, What::Back("teal")));
             s.push((0.1, What::Page("up")));
@@ -211,7 +227,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let world = Arc::new(World { screens: Box::new(|| vec![(0, 0, W as i32, H as i32)]), scale: Box::new(|_| 1.0), mouse: Box::new(|| (5, 5, false)), touched: Box::new({ let n = std::sync::atomic::AtomicU32::new(0); move || n.fetch_add(1, std::sync::atomic::Ordering::Relaxed) }), time: Box::new(|| 550.0), ..World::new(part, |_, _| Ok(vec![])) });
     let glass = Glass::unseen(world.clone(), false);
     let (one, mut actor) = One::unseen(world, &glass)?;
-    if scene == "film" { one.say(Say::Home(Some((960.0, 540.0)), Some((0.5, 0.5)))) }
+    if scene == "film" || scene == "states" { one.say(Say::Home(Some((960.0, 540.0)), Some((0.5, 0.5)))) }
     let (mut story, end) = story(&scene);
     story.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut story = std::collections::VecDeque::from(story);
@@ -250,8 +266,14 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 for m in glass.marks().iter().filter(|m| m.seen > 0.0 && !m.held) { p.within(m.dx, m.dy, 1.0, m.seen, |p| dive_glass::glass::draw(p, &m.look, dive_glass::glass::ease((dive_glass::surface::clock() - m.born) / m.takes), m.k))? }
                 actor.paint(p, start + t)
             })?;
-            let p = plate.picture();
-            image::RgbImage::from_raw(W as u32, H as u32, p.rgb).ok_or("size")?.save(Path::new(&folder).join(format!("{:04}.png", n / every)))?;
+            let mut p = plate.picture();
+            if scene == "states" {
+                let (l, t, w, h) = (780, 390, 360, 300);
+                let mut part = Picture::new(w, h);
+                for y in 0..h { part.rgb[y * w * 3..(y + 1) * w * 3].copy_from_slice(&p.rgb[((t + y) * p.w + l) * 3..][..w * 3]) }
+                p = part;
+            }
+            image::RgbImage::from_raw(p.w as u32, p.h as u32, p.rgb).ok_or("size")?.save(Path::new(&folder).join(format!("{:04}.png", n / every)))?;
         }
         n += 1;
         t = n as f64 / 60.0;

@@ -110,6 +110,17 @@ fn on_real_windows() {
     wait(100);
     let dot = count(ONE, orange) + count(TWO, orange);
     assert!((40..900).contains(&dot), "small: {dot} pixels");
+    // a breath takes 3.3 seconds: it moves up and down, becomes larger and smaller, and there is exactly one all the time
+    wait(1500);
+    let breath: Vec<(f64, f64)> = (0..46).map(|_| {
+        wait(70);
+        let p = photo(sheets()[0]);
+        let rows: Vec<(usize, usize)> = (0..p.h).map(|y| (y, (0..p.w).filter(|x| { let i = (y * p.w + x) * 3; orange([p.rgb[i], p.rgb[i + 1], p.rgb[i + 2]]) }).count())).filter(|r| r.1 > 0).collect();
+        assert!(!rows.is_empty() && rows.windows(2).all(|w| w[1].0 == w[0].0 + 1), "one dot: {rows:?}");
+        ((rows[0].0 + rows[rows.len() - 1].0) as f64 / 2.0, rows.iter().map(|r| r.1).max().unwrap() as f64)
+    }).collect();
+    let range = |f: fn(&(f64, f64)) -> f64| breath.iter().map(f).fold(f64::MIN, f64::max) - breath.iter().map(f).fold(f64::MAX, f64::min);
+    assert!((1.5..12.0).contains(&range(|b| b.0)) && (1.0..8.0).contains(&range(|b| b.1)), "{breath:?}");
 
     let mark = |shape: &str, area: Area, color: &str| Mark { shape: shape.into(), area: Some(area), color: Some(color.into()), ..Default::default() };
     // one circle, a highlight that was asked for later but lies under it, a word, and something on the other screen

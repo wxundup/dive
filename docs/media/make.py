@@ -1,6 +1,7 @@
-"""Puts the pictures of the README together. Needs Pillow.
+"""Puts the pictures of the README together, those whose frames are in the folder. Needs Pillow.
 
 cargo run -p dive-ui --example readme -- <folder>
+cargo run -p dive --example writes -- <folder>
 python docs/media/make.py <folder>
 """
 import sys
@@ -11,9 +12,9 @@ GREEN = (0x2C, 0x6E, 0x49)
 frames, media = Path(sys.argv[1]), Path(__file__).parent
 
 
-def film(name, pictures):
+def film(name, pictures, quality=78, **more):
     first, *rest = pictures
-    first.save(media / name, save_all=True, append_images=rest, duration=40, loop=0, quality=78, method=4)
+    first.save(media / name, save_all=True, append_images=rest, duration=40, loop=0, quality=quality, method=4, **more)
 
 
 def banner():
@@ -32,6 +33,11 @@ def carry():
         yield Image.open(f).convert("RGB").resize((1200, 637), Image.LANCZOS)
 
 
+def writes():
+    for f in sorted(frames.glob("writes-*.png")):
+        yield Image.open(f).convert("RGB")
+
+
 def still(name, size, pictures):
     out = Image.new("RGB", size, GREEN)
     for f in pictures:
@@ -47,8 +53,11 @@ def icon():
     first.save(media.parents[1] / "crates/app/pip.ico", sizes=[(n, n) for n in sizes], append_images=rest)
 
 
-icon()
-film("banner.webp", banner())
-film("carry.webp", carry())
-still("moods.webp", (1440, 326), [frames / "moods.png"])
-still("panels.webp", (1440, 1090), sorted(frames.glob("panels-*.png")))
+if any(frames.glob("banner-*.png")):
+    icon()
+    film("banner.webp", banner())
+    film("carry.webp", carry())
+    still("moods.webp", (1440, 326), [frames / "moods.png"])
+    still("panels.webp", (1440, 1090), sorted(frames.glob("panels-*.png")))
+if any(frames.glob("writes-*.png")):
+    film("writes.webp", writes(), quality=86, minimize_size=True)

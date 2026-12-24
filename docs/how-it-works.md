@@ -28,6 +28,13 @@ Everything else is dropped. A model is only called for a real command, and for t
 - **Two windows of one browser.** They share one keyboard, so each step borrows it: about 6 ms for a click, up to 0.3 s for a drag or the label of a shape. Your window stays above the other one meanwhile, and `loan.rs` holds the keys you press and hands them to your window as soon as it has the keyboard again. That hook exists only during such a step.
 - **Waiting for something.** "When the export is done, ..." reads the window as text, also when others cover it. When it comes true while you are in another window, Dive does the rest behind yours.
 
+## How it writes on your screen
+
+- **One line out.** Everything Dive says goes through `Core::show`. An answer or a question goes on to `written.rs`, which keeps it as a note with a number, a style and a time to go. The same notes are listed for the model with every message, so "add the milk" changes the one that is there.
+- **Restyling without a model.** `writing.rs` in `words` turns "way bigger", "in dark green" or "something playful" into a change of style. It acts only when it understands the whole sentence and nothing else can be meant by "it". The model gets the rest, with the action `overlay`.
+- **The pen.** `notes.rs` in `glass` draws the words with DirectWrite on a transparent layer of their own. It types about 60 letters a second behind a dot in Pip's color, faster when there is much to say, so that a long answer stands within two seconds. A new color or font is typed over the old one, a new size grows out of a dashed frame, and a wipe takes it away. Nothing is drawn while the words stand still.
+- **Room and contrast.** Before it writes, it takes one picture of the screen, on this PC, and looks for the calmest free room near its place. The ground there decides between black and white, and whether a plate is needed. While words stand bare it looks again now and then, in case the page has changed.
+
 ## How it works out of your sight
 
 A background task is a Claude Code process of its own. Dive gives it tools and decides about each step before it happens.
@@ -128,7 +135,7 @@ Each part is a crate in [`crates`](../crates).
 - `agent`: turns a command into actions with the model you chose.
 - `models`: Claude, ChatGPT, OpenRouter, Nemotron and the decision model, the ChatGPT sign-in, and the key in Windows Credential Manager.
 - `desk`: what Dive sees and does on Windows, also on hidden desktops and in its own browser: controls, screenshots, text recognition, mouse, keyboard, whiteboards, saved commands and scripts.
-- `ui`: the bar, Pip and Settings. `glass`: marks and drawings on the screen.
+- `ui`: the bar, Pip and Settings. `glass`: marks, drawings and words on the screen.
 - `reflex`: runs the small functions that react to moving games. They are written in a part of Python, which models write well, and `reflex` interprets it with no access to anything else.
 - `background`: jobs in the background, their tools, and the rules about what they may do.
 - `office`: reads Excel, Word, PowerPoint and PDF files, and makes and changes Excel and Word files.

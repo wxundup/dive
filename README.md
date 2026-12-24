@@ -40,6 +40,14 @@ Read [install.ps1](install.ps1) before you run it, as with any script from the i
 
 <img src="docs/media/order.webp" width="100%" alt="An order form for a cake. While the words appear under Pip, the name is typed, Large is chosen, then gift wrap and Saturday are clicked.">
 
+## It writes its answers on your screen, the way you want them
+
+> "What's left to bake for Saturday?" "Make it bigger." "Green, and in handwriting." "The rye is done." "Get rid of it."
+
+<img src="docs/media/writes.webp" width="100%" alt="A list of orders. Dive types what is left to bake beside it, letter by letter, makes the words bigger, types them again in green handwriting, ticks the rye loaves, and wipes the list away.">
+
+Answers are typed into free room beside your work and make way when you move on. Size, color, font and place change by voice, most of it without asking the model again. [All you can ask for](docs/guide.md#what-it-writes-on-your-screen)
+
 ## It asks before anything that counts, and you can answer out loud
 
 > "Place the order." "Yes, but make it a lemon cake." "Yes, go ahead."
@@ -80,7 +88,7 @@ Drawings lie over any window, follow it while it scrolls, and show in recordings
 
 <img src="docs/media/chart.webp" width="100%" alt="A bar chart of loaves sold from January to June grows out of Pip's bar, with June the best month at 2,130.">
 
-These clips are real runs, unedited in speed. A Windows voice speaks, and Dive hears it, decides with Claude Haiku and acts. The bakery is made up. They were filmed with the Python version of Dive, which is slower and shows Pip as he looked then. [How they were filmed](https://github.com/wxundup/dive/tree/python/docs/film).
+The clips of the order form, the question, the circles and the chart are real runs, unedited in speed. A Windows voice speaks, and Dive hears it, decides with Claude Haiku and acts. The bakery is made up. They were filmed with the Python version of Dive, which is slower and shows Pip as he looked then. [How they were filmed](https://github.com/wxundup/dive/tree/python/docs/film).
 
 ## Put Pip where you want him
 

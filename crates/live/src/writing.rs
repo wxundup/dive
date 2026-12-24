@@ -69,6 +69,14 @@ fn talks() -> Vec<Talk> {
             ("hey dive how many reports are in here", |a, _| wrong(!said(a).contains("two") && !said(a).contains('2'), said(a))),
             ("write that in green and make it pop a bit more", |a, _| wrong(!a.iter().any(|o| o.note.style.color.as_deref().is_some_and(|c| c != "#ffffff")), format!("{:?}", a.iter().map(|o| &o.note.style).collect::<Vec<_>>()))),
             ("put it next to the budget file", |a, _| wrong(!a.iter().any(|o| matches!(o.note.place, Place::Near(_) | Place::At(..))), format!("{:?}", a.iter().map(|o| &o.note.place).collect::<Vec<_>>())))]),
+        talk("words beside a picture", "firefox", vec![
+            ("hey dive what do I need for a rainy weekend outside, show me five short points", |a, _| wrong(a.is_empty(), "nothing is written")),
+            ("we have the tent already", |a, _| wrong(a.is_empty(), "nothing is written")),
+            ("white background", |a, _| wrong(!a.iter().any(|o| o.note.style.paper.is_some()), format!("{:?}", a.iter().map(|o| (&o.note.text, &o.note.style)).collect::<Vec<_>>()))),
+            ("maybe a more playful font for that", |a, _| wrong(!a.iter().any(|o| o.note.style.font.is_some()), format!("{:?}", a.iter().map(|o| (&o.note.text, &o.note.style)).collect::<Vec<_>>())))]),
+        talk("a look before anything else", "files", vec![
+            ("hey dive how many reports are in here", |a, _| wrong(!said(a).contains("two") && !said(a).contains('2'), said(a))),
+            ("on a yellow background please", |a, _| wrong(!a.iter().any(|o| o.note.style.paper.is_some()), format!("{:?}", a.iter().map(|o| &o.note.style).collect::<Vec<_>>())))]),
         talk("no list for a form", "form", vec![
             ("hey dive put Dana Brook in the name, Oslo in the home city and Turin in the work city", |a, w| nothing(a, w).or_else(|| wrong(w.field("Name") != "Dana Brook" || w.field("Home city") != "Oslo" || w.field("Work city") != "Turin", "the form is not right")))]),
         talk("nothing is announced", "firefox", vec![

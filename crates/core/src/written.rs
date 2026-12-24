@@ -181,8 +181,10 @@ impl Core {
         let out = self.set(|s| {
             let mut out = vec![];
             if beside(&s.command) { return out }
-            s.written.drops(now, |o| o.kind != Kind::Wanted && (o.kind == Kind::Question || now >= o.read), &mut out);
-            for o in s.written.all.iter_mut().filter(|o| o.kind != Kind::Wanted) { o.until = o.until.min(o.read) }
+            // what the model has just written anew is what this command was about
+            let begun = if s.steps.iter().any(|x| x["kind"] == "overlay") { s.started } else { f64::INFINITY };
+            s.written.drops(now, |o| o.kind != Kind::Wanted && o.since < begun && (o.kind == Kind::Question || now >= o.read), &mut out);
+            for o in s.written.all.iter_mut().filter(|o| o.kind != Kind::Wanted && o.since < begun) { o.until = o.until.min(o.read) }
             out
         });
         self.pen(out);
@@ -294,8 +296,11 @@ impl Core {
             let one = w.newest().or(just.map(|l| &l.0));
             // the last thing Dive did was to write this, and nothing else can be meant
             let mut it = one.is_some_and(|o| o.alone && !s.running && o.since >= s.ended_at - 1.0);
-            // a picture, a page and the desktop have a background too
-            if hit(re!(r"(?i)\bback(?:ground|drop)\b"), text) && !hit(re!(r"(?i)\b(?:an?|on|with)\b"), text) { it &= w.changed > 0.0 && now - w.changed < 60.0 }
+            // a picture, a page and the desktop have a background too: "the background". "White background" right after an answer is about that
+            if hit(re!(r"(?i)\bback(?:ground|drop)\b"), text) && !hit(re!(r"(?i)\b(?:an?|on|with)\b"), text) {
+                let bare = !hit(re!(r"(?i)\b(?:the|that|this|its?|no|without|colou?r|change|remove|lose|drop|delete|hide|clear)\b"), text) && !hit(re!(r"(?i)^\W*back"), text);
+                it &= w.changed > 0.0 && now - w.changed < 60.0 || bare && one.is_some_and(|o| now - o.since < 60.0);
+            }
             match asked.changes[..] {
                 [Change::Off] => !w.all.is_empty() && (asked.named || it && !s.drawn && s.kept.is_none()), // with a picture on show, both go
                 [Change::Back] => one.is_some() && (asked.named || w.all.is_empty() || it),

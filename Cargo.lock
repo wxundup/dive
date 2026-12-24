@@ -752,6 +752,7 @@ dependencies = [
  "dive-models",
  "dive-types",
  "dive-ui",
+ "image",
  "windows 0.101.0",
  "winresource",
 ]

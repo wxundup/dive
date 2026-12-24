@@ -55,7 +55,7 @@ fn last_state(s: &Stage) -> Value {
 }
 /// Peru, then Chile, then a question, a thing done in an app, and something small.
 fn talk() -> Value {
-    json!({"ears": true, "plans": [["hours", [["card", "Tuesday was the longest.", {"title": "Hours", "text": "Tuesday was the longest.", "view": {"kind": "bars"}}]]], ["report", [["card", "a ".repeat(300), {"title": "Long"}]]], ["peru", [["end", "Lima"]]], ["chile", [["end", "Santiago"]]], ["mail", [["end", "Send it to Ann?"]]], ["title", [["do", 0.3, "Type “Plan”", "type"], ["end", "The title is in."]]], ["scroll", [["do", 0.2, "Scroll", "scroll"], ["end", "Done"]]], ["open", [["do", 0.2, "Open Notepad", "open"], ["end", "Done"]]]],
+    json!({"ears": true, "plans": [["hours", [["card", "Tuesday was the longest.", {"title": "Hours", "text": "Tuesday was the longest.", "view": {"kind": "bars"}}]]], ["report", [["card", "a ".repeat(300), {"title": "Long"}]]], ["peru", [["end", "Lima"]]], ["chile", [["end", "Santiago"]]], ["mail", [["end", "Send it to Ann?"]]], ["title", [["do", 0.3, "Type “Plan”", "type"], ["end", "The title is in."]]], ["scroll", [["do", 0.2, "Scroll", "scroll"], ["end", "Done"]]], ["open", [["do", 0.2, "Open Notepad", "open"], ["end", "Done"]]], ["fancier", [["do", 0.5, "Change the words", "overlay"], ["do", 3.0, "Click Save", "click"], ["end", "Done"]]]],
         "plan": [["end", "Done"]], "judge": [["", "dive"]]})
 }
 
@@ -128,6 +128,13 @@ fn a_question_goes_with_its_answer_and_scrolling_leaves_an_answer_alone() {
         s.core.submit("open notepad");
         wait(s, 1.0);
         assert!(screen.lock().is_empty(), "they have moved on");
+        s.core.submit("what is the capital of peru");
+        wait(s, 5.0);
+        s.core.submit("make that look fancier and save the page");
+        wait(s, 1.5);
+        assert_eq!(texts(screen), ["Lima"], "the model is changing it");
+        wait(s, 3.0);
+        assert!(screen.lock().is_empty(), "now it is doing something else");
     });
 }
 #[test]
@@ -206,6 +213,9 @@ fn it_may_mean_something_else() {
         s.core.submit("what is the capital of peru");
         wait(s, 1.0);
         let asked = runs(s);
+        s.say("white background", false);
+        wait(s, 0.3);
+        assert_eq!((runs(s), only(screen).style.paper.as_deref()), (asked, Some("white")), "nothing else has just been put there");
         s.say("make your text bigger", false);
         wait(s, 0.3);
         assert_eq!(runs(s), asked, "that can only mean Dive's");

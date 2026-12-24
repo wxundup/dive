@@ -39,6 +39,11 @@ fn letters_places_and_several_things_at_once() {
     assert_eq!(of("write it in handwriting"), [Font("handwriting".into())]);
     assert_eq!(of("use comic sans"), [Font("comic sans".into())]);
     assert_eq!(of("use another font"), [Font("another".into())]);
+    assert_eq!(of("maybe a more playful font for that"), [Font("comic sans".into())]);
+    assert_eq!(of("give it a bit more elegant font"), [Font("serif".into())]);
+    assert_eq!(of("try an old-fashioned typeface"), [Font("serif".into())]);
+    assert_eq!(of("another font for that please"), [Font("another".into())]);
+    assert_eq!(read("a less silly font"), None, "there is more than one answer to that");
     assert_eq!(of("change the font to georgia"), [Font("georgia".into())]);
     assert_eq!(of("in the old english text font"), [Font("old english text".into())]);
     assert_eq!(of("make it bold"), [Bold(true)]);

@@ -84,6 +84,8 @@ const NAMED: &str = r"(?:your (?:own )?(?:text|words?|writing|handwriting|answer
 const IT: &str = r"(?:(?:the|that|this) (?:whole )?(?:list|checklist|sign|note)|it(?:'s)?|this(?: one)?|that(?: one)?|these|those|them|the (?:text|words|writing|letters|lettering|message|font)|text|letters|that text|this text|those words)";
 const NAME: &str = r"(?:red|orange|yellow|green|blue|purple|pink|white|black|gray|grey|brown|gold|golden|silver|teal|cyan|turquoise|magenta|violet|navy|lime|maroon|beige|coral|salmon|indigo|lavender|mint|olive|crimson|peach|cream|rose)";
 const SHADE: &str = r"(?:(?P<shade>dark|deep|light|pale|soft|bright|hot|neon|vivid)(?:er)? )?";
+const MOOD: &str = r"(?:playful|goofy|silly|childish|cute|cheerful|whimsical|friendly|casual|relaxed|personal|informal|technical|techy|nerdy|geeky|robotic|retro|elegant|classy|classic|formal|serious|traditional|old[ -]fashioned|sophisticated|literary)";
+const FOR: &str = r"(?: for (?:it|that|this|them|these|those))?";
 const BEHIND: &str = r"(?:background|backdrop|back|plate|box|bubble|paper)";
 
 type Found<'a> = fancy_regex::Captures<'a, str>;
@@ -171,8 +173,16 @@ fn understood(text: &str) -> Option<Asked> {
             || take(built!(r"(?:(?:in|to|use|with|into|as) )*(?:a |an |the |your |my )?(?P<font>handwriting|handwritten|cursive|script|serif|typewriter|monospaced?|comic sans(?: ms)?|georgia|times(?: new roman)?|arial|helvetica|calibri|cambria|verdana|impact|courier(?: new)?|consolas|segoe(?: ui| print| script)?|papyrus|tahoma|garamond|century gothic|bahnschrift|ink free|cascadia(?: mono| code)?|lucida(?: \w+)?|trebuchet(?: ms)?|palatino(?: linotype)?|sylfaen|candara|corbel|constantia|franklin gothic|gabriola)(?: (?:font|style|letters|lettering|writing|text|typeface))?"), &mut |m| {
                 add(Change::Font(match &m["font"] { "handwritten" | "cursive" | "script" => "handwriting", "monospaced" | "monospace" => "typewriter", f => f }.into()))
             })
-            || take(built!(r"(?:(?:in|to|use|with|try|pick|choose) )*(?:a |an |the |some )?(?:another|different|other|new|nicer|cooler|funny|fun|fancy|cool|nice) (?:font|typeface|lettering|handwriting)|(?:change|switch) (?:the|your) (?:font|typeface)$"), &mut |_| add(Change::Font("another".into())))
-            || take(built!(r"(?:in |use |to )*(?:the |a )?(?P<font>(?!(?:that|this|it|your|big|small|red|change|switch|set|make|use|the|put|write|type|show|give|turn|have|with|and|but|in|to|a|an|my|its|me|do|try|text|words?)\b)[a-z][a-z ]{2,28}?) (?:font|typeface)"), &mut |m| add(Change::Font(m["font"].into())))
+            || take(built!(r"(?:(?:in|to|use|with|try|pick|choose|give (?:it|that|them)|make (?:it|that)) )*(?:a |an |the |some )?(?:(?:bit|little|lot|much|slightly) )*(?:more )?(?P<mood>", MOOD, r") (?:font|typeface|lettering|handwriting)", FOR), &mut |m| {
+                add(Change::Font(match &m["mood"] {
+                    "playful" | "goofy" | "silly" | "childish" | "cute" | "cheerful" | "whimsical" => "comic sans",
+                    "friendly" | "casual" | "relaxed" | "personal" | "informal" => "handwriting",
+                    "technical" | "techy" | "nerdy" | "geeky" | "robotic" | "retro" => "typewriter",
+                    _ => "serif",
+                }.into()))
+            })
+            || take(built!(r"(?:(?:in|to|use|with|try|pick|choose) )*(?:a |an |the |some )?(?:another|different|other|new|nicer|cooler|funny|fun|fancy|cool|nice) (?:font|typeface|lettering|handwriting)", FOR, r"|(?:change|switch) (?:the|your) (?:font|typeface)$"), &mut |_| add(Change::Font("another".into())))
+            || take(built!(r"(?:in |use |to )*(?:the |a )?(?P<font>(?!(?:more|less|better|that|this|it|your|big|small|red|change|switch|set|make|use|the|put|write|type|show|give|turn|have|with|and|but|in|to|a|an|my|its|me|do|try|text|words?)\b)[a-z][a-z ]{2,28}?) (?:font|typeface)"), &mut |m| add(Change::Font(m["font"].into())))
             || take(built!(r"(?:in |to )?(?P<off>not |no longer |un|less |remove the |no |without )?(?P<how>bold(?:er|ed)?|thick(?:er)?|heavier|italics?|slanted|underlined?|underlining|thinner|lighter)(?: (?:letters|text|font|type|print))?"), &mut |m| {
                 let on = m.name("off").is_none();
                 add(match &m["how"] { "thinner" | "lighter" => Change::Bold(false), h if h.starts_with("ital") || h == "slanted" => Change::Italic(on), h if h.starts_with("underl") => Change::Underline(on), _ => Change::Bold(on) })

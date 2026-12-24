@@ -58,7 +58,7 @@ pub(crate) enum Said {
 }
 
 /// The answer to "what can I say", in the order in which they are needed.
-const HELP: [(&str, &str); 11] = [
+const HELP: [(&str, &str); 12] = [
     ("Click", "click save\nshow numbers, then 12"),
     ("Place", "show grid, then 1 to 9, then click"),
     ("Drag", "drag 3 to 9\ndrag invoice to archive"),
@@ -68,6 +68,7 @@ const HELP: [(&str, &str); 11] = [
     ("Correct", "scratch that\nreplace cat with dog"),
     ("Apps", "switch to mail\nclose the window"),
     ("Sound", "volume 40\npause the music"),
+    ("Answer", "make it bigger\nget rid of it"),
     ("Repeat", "again\nundo that"),
     ("Rest", "go to sleep, then wake up"),
 ];

@@ -20,7 +20,7 @@ Everything you can say and set. To install it, see the [README](../README.md).
 - "This" and "that" work. Dive knows which text you selected and which control the mouse is on. Both go to the model with your command.
 - You can turn to someone else at any moment, also in the middle of a sentence. Dive leaves that alone and comes back when you do. See [Who was that for?](#who-was-that-for)
 - It remembers the last few commands of a conversation: "make it blue", "now do that on the second one", "do that again".
-- For 15 seconds after a task, follow-ups do not need the name. After a question from Dive it is 25 seconds.
+- Dive does not announce that a task is done. You see what happened, Pip keeps its ears up, and you say the next thing. For 15 seconds you need no name for that, after a question from Dive 25.
 - Tired of the name? Settings, **Listen**, "To any command" does without it. Dive then decides for each sentence whether it was meant for it.
 - Changed your mind? "Actually never mind", "scratch that", "you know what, don't", "just kidding" or "forget the second one" take back all or part of what you said. The same words inside a message you dictate stay in it.
 - Before it sends, deletes, buys or runs something in a terminal, it asks, and you can answer out loud. See [Saying yes or no](#saying-yes-or-no).
@@ -33,7 +33,7 @@ Everything you can say and set. To install it, see the [README](../README.md).
 
 A running task does not keep Dive or the PC to itself.
 
-**Talk to it.** What has nothing to do with the task is dealt with beside it, and the task does not wait. The answer stays on show long enough to read, with a line below it that says what the task is doing.
+**Talk to it.** What has nothing to do with the task is dealt with beside it, and the task does not wait. The answer is typed on the screen and stays long enough to read, while the bar goes on showing the task.
 
 | You say during a task | Dive does |
 |---|---|
@@ -56,6 +56,28 @@ What to know about that:
 - Two windows of the same browser share the keyboard. When you type in the other one, Dive waits for a pause of half a second before each step. A key you press during a step reaches your window right after it. A field that closes when you leave it, such as the label of a shape on a board, can close in your window at such a step. When Dive saves a file, the browser shows its small note about the download in the window you used last, which can be yours.
 - Dragging needs the real mouse in some web pages and in programs such as the File Explorer. Dive calls such a drag off, so nothing is dropped on what you are doing, and looks for another way.
 - For something long, say "in the background". See [Work in the background](#work-in-the-background).
+
+## What it writes on your screen
+
+Dive types its answers and questions straight onto the screen, letter by letter, next to what they are about or in free room near Pip. A short answer is there in under half a second, a long one within two. The mouse goes through the words, and they show in recordings and screen shares.
+
+| You say | Dive does |
+|---|---|
+| "Make it bigger", "way bigger", "twice as big", "a bit smaller", "size 40" | changes the size |
+| "Make it red", "dark green", "white background", "no background" | changes the color of the words or what is behind them |
+| "In handwriting", "use a typewriter font", "in Georgia", "something playful", "another font" | changes the font, to any that is on your PC |
+| "Bold", "italic", "underline it" | does that |
+| "Put it top left", "move it down", "put it here" | moves it, the last one to where your mouse is |
+| "From now on write in blue" | keeps that for everything it writes, also after a restart |
+| "Back to normal" | takes the changes back |
+| "Get rid of it", "bring it back" | wipes it away, or writes it again |
+
+These run on your PC, without a model. Anything else, such as "shorter", "in Spanish" or "add the milk", goes to the model, which changes the words where they stand.
+
+- **How long they stay.** An answer stays at least as long as it takes to read, three times that if you do nothing, and goes when you turn to something else or click on what is below it. A question goes with its answer.
+- **What you ask for stays.** "Put up a list of what I still have to do", "put be right back in huge letters in the middle". That is there until you want it gone. Lists get a circle for each point: say "the milk is done" and it is ticked. Dive ticks the points it does for you by itself.
+- **It keeps out of the way.** Words avoid text, Pip and each other. On a plain page they stand bare, in black or white. On a busy one they get a dark plate, also when the page changes behind them.
+- Requests to allow something, errors, and what hands-free and dictation tell you stay in Pip's bar. So does an answer with a picture, with its words typed below the bar.
 
 ## Saying yes or no
 
@@ -93,6 +115,7 @@ You can use the whole PC without a mouse or a keyboard. Turn on Settings, **Hand
 | Windows | "switch to mail", "next window", "minimise", "maximise", "snap left", "move it to the other screen", "close the window", "start menu" |
 | Apps | "new tab", "go back", "refresh", "zoom in", "copy", "paste", "save", "find", "print" |
 | Sound | "volume 40", "mute", "pause the music", "next track" |
+| What Dive wrote | "make it bigger", "make it red", "get rid of it". See [What it writes on your screen](#what-it-writes-on-your-screen) |
 | Once more, or not | "again", "do that three times", "undo that" |
 
 **Dictation.** "Start dictation" writes what you say into the field with the cursor until "stop dictation". "Type hello" writes just that.
@@ -120,6 +143,7 @@ You can use the whole PC without a mouse or a keyboard. Turn on Settings, **Hand
 
 - Click, type, scroll, press and hold keys, open apps and pages, and move windows between screens.
 - Drag and drop, draw a stroke, set a slider to a value, and pick several things with Ctrl or Shift.
+- Write on the screen in any size, color and font. See [What it writes on your screen](#what-it-writes-on-your-screen).
 - Draw on the screen over any window, answer with charts and diagrams, and draw on Excalidraw and tldraw. See [Drawing](#drawing).
 - Play and react in real time: "play this snake game and get to five", "click it the moment it turns green". See [Reflexes](#reflexes).
 - Work through a list: "move all the cards to Done", "press Tab ten times".
@@ -190,7 +214,7 @@ A model needs about a second for each answer, which is too slow for a moving gam
 
 ## A colleague, not a remote control
 
-Plain orders are done without a word. When you talk something over, Dive says what it would do next and why, or asks for the one fact that is missing. Go somewhere else and it follows. What you turned down does not come back.
+Plain orders are done without a word, and nothing says "done" after them. When you talk something over, Dive says what it would do next and why, or asks for the one fact that is missing. Go somewhere else and it follows. What you turned down does not come back.
 
 ## Memory
 

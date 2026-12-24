@@ -393,7 +393,7 @@ fn main() {
                 x.go(900.0);
                 x.snap(230.0);
             }
-            let rows = json!([["Click", "click save\nshow numbers, then 12"], ["Place", "show grid, then 1 to 9, then click"], ["Drag", "drag 3 to 9\ndrag invoice to archive"], ["Scroll", "scroll down\nkeep scrolling down, then stop"], ["Keys", "press enter\npress control s"], ["Write", "start dictation, then stop dictation"], ["Correct", "scratch that\nreplace cat with dog"], ["Apps", "switch to mail\nclose the window"], ["Sound", "volume 40\npause the music"], ["Repeat", "again\nundo that"], ["Rest", "go to sleep, then wake up"]]);
+            let rows = json!([["Click", "click save\nshow numbers, then 12"], ["Place", "show grid, then 1 to 9, then click"], ["Drag", "drag 3 to 9\ndrag invoice to archive"], ["Scroll", "scroll down\nkeep scrolling down, then stop"], ["Keys", "press enter\npress control s"], ["Write", "start dictation, then stop dictation"], ["Correct", "scratch that\nreplace cat with dog"], ["Apps", "switch to mail\nclose the window"], ["Sound", "volume 40\npause the music"], ["Answer", "make it bigger\nget rid of it"], ["Repeat", "again\nundo that"], ["Rest", "go to sleep, then wake up"]]);
             x.st("say", "What you can say", "", json!({"card": {"title": "What you can say", "text": "", "view": {"kind": "table", "columns": ["", ""], "rows": rows}}}));
             x.go(900.0);
             x.snap(0.0);

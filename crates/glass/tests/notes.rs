@@ -179,6 +179,55 @@ fn it_finds_free_room_and_colors_that_can_be_read() {
     assert!(contrast(Color(0, 0, 0, 255), Color(255, 255, 255, 255)) > 20.9);
 }
 
+/// "Make it green" makes the words green, with nothing new behind them, as long as that can be read.
+#[test]
+fn a_color_brings_no_plate_when_a_shade_of_it_does() {
+    // whether the page still shows between the words, and the strongest color in them
+    let look = |kind: &str, color: &str| {
+        let mut s = Stage::new(kind);
+        let style = Style { color: Some(color.into()), size: Some(40.0), ..Default::default() };
+        s.write(Note { style, place: Place::Side("right".into()), ..note(1, "Forty one") });
+        s.run(3.0);
+        let a = s.area();
+        let p = part(&s.shot(), (a.0 as i32 + 14, a.1 as i32 + 3, a.2 as i32 - 14, a.3 as i32 - 3));
+        let page = part(&s.back.lock(), (a.0 as i32, a.1 as i32, a.0 as i32 + 1, a.1 as i32 + 1)).rgb;
+        let most = *p.rgb.as_chunks::<3>().0.iter().max_by_key(|c| c.iter().map(|v| v.abs_diff(page[0]) as u32).sum::<u32>()).unwrap();
+        let same = p.rgb.as_chunks::<3>().0.iter().filter(|c| c[..] == page[..]).count();
+        (same * 3 > p.w * p.h, most)
+    };
+    let green = |c: [u8; 3]| c[1] > c[0].saturating_add(40) && c[1] > c[2].saturating_add(30);
+    let (bare, c) = look("white", "green");
+    assert!(bare && green(c) && contrast(Color(c[0], c[1], c[2], 255), Color(255, 255, 255, 255)) >= 2.9, "{c:?}");
+    let (bare, c) = look("dark", "green");
+    assert!(bare && green(c), "{c:?}");
+    assert!(!look("white", "yellow").0, "a yellow that can be read on white is brown");
+}
+
+/// "Top left" is where they want it, not on what they are reading there.
+#[test]
+fn a_named_side_is_kept_as_far_as_there_is_room() {
+    let (words, exact) = ((64.0, 134.0, 428.0, 640.0), |s: &Stage| { let a = s.notes.stand().last().unwrap().area; (a.0.round(), a.1.round()) });
+    let mut s = Stage::new("white");
+    s.write(Note { place: Place::Side("top right".into()), ..note(1, "Milk and eggs") });
+    s.run(1.0);
+    let first = s.notes.stand()[0].area;
+    assert_eq!((first.1, first.2), (84.0, 1240.0), "nothing is there, so it is exactly the corner");
+    s.write(Note { place: Place::Side("top right".into()), ..note(2, "Bread") });
+    s.run(1.0);
+    let second = s.notes.stand()[1].area;
+    assert!(!hit(first, second) && second.2 == 1240.0 && second.1 < 200.0, "below the first: {second:?}");
+    s.write(Note { place: Place::Side("top".into()), ..note(3, "Two contacts are called Andrew") });
+    s.run(1.0);
+    assert!(!hit(s.notes.stand()[2].area, words) && exact(&s).1 < 300.0, "{:?}", s.notes.stand());
+    // the words stand there already and are sent to a place with text
+    s.write(Note { place: Place::Side("bottom left".into()), ..note(2, "Bread") });
+    s.run(1.0);
+    let moved = s.notes.stand()[1].area;
+    assert!(moved.0 == 40.0 && moved.1 > 360.0, "{moved:?}");
+    s.keep();
+    s.save("8 sides", (0, 0, W as i32, H as i32), 1);
+}
+
 #[test]
 fn bare_words_get_a_plate_when_the_page_changes_behind_them() {
     let mut s = Stage::new("white");
@@ -209,6 +258,24 @@ fn words_wait_for_the_card_they_belong_to() {
     s.notes.tell(Do::Off(2));
     s.run(2.0);
     assert_eq!(s.notes.stand().len(), 1);
+}
+
+/// The card of an answer before comes back, or the character is put down on some words.
+#[test]
+fn words_move_out_from_under_the_card() {
+    let mut s = Stage::new("dark");
+    s.write(note(1, "Then check the sleeping bag too"));
+    s.write(Note { place: Place::Side("right".into()), ..note(2, "Milk") });
+    s.run(2.0);
+    let (near, far) = (s.notes.stand()[0].area, s.notes.stand()[1].area);
+    let card = (480, 12, 800, 356);
+    assert!(hit(near, (480.0, 12.0, 800.0, 356.0)), "it stood below the character: {near:?}");
+    for h in [90, 200, 300, 356] { s.pip.lock().replace((card.0, card.1, card.2, h)); s.run(0.05); }
+    s.run(1.5);
+    let now = s.notes.stand();
+    assert!(!hit(now[0].area, (480.0, 12.0, 800.0, 356.0)) && now[0].area.1 < 480.0, "{:?}", now[0].area);
+    assert_eq!(now[1].area, far, "nothing lies on this one");
+    assert!(s.board.at_rest(), "and it stays there");
 }
 
 #[test]

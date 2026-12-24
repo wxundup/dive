@@ -799,7 +799,8 @@ impl Core {
             return;
         }
         self.add_step(text, kind);
-        if self.get(|s| s.steps.len() == 1) {
+        // the first thing it does, unless that is to change the words that stand there
+        if kind != "overlay" && self.get(|s| s.steps.iter().filter(|x| x["kind"] != "overlay").count() == 1) {
             self.moved_on();
         }
         let (over, waits) = self.get(|s| (s.over.is_some(), s.asking || s.talking && s.set_apart));

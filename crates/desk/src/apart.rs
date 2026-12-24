@@ -144,9 +144,9 @@ pub fn picture(hwnd: isize) -> Option<(Area, Picture)> {
     }
     Some((at, out))
 }
-/// The windows that are there to see, front first.
+/// The windows that are there to see, front first. Dive's own are glass over the others, and black in their picture.
 pub fn shown() -> Vec<isize> {
-    win::all().into_iter().filter(|w| unsafe {
+    win::all().into_iter().filter(|w| !["DiveGlass", "DiveGlassButton", "DiveShape"].contains(&&*win::class(*w))).filter(|w| unsafe {
         let mut cloaked = 0u32;
         let _ = DwmGetWindowAttribute(h(*w), DWMWA_CLOAKED, &mut cloaked as *mut u32 as _, 4);
         IsWindowVisible(h(*w)).as_bool() && !IsIconic(h(*w)).as_bool() && cloaked == 0

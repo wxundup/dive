@@ -52,6 +52,7 @@ cargo run --release -p dive-live -- coherence haiku
 | `coherence haiku [times] [fresh\|talk\|talk2]` | Conversations with corrections, remarks and misheard words, also with other people in between |
 | `everyday haiku [times]` | 24 everyday requests on made-up apps that take as long to open as real ones |
 | `talking haiku [times]` | Whether Dive talks like a colleague, checked by code and by a second model |
+| `writing haiku [times]` | Nine conversations about what stands on the screen: what it writes and when, how that is changed, and lists that are ticked |
 | `listening endings`, `listening talk` | Recorded voices with pauses, and talk in which something is taken back |
 | `sim` | Recorded speech through the speech models, with a simulated window |
 | `remembering` | Ten days of an invented person |
@@ -72,7 +73,9 @@ A model does not answer the same way twice, so run a suite more than once before
 
 `cargo run -p dive-ui --example pip -- bench/pip` draws Pip: every mood and look, every scene it plays, how it comes, goes, is carried and lands, and the bar at nine places of a screen. With `places` after the folder it draws only the last. `cargo run --release -p dive-ui --example window -- bench/pip drag` carries it through a real window far off your screen.
 
-`cargo run -p dive-ui --example readme -- bench/readme`, then `python docs/media/make.py bench/readme`, makes the pictures of the README that show Pip and the icon of `dive.exe`.
+`cargo run -p dive-ui --example readme -- bench/readme`, then `python docs/media/make.py bench/readme`, makes the pictures of the README that show Pip and the icon of `dive.exe`. With `cargo run -p dive --example writes -- bench/readme` before it, also the clip in which an answer is typed.
+
+`cargo run -p dive --example talk -- bench/talk "what is the capital of Peru?" "make it red"` runs all of Dive on a hidden desktop, types these sentences to it in front of a made-up page, and saves pictures of what it writes. It asks a real Claude Haiku. In between, `FILM=bench/notes cargo test -p dive-glass --test notes` saves the writing alone, without a model.
 
 `cargo run --release -p dive --example cost` shows the bar for a minute and prints start-up time, processor and memory.
 

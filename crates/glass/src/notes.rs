@@ -123,6 +123,16 @@ pub fn contrast(a: Color, b: Color) -> f64 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
+/// The same color, darker or lighter so that it can be read on this ground. None when it would no longer be that color.
+fn readable(c: Color, ground: Color) -> Option<Color> {
+    let to = if contrast(ground, WHITE) > contrast(ground, DARK) { 255.0 } else { 0.0 };
+    (0..6).map(|i| {
+        let k = 1.0 - 0.05 * i as f64;
+        let f = |v: u8| (to + (v as f64 - to) * k).round() as u8;
+        Color(f(c.0), f(c.1), f(c.2), c.3)
+    }).find(|c| contrast(*c, ground) >= 3.0)
+}
+
 // --- the words in rows ------------------------------------------------------------
 /// One line as it stands on the screen: a part of an item, with the end of each letter as (letters up to there, x).
 #[derive(Debug)]
@@ -352,6 +362,31 @@ fn side(name: &str, screen: Area, (w, h): Spot, k: f64) -> Spot {
     let y = if has(&["top", "upper", "up"]) { t + 84.0 * k } else if has(&["bottom", "lower", "down"]) { b - 90.0 * k - h } else { (t + b - h) / 2.0 };
     (x, y)
 }
+/// The same place, but on nothing: along that edge, a third of the screen at most, and only as far as it has to.
+fn aside(map: &Map, name: &str, (w, h): Spot, not: &[Area], k: f64) -> Spot {
+    let (a, step) = (map.area, 24.0 * k);
+    let at = side(name, a, (w, h), k);
+    let (wide, high) = (a.2 - a.0, a.3 - a.1);
+    let corner = at.0 != a.0 + (wide - w) / 2.0;
+    let (mut best, mut out) = (f64::MAX, at);
+    let ways = |far: f64| (0..=(far / step) as i32).flat_map(|n| [n, -n]).map(|n| n as f64 * step);
+    for y in ways(high / 3.0).map(|d| at.1 + d).filter(|y| *y >= (a.1 + 84.0 * k).min(at.1) && *y + h <= (a.3 - 90.0 * k).max(at.1 + h)) {
+        for x in ways(if corner { 0.0 } else { wide / 4.0 }).map(|d| at.0 + d).filter(|x| *x >= a.0.min(at.0) && *x + w <= a.2.max(at.0 + w)) {
+            let own = (x, y, x + w, y + h);
+            let off = (x - at.0).abs() / wide + (y - at.1).abs() / high;
+            let cost = map.ground((own.0 - 6.0 * k, own.1 - 6.0 * k, own.2 + 6.0 * k, own.3 + 6.0 * k)).0 * 2.4 + off * 0.5 + if not.iter().any(|n| meet(own, *n)) { 10.0 } else { 0.0 };
+            if cost < best - 1e-9 { (best, out) = (cost, (x, y)) }
+        }
+    }
+    out
+}
+/// Where nothing may be written: on other words, on the character and under the mouse.
+fn taken(world: &World, others: &[Area], k: f64) -> Vec<Area> {
+    let more = |a: Area, e: f64| (a.0 - e * k, a.1 - e * k, a.2 + e * k, a.3 + e * k);
+    let (x, y, _) = (world.mouse)();
+    let (x, y) = (x as f64, y as f64);
+    others.iter().copied().chain((world.pip)().map(wide)).map(|a| more(a, 10.0)).chain([(x - 30.0 * k, y - 30.0 * k, x + 40.0 * k, y + 40.0 * k)]).collect()
+}
 
 // --- one note ------------------------------------------------------------------------
 /// Something on its way from one value to another.
@@ -430,14 +465,11 @@ impl Shown {
         let lines = Lines::new(tools, &note.text, &note.style, k, note.style.points(), screen.2 - screen.0)?;
         let picture = (world.grab)(on);
         let map = Map::new(&picture, screen, 12.0 * k);
-        let mut not: Vec<Area> = others.iter().map(|a| (a.0 - 10.0 * k, a.1 - 10.0 * k, a.2 + 10.0 * k, a.3 + 10.0 * k)).collect();
-        if let Some(p) = pip { let p = wide(p); not.push((p.0 - 10.0 * k, p.1 - 10.0 * k, p.2 + 10.0 * k, p.3 + 10.0 * k)) }
-        let (mx, my, _) = (world.mouse)();
-        not.push((mx as f64 - 30.0 * k, my as f64 - 30.0 * k, mx as f64 + 40.0 * k, my as f64 + 40.0 * k));
+        let mut not = taken(world, others, k);
         if let Place::Near(a) = &note.place { not.push((a.0 - 8.0 * k, a.1 - 8.0 * k, a.2 + 8.0 * k, a.3 + 8.0 * k)) }
         let size = (lines.w, lines.h);
         let at = match &note.place {
-            Place::Side(name) => side(name, screen, size, k),
+            Place::Side(name) => aside(&map, name, size, &not, k),
             Place::At(x, y) => (*x, *y),
             _ => room(&map, size, near, &not, k),
         };
@@ -470,8 +502,7 @@ impl Shown {
             (Some(c), Some(Some(p))) => (if contrast(c, p) < 1.3 { on(p) } else { c }, Some(p)),
             (None, Some(Some(p))) => (on(p), Some(p)),
             (c, Some(None)) => (c.unwrap_or(bare_ink), None),
-            (Some(c), None) if self.ground.calm && contrast(c, self.ground.color) >= 3.0 => (c, None),
-            (Some(c), None) => (c, Some(if contrast(c, DARK) >= 3.0 { DARK } else { WHITE })),
+            (Some(c), None) => if let Some(c) = readable(c, self.ground.color).filter(|_| self.ground.calm) { (c, None) } else { (c, Some(if contrast(c, DARK) >= 3.0 { DARK } else { WHITE })) },
             (None, None) if self.ground.calm => (bare_ink, None),
             (None, None) => (WHITE, Some(DARK)),
         };
@@ -480,7 +511,7 @@ impl Shown {
         if paper.is_some() { self.old_paper = paper.unwrap_or(DARK) }
         (self.ink, self.paper) = (ink, paper);
     }
-    fn change(&mut self, tools: &Tools, note: Note, now: f64) -> Result<()> {
+    fn change(&mut self, world: &World, tools: &Tools, note: Note, others: &[Area], now: f64) -> Result<()> {
         let old = std::mem::replace(&mut self.note, note);
         let (a, b) = (&old.style, &self.note.style);
         let again = a.color != b.color || a.font != b.font || a.bold != b.bold || a.italic != b.italic;
@@ -497,7 +528,7 @@ impl Shown {
         let size = (self.lines.w, self.lines.h);
         let begun = if points != was && !self.calm { now + 0.12 } else { now };
         let to = match (&self.note.place, old.place == self.note.place) {
-            (Place::Side(name), false) => side(name, self.screen, size, self.k),
+            (Place::Side(name), false) => aside(&Map::new(&(world.grab)(whole(self.screen)), self.screen, 12.0 * self.k), name, size, &taken(world, others, self.k), self.k),
             (Place::At(x, y), false) => (*x, *y),
             (Place::By(x, y), _) => (self.x.to + x * (self.screen.2 - self.screen.0), self.y.to + y * (self.screen.3 - self.screen.1)),
             _ => {
@@ -682,7 +713,7 @@ impl Shown {
     /// The pen has the color of the character where that can be seen.
     fn pen(&self) -> Color {
         let c = crate::cues::accent();
-        if contrast(c, self.paper.unwrap_or(self.ground.color)) >= 1.8 { c } else { self.ink }
+        if contrast(c, self.paper.unwrap_or(self.ground.color)) >= 1.5 { c } else { self.ink }
     }
 }
 /// Where the close button is, from the corner of the note.
@@ -740,12 +771,14 @@ pub struct Board {
     all: Vec<Shown>,
     /// those that wait for a card to open: since when, where the character was, and since when it holds still
     later: Vec<(Note, f64, Option<Pixels>, f64)>,
+    /// where the character was at the last look
+    pip: Option<Pixels>,
     last: f64,
     resting: bool,
 }
 impl Board {
     fn new(inner: Arc<Inner>) -> Self {
-        Self { inner, all: vec![], later: vec![], last: 0.0, resting: true }
+        Self { inner, all: vec![], later: vec![], pip: None, last: 0.0, resting: true }
     }
     /// For tests: whoever holds it lets the time pass.
     pub fn unseen(world: World) -> (Notes, Self) {
@@ -763,8 +796,9 @@ impl Board {
         for d in todo {
             match d {
                 Do::Write(note) => {
-                    if let Some(s) = self.all.iter_mut().find(|s| s.note.id == note.id) {
-                        s.change(&tools, note, now)?;
+                    if let Some(i) = self.all.iter().position(|s| s.note.id == note.id) {
+                        let others = self.others(note.id);
+                        self.all[i].change(&self.inner.world, &tools, note, &others, now)?;
                     } else if let Some(l) = self.later.iter_mut().find(|l| l.0.id == note.id) {
                         l.0 = note;
                     } else if note.place == Place::Under {
@@ -803,8 +837,33 @@ impl Board {
         self.resting = out.is_empty() && self.later.is_empty() && !self.all.iter().any(|s| s.moves(now));
         Ok(out)
     }
+    /// Where the other words are, or are going.
+    fn others(&self, id: u64) -> Vec<Area> {
+        self.all.iter().filter(|s| s.note.id != id && s.gone.is_none()).map(|s| s.area(f64::MAX)).collect()
+    }
+    /// The character has opened a card over them, or was put down there: they move out from under it.
+    fn makes_room(&mut self, now: f64) {
+        let pip = (self.inner.world.pip)();
+        if std::mem::replace(&mut self.pip, pip) != pip { return } // it is still moving
+        let Some(over) = pip.map(wide) else { return };
+        for i in 0..self.all.len() {
+            let s = &self.all[i];
+            let a = s.area(f64::MAX);
+            if s.gone.is_some() || !meet(a, over) || !meet(over, s.screen) { continue }
+            let (size, k, not) = ((a.2 - a.0, a.3 - a.1), s.k, taken(&self.inner.world, &self.others(s.note.id), s.k));
+            let map = Map::new(&(self.inner.world.grab)(whole(s.screen)), s.screen, 12.0 * k);
+            let to = match &s.note.place { Place::Side(name) => aside(&map, name, size, &not, k), _ => room(&map, size, over, &not, k) };
+            let to = inside(to, size, s.screen, k);
+            if meet((to.0, to.1, to.0 + size.0, to.1 + size.1), over) { continue } // there is no room, so they stay
+            let (s, takes) = (&mut self.all[i], if surface::calm() { 0.0 } else { GROWS });
+            s.x.go(to.0, now, takes);
+            s.y.go(to.1, now, takes);
+            s.looked = now;
+            self.resting = false;
+        }
+    }
     fn puts(&mut self, tools: &Tools, note: Note, now: f64, still: bool) -> Result<()> {
-        let others: Vec<Area> = self.all.iter().filter(|s| s.gone.is_none()).map(|s| s.area(f64::MAX)).collect();
+        let others = self.others(note.id);
         self.all.push(Shown::new(&self.inner.world, tools, note, &others, now, still)?);
         Ok(())
     }
@@ -863,6 +922,7 @@ impl Board {
     }
     /// What it does between two moments of rest. Next::Told when nothing is on the screen that could change by itself.
     pub fn idles(&mut self, now: f64) {
+        self.makes_room(now);
         self.grounds(now);
     }
 }

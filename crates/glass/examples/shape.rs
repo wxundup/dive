@@ -1,5 +1,5 @@
 //! Films the shape without a window, on a made-up screen: cargo run -p dive-glass --example shape -- <folder> [scene] [pictures a second]
-//! Scenes: film (the story of docs/look/dive-loop.html), moods, things.
+//! Scenes: film (the story of docs/look/dive-loop.html), moods, things, asks.
 use std::path::Path;
 use std::sync::Arc;
 
@@ -158,6 +158,19 @@ fn story(scene: &str) -> (Vec<(f64, What)>, f64) {
             s.push((31.0, mood(Mood::Rolls)));
             (s, 34.0)
         }
+        "asks" => {
+            s.push((0.0, What::Back("teal")));
+            s.push((0.1, What::Page("up")));
+            s.push((0.1, What::Say(Say::Answers(true))));
+            for (i, (area, words)) in [((1110.0, 178.0, 1260.0, 234.0), "Search for a train to Porto on Thursday?"), ((340.0, 178.0, 560.0, 234.0), "Leave this empty?"), ((912.0, 640.0, 992.0, 690.0), "Send it to everybody in the list?")].into_iter().enumerate() {
+                let t = 1.5 + i as f64 * 5.0;
+                s.push((t, mood(Mood::Asks)));
+                s.push((t, What::Say(Say::Cue(Cue { words: Some(words.into()), ..cue("ask", area) }))));
+                s.push((t + 4.0, What::Say(Say::Cue(cue("clear", area)))));
+                s.push((t + 4.0, mood(Mood::Works)));
+            }
+            (s, 17.0)
+        }
         _ => {
             s.push((0.0, What::Back("white")));
             let all = [json!({"kind": "icon", "name": "umbrella"}), json!({"kind": "icon", "name": "cat"}), json!({"kind": "part", "value": 72}), json!({"kind": "line", "unit": "h", "items": [["Mon", 6], ["Tue", 9], ["Wed", 7.5], ["Thu", 4], ["Fri", 8]]}),
@@ -198,7 +211,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let world = Arc::new(World { screens: Box::new(|| vec![(0, 0, W as i32, H as i32)]), scale: Box::new(|_| 1.0), mouse: Box::new(|| (5, 5, false)), touched: Box::new({ let n = std::sync::atomic::AtomicU32::new(0); move || n.fetch_add(1, std::sync::atomic::Ordering::Relaxed) }), time: Box::new(|| 550.0), ..World::new(part, |_, _| Ok(vec![])) });
     let glass = Glass::unseen(world.clone(), false);
     let (one, mut actor) = One::unseen(world, &glass)?;
-    if scene == "film" { one.say(Say::Home(Some(((960.0, 540.0), (0.5, 0.5))))) }
+    if scene == "film" { one.say(Say::Home(Some((960.0, 540.0)), Some((0.5, 0.5)))) }
     let (mut story, end) = story(&scene);
     story.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut story = std::collections::VecDeque::from(story);

@@ -185,12 +185,14 @@ impl Words {
                 let (w, h) = (script.w, script.h);
                 // the middle of a single line is a third of its size above where it stands
                 let y = if script.rows.len() == 1 { mid + 15.0 / 44.0 * px - script.rows[0].y } else { mid - h / 2.0 };
-                let places = [(b.0 - gap - w, y), (b.2 + gap, y), ((b.0 + b.2 - w) / 2.0, b.1 - 26.0 * u - h), ((b.0 + b.2 - w) / 2.0, b.3 + 26.0 * u)];
+                let places = [(b.0 - gap - w, y), (b.2 + gap, y), ((b.0 + b.2 - w) / 2.0, b.1 - 26.0 * u - h), ((b.0 + b.2 - w) / 2.0, b.3 + 26.0 * u),
+                    (b.0, b.3 + 26.0 * u), (b.2 - w, b.3 + 26.0 * u), (b.0, b.3 + 64.0 * u), (b.2 - w, b.3 + 64.0 * u), (b.0, b.3 + 110.0 * u), (b.0, b.1 - 64.0 * u - h)];
                 let mut best: Option<(Spot, f64)> = None;
                 for (i, at) in places.into_iter().enumerate() {
                     let r = (at.0, at.1, at.0 + w, at.1 + h);
                     if r.0 < screen.0 + 8.0 * k || r.1 < screen.1 + 8.0 * k || r.2 > screen.2 - 8.0 * k || r.3 > screen.3 - 8.0 * k { continue }
-                    let busy = map.ground(r).0 + i as f64 * 0.012 + if a.others.iter().any(|o| meet(r, *o)) { 2.0 } else { 0.0 };
+                    let e = 6.0 * k;
+                    let busy = map.ground((r.0 - e, r.1 - e, r.2 + e, r.3 + e)).0 + i as f64 * 0.012 + if a.others.iter().any(|o| meet(r, *o)) { 2.0 } else { 0.0 };
                     if best.is_none_or(|b| busy < b.1) { best = Some((at, busy)) }
                 }
                 let Some((at, busy)) = best else { continue };

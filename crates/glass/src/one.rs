@@ -12,13 +12,13 @@ use windows::core::Result;
 use crate::cues::Cue;
 use crate::form::{At, BREATH, DOWN, Dot, Form, Hue, Kind, Look, Morph, ORANGE, POINTER, Size, Tri, YELLOW, mix, out, sine, span, takes};
 use crate::glass::{Shared, World};
-use crate::ground::{Ground, Map, taken, wide};
+use crate::ground::{Ground, Map, meet, taken, wide};
 use crate::notes::{Do, INK, Note, Place, Style, WHITE, contrast};
 use crate::picture::{Picture, Side};
 use crate::script::{End, Pace, Script};
 use crate::sketch::{Area, Spot};
-use crate::surface::{self, Act, Bell, Button, Canvas, Color, Layer, Next, Paint, REGULAR, Sheet, Tools};
-use crate::words::{Asked, CLEAR, Way, Words, cross, room, unit, whole};
+use crate::surface::{self, Act, Bell, Button, Canvas, Color, Layer, Next, Paint, REGULAR, SEMIBOLD, Sheet, Tools};
+use crate::words::{Asked, CLEAR, LEAVES, Way, Words, colors, cross, room, unit, whole};
 
 /// What Dive is doing, as far as the shape has a way of moving for it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,14 +56,16 @@ pub enum Say {
     Show(Option<(String, Vec<Value>)>),
     /// marks that it draws itself, by their numbers
     Marks(Vec<u64>, bool),
-    /// where it rests: a screen, and how far across and down it, 0 to 1. None: where it always was
-    Home(Option<(Spot, Spot)>),
+    /// where it rests: a place on the screen it is on, and how far across and down that, 0 to 1. Without the second in the corner, where it always was
+    Home(Option<Spot>, Option<Spot>),
     /// they hold it with the mouse, or have let it go
     Drag(Option<Spot>),
     /// nothing moves by itself, whatever Windows says
     Still(bool),
     /// whether what they say is written at the foot of the screen
     Captions(bool),
+    /// nobody listens, so yes and no stand below every question right away. Else they come when the mouse does, or when no answer comes
+    Answers(bool),
 }
 /// What others may know of it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -78,6 +80,8 @@ pub struct Seen {
     pub what: &'static str,
     /// what it shows, for a screen reader
     pub says: String,
+    /// where yes and no can be clicked
+    pub answers: Option<[Area; 2]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -106,6 +110,15 @@ struct Shown {
 /// left, up: where the first of its lines begins, and how far it is above the foot. It moves there while more words come
 struct Heard { words: Vec<(String, f64)>, over: Option<f64>, screen: Area, u: f64, ground: Ground, drawn: bool, left: Way, up: Way, foot: f64 }
 
+/// Yes and no, below a question. Their places are seen from the corner of its words, so that they go along with those.
+struct Answers { at: Spot, wide: [f64; 2], px: f64, ink: Color, edge: Option<Color>, since: f64, hot: [Way; 2], drawn: bool }
+impl Answers {
+    const WORDS: [&str; 2] = ["Yes", "No"];
+    fn area(&self, i: usize) -> Area { let x = self.at.0 + if i == 1 { self.wide[0] + self.px * 1.5 } else { 0.0 }; (x, self.at.1, x + self.wide[i], self.at.1 + self.px * 1.3) }
+    /// With room for a hand that shakes.
+    fn touch(&self, i: usize, by: Spot) -> Area { let (a, e) = (self.area(i), self.px * 0.55); (a.0 - e + by.0, a.1 - e + by.1, a.2 + e + by.0, a.3 + e + by.1) }
+}
+
 pub struct Actor {
     world: Arc<World>,
     shared: Arc<Shared>,
@@ -131,7 +144,8 @@ pub struct Actor {
     captions: bool,
     /// where it rests, on which screen, and a pixel for a point and a unit there
     home: Spot,
-    wish: Option<(Spot, Spot)>,
+    /// a place on that screen, and how far across and down it
+    wish: (Option<Spot>, Option<Spot>),
     screen: Area,
     k: f64,
     u: f64,
@@ -146,6 +160,8 @@ pub struct Actor {
     told: Seen,
     /// where the last thing was that it did
     ask: Option<Area>,
+    answers: Option<Answers>,
+    unheard: bool,
     begun: bool,
     /// since when it works, and how much it did
     work: (f64, u32),
@@ -163,7 +179,7 @@ impl Actor {
     pub(crate) fn new(world: Arc<World>, shared: Arc<Shared>, inbox: Arc<Mutex<Vec<Say>>>, seen: Arc<Mutex<Seen>>) -> Result<Self> {
         let mut me = Self {
             world, shared, inbox, seen, tools: surface::tools()?, morph: Morph { from: Look::Line { at: (0.0, 0.0), half: 0.0, k: 0.0 }, to: Look::Line { at: (0.0, 0.0), half: 0.0, k: 0.0 }, s: 0.0, d: 0.0 }, is: Is::Rests, since: 0.0, busy: 0.0, mood: Mood::Rest, mooded: 0.0, voice: 0.0, level: 0.0, last: 0.0,
-            scenes: VecDeque::new(), acts: VecDeque::new(), words: vec![], shown: None, marks: vec![], heard: None, captions: true, home: (0.0, 0.0), wish: None, screen: (0.0, 0.0, 1.0, 1.0), k: 1.0, u: 1.0, still: false, edge: Way::still(0.0), rim: INK, looked: 0.0, touched: (0, 0.0), filled: (false, 0.0), held: None, told: Seen::default(), ask: None, begun: false, work: (0.0, 0),
+            scenes: VecDeque::new(), acts: VecDeque::new(), words: vec![], shown: None, marks: vec![], heard: None, captions: true, home: (0.0, 0.0), wish: (None, None), screen: (0.0, 0.0, 1.0, 1.0), k: 1.0, u: 1.0, still: false, edge: Way::still(0.0), rim: INK, looked: 0.0, touched: (0, 0.0), filled: (false, 0.0), held: None, told: Seen::default(), ask: None, answers: None, unheard: false, begun: false, work: (0.0, 0),
         };
         me.settle();
         Ok(me)
@@ -171,13 +187,12 @@ impl Actor {
     /// Finds the place where it rests.
     fn settle(&mut self) {
         let screens = (self.world.screens)();
-        let at = self.wish.map(|w| w.0);
-        let s = at.and_then(|at| screens.iter().find(|s| s.0 as f64 <= at.0 && at.0 < s.2 as f64 && s.1 as f64 <= at.1 && at.1 < s.3 as f64)).or(screens.first()).copied().unwrap_or((0, 0, 1920, 1080));
+        let s = self.wish.0.and_then(|at| screens.iter().find(|s| s.0 as f64 <= at.0 && at.0 < s.2 as f64 && s.1 as f64 <= at.1 && at.1 < s.3 as f64)).or(screens.first()).copied().unwrap_or((0, 0, 1920, 1080));
         (self.screen, self.k) = (wide(s), (self.world.scale)(s));
         self.u = unit(self.screen, self.k);
         let w = wide((self.world.work)(s));
-        self.home = match self.wish {
-            Some((_, f)) => (self.screen.0 + f.0 * (self.screen.2 - self.screen.0), self.screen.1 + f.1 * (self.screen.3 - self.screen.1)),
+        self.home = match self.wish.1 {
+            Some(f) => (self.screen.0 + f.0 * (self.screen.2 - self.screen.0), self.screen.1 + f.1 * (self.screen.3 - self.screen.1)),
             None => (w.2 - 34.0 * self.k, w.3 - 34.0 * self.k),
         };
         let e = 12.0 * self.k;
@@ -262,14 +277,15 @@ impl Actor {
                 self.scenes.push_back(Scene::Show(title, views, now));
             }
             Say::Marks(ids, pens) => self.scenes.push_back(Scene::Marks(ids, pens, false)),
-            Say::Home(at) => {
-                self.wish = at;
+            Say::Home(on, part) => {
+                self.wish = (on, part);
                 self.settle();
                 if matches!(self.is, Is::Rests | Is::Sleeps) && self.begun { let is = self.is; self.go(Is::Held, now); self.rest(is, now) }
             }
             Say::Drag(to) => self.drag(to, now),
             Say::Still(on) => self.still = on,
             Say::Captions(on) => { self.captions = on; if !on { self.heard = None } }
+            Say::Answers(on) => self.unheard = on,
         }
         Ok(())
     }
@@ -484,10 +500,12 @@ impl Actor {
         self.busy = pace.end();
         Ok(())
     }
+    /// The words it is the period of.
+    fn stands(&self) -> Option<u64> { match self.is { Is::Writes(id) => Some(id), Is::Asks => self.words.iter().any(|w| w.note.id == ASK && w.gone.is_none()).then_some(ASK), _ => None } }
     fn drag(&mut self, to: Option<Spot>, now: f64) {
         match to {
             Some(at) => {
-                let on = if let Is::Writes(id) = self.is { Some(id) } else { None };
+                let on = self.stands();
                 if let (Some(id), Some(was)) = (on, self.held) {
                     if let Some(w) = self.words.iter_mut().find(|w| w.note.id == id) { let p = w.place(now); w.moves_to((p.0 + at.0 - was.0, p.1 + at.1 - was.1), now, 0.0) }
                 } else if on.is_none() {
@@ -502,7 +520,7 @@ impl Actor {
                 let at = self.held.take();
                 if let (Is::Held, Some(at)) = (self.is, at) {
                     let (screen, _) = self.on(at);
-                    self.wish = Some((at, ((at.0 - screen.0) / (screen.2 - screen.0), (at.1 - screen.1) / (screen.3 - screen.1))));
+                    self.wish = (Some(at), Some(((at.0 - screen.0) / (screen.2 - screen.0), (at.1 - screen.1) / (screen.3 - screen.1))));
                     self.settle();
                     self.rest(Is::Rests, now);
                 }
@@ -850,6 +868,7 @@ impl Actor {
         if self.shown.as_ref().is_some_and(|s| s.gone.is_some_and(|t| now > t + 0.35)) && !matches!(self.is, Is::Shows | Is::Line) { self.shown = None }
         if self.heard.as_ref().is_some_and(|h| h.over.is_some_and(|t| now > t + 0.8)) { self.heard = None }
         self.hovers(now);
+        self.offers(now);
         self.grounds(now);
         self.tells(now);
         Ok(self.wants(now))
@@ -898,6 +917,54 @@ impl Actor {
             w.cross.go(shows as u8 as f64, now, 0.12);
         }
     }
+    /// Yes and no come below a question when somebody wants to answer with the mouse.
+    fn offers(&mut self, now: f64) {
+        let Some(w) = self.words.iter().find(|w| w.note.id == ASK) else { self.answers = None; return };
+        let (x, y, _) = (self.world.mouse)();
+        let (x, y) = (x as f64, y as f64);
+        if let Some(a) = &mut self.answers {
+            let p = w.place(now);
+            for i in 0..2 { let r = a.touch(i, p); a.hot[i].go((r.0 <= x && x < r.2 && r.1 <= y && y < r.3) as u8 as f64, now, 0.12) }
+            return;
+        }
+        let (q, end) = (w.area(now), w.pace().end());
+        if w.gone.is_some() || self.is != Is::Asks || now < end + 0.2 || w.sliding(now) { return }
+        let e = 140.0 * self.u;
+        let near = [Some(q), self.ask].into_iter().flatten().any(|a| a.0 - e <= x && x <= a.2 + e && a.1 - e <= y && y <= a.3 + e);
+        if !near && !self.unheard && now < end + 5.0 { return }
+        let px = (w.px * 0.7).max(21.0 * w.k);
+        let Ok(face) = self.tools.face(px, SEMIBOLD, false) else { return };
+        let wide_ = Answers::WORDS.map(|s| self.tools.wide(&face, s));
+        let (long, high) = (wide_[0] + wide_[1] + px * 1.5, px * 1.3);
+        let (s, k, b) = (w.screen, w.k, self.ask);
+        let all = [(q.0, q.3 + px * 0.5), (q.2 + px * 1.4, (q.1 + q.3 - high) / 2.0), (q.0, q.1 - px * 0.5 - high), (q.0 - long - px * 1.4, (q.1 + q.3 - high) / 2.0)].map(|p| (p.0, p.1, p.0 + long, p.1 + high));
+        // below is where they are looked for. With their edge they can be read over anything
+        let worse = |a: &(Area, (f64, Ground))| a.1.0 + if a.0.1 > q.3 { 0.0 } else if a.0.0 > q.2 { 0.03 } else { 0.6 };
+        let free = |r: &Area| r.0 >= s.0 + 6.0 * k && r.1 >= s.1 + 6.0 * k && r.2 <= s.2 - 6.0 * k && r.3 <= s.3 - 6.0 * k && b.is_none_or(|b| !meet(*r, b));
+        let looks = |r: Area| Map::new(&(self.world.grab)(whole(r)), r, 6.0 * k).ground(r);
+        let Some((r, (_, ground))) = all.into_iter().filter(free).map(|r| (r, looks(r))).min_by(|a, b| worse(a).total_cmp(&worse(b))) else { return };
+        let (ink, edge, _) = colors(&Style::default(), ground);
+        self.answers = Some(Answers { at: (r.0 - q.0, r.1 - q.1), wide: wide_, px, ink, edge, since: now, hot: [Way::still(0.0); 2], drawn: false });
+    }
+    fn paint_answers(&self, a: &Answers, p: &Paint, now: f64) -> Result<()> {
+        let gone = self.words.iter().find(|w| w.note.id == ASK).and_then(|w| w.gone).map_or(0.0, |t| span(now, t, LEAVES, sine));
+        let k = if self.still { 1.0 } else { span(now, a.since, 0.25, out) } * (1.0 - gone);
+        let face = self.tools.face(a.px, SEMIBOLD, false)?;
+        p.within(0.0, (1.0 - k.min(1.0)) * a.px * 0.3, 1.0, k, |p| {
+            for (i, word) in Answers::WORDS.iter().enumerate() {
+                let r = a.area(i);
+                let (foot, thick) = (r.1 + a.px * 0.92, a.px * (0.07 + 0.09 * a.hot[i].at(now)));
+                let line = p.path(&[(r.0, foot + a.px * 0.26), (r.2, foot + a.px * 0.26)], false)?;
+                if let Some(e) = a.edge {
+                    p.stroke(&line, e.solid(0.7), thick + a.px * 0.2)?;
+                    for l in p.outline(&face, word, r.0, foot)? { p.stroke(&l, e.solid(0.7), a.px * 0.2)? }
+                }
+                p.stroke(&line, a.ink, thick)?;
+                p.write(&face, word, r.0, foot, a.ink)?;
+            }
+            Ok(())
+        })
+    }
     /// Where a close button is that can be clicked.
     pub fn button(&self, now: f64) -> Option<(u64, Pixels)> {
         self.words.iter().find(|w| w.over.is_some_and(|t| now - t > 0.45) && w.gone.is_none()).map(|w| { let (a, c, r) = (w.area(now), cross(w.k), 13.0 * w.k); (w.note.id, whole((a.0 + c.0 - r, a.1 + c.1 - r, a.0 + c.0 + r, a.1 + c.1 + r))) })
@@ -935,9 +1002,10 @@ impl Actor {
         };
         let what = match self.is { Is::Rests => "resting", Is::Sleeps => "asleep", Is::Hears => "listening", Is::Thinks => "thinking", Is::Works | Is::Acts | Is::Types | Is::Drags => "working", Is::Writes(_) => "writing", Is::Asks => "asking", Is::Line | Is::Shows => "showing", Is::Marks | Is::Pens => "marking", Is::Checks => "finished", Is::Fails => "something went wrong", Is::Held => "being moved", Is::Hid => "hidden" };
         let seen = Seen {
-            dot, on: if let Is::Writes(id) = self.is { Some(id) } else { None }, unit: self.u, what,
+            dot, on: self.stands(), unit: self.u, what,
             words: self.words.iter().filter(|w| w.gone.is_none()).map(|w| (w.note.id, w.area(now))).collect(),
             says: self.shown.as_ref().filter(|s| s.gone.is_none()).and_then(|s| s.now.as_ref()).map_or(String::new(), |p| p.0.says.clone()),
+            answers: self.answers.as_ref().filter(|_| self.is == Is::Asks).and_then(|a| self.words.iter().find(|w| w.note.id == ASK && w.gone.is_none()).map(|w| { let p = w.place(now); [a.touch(0, p), a.touch(1, p)] })),
         };
         // a mask over what Dive has drawn, so that it does not take it for a change of the screen
         let b = self.form(now).bounds();
@@ -945,6 +1013,7 @@ impl Actor {
         (self.world.own)("one", (self.is != Is::Hid).then(|| whole((b.0 - e, b.1 - e, b.2 + e, b.3 + e))));
         if seen != self.told {
             for i in 0..6 { (self.world.own)(&format!("note{i}"), seen.words.get(i).map(|(_, a)| { let e = 14.0; whole((a.0 - e, a.1 - e, a.2 + e, a.3 + e)) })) }
+            (self.world.own)("answers", seen.answers.map(|a| whole((a[0].0, a[0].1, a[1].2, a[1].3))));
             (self.world.own)("picture", self.shown.as_ref().filter(|s| s.gone.is_none()).map(|s| whole(s.room)));
             for w in &self.words { if w.note.id != ASK && !self.told.words.iter().any(|o| o.0 == w.note.id) { (self.world.sized)(w.note.id, w.px / w.k) } }
             self.seen.lock().clone_from(&seen);
@@ -957,6 +1026,7 @@ impl Actor {
     /// Everything that has a layer of its own, from the bottom up.
     fn parts(&self) -> Vec<Part> {
         let mut out: Vec<Part> = self.words.iter().map(|w| Part::Words(w.note.id)).collect();
+        out.extend(self.answers.is_some().then_some(Part::Answers));
         out.extend(self.shown.is_some().then_some(Part::Picture));
         out.extend(self.heard.is_some().then_some(Part::Heard));
         out.push(Part::Shape);
@@ -967,18 +1037,21 @@ impl Actor {
     fn needs(&self, part: Part, now: f64) -> Option<(Area, Spot)> {
         match part {
             Part::Words(id) => self.words.iter().find(|w| w.note.id == id).map(|w| { let (a, m) = (w.area(now), w.margin()); ((-m, -m, a.2 - a.0 + m, a.3 - a.1 + m), w.place(now)) }),
+            Part::Answers => self.answers.as_ref().zip(self.words.iter().find(|w| w.note.id == ASK)).map(|(a, w)| { let (r, q, e) = (a.area(0), a.area(1), a.px * 0.5); ((r.0 - e, r.1 - e, q.2 + e, q.3 + e), w.place(now)) }),
             Part::Picture | Part::Stops => self.shown.as_ref().filter(|s| s.now.is_some()).map(|s| { let e = 24.0 * s.u; ((s.room.0 - e, s.room.1 - e, s.room.2 + e, s.room.3 + e), (0.0, 0.0)) }),
             Part::Heard => self.heard.as_ref().map(|h| { let (px, w) = Self::caption(h); ((h.screen.0 + (h.screen.2 - h.screen.0 - w) / 2.0 - px, h.foot - px * 5.0, h.screen.2 - (h.screen.2 - h.screen.0 - w) / 2.0 + px, h.foot + px * 0.6), (0.0, 0.0)) }),
             Part::Shape => { let b = self.form(now).bounds(); let e = 5.0 * self.u; (self.is != Is::Hid || !self.morph.over(now) || now < self.since + 0.5).then_some(((b.0 - e, b.1 - e, b.2 + e, b.3 + e), (0.0, 0.0))) }
         }
     }
     fn picture_moves(&self, s: &Shown, now: f64) -> bool { s.now.as_ref().is_some_and(|p| !s.drawn || now < p.2 + p.0.done() + 0.1 || p.0.marked().is_some() && now < p.2 + 2.7) || s.inked.is_some_and(|t| now < t + 0.4) || s.gone.is_some_and(|t| now < t + 0.4) }
+    fn answers_move(&self, now: f64) -> bool { self.answers.as_ref().is_some_and(|a| !a.drawn || now < a.since + 0.3 || a.hot.iter().any(|h| h.moves(now - 0.02))) || self.words.iter().any(|w| w.note.id == ASK && w.gone.is_some_and(|t| now >= t)) }
     fn heard_moves(&self, h: &Heard, now: f64) -> bool { !h.drawn || h.left.moves(now - 0.02) || h.up.moves(now - 0.02) || h.words.last().is_some_and(|w| now < w.1 + 0.3) || h.over.is_some_and(|t| now > t + 0.4) }
     /// Whether a part looks different from the last time.
     fn fresh(&mut self, part: Part, now: f64) -> bool {
         match part {
             Part::Words(id) => { let Some(i) = self.words.iter().position(|w| w.note.id == id) else { return false }; let lives = self.words[i].lives(now); self.words[i].drawn = true; lives }
             Part::Picture | Part::Stops => { let Some(s) = &self.shown else { return false }; let lives = self.picture_moves(s, now); if part == Part::Picture && let Some(s) = &mut self.shown { s.drawn = true } lives }
+            Part::Answers => { let lives = self.answers_move(now); if let Some(a) = &mut self.answers { a.drawn = true } lives }
             Part::Heard => { let lives = self.heard.as_ref().is_some_and(|h| self.heard_moves(h, now)); if let Some(h) = &mut self.heard { h.drawn = true } lives }
             Part::Shape => true,
         }
@@ -988,6 +1061,7 @@ impl Actor {
             Part::Words(id) => self.words.iter().find(|w| w.note.id == id).map_or(Ok(()), |w| w.paint(p, now)),
             Part::Picture => self.shown.as_ref().map_or(Ok(()), |s| self.paint_picture(s, p, now, false)),
             Part::Stops => self.shown.as_ref().map_or(Ok(()), |s| self.paint_picture(s, p, now, true)),
+            Part::Answers => self.answers.as_ref().map_or(Ok(()), |a| self.paint_answers(a, p, now)),
             Part::Heard => self.heard.as_ref().map_or(Ok(()), |h| self.paint_heard(h, p, now)),
             Part::Shape => self.paint_shape(p, now),
         }
@@ -1118,7 +1192,7 @@ pub fn paint_form(p: &Paint, m: &Form, c: Color, edge: Option<(Color, f64, f64)>
 
 // --- on the screen ----------------------------------------------------------------------
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Part { Words(u64), Picture, Heard, Shape, Stops }
+enum Part { Words(u64), Answers, Picture, Heard, Shape, Stops }
 /// The window it is on, which is small while it rests, and a layer for each part.
 struct Pane { sheet: Sheet, layers: HashMap<Part, Layer> }
 pub(crate) struct Panes { actor: Actor, pane: Option<Pane>, old: Option<Pane>, button: Option<(u64, Pixels, Button)> }

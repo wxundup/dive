@@ -136,7 +136,7 @@ fn it_stays_out_of_the_window_they_are_in() {
     const GO: &str = "{\"a\":\"focus\",\"title\":\"Letter\"}\n{\"a\":\"type\",\"text\":\"stuck\"}\n{\"a\":\"done\"}\n";
     const DONE: (&str, Option<During>) = ("{\"a\":\"say\",\"text\":\"Done\"}\n{\"a\":\"done\"}\n", None);
     let pc = json!({"on": {}, "front": 7, "aside": 7, "taken": 9, "windows": [{"h": 7, "title": "Chats", "elements": [["edit", "Search", 0, 0, 90, 40, ""]]}, {"h": 9, "title": "Letter to Anna", "elements": [["edit", "Text", 0, 0, 90, 40, ""]]}]});
-    for (words, goes) in [("offer to take that email off him, in the thread", false), ("put the answer into my letter", true)] {
+    for (words, goes) in [("offer to take that email off him, in the thread", false), ("put the answer into my letter", true), ("work out the total and put it in here", true)] {
         let (game, hands, eyes) = game::pc(pc.clone());
         let b = bench(vec![(GO, None), DONE, DONE, DONE], |s| (s.hands, s.eyes) = (hands, eyes));
         b.run(words);

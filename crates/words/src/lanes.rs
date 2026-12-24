@@ -103,7 +103,8 @@ pub fn belongs(text: &str, command: &str, in_front: bool, straight_on: bool) -> 
     if asks(bare) || THE_TASK.is_match(bare) { return false } // also "wait, what does that button do"
     if !in_front && IN_FRONT.is_match(&order) { return false } // "undo", in the window they are in themselves
     if corrects(text, command) { return true }
-    if SHOWS.is_match(bare) { return DRAWS.is_match(command) }
+    // a drawing it is making takes more of the same. A circle around something is for what they see, and that is another window when its own lies behind
+    if SHOWS.is_match(bare) { return DRAWS.is_match(command) && (in_front || p!(r"(?i)^(?:draw|sketch)\b").is_match(&order)) }
     if TELLS.is_match(&order) { return false }
     if straight_on && ADDS_ON.is_match(text) { return true }
     if LEANS.is_match(&order) { return true }

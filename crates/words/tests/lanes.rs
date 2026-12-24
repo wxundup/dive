@@ -44,6 +44,9 @@ fn their_own_window_is_not_the_tasks() {
 fn a_drawing_task_takes_more_to_draw() {
     assert!(belongs("draw an arrow from the first box to the second", "draw a flow chart of the login in Excalidraw", true, false));
     assert!(!belongs("draw an arrow to the total", TASK, true, false));
+    // they are in another window meanwhile, and want something there circled
+    assert!(!belongs("circle the postage for me", "draw a flow chart of the login", false, false));
+    assert!(belongs("draw an arrow from the first box to the second", "draw a flow chart of the login", false, false));
 }
 #[test]
 fn one_breath_is_one_order() {

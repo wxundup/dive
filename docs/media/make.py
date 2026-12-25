@@ -1,4 +1,4 @@
-"""Makes the clips of the README and the icon of dive.exe. Needs Pillow, and ffmpeg for the clips.
+"""Makes the clips of the README and the icons of the program. Needs Pillow, and ffmpeg for the clips.
 
 For the clips, film the real app and the moods into one folder, then cut them:
 
@@ -7,12 +7,12 @@ For the clips, film the real app and the moods into one folder, then cut them:
     cargo run -p dive-ui --example shots -- bench/readme/window
     python docs/media/make.py bench/readme
 
-python docs/media/make.py icon makes only the icon.
+python docs/media/make.py icon makes only the icons.
 """
 import subprocess
 import sys
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ORANGE, INK = (255, 84, 38), (11, 38, 48)
 MEDIA = Path(__file__).parent
@@ -82,6 +82,25 @@ def icon():
         pictures.append(large.resize((n, n), Image.LANCZOS))
     first, *rest = pictures
     first.save(MEDIA.parents[1] / "crates/app/dive.ico", sizes=[p.size for p in pictures], append_images=rest)
+    plate().save(MEDIA.parents[1] / "crates/app/mac/dive.icns")
+
+
+def plate():
+    """The dot on the plate that every icon of a Mac has: 824 of 1024 points, with the corners and the shadow of Apple's template."""
+    n, k = 1024, 4
+    form = Image.new("L", (n * k, n * k), 0)
+    ImageDraw.Draw(form).rounded_rectangle((100 * k, 100 * k, 924 * k, 924 * k), 185 * k, fill=255)
+    form = form.resize((n, n), Image.LANCZOS)
+    out = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    shadow = Image.new("L", (n, n), 0)
+    shadow.paste(form, (0, 12))
+    out.putalpha(shadow.filter(ImageFilter.GaussianBlur(14)).point(lambda v: v * 0.3))
+    out.paste(Image.new("RGBA", (n, n), INK + (255,)), (0, 0), form)
+    dot = Image.new("L", (n * k, n * k), 0)
+    r, c = 206 * k, n * k / 2
+    ImageDraw.Draw(dot).ellipse((c - r, c - r, c + r, c + r), fill=255)
+    out.paste(Image.new("RGBA", (n, n), ORANGE + (255,)), (0, 0), dot.resize((n, n), Image.LANCZOS))
+    return out
 
 
 if __name__ == "__main__":

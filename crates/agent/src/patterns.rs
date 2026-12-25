@@ -60,10 +60,10 @@ pats! {
     pub TWICE_IS_TWO = r#"(?i)\b(?:add|create|new|next|continue|submit|duplicate|copy|paste|book|start|stop|run|play|pause|resume|toggle|mute|unmute|deafen|undeafen|undo|redo|call|join|leave|disconnect|skip|previous|back|forward|record|like|vote|record|insert|increase|decrease|plus|minus|up|down|on|off|close|refresh|reload)\b|[+−]"#;
     pub PINGS = r"(?i)\b(?:ping|tag|mention|@)\b";
     pub MESSAGING = r#"(?i)discord|legcord|slack|whatsapp|telegram|signal|messenger|teams|outlook|gmail|inbox|messages|thunderbird|instagram|chatgpt|claude|t3code"#;
-    pub BROWSERS = r#"(?i)^(?:chrome|msedge|firefox|brave|opera|vivaldi|zen|librewolf|waterfox|arc|thorium|chromium)(?:\.exe)?\b"#;
+    pub BROWSERS = r#"(?i)^(?:chrome|msedge|firefox|brave|opera|vivaldi|zen|librewolf|waterfox|arc|thorium|chromium|safari|google chrome|microsoft edge|orion|duckduckgo)(?:\.exe)?\b"#;
     /// They mean a text from before, without its name perhaps.
     pub REOPENS = r#"(?i)\b(?:re-?open|open|pull up|bring (?:up|back)|get back to|go back to|back to|find|show me|continue|keep going (?:on|with)|where(?:'s| is))\b.*\b(?:doc|docs|document|file|note|notes|text|draft|list|ideas?|plan|paper|script|story|essay|(?:we|i) (?:were|was|had|did|wrote|made|worked))\b"#;
-    pub TERMINALS = r#"(?i)^(windowsterminal|cmd|powershell|pwsh|conhost|openconsole|wezterm-gui|alacritty|mintty|wsl|ubuntu)$"#;
+    pub TERMINALS = r#"(?i)^(windowsterminal|cmd|powershell|pwsh|conhost|openconsole|wezterm-gui|alacritty|mintty|wsl|ubuntu|terminal|iterm2?|warp|kitty|ghostty|wezterm|hyper|tabby)$"#;
     pub PRESS = r#"^(?:click|press|hit|tap|select|choose)(?: on)?(?: the)? (.+?)(?: (?:button|link|tab|checkbox|box|option|menu))?$"#;
     pub LOOKS = r#"(?i)\b(?:this|that|these|those|here|looking|screen|monitor|what|what's|which|who|why|how|where|read|see|look|watch|picture|image|photo|video|icon|colou?r|summari[sz]e|explain|describe|draw|drag|chart|map|game|left|right|top|bottom|corner|says?|(?:first|second|third|last) (?:one|result|video|image|picture))\b"#;
     pub CANNOT_SEE = r#"(?i)\b(?:can't|cannot|can not|couldn't|don't|do not|unable to|not able to)\b.{0,30}\b(?:see|read|view|find|tell what)\b|\bnot visible\b|\bshould I look\b"#;

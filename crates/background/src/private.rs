@@ -46,7 +46,7 @@ impl Private {
         let said = said.to_lowercase();
         if !site.is_empty() && (said.contains(&site) || name.len() > 2 && words(&said).contains(&name)) { return None }
         let marks: Vec<u64> = marks(text).collect();
-        self.0.iter().filter(|(from, _)| **from != host).find(|(_, has)| marks.iter().any(|m| has.contains(m))).map(|(from, _)| if from == "pc" { "this PC".into() } else { from.clone() })
+        self.0.iter().filter(|(from, _)| **from != host).find(|(_, has)| marks.iter().any(|m| has.contains(m))).map(|(from, _)| if from == "pc" { dive_types::here("this PC").into_owned() } else { from.clone() })
     }
 }
 
@@ -57,8 +57,8 @@ mod tests {
     fn what_was_read_here_does_not_go_just_anywhere() {
         let mut p = Private::default();
         p.read("pc", &dive_types::json!([{"type": "text", "text": "Dear Ann, the code for the side door is 448812 and the spare key lies under the blue pot."}]));
-        assert_eq!(p.leaves("the spare key lies under the blue pot", "forms.example", "find me a hotel").as_deref(), Some("this PC"));
-        assert_eq!(p.leaves("448812", "forms.example", "").as_deref(), Some("this PC"));
+        assert_eq!(p.leaves("the spare key lies under the blue pot", "forms.example", "find me a hotel").as_deref(), Some(&*dive_types::here("this PC")));
+        assert_eq!(p.leaves("448812", "forms.example", "").as_deref(), Some(&*dive_types::here("this PC")));
         assert_eq!(p.leaves("the spare key lies under the blue pot", "www.acme.example", "put the note about the key into acme"), None);
         assert_eq!(p.leaves("two nights in Lisbon for Ann", "hotels.example", "find me a hotel"), None);
         p.read("mail.example", &dive_types::json!("Your booking number is QX-7781902"));

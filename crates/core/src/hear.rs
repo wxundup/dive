@@ -4,7 +4,7 @@ use std::sync::Arc;
 use dive_ears::voice::Speaker;
 use dive_models::decide::{self as deciding, Reading};
 use dive_types::difflib::{Matcher, ratio};
-use dive_types::{MIC_ALLOWED, MIC_BLOCKED, Value, View, json, py, re};
+use dive_types::{MIC_ALLOWED, MIC_BLOCKED, Value, View, here, json, py, re};
 use dive_words::intent::{self, ADDS, COMMAND, FIX, FIX_COMING, PLAINLY, STOP, approval, hailed, instructs, interrupts, requests, silence_needed, someone_else, step_end, strip_wake, unfinished};
 use dive_words::judge::{self, Context, For};
 use dive_words::lanes::{asks_model, wants_mouse};
@@ -652,7 +652,7 @@ impl Core {
     fn mended(&self, rest: &str) -> String {
         if takes_back(rest) {
             // about what was asked before this sentence
-            self.agent.set_mended(UNDO);
+            self.agent.set_mended(&here(UNDO));
             return rest.into();
         }
         let m = mend(rest);
@@ -738,7 +738,7 @@ impl Core {
         let now = self.now();
         let view = self.get(|s| s.fresh_view(now));
         if let Some(quick) = self.agent.fast_actions(&rest, view.as_deref()).filter(|q| !q.is_empty()) {
-            let harmless = quick.iter().all(|a| matches!(a["a"].as_str(), Some("scroll" | "open")) || a["k"].as_str().is_some_and(|k| EASY.contains(&k)));
+            let harmless = quick.iter().all(|a| matches!(a["a"].as_str(), Some("scroll" | "open")) || a["k"].as_str().is_some_and(|k| EASY.iter().any(|e| here(e) == k)));
             if self.ears().is_some_and(|e| e.done() < 0.5) {
                 return None; // the voice says there is more to come
             }

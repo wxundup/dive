@@ -12,10 +12,8 @@ use dive_types::Value;
 use parking_lot::Mutex;
 
 use crate::gate::{Stop, aimed, no};
-use crate::jobs::Cage;
+use crate::cage::{Cage, NO_WINDOW};
 use crate::place::{HOME, Places, isdir, join, place};
-
-pub(crate) const NO_WINDOW: u32 = 0x0800_0000;
 
 // --- the reader -----------------------------------------------------------------
 const PATIENCE: Duration = Duration::from_secs(20); // for one script

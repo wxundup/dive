@@ -1583,7 +1583,7 @@ impl Core {
             return Ok(());
         }
         if combo.contains("ctrl+alt+del") {
-            return failed("Windows keeps that one to the keyboard");
+            return failed(dive_types::here("Windows keeps that one to the keyboard"));
         }
         let done = self.hands.press(combo, times, 0);
         // a sign that is on no key of this keyboard

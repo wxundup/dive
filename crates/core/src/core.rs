@@ -15,13 +15,16 @@ use dive_memory::research;
 use dive_models::decide::{self as deciding, Answers, Decider, Reading};
 use dive_models::signin::{self, Account};
 use dive_models::{chatgpt, claude, cloud, keystore};
-use dive_types::{Eyes, Fault, Hands, Map, Re, Result, Send_, Value, View, json, py};
+#[cfg(target_os = "macos")]
+use dive_types::here::{FN, RIGHT_COMMAND};
+use dive_types::{Eyes, Fault, Hands, MAC, Map, Re, Result, Send_, Value, View, json, py};
 use dive_words::judge::{self, Judge};
 use dive_words::lanes::anywhere;
 use dive_words::wake;
 use parking_lot::Mutex;
 
 use crate::access::{Here, PATIENCE};
+use crate::allowed::missing;
 use crate::clock::{Clock, Guest, Real};
 use crate::files::{read_json, write_json};
 use crate::keys::Keys;
@@ -32,9 +35,13 @@ use crate::quiet::Quiet;
 use crate::side::{Lane, Over, Sides};
 use crate::written::Written;
 
+#[cfg(not(target_os = "macos"))]
 pub const KEY_CODES: [(&str, u16); 7] = [("right ctrl", 0xA3), ("right alt", 0xA5), ("right shift", 0xA1), ("caps lock", 0x14), ("f8", 0x77), ("f9", 0x78), ("f10", 0x79)];
+/// Keys a MacBook has too, but for the last two. Caps lock is missing, because macOS does not tell when it is let go, and so are F1 to F12, which set brightness and sound there.
+#[cfg(target_os = "macos")]
+pub const KEY_CODES: [(&str, u16); 6] = [("right option", 0xA5), ("right command", RIGHT_COMMAND), ("fn", FN), ("right shift", 0xA1), ("right control", 0xA3), ("f13", 0x7C)];
 const ESCAPE: u16 = 0x1B;
-pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| match json!({"mode": "wake", "wake": &*wake::DEFAULT, "talk_key": "right ctrl", "microphone": null, "model": "haiku", "chatgpt_model": null, "fast": false,
+pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| match json!({"mode": "wake", "wake": &*wake::DEFAULT, "talk_key": KEY_CODES[0].0, "microphone": null, "model": "haiku", "chatgpt_model": null, "fast": false,
     "background_model": "opus", "decider": "free", "memory": true, "captions": true, "hands_free": false, "my_voice": true, "patience": "normal", "spot": null, "writing": null}) {
     Value::Object(o) => o,
     _ => Map::new(),
@@ -67,6 +74,8 @@ pub const STEPS: usize = 200;
 const LOOKS: f64 = 2.0;
 /// seconds between two looks whether there is something to sum up
 const SWEEP: f64 = 5.0;
+/// How often it is looked whether they have allowed what is missing.
+const PERMITS: f64 = 1.0;
 pub(crate) const EVER: f64 = f64::INFINITY;
 
 /// What an untested action or a test needs instead of the real thing. `None`: the real one, on this PC.
@@ -209,6 +218,8 @@ pub struct State {
     pub history: Vec<Value>,
     pub muted: bool,
     pub mic_problem: Option<String>,
+    /// what the system keeps from Dive, as it was told last
+    pub allowed: Value,
     pub limits: Value,
     pub notes: Map<String, Value>,
     pub gpts: Vec<(String, String)>,
@@ -539,7 +550,7 @@ impl Core {
         let account = Arc::new(Account::new((!ours).then(|| o.folder.join("data"))));
         let decides = Decides { now: Mutex::new(Decider::new(decider(&chosen("decider")))), instead: o.decide };
         let state = State {
-            history, muted: false, mic_problem: None, limits: Value::Null, notes: Map::new(), gpts: vec![], state: json!({"type": "state", "phase": "starting", "text": "Starting", "hint": "", "running": false}), idle_at: None, steps: vec![], closed: false,
+            history, muted: false, mic_problem: None, allowed: (pc.allowed)(), limits: Value::Null, notes: Map::new(), gpts: vec![], state: json!({"type": "state", "phase": "starting", "text": "Starting", "hint": "", "running": false}), idle_at: None, steps: vec![], closed: false,
             jobs: vec![], used: vec![], halted: f64::NEG_INFINITY, reading: false, kept: None, kept_told: false, drawn: false, teaching: None, orders: 0,
             heard_at: 0.0, talking: false, same_thought: false, window_until: 0.0, strikes: 0, cut: false, linger: o.linger, question: false, named: false, carry: None, carry_until: 0.0, before: Default::default(), sure: true, everyday: String::new(), vouched: String::new(),
             aside: false, deciding: 0, pricked: false, told: vec![], ended_at: 0.0, call: false, called_at: 0.0, said: vec![], unnamed: Default::default(), half: Default::default(), quietly: String::new(), unsure_until: 0.0, others: (0.0, 0.0), called_off: 0.0, upto: 0, mark: 0, dropped: false, speech: String::new(), guesses: 0, early: 0,
@@ -611,15 +622,7 @@ impl Core {
         core.go("models", |c| c.gpts());
         core.go("scout", |c| c.scout());
         if core.pc.others.is_some() { core.go("others", |c| c.hears_others()) }
-        if core.pc.keys {
-            let me = core.me.clone();
-            *core.keys.lock() = Keys::listen(Box::new(move |vk, down, theirs| if let Some(c) = me.upgrade() {
-                if theirs {
-                    c.types();
-                }
-                c.key(vk, down);
-            }));
-        }
+        core.hears_keys();
         core.go("watch", |c| c.watch());
         let mut wrong = None;
         if o.listen {
@@ -638,6 +641,17 @@ impl Core {
             None => core.idle(),
         }
         core
+    }
+    /// Without the permission for it nothing comes, see permits.
+    fn hears_keys(&self) {
+        if !self.pc.keys { return }
+        let me = self.me.clone();
+        *self.keys.lock() = Keys::listen(Box::new(move |vk, down, theirs| if let Some(c) = me.upgrade() {
+            if theirs {
+                c.types();
+            }
+            c.key(vk, down);
+        }));
     }
     /// What an agent may ask of the core, whether it does the task or something beside it.
     pub(crate) fn fit_out(&self, agent: &Agent) {
@@ -834,12 +848,15 @@ impl Core {
         settings.insert("behind".into(), json!(self.quiet.on()));
         settings.insert("startup".into(), json!((self.pc.starts)()));
         let commands: Vec<Value> = self.agent.commands().values().map(|c| json!({"name": c["name"], "about": c["about"], "script": truthy(&c["ps"]), "inputs": c["inputs"]})).collect();
-        json!({
+        let mut all = json!({
             "type": "settings", "settings": settings, "fast_problem": if fast { claude::fast_problem() } else { None }, "decider_problem": if self.decider.instead.is_some() { None } else { self.decider.get().problem() },
             "memory": self.memory.shown(), "keys": KEY_CODES.map(|k| k.0), "mics": mics, "cloud": (self.pc.has_key)(), "claude": (self.pc.has_claude)(), "notes": notes,
             "chatgpt": {"on": self.account.on(), "busy": self.account.busy(), "email": self.account.email(), "models": gpts, "model": self.agent.gpt()},
             "commands": commands,
-        })
+        });
+        let allowed = self.get(|s| s.allowed.clone());
+        if !allowed.is_null() { all["allowed"] = allowed }
+        all
     }
 
     pub(crate) fn listening_event(&self) -> Value {
@@ -916,7 +933,8 @@ impl Core {
             "new_wake" => self.new_wake(&text(&value)),
             "drop_wake" => self.drop_wake(&text(&value)),
             "teach" => self.teach(&text(&value)),
-            "allow_mic" => (self.pc.open_page)("ms-settings:privacy-microphone"),
+            "allow_mic" => if MAC { (self.pc.allow)("microphone") } else { (self.pc.open_page)("ms-settings:privacy-microphone") },
+            "allow" => (self.pc.allow)(&text(&value)),
             "open_report" => self.open_report(&text(&value)),
             "background" => self.background(&text(&value)),
             "stop_job" => self.quiet.stop(&text(&value)),
@@ -1507,6 +1525,7 @@ impl Core {
     /// Acts on keys, and on what was to happen at some moment. Between them it sleeps.
     fn watch(&self) {
         let (mut swept, mut woke, mut rests) = (0.0, self.now(), false);
+        let (mut waits, mut asked) = (missing(&self.get(|s| s.allowed.clone())), 0.0);
         loop {
             let seen = self.clock.rings();
             if self.closed() {
@@ -1550,6 +1569,7 @@ impl Core {
                     self.go("memory", |c| if c.memory.settle() { c.send(c.settings_event()) });
                 }
             }
+            if waits && now - asked >= PERMITS { (waits, asked) = (self.permits(), now) }
             self.over_ends();
             self.fades();
             if self.get(|s| s.teaching.as_ref().is_some_and(|t| now >= t.until)) {
@@ -1570,11 +1590,21 @@ impl Core {
             }
             let next = self.get(|s| {
                 [
-                    s.idle_at.filter(|_| !s.running), s.carry.as_ref().filter(|_| !s.talking).map(|_| s.carry_until), s.teaching.as_ref().map(|t| t.until), s.releases.first().copied(), s.over.as_ref().map(|o| o.until), s.written.ends(), clicks.then_some(now + CLICKS), watched.then_some(now + HELD),
+                    s.idle_at.filter(|_| !s.running), s.carry.as_ref().filter(|_| !s.talking).map(|_| s.carry_until), s.teaching.as_ref().map(|t| t.until), s.releases.first().copied(), s.over.as_ref().map(|o| o.until), s.written.ends(), clicks.then_some(now + CLICKS), watched.then_some(now + HELD), waits.then_some(asked + PERMITS),
                 ].into_iter().flatten().fold(swept + SWEEP + 0.001, f64::min)
             });
             self.clock.wait(next, seen);
         }
+    }
+    /// While something is not allowed yet: whether that has changed. True when there is still something to wait for.
+    fn permits(&self) -> bool {
+        let now = (self.pc.allowed)();
+        let was = self.set(|s| std::mem::replace(&mut s.allowed, now.clone()));
+        if was != now {
+            if was["control"] == false && now["control"] == true { self.hears_keys() }
+            self.send(self.settings_event());
+        }
+        missing(&now)
     }
     /// The user clicked somewhere, themselves. If something is on show, the interface finds out whether that was beside it.
     fn clicks(&self) -> bool {

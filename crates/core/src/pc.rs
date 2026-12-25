@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use dive_desk::controls::Controls;
 use dive_glass::notes::has_font;
-use dive_types::{Element, Eyes as _, re};
+use dive_types::{Element, Eyes as _, Value, re};
 use dive_words::access::Frame;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, INPUT, INPUT_0, INPUT_MOUSE, MOUSE_EVENT_FLAGS, MOUSEINPUT, SendInput};
@@ -11,6 +11,7 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetSystemMetrics, GetWindowTextW, IsWindow, PostMessageW, SM_SWAPBUTTON, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNORMAL, ShowWindowAsync, WM_CLOSE};
 use windows::core::{HSTRING, w};
 
+use crate::allowed;
 use crate::field::{self, Field};
 use crate::fonts::Came;
 use crate::keys;
@@ -48,6 +49,9 @@ pub struct Pc {
     pub busy: Arc<dyn Fn() -> bool + Send + Sync>,
     /// Steps back while nobody needs Dive (true), and comes back.
     pub rest: Arc<dyn Fn(bool) + Send + Sync>,
+    /// What the system still keeps from Dive, see allowed.rs, and what asks for one of those.
+    pub allowed: Arc<dyn Fn() -> Value + Send + Sync>,
+    pub allow: Arc<dyn Fn(&str) + Send + Sync>,
     /// (what the settings keep, what is shown)
     pub microphones: Arc<dyn Fn() -> Vec<(String, String)> + Send + Sync>,
     /// Installed apps by name.
@@ -87,7 +91,7 @@ pub struct Pc {
 impl Default for Pc {
     fn default() -> Self {
         Self {
-            has_claude: Arc::new(|| false), has_key: Arc::new(|| false), on_a_call: Arc::new(|| false), others: None, busy: Arc::new(|| false), rest: Arc::new(|_| ()), microphones: Arc::new(Vec::new), apps: Arc::new(Vec::new), is_window: Arc::new(|_| false),
+            has_claude: Arc::new(|| false), has_key: Arc::new(|| false), on_a_call: Arc::new(|| false), others: None, busy: Arc::new(|| false), rest: Arc::new(|_| ()), allowed: Arc::new(|| Value::Null), allow: Arc::new(|_| ()), microphones: Arc::new(Vec::new), apps: Arc::new(Vec::new), is_window: Arc::new(|_| false),
             reader: Arc::new(|| Box::new(|_, _| String::new())), open_file: Arc::new(|_| ()), open_page: Arc::new(|_| ()), down: Arc::new(|_| false), button: Arc::new(|| (false, false)), keys: false,
             input: Arc::new(|_| ()), frame: Arc::new(|_, _| ()), bar: Arc::new(Vec::new), field: Arc::new(Field::default), touched: Arc::new(|| 0),
             idle: Arc::new(|| 0.0), fonts: Arc::new(|all| all.iter().map(|n| if has_font(n) { Came::There } else { Came::No }).collect()), starts: Arc::new(|| false), start: Arc::new(|_| ()), chat: Arc::new(|_| Box::new(Gone)), outside: Arc::new(Nobody),
@@ -104,6 +108,8 @@ impl Pc {
             others: Some(Arc::new(|| { let mut m = dive_ears::call::Meter::new(|| dive_words::judge::callers().collect()); Box::new(move || m.level()) })),
             busy: Arc::new(dive_desk::screen::filled),
             rest: Arc::new(dive_models::ease::me),
+            allowed: Arc::new(allowed::now),
+            allow: Arc::new(allowed::ask),
             microphones: Arc::new(dive_ears::mic::microphones),
             apps: Arc::new(move || hands.apps()),
             is_window: Arc::new(|hwnd| unsafe { IsWindow(Some(HWND(hwnd as _))) }.as_bool()),

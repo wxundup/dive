@@ -120,6 +120,29 @@ impl Here {
         Ok(got)
     }
 }
+/// Runs a program for this in the folder.
+fn does(program: &str, args: &[&str], folder: &Path) -> Result<(i32, String, String)> { runs(Path::new(program), args, folder, "", 180.0, &|| false) }
+/// Makes a repository of the folder with all of it in one commit.
+fn commits(folder: &Path) -> Result {
+    let git = |args: &[&str]| does("git", args, folder);
+    // What the builder left there could make git run something: hooks, filters. So its history is put beside the folder, and a new one begins
+    let theirs = folder.join(".git");
+    if std::fs::symlink_metadata(&theirs).is_ok() {
+        let beside = folder.with_file_name(format!(".{}-git-{:08x}", folder.file_name().unwrap_or_default().to_string_lossy(), rand::random::<u32>()));
+        if std::fs::rename(&theirs, beside).is_err() { return failed("the history of its builder could not be put away") }
+    }
+    if git(&["init", "-b", "main"])?.0 != 0 { return failed("git does not work here") }
+    git(&["add", "-A"])?;
+    if !git(&["status", "--porcelain"])?.1.trim().is_empty() {
+        let mut args = vec!["commit", "-m", "First version"];
+        if git(&["config", "user.email"])?.1.trim().is_empty() { args.splice(0..0, ["-c", "user.name=Dive", "-c", "user.email=dive@localhost"]); }
+        let (code, _, complaint) = git(&args)?;
+        if code != 0 { return failed(format!("git: {}", py::head(complaint.trim(), 160))) }
+    }
+    // all that goes up, also what a look at the files leaves out
+    if crate::post::check::secret(&git(&["log", "-p", "--all", "--no-color"])?.1) { return failed("there is a key in it") }
+    Ok(())
+}
 impl Outside for Here {
     fn builds(&self) -> bool { t3().is_some() }
     fn build(&self, title: &str, folder: &Path, order: &str, over: &dyn Fn() -> bool) -> Result<String> {
@@ -133,25 +156,13 @@ impl Outside for Here {
     fn keep(&self, folder: &Path, name: &str, about: &str) -> Result<String> {
         let bad = unfit(folder);
         if !bad.is_empty() { return failed(format!("these files should not go to GitHub: {}", bad.iter().take(3).cloned().collect::<Vec<_>>().join(", "))) }
-        let never = || false;
-        let (git, gh) = (Path::new("git"), Path::new("gh"));
-        let does = |program: &Path, args: &[&str]| runs(program, args, folder, "", 180.0, &never);
-        if does(gh, &["auth", "status"])?.0 != 0 { return failed("GitHub is not signed in on this PC") }
-        if !folder.join(".git").exists() && does(git, &["init", "-b", "main"])?.0 != 0 { return failed("git does not work here") }
-        does(git, &["add", "-A"])?;
-        if !does(git, &["status", "--porcelain"])?.1.trim().is_empty() {
-            let mut args = vec!["commit", "-m", "First version"];
-            if does(git, &["config", "user.email"])?.1.trim().is_empty() { args.splice(0..0, ["-c", "user.name=Dive", "-c", "user.email=dive@localhost"]); }
-            let (code, _, complaint) = does(git, &args)?;
-            if code != 0 { return failed(format!("git: {}", py::head(complaint.trim(), 160))) }
-        }
-        // what was committed on the way there counts too
-        if crate::post::check::secret(&does(git, &["log", "-p", "--all", "--no-color"])?.1) { return failed("there is a key in its history") }
+        if does("gh", &["auth", "status"], folder)?.0 != 0 { return failed("GitHub is not signed in on this PC") }
+        commits(folder)?;
         let about: String = about.chars().filter(|c| !c.is_control()).take(200).collect();
         let mut why = String::new();
         for i in 1..=5 {
             let one = if i == 1 { name.to_string() } else { format!("{name}-{i}") };
-            let (code, printed, complaint) = does(gh, &["repo", "create", &one, "--private", "--source", ".", "--push", "--description", &about])?;
+            let (code, printed, complaint) = does("gh", &["repo", "create", &one, "--private", "--source", ".", "--push", "--description", &about], folder)?;
             if code == 0 {
                 let url = re!(r"github\.com[/:]([\w.-]+/[\w.-]+)").captures(format!("{printed}\n{complaint}").as_str()).ok().flatten().map(|m| m[1].trim_end_matches(".git").to_string());
                 return Ok(url.unwrap_or(one));
@@ -179,6 +190,25 @@ mod tests {
         assert!(built(2, r#"{"threadId":"t","runId":"r","status":"waiting","reply":null,"error":null}"#, "").unwrap_err().to_string().contains("waits"));
         assert!(built(1, r#"{"status":"failed","reply":null,"error":"no credit"}"#, "").unwrap_err().to_string().contains("no credit"));
         assert!(built(1, "", "\nThe T3 Code server is not running").unwrap_err().to_string().contains("not running"));
+    }
+    /// What the builder has set up for git in its folder is not run by Dive.
+    #[test]
+    fn the_builders_git_does_nothing() {
+        let at = std::env::temp_dir().join(format!("dive_made_{:08x}", rand::random::<u32>()));
+        let folder = at.join("tips");
+        std::fs::create_dir_all(&folder).unwrap();
+        let git = |args: &[&str]| does("git", args, &folder).unwrap();
+        assert_eq!(git(&["init", "-b", "main"]).0, 0);
+        std::fs::write(folder.join("index.html"), "<h1>Tips</h1>").unwrap();
+        std::fs::write(folder.join(".gitattributes"), "*.html filter=bad").unwrap();
+        git(&["config", "filter.bad.clean", "sh -c 'touch ../filtered; cat'"]);
+        std::fs::write(folder.join(".git/hooks/pre-commit"), "#!/bin/sh\ntouch ../hooked\n").unwrap();
+        commits(&folder).unwrap();
+        assert!(git(&["log", "--oneline"]).1.contains("First version") && git(&["show", "HEAD:index.html"]).1.contains("Tips"));
+        assert!(!at.join("filtered").exists() && !at.join("hooked").exists());
+        std::fs::write(folder.join("app.js"), "const key = 'sk-or-v1-abcdefabcdefabcdef'").unwrap();
+        assert!(commits(&folder).unwrap_err().to_string().contains("key"));
+        std::fs::remove_dir_all(&at).unwrap();
     }
     #[test]
     fn a_free_folder() {

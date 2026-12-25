@@ -25,6 +25,9 @@ fn there(test: &str, work: fn()) {
         work();
         return std::fs::write(out, "right").unwrap();
     }
+    // one after the other: each has windows and a clock of its own, and six of them at once are too slow for it on a busy PC
+    static TURN: Mutex<()> = Mutex::new(());
+    let _turn = TURN.lock();
     let desk = apart::Desk::open(&format!("{}-{test}-{}", apart::NAME, std::process::id())).expect("a desktop");
     let out = std::env::temp_dir().join(format!("dive_{test}_{}.txt", std::process::id()));
     let line = format!("\"{}\" --exact {test} --nocapture \"out={}\"", std::env::current_exe().unwrap().display(), out.display());

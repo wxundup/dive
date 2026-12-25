@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use dive_types::{Element, Eyes, Hands, Result, Together, View, failed, re};
 
 use crate::pc::Read;
-use crate::post::minds::{plain, words};
+use crate::post::minds::{is_app, plain, words};
 
 pub trait Chat {
     /// They have minimised the window again after it was opened for this once, so it stays that way for now.
@@ -48,13 +48,33 @@ pub fn message_box(view: &View) -> Option<&Element> {
     let all = || view.elements.iter().filter(|e| e.role == "edit" && !e.state.contains("disabled") && e.r - e.l > 60);
     all().filter(|e| is_box(e) && !is_other(e)).max_by_key(|e| e.t).or_else(|| all().filter(|e| !is_other(e)).max_by_key(|e| e.t))
 }
-/// Whether this conversation is the open one, by its name in the title, over the messages or on the box.
+/// Whether a title, a box or a heading names exactly this conversation. "Sam" is not "Sam Okafor", and "Ana" is not "Ana, Bob".
+fn names(text: &str, name: &str) -> bool {
+    let want = plain(name);
+    if want.is_empty() { return false }
+    let fits = |p: &str| {
+        let after = re!(r"(?i)^\s*(?:(?:send|write|type)\s+(?:an?\s+)?(?:new\s+)?(?:message\s+)?(?:to\s+)?|(?:direct\s+)?messages?\s+(?:to\s+|with\s+|from\s+)?|reply\s+(?:to\s+)?|dm\s+|(?:chat|conversation)\s+with\s+)(?=\S)").replace(p, "").into_owned();
+        [p, after.as_str()].iter().any(|p| plain(p) == want || plain(&re!(r"(?i)\W+(?:(?:online|offline|away|busy|idle|typing|\d+ (?:members?|participants?|people|online|unread))\W*)+$").replace(p, "")) == want)
+    };
+    fits(text) || text.split(['|', '•', '·', '(', ')', '…']).any(fits)
+}
+/// Whether this conversation is the open one, by its name on the box, in the title or in the row above the messages. What people wrote does not count.
 pub fn is_open(view: &View, name: &str) -> bool {
-    let name = plain(name);
-    if name.is_empty() { return false }
     let Some(field) = message_box(view) else { return false };
-    plain(&view.title).contains(&name) || plain(&field.name).contains(&name)
-        || view.elements.iter().any(|e| e.role != "edit" && e.t < field.t && e.r > field.l && e.l < field.r && plain(&e.name) == name)
+    if names(&field.name, name) { return true }
+    // the box says that it is for somebody else
+    if re!(r"(?i)^\s*(?:(?:send (?:a )?|write (?:a )?)?message (?:to )?[@#]|(?:(?:send|write) (?:a )?)?message to \S|(?:reply|write) to \S)").is_match(&field.name).unwrap_or(false) { return false }
+    let mut title = view.title.as_str();
+    while let Some((head, end)) = [" - ", " – ", " — "].iter().filter_map(|s| title.rsplit_once(s)).min_by_key(|p| p.1.len()) && is_app(end.trim()) { title = head }
+    if names(title, name) { return true }
+    let room = room(view);
+    let Some(first) = room.first().map(|i| &view.elements[*i]) else { return false };
+    room.iter().map(|i| &view.elements[*i]).any(|e| e.t < first.b + 10 && names(&e.name, name))
+}
+/// Whether what stands in a box is only its own name, as some say it while they are empty.
+fn is_blank(field: &str, there: &str) -> bool {
+    let (field, there) = (plain(field), plain(there));
+    there.is_empty() || field == there || field.contains(&there) && ["typeamessage", "writeamessage", "sendamessage", "typeyourmessage"].contains(&there.as_str())
 }
 /// The row to click for a conversation: one that can be clicked before a mere text, and the shortest that holds the words.
 pub fn row_of<'a>(view: &'a View, row: &str) -> Option<&'a Element> {
@@ -220,8 +240,9 @@ impl Chat for Window {
             let Some(field) = message_box(&view) else { return failed("there is no box to write in") };
             let (x, y) = field.center();
             let at = Some((x as i32, y as i32));
-            let empty = |t: &str| { let t = plain(t); t.is_empty() || plain(&field.name).contains(&t) }; // some boxes say their own name while they are empty
-            if eyes.text_in(at).is_some_and(|t| !empty(&t)) { return failed("they have begun to write something there") }
+            let empty = |t: &str| is_blank(&field.name, t);
+            let before = eyes.text_in(at);
+            if before.as_ref().is_some_and(|t| !empty(t)) { return failed("they have begun to write something there") }
             let had = words(&view).matches(&plain(text)).count();
             let _together = Together::new(h);
             h.click(x, y, "left", 1, None)?;
@@ -235,8 +256,13 @@ impl Chat for Window {
             }
             h.pause(0.15)?;
             if let Some(there) = eyes.text_in(at) && !empty(&there) && plain(&there) != plain(text) {
-                h.keys("ctrl+a")?;
-                h.keys("delete")?;
+                if before.is_some() {
+                    h.keys("ctrl+a")?;
+                    h.keys("delete")?;
+                } else if plain(&there).ends_with(&plain(text)) {
+                    // it could not be seen before that they had begun to write, so only what is Dive's goes again
+                    for _ in text.trim_end().chars() { h.keys("backspace")? }
+                }
                 return failed("the box took something else than what was written");
             }
             h.keys("enter")?;
@@ -271,6 +297,19 @@ mod tests {
         let v = view("Den", &[("edit", "Search", 0, 0), ("item", "Ana 2 unread", 0, 40), ("item", "Sam", 0, 80), ("text", "Sam", 400, 0), ("text", "hey", 400, 300), ("edit", "Message @Sam", 400, 600), ("edit", "Address and search bar", 0, 700)]);
         assert_eq!(message_box(&v).unwrap().name, "Message @Sam");
         assert!(is_open(&v, "Sam") && !is_open(&v, "Ana"), "a name in the list does not make it the open one");
+        // (title, what the box says, what stands above the messages, whose it is, whose it is not)
+        for (title, field, head, yes, no) in [
+            ("Den", "Message @Anabel", "Anabel", "Anabel", "Ana"), ("Nib | Sam Okafor - Thorium", "Message", "Sam Okafor", "Sam Okafor", "Sam"), ("(2) WhatsApp", "Type a message", "Sam", "Sam", "Sam Okafor"),
+            ("(1) Discord | #general | Garden", "Message #general", "general", "#general", "Sam"), ("WhatsApp", "Type a message", "Ana, Bob", "Ana, Bob", "Ana"), ("Anna - Work - Discord", "Message", "Anna - Work", "Anna - Work", "Anna"),
+            ("Sam Okafor (DM) - Acme - Slack", "Message to Sam Okafor", "Sam Okafor", "Sam Okafor", "Acme"), ("Telegram", "Message", "Five-a-side, 5 members", "Five-a-side", "Five"), ("Chat | Mei Lin | Microsoft Teams", "Type a message", "Mei Lin online", "Mei Lin", "Mei"),
+        ] {
+            // somebody called like the wrong one has written here, or a message is nothing but that name
+            let v = view(title, &[("item", no, 0, 40), ("item", yes, 0, 80), ("text", head, 400, 0), ("button", no, 400, 60), ("text", no, 400, 300), ("edit", field, 400, 600)]);
+            assert!(is_open(&v, yes), "{yes} is open in {title}");
+            assert!(!is_open(&v, no), "{no} is not open in {title}");
+        }
+        assert!(is_blank("Message @Sam", "") && is_blank("Message @Sam", "Message @Sam\n") && is_blank("Type a message to Sam", "Type a message"));
+        assert!(!is_blank("Message @Sam", "Sam") && !is_blank("Message @Sam", "message"), "that is what they have begun to write");
         assert_eq!(row_of(&v, "Ana").unwrap().t, 40);
         assert_eq!(row_of(&v, "Sam").unwrap().l, 0);
         assert!(row_of(&v, "Bob").is_none());

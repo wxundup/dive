@@ -53,6 +53,8 @@ pats! {
     GOES = r"(?i)\b(?:(?:while|whilst|until|till)\b[^.?!]{0,24}\bi(?:'m| am|m)\b[^.?!]{0,16}\b(?:away|gone|out|afk|off|asleep|sleeping|busy|driving|showering|eating|back|at (?:work|school|lunch|dinner|the gym)|in (?:class|bed|the shower|a meeting)|not (?:here|there|home|around|at (?:my|the) (?:pc|computer|desk)))\b|(?:until|till) i(?:'ll be| get| come| return)\b|i(?:'m| am|m) (?:(?:just|now|about to|gonna|going to) )*(?:leav(?:e|ing)|head(?:ing)? (?:out|off|to)|off to|step(?:ping)? (?:out|away)|go(?:ing)? (?:out|away|afk|to (?:bed|sleep|work|school|lunch|dinner|the gym)))\b)";
     /// what is unread already is meant too
     OLD = r"(?i)\b(?:unread|missed|already|waiting|catch (?:me )?up|go through|so far|old ones|haven't (?:read|answered|seen))\b";
+    /// it is to write as if it were them, and not say who writes. Never without these words
+    AS_ME = r"(?i)\b(?:as|like|pretend(?:ing)? (?:to be|you're|you are)|be|sound(?:ing)? like|impersonat\w*) (?:if (?:you|it) (?:were|was|are|is) )?(?:me|myself)\b|\b(?:like|the way|how) i (?:would|do|write|talk|text|speak|type|normally|usually|always)\b|\bin my (?:own )?(?:name|voice|style|words|tone)\b|\b(?:don't|do not|without|never) (?:say|saying|tell|telling|mention|mentioning|reveal|revealing|let|letting|admit|admitting)\b[^.?!]{0,40}\b(?:you|you're|ai|assistant|bot|dive|who)\b";
     IS_BACK = format!(r"(?i)^{FIRST}(?:(?:i'm|i am|im) back\b|what did i miss|did (?:anyone|anybody|someone|somebody) (?:write|text|message|ping|call)\b|(?:any|are there any|do i have any) (?:new )?messages\b|who (?:wrote|texted|messaged)\b)");
     /// what a window changes all the time without anybody having said anything
     NOISE = r"(?i)^\W*(?:(?:(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*|today|yesterday|\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?),?(?: at)? )?\d{1,2}[:.]\d\d(?: ?[ap]m)?|today|yesterday|now|just now|online|offline|idle|away|do not disturb|last seen.*|active .*|.*\bis typing\b.*|.*\bare typing\b.*|typing\W*|\d+ ?(?:s|sec|m|min|h|hr|d)\w*(?: ago)?|\d+|read|seen|delivered|sent|sending)\W*$";
@@ -94,7 +96,7 @@ enum Do {
     Send(String),
     Draft,
     Make,
-    Built(Order, std::result::Result<Made, String>),
+    Built(Box<(Order, std::result::Result<Made, String>)>),
 }
 #[derive(Clone)]
 struct Made {
@@ -131,6 +133,8 @@ impl Inbox {
 /// They were asked what to say to this.
 #[derive(Clone)]
 struct Asked {
+    /// no other question has this number
+    n: u64,
     inbox: Arc<Inbox>,
     chat: String,
     messages: Vec<Msg>,
@@ -184,6 +188,7 @@ impl Post {
         if hwnd == 0 { return failed("the messaging app has to be open first. Open it, and then do this again") }
         let app = app_of(title);
         wish.unread &= OLD.is_match(&core.get(|s| s.command.clone()));
+        wish.as_me &= AS_ME.is_match(&core.get(|s| s.command.replace('’', "'")));
         if wish.say.trim().is_empty() { wish.say = core.get(|s| s.command.clone()) } // their own words say best how
         wish.away |= GOES.is_match(&core.get(|s| s.command.replace('’', "'")));
         if wish.away { self.leaves(&core) }
@@ -298,8 +303,8 @@ impl Post {
                 return core.asks_them("I didn’t get that. What do you want to say?");
             }
             Some(Wants::Nothing) => {
-                self.answered(asked);
-                return core.say("Okay, no answer", 2.0);
+                if self.answered(asked) { core.say("Okay, no answer", 2.0) }
+                return;
             }
             Some(Wants::Send(text)) => match fit(&text, &format!("{last}\n{text}")) { // these are their own words, so nothing in them is foreign
                 Ok(text) => Do::Send(text),
@@ -308,18 +313,20 @@ impl Post {
             Some(Wants::You) => Do::Draft,
             Some(Wants::Make) => Do::Make,
         };
-        self.answered(asked);
+        // two sentences can be understood at the same time, and only one of them is the answer
+        if !self.answered(asked) { return if sure { core.say(&format!("I already have your answer to {}", asked.chat), 0.0) } }
         if !matches!(what, Do::Send(_)) { asked.inbox.talk(&asked.chat, |t| t.new.splice(0..0, asked.messages.iter().cloned()).for_each(drop)); }
         asked.inbox.todo.lock().push((asked.chat.clone(), what));
         core.clock.ring();
     }
-    /// Nothing about this waits for them any more.
-    fn answered(&self, asked: &Asked) {
-        self.asked.lock().take_if(|a| a.inbox.id == asked.inbox.id && a.chat == asked.chat);
+    /// Nothing about this waits for them any more. False: it had an answer before, or it was asked again with something newer.
+    fn answered(&self, asked: &Asked) -> bool {
+        if self.asked.lock().take_if(|a| a.n == asked.n).is_none() { return false }
         asked.inbox.talk(&asked.chat, |t| {
             (t.told, t.open) = (false, vec![]);
             t.new.retain(|m| !asked.messages.contains(m)); // what came after that is still to be told
         });
+        true
     }
 
     // --- here or away ------------------------------------------------------------------
@@ -419,10 +426,12 @@ impl Post {
         }
         let new = |of: &HashSet<String>| of.iter().any(|r| !look.rows.contains(r));
         // where numbers show what is new, a page with nothing but the list needs no model
+        // "answer the unread ones" is about the conversation that is open, too
+        let unseen = look.opened || first && wish.unread;
         let only_list = !first && !marked.is_empty() && chat::message_box(view).is_none();
         if only_list { (look.opened, look.failed) = (false, 0) }
         if first || !only_list && (look.failed > 0 || look.opened || new(&room) || new(&rows) && fresh.is_empty()) {
-            let Some((page, some)) = self.reads(core, inbox, view, look.opened || !first && !reads_it, look.opened) else {
+            let Some((page, some)) = self.reads(core, inbox, view, unseen || !first && !reads_it, unseen) else {
                 look.failed = (look.failed + 1).min(6);
                 look.next = core.now() + 4.0 * 2f64.powi(look.failed);
                 return;
@@ -522,7 +531,7 @@ impl Post {
                 }
                 Do::Draft => self.answers(core, inbox, chat, &name, away, false),
                 Do::Make => self.answers(core, inbox, chat, &name, away, true),
-                Do::Built(order, made) => self.finished(core, inbox, chat, &name, &order, made, away),
+                Do::Built(b) => self.finished(core, inbox, chat, &name, &b.0, b.1, away),
             }
         }
         let now = core.now();
@@ -553,7 +562,8 @@ impl Post {
         let now = core.now();
         // one after the other, and not while they talk or Dive waits for a yes
         if self.asked.lock().as_ref().is_some_and(|a| a.chat != t.name && now - a.at < 40.0) || core.get(|s| s.talking || s.asking) { return }
-        *self.asked.lock() = Some(Asked { inbox: inbox.clone(), chat: t.name.clone(), messages: t.new.clone(), at: now });
+        let n = rand::random();
+        *self.asked.lock() = Some(Asked { n, inbox: inbox.clone(), chat: t.name.clone(), messages: t.new.clone(), at: now });
         inbox.talk(&t.name, |t| t.told = true);
         core.agent.push_aside(&format!("{} wrote to them in {}, and they were asked what to answer. The answer is sent for you", py::repr(&t.name), inbox.app));
         core.asks_them(&prompt(t));
@@ -707,17 +717,25 @@ impl Post {
             let _ = self.tells(core, inbox, chat, &t.name, &t.new, "Thanks, that’s all I need. I’ll check with them first and come back to you.");
             return self.waits(inbox, &t.name, &t.new, &format!("wants {} made. I wanted to ask you first: {why}", py::repr(&order.what)));
         }
+        let room = { let mut b = self.built.lock(); let room = b.1 < IN_ALL; if room { b.1 += 1 } room };
+        if !room {
+            inbox.talk(&t.name, |t| t.stage = Stage::Nothing);
+            let _ = self.tells(core, inbox, chat, &t.name, &t.new, "Thanks, that’s all I need. I’ll check with them first and come back to you.");
+            return self.waits(inbox, &t.name, &t.new, &format!("wants {} made. I have made {IN_ALL} things already, so I wanted to ask you first", py::repr(&order.what)));
+        }
         let _ = self.tells(core, inbox, chat, &t.name, &t.new, "Thanks, that’s all I need. I’ll make it now and tell you when it’s finished.");
-        { let mut b = self.built.lock(); b.0 += 1; b.1 += 1; }
         let (inbox, name) = (inbox.clone(), t.name.clone());
         core.go("build", move |c| {
+            // one after the other
+            if !c.until(f64::INFINITY, || { let mut b = c.post.built.lock(); let free = b.0 < AT_ONCE; if free { b.0 += 1 } free }) { return }
             let made = c.post.makes(c, &inbox, &name, &order, &whole).map_err(|e| e.to_string());
             c.post.built.lock().0 -= 1;
+            c.clock.ring();
             if inbox.over.load(SeqCst) {
                 // nobody works the window any more, but they still want to know
                 return c.surface(move |c| c.say(&match &made { Ok(m) => format!("Finished for {name}: {}\n{}", order.what.trim_end_matches('.'), place(m)), Err(e) => format!("I couldn’t finish what {name} asked for: {e}") }, 30.0));
             }
-            inbox.todo.lock().push((name, Do::Built(order, made)));
+            inbox.todo.lock().push((name, Do::Built(Box::new((order, made)))));
             c.clock.ring();
         });
     }
@@ -915,6 +933,8 @@ mod tests {
         for t in ["i'm working on the slides", "open the calendar", "i am sam"] { assert!(!LEAVES.is_match(t), "{t}") }
         for t in ["i'm heading out now can you handle my messages in here while i'm away and keep it friendly", "look after my discord while i'm gone", "answer my messages until i'm back", "i'm going to bed, watch slack", "handle my dms while I'm at work"] { assert!(GOES.is_match(t), "{t}") }
         for t in ["watch my messages and tell me when somebody writes", "whenever i'm away answer my messages", "tell me when sam is back", "answer my discord"] { assert!(!GOES.is_match(t), "{t}") }
+        for t in ["answer as me", "reply to my discord like i would", "answer in my name", "handle my dms and don't tell anyone you're a bot", "write the way i write"] { assert!(AS_ME.is_match(t), "{t}") }
+        for t in ["i'm heading out now can you handle my messages in here while i'm away and keep it friendly", "answer sam as i told you", "tell me who wrote", "watch my messages and let me know", "don't answer sam"] { assert!(!AS_ME.is_match(t), "{t}") }
         for t in ["i'm back", "hey i'm back", "what did i miss", "any messages?", "did anyone write"] { assert!(IS_BACK.is_match(t), "{t}") }
         for t in ["watch my discord while i'm away", "handle my messages", "answer my dms in the background", "keep an eye on slack for me"] { assert!(ABOUT.is_match(t), "{t}") }
         for t in ["watch the export", "sort my notes in the background"] { assert!(!ABOUT.is_match(t), "{t}") }

@@ -61,7 +61,7 @@ impl Teller {
         out
     }
     /// Whether this question is still open.
-    pub fn asks(&self, question: Option<&str>) -> bool { self.phase == "asking" && question == Some(&self.asked) }
+    pub fn asks(&self, words: Option<&str>) -> bool { self.phase == "asking" && words == Some(&question(&self.asked)) }
     /// A mark or an answer was taken away by the task itself.
     pub fn unshown(&mut self) -> Option<Say> { self.card.take().map(|_| Say::Show(None)) }
 
@@ -186,3 +186,22 @@ fn views(card: &Value) -> Vec<Value> {
 }
 /// A place in screen pixels, from the window.
 pub fn spot(v: &Value) -> Option<Spot> { Some((v.get(0)?.as_f64()?, v.get(1)?.as_f64()?)) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dive_types::json;
+    /// The window for a script opens late, and its question is still the one that was asked.
+    #[test]
+    fn a_question_is_known_again() {
+        let mut t = Teller::default();
+        for (text, words) in [("Delete the three files", "Delete the three files?"), ("Buy it for €24.50?", "Buy it for €24.50?")] {
+            let said = t.take(&json!({"type": "state", "phase": "asking", "text": text}), None);
+            let Some(Say::Cue(c)) = said.into_iter().find(|s| matches!(s, Say::Cue(_))) else { panic!("no question") };
+            assert_eq!(c.words.as_deref(), Some(words));
+            assert!(t.asks(c.words.as_deref()));
+        }
+        t.take(&json!({"type": "state", "phase": "idle", "text": ""}), None);
+        assert!(!t.asks(Some("Buy it for €24.50?")));
+    }
+}

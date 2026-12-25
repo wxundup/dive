@@ -160,9 +160,13 @@ pub fn page(reply: &str, shown: &str) -> Option<Page> {
 pub fn calls(text: &str, names: &[String]) -> bool {
     text.split('@').skip(1).any(|rest| { let rest = bare(rest); names.iter().map(|n| bare(n)).any(|n| n.chars().count() > 1 && rest.starts_with(&n)) })
 }
+/// Whether this part of a title is the name of an app or a browser.
+pub fn is_app(p: &str) -> bool {
+    re!(r"(?i)^(?:google chrome|chrome|chromium|(?:microsoft )?edge|(?:mozilla )?firefox|thorium|brave|opera|vivaldi|arc|safari|discord|slack|whatsapp(?: web| business)?|telegram(?: web)?|microsoft teams|teams|signal|messenger|instagram|chats|messages)$").is_match(p).unwrap_or(false)
+}
 /// The name of a conversation without that of the app and the browser, which stand beside it in a title.
 pub fn bare_name(name: &str, app: &str) -> String {
-    let known = |p: &str| plain(p) == plain(app) || re!(r"(?i)^(?:google chrome|chrome|chromium|(?:microsoft )?edge|(?:mozilla )?firefox|thorium|brave|opera|vivaldi|arc|safari|discord|slack|whatsapp(?: web| business)?|telegram(?: web)?|microsoft teams|teams|signal|messenger|instagram|chats|messages)$").is_match(p).unwrap_or(false);
+    let known = |p: &str| plain(p) == plain(app) || is_app(p);
     let name = re!(r"^\(\d+\)\s*").replace(name.trim(), "").into_owned();
     let parts: Vec<&str> = name.split(" | ").flat_map(|p| p.split(" - ")).flat_map(|p| p.split(" – ")).map(str::trim).filter(|p| !p.is_empty()).collect();
     let left: Vec<&str> = parts.iter().copied().filter(|p| !known(p)).collect();

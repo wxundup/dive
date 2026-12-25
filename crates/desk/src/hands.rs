@@ -184,7 +184,7 @@ impl Device for Real {
         if items.iter().any(|i| i.r#type == INPUT_MOUSE) { way_free() }
         since_theirs();
         let sent = unsafe { SendInput(items, size_of::<INPUT>() as i32) as usize == items.len() };
-        not_theirs();
+        NOT_THEIRS.store(unsafe { GetTickCount() }, Ordering::SeqCst); // without looking again: the last input is this one now
         sent
     }
     fn quiet(&self) -> f64 { since_theirs() }

@@ -31,6 +31,10 @@ struct App {
     kept: Vec<(PathBuf, String)>,
     let_in: Vec<(String, String)>,
     build: Option<std::result::Result<String, String>>,
+    /// seconds it takes to understand their answer, and to build something
+    slow: f64,
+    /// built at this moment, and the most at one time
+    busy: (usize, usize),
 }
 type Shared = Arc<Mutex<App>>;
 struct Window(Shared);
@@ -64,13 +68,20 @@ impl Chat for Window {
         Ok(())
     }
 }
-struct Maker(Shared);
+struct Maker(Shared, Arc<Virtual>);
 impl Outside for Maker {
     fn builds(&self) -> bool { true }
     fn build(&self, title: &str, folder: &Path, order: &str, _: &dyn Fn() -> bool) -> Result<String> {
         assert!(folder.is_dir());
         let mut a = self.0.lock();
         a.built.push((title.into(), order.into()));
+        a.busy.0 += 1;
+        a.busy.1 = a.busy.1.max(a.busy.0);
+        let slow = a.slow;
+        drop(a);
+        if slow > 0.0 { self.1.sleep(slow) }
+        let mut a = self.0.lock();
+        a.busy.0 -= 1;
         a.build.clone().unwrap_or(Ok("A page that splits a bill.".into())).or_else(failed)
     }
     fn keep(&self, folder: &Path, name: &str, _: &str) -> Result<String> {
@@ -125,11 +136,11 @@ fn with(f: impl FnOnce(&Test)) {
         touched: common::START, ..App::default()
     }));
     let clock = Virtual::new(common::START);
-    let (a, b, c, t) = (app.clone(), app.clone(), app.clone(), clock.clone());
+    let (a, b, c, t, t2, t3) = (app.clone(), app.clone(), app.clone(), clock.clone(), clock.clone(), clock.clone());
     let s = stage_with(clock, &common::DEFAULTS, &json!({"plan": [["end", "Done"]]}), Arc::new(Value::Null), Arc::new(|_, _| ()), move |_, o| {
         let pc = o.pc.as_mut().unwrap();
         pc.chat = Arc::new(move |hwnd| { assert_eq!(hwnd, HWND); Box::new(Window(a.clone())) });
-        pc.outside = Arc::new(Maker(b.clone()));
+        pc.outside = Arc::new(Maker(b.clone(), t3.clone()));
         pc.idle = Arc::new(move || t.now() - c.lock().touched);
     });
     let app2 = app.clone();
@@ -138,6 +149,8 @@ fn with(f: impl FnOnce(&Test)) {
             x if x == minds::READS => "reads", x if x == minds::ANSWERS => "answers", x if x == minds::DRAFTS => "drafts", x if x == minds::CHECKS => "checks",
             x if x == minds::TRACKS => "tracks", x if x == minds::SIMPLER => "simpler", x if x == minds::BRIEFS => "briefs", _ => return None,
         };
+        let slow = app2.lock().slow;
+        if what == "answers" && slow > 0.0 { t2.sleep(slow) }
         let mut a = app2.lock();
         if std::env::var("SHOW").is_ok() { eprintln!("{what}: {text:.400}") }
         a.asked.push((what, text.into()));
@@ -308,6 +321,49 @@ fn what_was_unread_before_is_left_alone() {
         t.begins(Inbox { unread: true, ..auto() });
         t.here(20.0);
         assert!(t.last().starts_with("Ana: “an old one”"));
+    });
+    // and the conversation that is open is one of them
+    with(|t| {
+        t.writes(0, "Sam", "Still waiting for a word from you");
+        t.s.core.set(|s| s.command = "answer my unread messages with me".into());
+        t.begins(Inbox { unread: true, ..auto() });
+        t.here(20.0);
+        assert!(t.last().starts_with("Sam: “Still waiting for a word from you”"), "{}", t.last());
+    });
+}
+/// The second one is said while the first is still being understood.
+#[test]
+fn two_answers_at_once_send_one_message() {
+    with(|t| {
+        t.begins(auto());
+        t.here(4.0);
+        t.writes(0, "Sam", "When are you coming?");
+        t.here(8.0);
+        t.app.lock().slow = 1.0;
+        t.model("answers", &[json!({"do": "send", "text": "At nine"}), json!({"do": "send", "text": "Around nine"})]);
+        t.s.core.submit_as("tell him at nine", false, true, true);
+        t.s.core.submit_as("tell him around nine", false, true, true);
+        t.here(8.0);
+        assert_eq!((t.asked("answers").len(), t.sent(0).len()), (2, 2), "{:?}", t.sent(0));
+        assert!(t.says().iter().any(|s| s == "I already have your answer to Sam"), "{:?}", t.says());
+    });
+}
+#[test]
+fn things_are_built_one_after_the_other() {
+    with(|t| {
+        order(t);
+        t.writes(1, "Ana", "Can you make me one, too?");
+        t.wait(40.0);
+        t.app.lock().slow = 300.0;
+        t.model("tracks", &[json!({"answers": {"1": "euros", "2": "dark", "3": "none"}, "more": [], "reply": "", "github": "", "hello": "", "stop": false})]);
+        t.writes(1, "Ana", "euros, dark, none");
+        t.wait(50.0);
+        t.writes(0, "Sam", "euros, dark, none");
+        t.wait(120.0);
+        assert_eq!(t.app.lock().built.len(), 1);
+        t.wait(700.0);
+        let a = t.app.lock();
+        assert_eq!((a.built.len(), a.kept.len(), a.busy.1), (2, 2, 1));
     });
 }
 #[test]

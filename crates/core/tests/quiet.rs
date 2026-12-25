@@ -70,6 +70,10 @@ fn other_backgrounds_stay_with_dive() {
     });
 }
 #[test]
+fn not_starting_with_windows_is_said_too() {
+    with(free(), |s| assert_eq!(s.core.settings_event()["settings"]["startup"], false)); // left out, a switch that was on would stay on
+}
+#[test]
 fn mode() {
     with(free(), |s| {
         s.submit("switch to background mode");

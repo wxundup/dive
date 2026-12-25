@@ -11,18 +11,31 @@ pub fn use_that_of_windows() {
         std::env::set_var("NO_PROXY", around);
     }
 }
+/// Windows hands these over for good, once in the life of Dive.
+fn read(p: PWSTR) -> String {
+    if p.is_null() { String::new() } else { unsafe { p.to_string() }.unwrap_or_default() }
+}
 fn of_windows() -> Option<(String, String)> {
-    let read = |p: PWSTR| if p.is_null() { String::new() } else { unsafe { p.to_string() }.unwrap_or_default() }; // Windows hands these over for good, once in the life of Dive
     unsafe {
         let mut set = WINHTTP_CURRENT_USER_IE_PROXY_CONFIG::default();
         WinHttpGetIEProxyConfigForCurrentUser(&mut set).ok()?;
         let fixed = chosen(&read(set.lpszProxy)).map(|p| (p, around(&read(set.lpszProxyBypass))));
-        if fixed.is_some() || set.lpszAutoConfigUrl.is_null() { return fixed }
-        // a script decides, so it is asked for the place most of the traffic goes to
+        if fixed.is_some() { return fixed }
+        if !set.lpszAutoConfigUrl.is_null() { return by_script(WINHTTP_AUTOPROXY_OPTIONS { dwFlags: WINHTTP_AUTOPROXY_CONFIG_URL, lpszAutoConfigUrl: PCWSTR(set.lpszAutoConfigUrl.0), ..Default::default() }) }
+        if !set.fAutoDetect.as_bool() { return None }
+    }
+    // "Detect settings automatically" is on for nearly everybody and mostly finds nothing. Windows remembers that, but the first look can take long
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tell.send(by_script(WINHTTP_AUTOPROXY_OPTIONS { dwFlags: WINHTTP_AUTOPROXY_AUTO_DETECT, dwAutoDetectFlags: WINHTTP_AUTO_DETECT_TYPE_DHCP | WINHTTP_AUTO_DETECT_TYPE_DNS_A, ..Default::default() })));
+    told.recv_timeout(std::time::Duration::from_secs(3)).ok().flatten()
+}
+/// A script of the network decides, so it is asked for the place most of the traffic goes to.
+fn by_script(mut how: WINHTTP_AUTOPROXY_OPTIONS) -> Option<(String, String)> {
+    how.fAutoLogonIfChallenged = true.into();
+    unsafe {
         let session = WinHttpOpen(w!("Dive"), WINHTTP_ACCESS_TYPE_NO_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
         if session.is_null() { return None }
         let _ = WinHttpSetTimeouts(session, 3000, 3000, 3000, 3000);
-        let mut how = WINHTTP_AUTOPROXY_OPTIONS { dwFlags: WINHTTP_AUTOPROXY_CONFIG_URL, lpszAutoConfigUrl: PCWSTR(set.lpszAutoConfigUrl.0), fAutoLogonIfChallenged: true.into(), ..Default::default() };
         let mut got = WINHTTP_PROXY_INFO::default();
         let asked = WinHttpGetProxyForUrl(session, &HSTRING::from("https://huggingface.co/"), &mut how, &mut got);
         let _ = WinHttpCloseHandle(session);

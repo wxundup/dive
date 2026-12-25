@@ -57,5 +57,5 @@ With an OpenRouter key, a decision model helps: a small model that only answers 
 
 - A command that goes to Haiku or ChatGPT sends your words, the names of the controls in the active window, open window titles and, when needed, a screenshot of the active screen, or of another screen when the command is about it, to Anthropic or OpenAI. The paid models on OpenRouter get the same through OpenRouter. What a script printed goes to the model too. Audio stays here.
 - Windows blocks control of apps running as administrator.
-- Dive does not use the proxy set in Windows. On a network that needs one, it reaches neither OpenRouter nor ChatGPT.
+- Dive uses the proxy set in Windows, also one that a script or the network itself announces. It cannot sign in to a proxy that asks for a name and a password.
 - The checks before risky steps match button names, known chat apps and the model's own warnings. They can miss one.

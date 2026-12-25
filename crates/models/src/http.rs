@@ -61,10 +61,17 @@ static PROXY: LazyLock<Option<Proxy>> = LazyLock::new(|| {
     let around = set(["NO_PROXY", "no_proxy"]).unwrap_or_default();
     Some(((proxy.host, proxy.port), around.split(',').map(|h| h.trim().to_lowercase()).filter(|h| !h.is_empty()).collect()))
 });
-/// Whether that host is on such a list: itself, "*", or what ends in ".corp.local" or "*.corp.local".
+/// Whether that host is on such a list: itself, what ends in ".corp.local", or what fits "*.corp.local" or "10.*".
 fn listed(around: &[String], host: &str) -> bool {
     let host = host.to_lowercase();
-    around.iter().any(|a| *a == host || a == "*" || a.trim_start_matches('*').strip_prefix('.').is_some_and(|end| host.strip_suffix(end).is_some_and(|h| h.ends_with('.'))))
+    around.iter().any(|a| if a.starts_with('.') { host.ends_with(a) } else { fits(a, &host) })
+}
+/// Whether the text is this pattern, where a "*" stands for anything.
+fn fits(pattern: &str, text: &str) -> bool {
+    match pattern.split_once('*') {
+        None => pattern == text,
+        Some((start, rest)) => text.strip_prefix(start).is_some_and(|t| (0..=t.len()).any(|i| t.is_char_boundary(i) && fits(rest, &t[i..]))),
+    }
 }
 /// Has the proxy connect to that server. From then on it only passes the bytes on.
 fn tunnel(tcp: &mut TcpStream, url: &Url) -> io::Result<()> {
@@ -349,8 +356,8 @@ mod tests {
     use super::*;
     #[test]
     fn some_places_are_reached_without_the_proxy() {
-        let around: Vec<String> = ["localhost", "*.corp.local", ".inside.net", "one.example"].map(String::from).to_vec();
-        for (host, want) in [("localhost", true), ("A.corp.local", true), ("corp.local", false), ("b.inside.net", true), ("notinside.net", false), ("one.example", true), ("two.one.example", false), ("openrouter.ai", false)] {
+        let around: Vec<String> = ["localhost", "*.corp.local", ".inside.net", "one.example", "10.*", "192.168.*.7", "dev-*"].map(String::from).to_vec();
+        for (host, want) in [("localhost", true), ("A.corp.local", true), ("corp.local", false), ("b.inside.net", true), ("notinside.net", false), ("one.example", true), ("two.one.example", false), ("openrouter.ai", false), ("10.20.30.40", true), ("110.20.30.40", false), ("192.168.1.7", true), ("192.168.1.8", false), ("dev-3.example", true)] {
             assert_eq!(listed(&around, host), want, "{host}");
         }
         assert!(listed(&["*".into()], "openrouter.ai"));

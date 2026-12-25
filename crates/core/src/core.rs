@@ -802,7 +802,7 @@ impl Core {
         let (mut settings, notes, gpts) = self.get(|s| (s.cfg.clone(), s.notes.clone(), s.gpts.clone()));
         let fast = settings["fast"] == true;
         settings.insert("behind".into(), json!(self.quiet.on()));
-        if (self.pc.starts)() { settings.insert("startup".into(), json!(true)); }
+        settings.insert("startup".into(), json!((self.pc.starts)()));
         let commands: Vec<Value> = self.agent.commands().values().map(|c| json!({"name": c["name"], "about": c["about"], "script": truthy(&c["ps"]), "inputs": c["inputs"]})).collect();
         json!({
             "type": "settings", "settings": settings, "fast_problem": if fast { claude::fast_problem() } else { None }, "decider_problem": if self.decider.instead.is_some() { None } else { self.decider.get().problem() },

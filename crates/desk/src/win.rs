@@ -9,6 +9,10 @@ use windows::core::{HSTRING, PWSTR};
 pub fn h(hwnd: isize) -> HWND {
     HWND(hwnd as _)
 }
+/// Whether Windows itself warns of files of this kind.
+pub fn is_dangerous(kind: &str) -> bool {
+    unsafe { windows::Win32::UI::Shell::AssocIsDangerous(&HSTRING::from(format!(".{kind}"))).as_bool() }
+}
 pub fn area(r: RECT) -> Area {
     (r.left, r.top, r.right, r.bottom)
 }

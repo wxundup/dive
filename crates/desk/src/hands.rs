@@ -578,16 +578,17 @@ impl Hands {
         Ok(false)
     }
     /// Opens a document by its name: the window that has it, or else the file of that name they had open last. True when it was open already.
+    /// With its whole path it is that file and no other: a window only tells the name.
     pub fn open_file(&self, name: &str) -> Result<bool> {
         self.check()?;
         if crate::apart::here() { return failed("their documents can only be opened on their own desktop") }
+        let whole = papers::at(name);
         let called = name.rsplit(['\\', '/']).next().unwrap_or(name);
-        if let Some((hwnd, _)) = windows().into_iter().find(|w| papers::shows(&w.1, called)) {
+        if whole.is_none() && let Some((hwnd, _)) = windows().into_iter().find(|w| papers::shows(&w.1, called)) {
             self.focus(hwnd)?;
             return Ok(true);
         }
-        let whole = std::path::Path::new(name);
-        let file = if whole.is_absolute() && !name.starts_with(r"\\") && whole.exists() {
+        let file = if let Some(whole) = whole {
             if whole.is_file() && papers::runs(whole) { return failed(format!("{name} is a program or a script, so opening it would run it")) }
             whole.to_path_buf()
         } else {

@@ -714,7 +714,7 @@ fn recorded(m: Value) -> Value {
                 out[k] = m[k].clone();
             }
             if let Some(s) = out["settings"].as_object_mut() {
-                s.retain(|k, v| !(k == "hands_free" && *v == false || k == "my_voice" && *v == true || k == "patience" && *v == "normal" || (k == "spot" || k == "writing") && v.is_null())); // Python never had these
+                s.retain(|k, v| !((k == "hands_free" || k == "startup") && *v == false || k == "my_voice" && *v == true || k == "patience" && *v == "normal" || (k == "spot" || k == "writing") && v.is_null())); // Python never had these
             }
             out
         }

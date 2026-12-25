@@ -6,8 +6,8 @@ use dive_types::{Fault, Result, difflib, failed, re};
 
 use crate::{everything, win};
 
-/// Opening one of these would run it.
-const RUNS: [&str; 32] = ["exe", "com", "bat", "cmd", "ps1", "psm1", "msi", "msix", "appx", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "scr", "reg", "lnk", "pif", "cpl", "jar", "py", "pyw", "msc", "url", "iso", "img", "vhd", "vhdx", "appref-ms", "settingcontent-ms"];
+/// Opening one of these would run it. Windows has a list of its own, without some of them.
+const RUNS: [&str; 36] = ["application", "diagcab", "jnlp", "xll", "exe", "com", "bat", "cmd", "ps1", "psm1", "msi", "msix", "appx", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "scr", "reg", "lnk", "pif", "cpl", "jar", "py", "pyw", "msc", "url", "iso", "img", "vhd", "vhdx", "appref-ms", "settingcontent-ms"];
 /// How many written texts are remembered.
 const KEPT: usize = 8;
 
@@ -43,8 +43,19 @@ pub fn meant(name: &str, names: &[String]) -> Vec<usize> {
     out.sort();
     out.into_iter().map(|o| o.1).collect()
 }
+/// Whether opening it would run something. Windows ignores dots and spaces at the end of a name, and a link or a short name can stand for another file.
 pub fn runs(path: &Path) -> bool {
-    path.extension().is_none_or(|e| RUNS.contains(&e.to_string_lossy().to_lowercase().as_str()))
+    let would = |p: &Path| {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+        let name = name.trim_end_matches(['.', ' ']);
+        name.contains(':') || Path::new(name).extension().is_none_or(|e| RUNS.contains(&&*e.to_string_lossy()) || win::is_dangerous(&e.to_string_lossy()))
+    };
+    would(path) || path.canonicalize().is_ok_and(|p| would(&p))
+}
+/// The file or folder this names with its whole path, if it is there. One on another computer is left out here too.
+pub fn at(name: &str) -> Option<&Path> {
+    let path = Path::new(name);
+    (path.is_absolute() && !name.replace('/', r"\").starts_with(r"\\") && path.exists()).then_some(path)
 }
 
 /// The links Windows keeps to what was opened lately, newest first.
@@ -147,6 +158,22 @@ mod tests {
         assert!(format!("{:?}", said("clean up")).contains("would run it"));
         assert!(format!("{:?}", said("gone")).contains("no document called gone"));
         assert!(format!("{:?}", said("garden plam")).contains("garden plan.txt"));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+    #[test]
+    fn a_program_is_known_however_its_name_is_written() {
+        let folder = std::env::temp_dir().join(format!("dive_runs_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let tool = folder.join("tool.exe");
+        std::fs::write(&tool, "x").unwrap();
+        let tool = tool.to_string_lossy().into_owned();
+        for name in [&tool, &tool.to_uppercase(), &format!("{tool}."), &format!("{tool}. . "), &format!("{tool}::$DATA"), &format!(r"{tool}\."), &tool.replace('\\', "/")] {
+            assert!(at(name).is_none_or(runs), "{name}");
+        }
+        assert!(at(&format!("{tool}.")).is_some(), "Windows finds the program under this name too");
+        for kind in ["chm", "scf", "application", "bat ", "cmd..", "ws"] { assert!(runs(Path::new(&format!("a.{kind}"))), "{kind}") }
+        for kind in ["txt", "md", "docx", "xlsx", "pptx", "pdf", "html", "csv", "json", "png", "jpg", "mp3", "mp4", "zip", "psd", "rs"] { assert!(!runs(Path::new(&format!("a.{kind}"))), "{kind}") }
+        assert!(at("tool.exe").is_none() && at("//far/share/a.txt").is_none() && at(r"\\far\share\a.txt").is_none());
         std::fs::remove_dir_all(&folder).unwrap();
     }
     #[test]

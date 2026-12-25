@@ -136,7 +136,7 @@ We wrote 35 spoken tasks after the work on Dive was finished, in made-up apps fo
 
 ## One small program
 
-Dive was first written in Python and is now Rust throughout: one `dive.exe` of 48 MB. This is what the whole program takes on a Ryzen 7 9800X3D, with the same recording played into both versions:
+Dive was first written in Python and is now Rust throughout: one `dive.exe` of 50 MB. This is what the whole program takes on a Ryzen 7 9800X3D, with the same recording played into both versions:
 
 | | Python | Rust |
 | --- | --- | --- |

@@ -34,5 +34,10 @@ objc2-quartz-core = { workspace = true }
 [target.'cfg(windows)'.dev-dependencies]
 windows = { workspace = true, features = ["Win32_Storage_Xps", "Win32_System_ProcessStatus", "Win32_System_WindowsProgramming"] }
 
+# windows need the first thread of a program, which the usual tests do not have
+[[test]]
+name = "real_mac"
+harness = false
+
 [lints]
 workspace = true

@@ -14,7 +14,7 @@ use dive_types::{Area, Picture};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, NSObjectProtocol};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class, msg_send, sel};
-use objc2_app_kit::{NSBackingStoreType, NSColor, NSCursor, NSEvent, NSFont, NSPanel, NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace};
+use objc2_app_kit::{NSBackingStoreType, NSColor, NSColorSpace, NSCursor, NSEvent, NSFont, NSPanel, NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace};
 use objc2_core_foundation::{CFAbsoluteTimeGetCurrent, CFArray, CFAttributedString, CFBoolean, CFData, CFDictionary, CFIndex, CFNumber, CFRange, CFRetained, CFString, CFTimeZone, CFType, CGAffineTransform, CGFloat, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::*;
 use objc2_core_text::*;
@@ -484,7 +484,9 @@ pub fn owner(x: f64, y: f64) -> isize {
 }
 /// Where a window is, or None when it is gone.
 pub fn frame(hwnd: isize) -> Option<Area> {
-    let all = CGWindowListCopyWindowInfo(CGWindowListOption::OptionIncludingWindow, hwnd as u32)?;
+    // the only question that is also answered for a window that is hidden at the moment. The list holds numbers where others hold objects
+    let one = [hwnd as usize as *const std::ffi::c_void];
+    let all = unsafe { CGWindowListCreateDescriptionFromArray(CFArray::new(None, one.as_ptr().cast_mut(), 1, null()).as_deref()) }?;
     // SAFETY: Apple documents it as an array of dictionaries whose keys are strings.
     let all = unsafe { CFRetained::cast_unchecked::<CFArray<CFDictionary<CFString, CFType>>>(all) };
     let (mut r, w) = (CGRect::default(), all.iter().next()?);
@@ -581,6 +583,7 @@ fn panel(m: MainThreadMarker, a: Area) -> Retained<NSPanel> {
     p.setOpaque(false);
     p.setBackgroundColor(Some(&NSColor::clearColor()));
     p.setHasShadow(false);
+    p.setColorSpace(Some(&NSColorSpace::sRGBColorSpace())); // that of the pictures. Else each of them is converted for the screen by the processor, now the graphics card does it
     p.setHidesOnDeactivate(false);
     p.setCanHide(false);
     p.setAnimationBehavior(NSWindowAnimationBehavior::None);
@@ -678,9 +681,12 @@ impl Sheet {
                 let (window, root) = (panel(m, a), CALayer::new());
                 window.setTitle(&NSString::from_str("Dive"));
                 window.setIgnoresMouseEvents(true);
-                root.setGeometryFlipped(true); // places are counted from the top
-                let view = NSView::initWithFrame(NSView::alloc(m), CGRect { origin: CGPoint::default(), size: window.frame().size });
-                view.setLayer(Some(&root));
+                let all = CGRect { origin: CGPoint::default(), size: window.frame().size };
+                root.setGeometryFlipped(true); // places are counted from the top. AppKit takes that back on the layer of a view, so it is one of its own
+                root.setFrame(all);
+                let (view, under) = (NSView::initWithFrame(NSView::alloc(m), all), CALayer::new());
+                under.addSublayer(&root);
+                view.setLayer(Some(&under));
                 view.setWantsLayer(true);
                 window.setContentView(Some(&view));
                 window.orderFrontRegardless();

@@ -150,7 +150,7 @@ pub fn talk() -> Vec<Case> {
         hush("after: go on then", "form", &["hey dive set the name to Olga", "!go on then what did she say"]),
         hush("after: a whole chat", "form", &["hey dive set the home city to Porto", "!yeah I think we're leaving at six", "!no because the train is always late", "!put your shoes by the door please"]),
         case("back to dive", "form", &["hey dive set the home city to Porto", "!yeah I think we're leaving at six", "~and set the work city to Braga"], |w, _| cities(w) == ("Porto", "Braga")),
-        case("a real question after", "calculator", &["hey dive press seven", "~what does the display say"], |_, c| c.last.contains('0') || c.last.to_lowercase().contains("zero")),
+        case("a real question after", "calculator", &["hey dive press seven", "~what does the display say"], |_, c| c.last.contains('7') || c.last.to_lowercase().contains("seven")),
         during("during: no way", "+no way are you serious", filled),
         during("during: hang on mom", "+hang on mom I'll be down in five minutes", filled),
         during("during: wait what", "+wait what did he actually say that to her", filled),

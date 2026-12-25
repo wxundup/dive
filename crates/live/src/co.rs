@@ -125,7 +125,7 @@ impl World {
             "notepad" => [vec![one("edit", "Text editor", { let t = &self.docs[self.doc].1; let more = t.chars().count().saturating_sub(80); format!("value={}{} focused", py::repr(py::head(t, 80)), if more > 0 { format!(" and {more} more characters") } else { String::new() }) })],
                 self.docs.iter().enumerate().map(|(i, d)| one("tab", &d.0, if i == self.doc { "selected".into() } else { String::new() })).collect(),
                 bare("button", &["Add New Tab"]), bare("menuitem", &["File", "Edit", "View"]), bare("button", &["Settings"])].concat(),
-            "calculator" => [bare("text", &["Display is 0"]), bare("button", &["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Zero", "Plus", "Minus", "Equals", "Clear"])].concat(),
+            "calculator" => [bare("text", &[&format!("Display is {}", self.fields.get("display").map_or("0", |d| d))]), bare("button", &["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Zero", "Plus", "Minus", "Equals", "Clear"])].concat(),
             "discord" => [bare("item", &["kingfisher_", "tall0ak", "Mira", "katalina", "Catarina", "general", "build-log"]),
                 self.sent.iter().map(|m| one("text", &format!("You: {}", m.1), String::new())).collect(), (0..self.pasted).map(|_| one("button", "Remove attachment image.png", String::new())).collect(),
                 self.mentions().iter().map(|m| one("listitem", m, String::new())).collect(),
@@ -176,6 +176,10 @@ impl World {
                 "Send now" => self.sent.push(("Fix the export".into(), q)),
                 _ => {}
             }
+        } else if self.front == "calculator" && let Some(i) = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"].iter().position(|d| *d == n) {
+            self.fields.entry("display".into()).or_default().push_str(&i.to_string());
+        } else if self.front == "calculator" && n == "Clear" {
+            self.fields.remove("display");
         } else if self.front == "files" && count > 1 && n.ends_with(".xlsx") {
             self.show("sheet");
         } else if self.front == "files" && n == "Rename" {

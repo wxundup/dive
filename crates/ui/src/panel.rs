@@ -1,17 +1,13 @@
 //! What is in the window: a question that is open, a line for commands, what goes on in the background, what was done, and the settings.
 use crate::app::{App, BODY, Held, ON_ORANGE, ORANGE, Page, nth};
 use crate::boxes::{Id, Kind, Node, Use, id};
+use crate::clock::{clock, when};
 use crate::field::Field;
 use crate::paint::{ALL, Color, EASE_OUT, Face, ONE, PRETTY, Rect, SETTLE, Type};
 use crate::state::{Job, State, Task, Used, title};
 use accesskit::Role;
 use dive_types::{MIC_BLOCKED, Value, json};
 use std::collections::HashMap;
-use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
-use windows::Win32::Globalization::{GetDateFormatEx, GetTimeFormatEx, TIME_NOSECONDS};
-use windows::Win32::System::SystemInformation::GetLocalTime;
-use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime};
-use windows::core::{PCWSTR, w};
 
 // Seconds until the answer starts, and what 1,000 replies cost on OpenRouter. Measured in December 2026, see docs/models.md.
 type Offer = [&'static str; 5];
@@ -123,49 +119,6 @@ fn step_icon(kind: &str) -> &'static str {
 }
 fn text(s: impl Into<String>, t: Type, c: Color) -> Node {
     Node::text(s, t, ONE, c)
-}
-/// The time of day alone, and the day it is on: "Today", "Yesterday", "Tuesday", "3 December".
-fn when(secs: f64) -> (String, String) {
-    let whole = clock(secs);
-    unsafe {
-        let ticks = ((secs + 11_644_473_600.0) * 1e7).max(0.0) as u64;
-        let (mut utc, mut here, today) = (SYSTEMTIME::default(), SYSTEMTIME::default(), GetLocalTime());
-        if FileTimeToSystemTime(&FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 }, &mut utc).is_err() || SystemTimeToTzSpecificLocalTime(None, &utc, &mut here).is_err() {
-            return (whole, String::new());
-        }
-        let number = |s: &SYSTEMTIME| {
-            let mut f = FILETIME::default();
-            let _ = SystemTimeToFileTime(s, &mut f);
-            ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) / 864_000_000_000
-        };
-        let gone = number(&today).saturating_sub(number(&here));
-        let written = |format: PCWSTR| {
-            let mut out = [0u16; 80];
-            let n = GetDateFormatEx(PCWSTR::null(), Default::default(), Some(&here), format, Some(&mut out), PCWSTR::null());
-            String::from_utf16_lossy(&out[..(n - 1).max(0) as usize])
-        };
-        let day = match gone { 0 => "Today".into(), 1 => "Yesterday".into(), 2..=6 => written(w!("dddd")), _ => written(w!("d MMMM")) };
-        (if gone == 0 { whole } else { whole.split_once(' ').map_or(whole.clone(), |w| w.1.into()) }, day)
-    }
-}
-/// A time as this PC writes it, "3:45 PM", with the day in front when it is not today.
-pub fn clock(secs: f64) -> String {
-    unsafe {
-        let ticks = ((secs + 11_644_473_600.0) * 1e7).max(0.0) as u64;
-        let (mut utc, mut here) = (SYSTEMTIME::default(), SYSTEMTIME::default());
-        if FileTimeToSystemTime(&FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 }, &mut utc).is_err() || SystemTimeToTzSpecificLocalTime(None, &utc, &mut here).is_err() {
-            return String::new();
-        }
-        let (mut out, today) = ([0u16; 80], GetLocalTime());
-        let word = |b: &[u16], n: i32| String::from_utf16_lossy(&b[..(n - 1).max(0) as usize]);
-        let n = GetTimeFormatEx(PCWSTR::null(), TIME_NOSECONDS, Some(&here), PCWSTR::null(), Some(&mut out));
-        let time = word(&out, n);
-        if (here.wYear, here.wMonth, here.wDay) == (today.wYear, today.wMonth, today.wDay) {
-            return time;
-        }
-        let n = GetDateFormatEx(PCWSTR::null(), Default::default(), Some(&here), w!("ddd"), Some(&mut out), PCWSTR::null());
-        format!("{} {time}", word(&out, n))
-    }
 }
 
 impl App {

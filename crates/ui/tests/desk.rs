@@ -1,5 +1,6 @@
 //! Copying, pasting and input methods in the real window. That needs a clipboard and the keyboard, and those of the user are left alone:
 //! the test starts itself once more on a desktop of its own that nobody sees, which has its own clipboard and its own focus.
+#![cfg(windows)]
 mod common;
 use common::settings;
 use dive_types::{Value, json};

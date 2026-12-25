@@ -16,6 +16,8 @@ num-bigint = "0.5"
 [dev-dependencies]
 serde_json = { workspace = true }
 bzip2 = "0.6"
+
+[target.'cfg(windows)'.dev-dependencies]
 windows = { workspace = true, features = ["Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
 [lints]

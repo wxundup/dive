@@ -21,6 +21,7 @@ dive-memory = { path = "crates/memory" }
 dive-reflex = { path = "crates/reflex" }
 dive-background = { path = "crates/background" }
 dive-office = { path = "crates/office" }
+dive-mac = { path = "crates/mac" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 fancy-regex = "0.22"
@@ -30,6 +31,16 @@ sha2 = "0.10"
 rand = "0.9"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 windows = "0.101"
+objc2 = "0.6.5"
+objc2-foundation = "0.3.2"
+objc2-app-kit = "0.3.2"
+objc2-core-foundation = "0.3.2"
+objc2-core-graphics = "0.3.2"
+objc2-core-text = "0.3.2"
+objc2-application-services = "0.3.2"
+objc2-quartz-core = "0.3.2"
+block2 = "0.6.2"
+dispatch2 = "0.3.1"
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 sherpa-onnx = "2.0.4"
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "alternative-backend", "api-24"] }

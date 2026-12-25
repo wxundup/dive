@@ -9,6 +9,8 @@ dive-types = { workspace = true }
 parking_lot = { workspace = true }
 image = { workspace = true }
 accesskit = "0.24.1"
+
+[target.'cfg(windows)'.dependencies]
 accesskit_windows = "0.34"
 windows = { workspace = true, features = [
   "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common",
@@ -18,7 +20,7 @@ windows = { workspace = true, features = [
 ] }
 windows-numerics = "0.101"
 
-[dev-dependencies]
+[target.'cfg(windows)'.dev-dependencies]
 # a desktop of its own for the test of the clipboard
 windows = { workspace = true, features = ["Win32_System_Console", "Win32_System_StationsAndDesktops"] }
 

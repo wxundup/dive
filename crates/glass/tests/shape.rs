@@ -59,20 +59,24 @@ fn part(p: &Picture, a: Area) -> Picture {
     out
 }
 
-struct Stage { one: One, actor: Actor, glass: Glass, back: Arc<Mutex<Picture>>, there: Arc<AtomicBool>, filled: Arc<AtomicBool>, now: f64, next: Next, shots: Vec<Picture> }
+type Own = Arc<Mutex<Vec<(String, dive_types::Area)>>>;
+struct Stage { own: Own, one: One, actor: Actor, glass: Glass, back: Arc<Mutex<Picture>>, there: Arc<AtomicBool>, filled: Arc<AtomicBool>, now: f64, next: Next, shots: Vec<Picture> }
 impl Stage {
     fn new(kind: &str) -> Self {
         let back = Arc::new(Mutex::new(screen(kind)));
         let (grab, there, filled) = (back.clone(), Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false)));
         let (at, fills, n) = (there.clone(), filled.clone(), AtomicU32::new(0));
+        let own = Own::default();
+        let mine = own.clone();
         let world = Arc::new(World {
+            own: Box::new(move |name, a| { let mut all = mine.lock(); all.retain(|o| o.0 != name); all.extend(a.map(|a| (name.to_string(), a))) }),
             screens: Box::new(|| vec![(0, 0, W as i32, H as i32)]), scale: Box::new(|_| 1.0), mouse: Box::new(|| (900, 650, false)), filled: Box::new(move || fills.load(Relaxed)),
             touched: Box::new(move || if at.load(Relaxed) { n.fetch_add(1, Relaxed) } else { n.load(Relaxed) }), ..World::new(move |a| part(&grab.lock(), a), |_, _| Ok(vec![]))
         });
         let glass = Glass::unseen(world.clone(), false);
         let (one, actor) = One::unseen(world, &glass).unwrap();
         one.say(Say::Still(false));
-        let mut s = Self { one, actor, glass, back, there, filled, now: 1000.0, next: Next::Frame, shots: vec![] };
+        let mut s = Self { own, one, actor, glass, back, there, filled, now: 1000.0, next: Next::Frame, shots: vec![] };
         s.run(1.0);
         s
     }
@@ -200,6 +204,39 @@ fn it_finds_free_room_and_colors_that_can_be_read() {
         assert!((0..6).all(|i| (0..i).all(|j| !hit(inner(all[i]), inner(all[j])))), "on each other on {kind}: {all:?}");
     }
     assert!(contrast(Color(0, 0, 0, 255), Color(255, 255, 255, 255)) > 20.9);
+}
+
+/// Dive takes itself out of its own pictures of the screen, so it has to say where all of it is, at every moment.
+#[test]
+fn nothing_is_seen_outside_of_what_it_calls_its_own() {
+    let mut s = Stage::new("white");
+    let back = s.back.lock().rgb.clone();
+    let mut looks = 0;
+    let mut check = |s: &mut Stage, seconds: f64, what: &str| for _ in 0..(seconds * 12.0) as usize {
+        s.run(1.0 / 12.0);
+        let (shot, own) = (s.shot(), s.own.lock().clone());
+        let out = (0..W * H).filter(|i| shot.rgb[i * 3..i * 3 + 3].iter().zip(&back[i * 3..i * 3 + 3]).any(|(a, b)| a.abs_diff(*b) > 8)).filter(|i| { let (x, y) = ((i % W) as i32, (i / W) as i32); !own.iter().any(|(_, a)| a.0 <= x && x < a.2 && a.1 <= y && y < a.3) }).count();
+        assert_eq!(out, 0, "{what}: {out} pixels of it are outside of {own:?}");
+        looks += 1;
+    };
+    s.mood(Mood::Listens);
+    s.one.say(Say::Heard("What is there to do today".into(), false));
+    check(&mut s, 1.0, "listening");
+    s.one.say(Say::Heard(String::new(), true));
+    s.mood(Mood::Rest);
+    s.note(Note { style: Style { paper: Some("yellow".into()), size: Some(44.0), ..Default::default() }, ..note(1, "Words on a paper of their own") });
+    check(&mut s, 3.0, "words on paper");
+    s.note(Note { style: Style { size: Some(60.0), ..Default::default() }, ..note(1, "Words on a paper of their own") });
+    check(&mut s, 1.5, "larger");
+    s.one.say(Say::Show(Some(("Hours".into(), vec![json!({"kind": "bars", "items": [["Mon", 4], ["Tue", 9], ["Wed", 6]]})]))));
+    check(&mut s, 4.0, "a picture");
+    s.one.say(Say::Show(None));
+    s.one.say(Say::Note(Do::Clear));
+    check(&mut s, 2.0, "all of it leaves");
+    s.cue("ask", (1000.0, 600.0, 1100.0, 640.0), Some("Buy it for €24.50?"));
+    s.mood(Mood::Asks);
+    check(&mut s, 8.0, "a question");
+    assert!(looks > 200);
 }
 
 /// What they say has its place at the bottom, so nothing else is written there.

@@ -331,6 +331,12 @@ impl Words {
         let gone = self.gone.filter(|_| now < f64::MAX).map_or(0.0, |t| ((now - t) / LEAVES).clamp(0.0, 1.0));
         Inks { ink: self.ink, edge: self.edge, gone: crate::form::sine(gone), alone: !self.held && !self.leaves, underline: self.note.style.underline, bold: self.note.style.bold && self.note.style.font.is_none(), ticked: self.ticked.clone(), calm: self.calm }
     }
+    /// All that can be seen of them at this moment, with the paper behind them.
+    pub fn seen(&self, now: f64) -> Area {
+        let (a, e) = (self.area(now), 14.0 * self.k);
+        let (x, y) = if self.paper.is_some() { ((self.px * 0.55 + 2.0).max(e), (self.px * 0.28 + 2.0).max(e)) } else { (e, e) };
+        (a.0 - x, a.1 - y, a.2 + x, a.3 + y)
+    }
     /// Room around them that belongs to their picture.
     pub fn margin(&self) -> f64 { self.px * 0.75 + 14.0 * self.k }
     /// Paints them with the top left corner at 0, 0.

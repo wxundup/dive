@@ -29,10 +29,21 @@ pub const ROLES: [(i32, &str); 18] = [(50000, "button"), (50002, "checkbox"), (5
 
 /// name: what Dive itself shows. It can be recorded and shared, so Dive has to look past it here.
 static OWN: Mutex<Vec<(String, Area)>> = Mutex::new(Vec::new());
+/// Where they were a moment ago, and when that was. The screen shows it a little longer, and a picture may have been taken just before.
+static WAS: Mutex<Vec<(String, Area, Instant)>> = Mutex::new(Vec::new());
+const LAGS: Duration = Duration::from_millis(100);
 
 /// Says where something of Dive's is on the screen now. None: it is gone.
 pub fn own(name: &str, area: Option<Area>) {
     let mut all = OWN.lock();
+    if let Some(o) = all.iter().find(|o| o.0 == name && Some(o.1) != area) {
+        let mut was = WAS.lock();
+        was.retain(|w| w.2.elapsed() < LAGS);
+        match was.iter_mut().find(|w| w.0 == name) {
+            Some(w) => (w.1, w.2) = ((w.1.0.min(o.1.0), w.1.1.min(o.1.1), w.1.2.max(o.1.2), w.1.3.max(o.1.3)), Instant::now()),
+            None => was.push((name.into(), o.1, Instant::now())),
+        }
+    }
     all.retain(|o| o.0 != name);
     if let Some(a) = area { all.push((name.into(), a)) }
 }
@@ -50,7 +61,8 @@ pub fn window(at: impl Fn() -> Option<Area> + Send + Sync + 'static) {
 }
 /// Everything of Dive's that lies on this part of the screen, as far as it does. ink: with its drawings too, which may reach over the whole screen.
 fn covered(mon: Area, ink: bool) -> Vec<Area> {
-    WINDOW.get().and_then(|at| at()).into_iter().chain(OWN.lock().iter().filter(|o| ink || !o.0.starts_with("ink")).map(|o| o.1))
+    let was: Vec<Area> = WAS.lock().iter().filter(|w| w.2.elapsed() < LAGS && (ink || !w.0.starts_with("ink"))).map(|w| w.1).collect();
+    WINDOW.get().and_then(|at| at()).into_iter().chain(was).chain(OWN.lock().iter().filter(|o| ink || !o.0.starts_with("ink")).map(|o| o.1))
         .map(|a| (a.0.max(mon.0), a.1.max(mon.1), a.2.min(mon.2), a.3.min(mon.3))).filter(|a| a.0 < a.2 && a.1 < a.3).collect()
 }
 /// A place as large as the dot is filled from what is around it. For anything larger the windows below are asked what they show there.

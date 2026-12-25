@@ -145,6 +145,8 @@ pub struct Actor {
     marks: Vec<u64>,
     /// where the caption was told to be
     said: Option<Pixels>,
+    /// where its words and pictures were told to be
+    mine: Vec<(String, Pixels)>,
     /// they have said something since those marks came
     spoken: bool,
     heard: Option<Heard>,
@@ -188,7 +190,7 @@ impl Actor {
     pub(crate) fn new(world: Arc<World>, shared: Arc<Shared>, inbox: Arc<Mutex<Vec<Say>>>, seen: Arc<Mutex<Seen>>) -> Result<Self> {
         let mut me = Self {
             world, shared, inbox, seen, tools: surface::tools()?, morph: Morph { from: Look::Line { at: (0.0, 0.0), half: 0.0, k: 0.0 }, to: Look::Line { at: (0.0, 0.0), half: 0.0, k: 0.0 }, s: 0.0, d: 0.0 }, is: Is::Rests, since: 0.0, busy: 0.0, mood: Mood::Rest, mooded: 0.0, voice: 0.0, level: 0.0, last: 0.0,
-            scenes: VecDeque::new(), acts: VecDeque::new(), words: vec![], shown: None, marks: vec![], said: None, spoken: false, heard: None, captions: true, home: (0.0, 0.0), wish: (None, None), screen: (0.0, 0.0, 1.0, 1.0), k: 1.0, u: 1.0, still: false, forced: false, edge: Way::still(0.0), rim: INK, looked: 0.0, touched: (0, 0.0), filled: (false, 0.0), held: None, told: Seen::default(), ask: None, answers: None, unheard: false, begun: false, work: (0.0, 0),
+            scenes: VecDeque::new(), acts: VecDeque::new(), words: vec![], shown: None, marks: vec![], said: None, mine: vec![], spoken: false, heard: None, captions: true, home: (0.0, 0.0), wish: (None, None), screen: (0.0, 0.0, 1.0, 1.0), k: 1.0, u: 1.0, still: false, forced: false, edge: Way::still(0.0), rim: INK, looked: 0.0, touched: (0, 0.0), filled: (false, 0.0), held: None, told: Seen::default(), ask: None, answers: None, unheard: false, begun: false, work: (0.0, 0),
         };
         me.settle();
         Ok(me)
@@ -1059,10 +1061,15 @@ impl Actor {
         (self.world.own)("one", (self.is != Is::Hid).then(|| whole((b.0 - e, b.1 - e, b.2 + e, b.3 + e))));
         let said = self.heard.is_some().then(|| self.needs(Part::Heard, now)).flatten().map(|n| whole(n.0));
         if said != self.said { (self.world.own)("heard", said); self.said = said }
+        // as long as anything of them can be seen, also while they leave
+        let mut mine: Vec<(String, Pixels)> = self.words.iter().map(|w| (format!("note{}", w.note.id), whole(w.seen(now)))).collect();
+        for (name, part) in [("answers", Part::Answers), ("picture", Part::Picture)] { mine.extend(self.needs(part, now).map(|(a, at)| (name.to_string(), whole((a.0 + at.0, a.1 + at.1, a.2 + at.0, a.3 + at.1))))) }
+        if mine != self.mine {
+            for m in mine.iter().filter(|m| !self.mine.contains(m)) { (self.world.own)(&m.0, Some(m.1)) }
+            for m in self.mine.iter().filter(|m| mine.iter().all(|n| n.0 != m.0)) { (self.world.own)(&m.0, None) }
+            self.mine = mine;
+        }
         if seen != self.told {
-            for i in 0..6 { (self.world.own)(&format!("note{i}"), seen.words.get(i).map(|(_, a)| { let e = 14.0; whole((a.0 - e, a.1 - e, a.2 + e, a.3 + e)) })) }
-            (self.world.own)("answers", seen.answers.map(|a| whole((a[0].0, a[0].1, a[1].2, a[1].3))));
-            (self.world.own)("picture", self.shown.as_ref().filter(|s| s.gone.is_none()).map(|s| whole(s.room)));
             for w in &mut self.words { if w.note.id != ASK && w.told != w.px { w.told = w.px; (self.world.sized)(w.note.id, w.px / w.k) } }
             self.seen.lock().clone_from(&seen);
             self.told = seen;

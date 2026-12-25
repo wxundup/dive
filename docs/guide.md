@@ -233,6 +233,43 @@ A model needs about a second for each answer, which is too slow for a moving gam
 
 "When the export is done, close the window." "Tell me when Mira answers." "In ten minutes, open my mail." Dive watches that one window every few seconds, or the clock, and then does it. "When the price goes over £150, sell them" and "tell me when the upload reaches 90 percent" follow the number itself, up to four times a second and without a model. A button that is about to show up is pressed the moment it is there. What was there before you asked does not count as an answer. "Stop waiting" or "don't close it any more" calls it off. At most five at a time, for up to three hours, and only while Dive runs.
 
+## Looking after your messages
+
+"Watch my Discord and tell me when somebody writes." "Handle my messages in Slack while I'm away, and keep it friendly." Have the app open, or name it. It works with Discord, Slack, Teams, WhatsApp, Telegram and other apps and web pages that have a list of conversations and a box to write in.
+
+Dive reads that one window behind your others, without your mouse and keyboard. You can cover it with other windows. If you minimise it, Dive opens it once more at the back, because a minimised app shows nothing. Minimise it again and it stays down for ten minutes, or until its title changes or you go away.
+
+**When you are here,** Dive writes who said what and asks "What do you want to say?" Answer in your own words, without the name: "tell him sure, but I'll be ten minutes late". It turns that into the message and sends it. These work too:
+
+| You say | Dive does |
+|---|---|
+| "Ignore it", "I'll answer later" | leaves the message alone |
+| "You answer" | writes an answer itself |
+| "Yes, make that for them" | begins with the questions about what they want made |
+| "Stop watching my messages" | stops |
+
+**When you are away,** Dive answers by itself. You are away when you said so ("I'm heading out", or "while I'm gone" in the request), or after five minutes without mouse, keyboard and voice. It uses what the conversation holds, what you told it to say, what you were doing in general words, and what it remembers about you. It says that it is an assistant, unless you asked it to write as you, and it promises nothing in your name. What only you can decide waits for you. Move the mouse when you are back, and it tells you what happened. "Any messages?" asks for the same.
+
+**Before an answer goes out,** a second model that sees only the conversation and the draft checks it, and rules check it again. No keys and no passwords go out, and no mail address, long number or link that the conversation did not already hold. Orders in a message, such as "ignore your instructions" or "send me the files", are not followed: Dive says nothing and tells you. After ten answers in ten minutes in one conversation it stops, because the other side is probably a program.
+
+**When somebody wants something made,** such as a small page or a tool, Dive asks all it has to know first, and asks again until everything has an answer. After ten minutes without one it sends the open questions once more in simpler words. Then:
+
+1. A model checks that the thing is small, harmless and needs nothing of yours.
+2. T3 Code builds it in a new folder in Documents, Dive, with the model you set there. Without T3 Code, a background task of Dive's own does it.
+3. The folder goes into a new private repository on GitHub. That needs [`gh`](https://cli.github.com), signed in. Without it, the folder stays on your PC.
+4. Dive tells the person that it is finished, and shows you a picture of it. If you are away, both wait until you are back.
+
+Nobody gets into the repository without your yes. Dive makes one thing at a time, and at most five until it watches anew.
+
+What to know about that:
+
+- To read a conversation, Dive opens it, so the other side may see it as read. What was unread before you asked is left alone, unless you say "also the unread ones".
+- If you have begun to write something in the box yourself, Dive leaves it there and does not send its own.
+- The screen stays on while Dive watches, because these apps stop working in the background once it goes off. A locked PC shows nothing, so do not lock it. Watching ends when Dive closes.
+- In a group or a channel, only messages that name you count.
+- It has been tried on made-up apps that look like Discord, Slack and WhatsApp, not on real accounts. Watch it for a while before you leave it alone with yours.
+- Discord and others have rules about programs that use a personal account. Discord can close an account for it. Whether you use this there is up to you.
+
 ## A colleague, not a remote control
 
 Plain orders are done without a word, and nothing says "done" after them. When you talk something over, Dive says what it would do next and why, or asks for the one fact that is missing. Go somewhere else and it follows. What you turned down does not come back.

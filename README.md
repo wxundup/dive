@@ -78,6 +78,12 @@ Ask something else while a task runs and the answer comes at once, with the task
 
 Each task gets a hidden Windows desktop with its own browser, mouse and keyboard, and up to four run side by side. Your mouse, your windows and your clipboard stay yours meanwhile. It fills in forms, moves data between websites and files, writes Excel, Word and PDF files, changes the ones you name, and draws on Excalidraw and tldraw. Sign in once in Dive's own browser to the sites it should use. When a task is done, Dive tells you, but never over a game or a film. [What it can do there, and what it cannot](docs/guide.md#work-in-the-background).
 
+## It looks after your messages
+
+> "Handle my Discord while I'm out." "Tell him sure, but I'll be ten minutes late."
+
+While you are here, Dive writes who said what and sends the answer you say. While you are away, it answers by itself, after a second model has checked the draft. When a friend wants something small made, it asks its questions, has it built in T3 Code, puts it into a private repository and shows you a picture of it when you are back. [What it does, and what to know first](docs/guide.md#looking-after-your-messages)
+
 ## You can use the whole PC without hands
 
 > "Show numbers." "Twelve." "Scroll down." "Start dictation."
@@ -142,7 +148,7 @@ The 400 MB are Dive's own while it is in use, and about 230 MB 45 seconds later.
 
 - **Your voice does not.** Speech becomes text on your machine, and talk that is not for Dive is dropped there.
 - **A command does.** Your words, the names of the controls in the active window, open window titles and, when needed, a screenshot go to the model you chose. With an OpenRouter key, a small decision model also gets the sentence and window titles, unless you switch it off.
-- **A background task sends what it reads to Claude:** the web pages, files and windows it opens for that task.
+- **A background task sends what it reads to Claude:** the web pages, files and windows it opens for that task. When Dive looks after your messages, that is the text of the window it watches.
 - **Keys stay with Windows.** The OpenRouter key is in Credential Manager. The ChatGPT sign-in is encrypted for your user.
 
 [Models, prices and what each one receives](docs/models.md).
@@ -152,6 +158,7 @@ The 400 MB are Dive's own while it is in use, and about 230 MB 45 seconds later.
 - Dive controls your PC as you. Scripts run with your rights, not in a sandbox. Read a script before you allow it.
 - The Claude part runs your own Claude Code. Anthropic has [rules](https://code.claude.com/docs/en/legal-and-compliance) about using Claude plans through other software, so read them before you build on it.
 - The ChatGPT sign-in has been tested against a stand-in for OpenAI, not yet widely with real accounts. If it fails, please [open an issue](https://github.com/wxundup/dive/issues).
+- Answering messages has been tried on made-up chat apps only. Some services, Discord among them, forbid programs that use a personal account.
 - Dive understands English. Windows blocks it from controlling apps that run as administrator.
 
 ## Work on it

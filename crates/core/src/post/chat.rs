@@ -27,7 +27,7 @@ pub trait Chat {
 const AGAIN: Duration = Duration::from_secs(600);
 pub struct Window {
     hwnd: isize,
-    /// when it was opened because it was minimised, and its title then
+    /// when it was opened because it was minimised, and its title when it was last seen open
     opened: Option<(Instant, String)>,
     hands: Arc<dyn Hands>,
     eyes: Arc<dyn Eyes>,
@@ -139,6 +139,10 @@ impl Window {
         let (hands, eyes, _) = dive_desk::beside::always();
         Self::new(hwnd, hands, eyes, read, true)
     }
+    /// The title as it is now is no news. It changes when Dive goes to another conversation, too.
+    fn known(&mut self) {
+        if let Some(o) = &mut self.opened { o.1 = dive_desk::win::title(self.hwnd) }
+    }
     /// Does something in this window, without the mouse and with theirs in front.
     fn within<T>(&self, f: impl FnOnce(&dyn Hands, &dyn Eyes) -> Result<T>) -> Result<T> {
         struct Ends<'a>(&'a dyn Hands);
@@ -159,7 +163,10 @@ impl Window {
 }
 impl Chat for Window {
     fn rests(&mut self, away: bool) -> bool {
-        if !dive_desk::beside::put_away(self.hwnd) { return false }
+        if !dive_desk::beside::put_away(self.hwnd) {
+            self.known();
+            return false;
+        }
         let title = dive_desk::win::title(self.hwnd);
         let rests = !away && self.opened.as_ref().is_some_and(|(at, was)| at.elapsed() < AGAIN && *was == title);
         if !rests { self.opened = Some((Instant::now(), title)) }
@@ -174,7 +181,7 @@ impl Chat for Window {
         self.within(|_, eyes| Ok(Self::sees(eyes))).ok()
     }
     fn open(&mut self, row: &str) -> Result {
-        self.within(|h, eyes| {
+        let done = self.within(|h, eyes| {
             for back in [false, true] {
                 let view = Self::sees(eyes);
                 if let Some(e) = row_of(&view, row) {
@@ -190,17 +197,21 @@ impl Chat for Window {
                 h.pause(0.4)?;
             }
             failed("that conversation is not in the list now")
-        })
+        });
+        self.known();
+        done
     }
     fn list(&mut self) -> Result<bool> {
-        self.within(|h, eyes| {
+        let done = self.within(|h, eyes| {
             let view = Self::sees(eyes);
             let Some(b) = way_back(&view) else { return Ok(false) };
             let (x, y) = b.center();
             h.click(x, y, "left", 1, None)?;
             h.pause(0.3)?;
             Ok(true)
-        })
+        });
+        self.known();
+        done
     }
     fn send(&mut self, to: &str, text: &str) -> Result {
         self.within(|h, eyes| {

@@ -55,7 +55,7 @@ pats! {
     OLD = r"(?i)\b(?:unread|missed|already|waiting|catch (?:me )?up|go through|so far|old ones|haven't (?:read|answered|seen))\b";
     IS_BACK = format!(r"(?i)^{FIRST}(?:(?:i'm|i am|im) back\b|what did i miss|did (?:anyone|anybody|someone|somebody) (?:write|text|message|ping|call)\b|(?:any|are there any|do i have any) (?:new )?messages\b|who (?:wrote|texted|messaged)\b)");
     /// what a window changes all the time without anybody having said anything
-    NOISE = r"(?i)^\W*(?:\d{1,2}[:.]\d\d(?: ?[ap]m)?|today|yesterday|now|just now|online|offline|idle|away|do not disturb|last seen.*|active .*|.*\bis typing\b.*|.*\bare typing\b.*|typing\W*|\d+ ?(?:s|sec|m|min|h|hr|d)\w*(?: ago)?|\d+|read|seen|delivered|sent|sending)\W*$";
+    NOISE = r"(?i)^\W*(?:(?:(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*|today|yesterday|\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?),?(?: at)? )?\d{1,2}[:.]\d\d(?: ?[ap]m)?|today|yesterday|now|just now|online|offline|idle|away|do not disturb|last seen.*|active .*|.*\bis typing\b.*|.*\bare typing\b.*|typing\W*|\d+ ?(?:s|sec|m|min|h|hr|d)\w*(?: ago)?|\d+|read|seen|delivered|sent|sending)\W*$";
 }
 
 /// One conversation, as far as it is known.
@@ -308,15 +308,18 @@ impl Post {
             Some(Wants::You) => Do::Draft,
             Some(Wants::Make) => Do::Make,
         };
-        if !matches!(what, Do::Send(_)) { asked.inbox.talk(&asked.chat, |t| t.new.clone_from(&asked.messages)); }
         self.answered(asked);
+        if !matches!(what, Do::Send(_)) { asked.inbox.talk(&asked.chat, |t| t.new.splice(0..0, asked.messages.iter().cloned()).for_each(drop)); }
         asked.inbox.todo.lock().push((asked.chat.clone(), what));
         core.clock.ring();
     }
     /// Nothing about this waits for them any more.
     fn answered(&self, asked: &Asked) {
         self.asked.lock().take_if(|a| a.inbox.id == asked.inbox.id && a.chat == asked.chat);
-        asked.inbox.talk(&asked.chat, |t| (t.told, t.open) = (false, vec![]));
+        asked.inbox.talk(&asked.chat, |t| {
+            (t.told, t.open) = (false, vec![]);
+            t.new.retain(|m| !asked.messages.contains(m)); // what came after that is still to be told
+        });
     }
 
     // --- here or away ------------------------------------------------------------------
@@ -415,7 +418,10 @@ impl Post {
             look.marked = marked.iter().map(|m| m.0.clone()).collect();
         }
         let new = |of: &HashSet<String>| of.iter().any(|r| !look.rows.contains(r));
-        if first || look.failed > 0 || look.opened || new(&room) || new(&rows) && fresh.is_empty() {
+        // where numbers show what is new, a page with nothing but the list needs no model
+        let only_list = !first && !marked.is_empty() && chat::message_box(view).is_none();
+        if only_list { (look.opened, look.failed) = (false, 0) }
+        if first || !only_list && (look.failed > 0 || look.opened || new(&room) || new(&rows) && fresh.is_empty()) {
             let Some((page, some)) = self.reads(core, inbox, view, look.opened || !first && !reads_it, look.opened) else {
                 look.failed = (look.failed + 1).min(6);
                 look.next = core.now() + 4.0 * 2f64.powi(look.failed);
@@ -513,7 +519,6 @@ impl Post {
                         Ok(()) => core.say(&format!("Sent to {name}: “{}”", short(&text, 160)), 0.0),
                         Err(e) => core.say(&format!("I couldn’t send it: {e}"), 20.0),
                     }
-                    inbox.talk(&name, |t| (t.new, t.told) = (vec![], false));
                 }
                 Do::Draft => self.answers(core, inbox, chat, &name, away, false),
                 Do::Make => self.answers(core, inbox, chat, &name, away, true),
@@ -913,8 +918,8 @@ mod tests {
         for t in ["i'm back", "hey i'm back", "what did i miss", "any messages?", "did anyone write"] { assert!(IS_BACK.is_match(t), "{t}") }
         for t in ["watch my discord while i'm away", "handle my messages", "answer my dms in the background", "keep an eye on slack for me"] { assert!(ABOUT.is_match(t), "{t}") }
         for t in ["watch the export", "sort my notes in the background"] { assert!(!ABOUT.is_match(t), "{t}") }
-        for t in ["3:42 PM", "Sam is typing…", "Online", "5 min ago", "12"] { assert!(NOISE.is_match(t), "{t}") }
-        for t in ["ok", "see you at 8", "now or later?"] { assert!(!NOISE.is_match(t), "{t}") }
+        for t in ["3:42 PM", "Wed 09:31", "Today at 3:42 PM", "24/12/2026, 9:31", "Sam is typing…", "Online", "5 min ago", "12"] { assert!(NOISE.is_match(t), "{t}") }
+        for t in ["ok", "see you at 8", "Wed 9:31 works", "now or later?"] { assert!(!NOISE.is_match(t), "{t}") }
     }
     #[test]
     fn their_own_name() {

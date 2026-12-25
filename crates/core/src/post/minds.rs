@@ -138,7 +138,8 @@ pub fn up_to_the_end(view: &View, page: &mut Page) -> bool {
 }
 fn ends(view: &View, page: &Page) -> bool {
     let room = chat::room(view);
-    let end: Vec<String> = room.iter().rev().map(|i| bare(&view.elements[*i].name)).filter(|t| t.chars().count() > 1).take(6).collect();
+    // times and "read" stand below a message, and one that names somebody is in two pieces
+    let end: Vec<String> = room.iter().rev().map(|i| view.elements[*i].name.as_str()).filter(|t| !super::NOISE.is_match(t)).map(bare).filter(|t| t.chars().count() > 1).take(2).collect();
     let Some(last) = page.messages.last().map(|m| bare(&m.text)) else { return room.len() < 3 };
     room.is_empty() || end.iter().any(|t| t.contains(&last) || last.contains(t.as_str()))
 }

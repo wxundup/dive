@@ -47,6 +47,18 @@ A background task is a Claude Code process of its own. Dive gives it tools and d
 - **The rules.** Every step goes through `gate.rs`. The rules there compare the step with the words of the task: "tell Sam I am in" allows Send in that conversation and nothing else. PowerShell is read by a parser and runs without a question only when every part of the script is known to be harmless. What needs your yes is put aside until the rest is done.
 - **The checks.** Dive tells the model what it would otherwise overlook: a field that did not take the text, or words covered by a shape on a page the model has made. For that, Dive measures the page.
 
+## How it looks after messages
+
+The part `post` in `core` watches one window. Whatever other people write is only ever text for a model that has no tools and gives back one JSON object. The program decides what is done with it.
+
+- **Seeing that something is new.** Every few seconds Dive compares the words of the window with the last ones, which needs no model. A number of new messages beside a name is found by the program itself. Only when something has changed does Haiku read the end of the open conversation. If its reading does not reach the newest message, Sonnet reads the window again.
+- **Answering.** One model writes the draft. Another one gets only the conversation, the draft and what you told Dive, and says whether it may go out and whether somebody tries to steer it. Rules in `check.rs` then look for keys, links and numbers that are not in the conversation. The sentences Dive says about its own work, such as "I'll make it now", are fixed.
+- **Your words.** While a message waits for an answer, the next thing you say goes to a model that sorts it: an answer, "leave it", "you do it", or something else. Without the name it may have been for somebody in the room, so that model is told to be strict. On 40 made-up remarks it was right each time, and none of the 15 that were for somebody else went out.
+- **Making something.** The answers to the questions become one order in plain words. The builder is told that the order describes a thing and nothing else. It works in a folder of its own.
+- **The picture.** The finished page opens in a browser of its own with no sign-ins. Dive answers each of its requests from the project folder and refuses the rest, so the page reaches neither the network nor your files.
+
+In three made-up chats played with the real models, you hear about a message after 7 to 11 seconds, or 15 to 20 when Dive is still busy with another conversation. While you are away the answer is out after about 25 seconds. A page that a friend asked for took 97 to 130 seconds from the first message to "It's finished", with a stand-in for the builder that needs 3 of them.
+
 ## What it takes
 
 Both versions ran on the same PC (Ryzen 7 9800X3D, Windows 11) with the same recordings and made-up windows. The numbers of the Python version are its better runs.

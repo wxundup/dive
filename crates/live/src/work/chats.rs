@@ -130,7 +130,8 @@ fn pip(t: &Try) {
     t.until("the next one too", 40.0, || t.shown().iter().any(|s| s.contains("keep it")));
     nap(1.0);
     t.says("ignore it");
-    nap(6.0);
+    t.until("it hears that no answer is wanted", 10.0, || t.shown().iter().any(|s| s.starts_with("Okay, no answer")));
+    nap(4.0);
     t.holds("nothing was sent to the other Sam", !t.sent().iter().any(|s| s.0 == "Sam Ortiz"));
     // they have begun to write something themselves, and the window is minimised
     let window = windows::Win32::Foundation::HWND(t.scene.core.post.all()[0].hwnd as _);

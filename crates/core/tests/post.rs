@@ -449,6 +449,29 @@ fn every_kind_of_answer_reaches_the_message() {
     assert!(lost.is_empty(), "{lost:#?}");
 }
 #[test]
+fn what_they_leave_alone_is_not_asked_again() {
+    with(|t| {
+        t.begins(auto());
+        t.here(8.0);
+        t.writes(0, "Sam", "Are the tickets paid?");
+        t.here(8.0);
+        t.model("answers", &[json!({"do": "nothing"})]);
+        t.s.core.submit_as("ignore it", false, true, true);
+        t.here(3.0);
+        assert_eq!(t.last(), "Okay, no answer");
+        t.here(60.0);
+        assert_eq!(t.last(), "Okay, no answer");
+        t.writes(1, "Ana", "Coming on Sunday?");
+        t.here(10.0);
+        assert_eq!(t.last(), "Ana: “Coming on Sunday?”\nWhat do you want to say?", "and the next one does not wait for it");
+        t.s.core.submit_as("ignore it", false, true, true);
+        t.here(3.0);
+        t.writes(0, "Sam", "Hello?");
+        t.here(10.0);
+        assert_eq!(t.last(), "Sam: “Hello?”\nWhat do you want to say?");
+    });
+}
+#[test]
 fn talk_in_the_room_is_no_answer() {
     with(|t| {
         t.begins(auto());

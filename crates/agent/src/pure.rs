@@ -1,7 +1,7 @@
 //! What can be decided from words alone: the instructions, simple commands, and how a step is called.
 use std::sync::LazyLock;
 
-use dive_types::{Hands, Value, View, json, py, re};
+use dive_types::{Hands, MAC, Value, View, here, json, py, re};
 use dive_words::pat::Pat;
 use dive_words::{persona::PERSONA, plain, wake};
 
@@ -9,7 +9,32 @@ use crate::patterns::*;
 use crate::py::{full, int, num, some, str_, strip};
 
 /// The instructions of a model that does everything alone.
-pub static SYSTEM: LazyLock<String> = LazyLock::new(|| format!("{}\n\n{PERSONA}", include_str!("system.txt").replace("\r\n", "\n")));
+pub static SYSTEM: LazyLock<String> = LazyLock::new(|| {
+    let text = format!("{}\n\n{PERSONA}", include_str!("system.txt").replace("\r\n", "\n"));
+    if MAC { on_a_mac(&text) } else { text }
+});
+/// What a model writes a script into.
+pub const SCRIPT: &str = if MAC { "sh" } else { "ps" };
+/// The instructions where the Mac has more than other words for the same thing.
+fn on_a_mac(text: &str) -> String {
+    const OTHER: [(&str, &str); 5] = [
+        (r#""ps":"PowerShell script""#, r#""sh":"zsh script""#),
+        (r#"Windows PowerShell 5.1. Put \n between statements inside the "ps" text, so the user can read it. $a.folder is the input called folder. $Desktop, $Documents, $Downloads, $Pictures, $Videos and $Music are full paths. Delete only with ToBin $path, which uses the recycle bin."#,
+            r#"zsh with the tools that come with macOS, whose sed, date and find are not the GNU ones. Put \n between statements inside the "sh" text, so the user can read it. "$a[folder]" is the input called folder. $Desktop, $Documents, $Downloads, $Pictures, $Movies and $Music are full paths. Put every path in double quotes. Delete only with tobin "$path", which uses the Trash."#),
+        ("Print a short result with Write-Output.", "Print a short result with print."),
+        (r#""hold":"ctrl" to keep a key down, which selects several items"#, r#""hold":"cmd" to keep a key down, which selects several items"#),
+        (r#"{"a":"key","k":"ctrl+l"}   any key or combination;"#, r#"{"a":"key","k":"cmd+l"}   any key or combination, the way a Mac has it: cmd, option, shift and control (which is another key than cmd, for terminals and few else);"#),
+    ];
+    OTHER.iter().fold(text.to_string(), |t, (from, to)| {
+        debug_assert!(t.contains(from), "{from}");
+        t.replacen(from, to, 1)
+    })
+}
+/// A combination of keys as the rules here write them, which is the way of Windows, also when a model on a Mac writes cmd.
+pub fn combo(k: &str) -> String {
+    let k = k.trim().to_lowercase();
+    if MAC { k.replace("command+", "cmd+").replace("cmd+", "ctrl+").replace("option+", "alt+") } else { k }
+}
 /// Which size of Claude a command needs, with "auto".
 pub const LEVELS: [(&str, &str); 3] = [("quick", "haiku"), ("careful", "sonnet"), ("deep", "opus")];
 /// Programs of Claude Code at most, about 200 MB each. More where there is room for them, see Agent::keep_warm().
@@ -96,7 +121,7 @@ pub fn fast_actions(command: &str, hands: &dyn Hands, view: Option<&View>) -> Op
     let c = pat!(r"(?i)^(?:please|can you|could you|hey|okay|ok)[, ]+").replace(strip(command), "").trim_end_matches(['.', '!', '?', ' ']).to_string();
     let low = pat!(r",? please$").replace(&c.to_lowercase(), "").into_owned();
     if let Some((_, keys)) = FAST.iter().find(|(p, _)| p.is_match(&low)) {
-        return Some(keys.iter().map(|k| json!({"a": "key", "k": k})).collect());
+        return Some(keys.iter().map(|k| json!({"a": "key", "k": here(k)})).collect());
     }
     if dive_words::intent::NO_WORDS_YET.is_match(&c) { // whom or where, and not what
         let whom = pat!(r"(?i)\b(tell|ask) ((?:(?:my|the|our) )?\w+)").captures(&c).map(|m| format!("What should I {} {}?", m[1].to_lowercase(), &m[2]));

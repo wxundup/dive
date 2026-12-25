@@ -2,11 +2,47 @@
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
 use dispatch2::DispatchQueue;
-use objc2::MainThreadMarker;
-use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2_app_kit::{NSAlert, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
 
 /// Whether somebody takes what is sent to the main thread. Without that, waiting for it would never end: in tests, and in `--do`.
 static RUNS: AtomicBool = AtomicBool::new(false);
+
+/// What a click on Dive.app does while Dive runs already.
+static AGAIN: std::sync::Mutex<Option<Box<dyn Fn() + Send>>> = std::sync::Mutex::new(None);
+pub fn when_opened_again(f: impl Fn() + Send + 'static) { *AGAIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f)); }
+
+define_class!(
+    // SAFETY: NSObject has no rules for what is made from it, and this has no Drop.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    struct Hears;
+    unsafe impl NSObjectProtocol for Hears {}
+    unsafe impl NSApplicationDelegate for Hears {
+        #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
+        fn opened_again(&self, _: &NSApplication, _: bool) -> bool {
+            if let Some(f) = &*AGAIN.lock().unwrap_or_else(|e| e.into_inner()) { f() }
+            false
+        }
+    }
+);
+impl Hears {
+    fn new(first: MainThreadMarker) -> Retained<Self> {
+        let me = Self::alloc(first).set_ivars(());
+        // SAFETY: init of NSObject takes nothing and gives the object back.
+        unsafe { msg_send![super(me), init] }
+    }
+}
+/// A message they have to put away before Dive ends.
+pub fn warn(first: MainThreadMarker, text: &str) {
+    let alert = NSAlert::new(first);
+    alert.setMessageText(&NSString::from_str(text));
+    NSApplication::sharedApplication(first).activate();
+    alert.runModal();
+}
 
 /// Runs Dive on a thread of its own and gives this one to AppKit until the program ends. Has to be called from main().
 pub fn run(dive: impl FnOnce() + Send + 'static) -> ! {
@@ -14,6 +50,8 @@ pub fn run(dive: impl FnOnce() + Send + 'static) -> ! {
     let app = NSApplication::sharedApplication(first);
     // no icon in the Dock and no menu bar of its own: it lives next to the clock
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    let hears = Hears::new(first); // the app does not hold on to it
+    app.setDelegate(Some(ProtocolObject::from_ref(&*hears)));
     RUNS.store(true, SeqCst);
     let _ = std::thread::Builder::new().name("dive".into()).spawn(dive);
     app.run();

@@ -1,4 +1,5 @@
 //! The PowerShell that stays to read scripts: it comes back whatever happens to it, and one script cannot spoil the next.
+#![cfg(windows)]
 use dive_background::*;
 use dive_types::json;
 

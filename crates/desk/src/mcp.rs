@@ -23,7 +23,7 @@ pub fn answer(message: &Value, server: &str, tools: &[Tool], run: impl FnOnce(&s
         Some("tools/list") => {
             let all: Vec<_> = tools.iter().map(|(n, about, props, need)| {
                 let need: Vec<&String> = props.as_object().into_iter().flat_map(|p| p.keys().take(*need)).collect();
-                json!({"name": n, "description": about, "inputSchema": {"type": "object", "properties": props, "required": need}})
+                json!({"name": n, "description": dive_types::here(about), "inputSchema": {"type": "object", "properties": props, "required": need}})
             }).collect();
             ok(json!({"tools": all}))
         }

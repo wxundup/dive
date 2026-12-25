@@ -1,13 +1,12 @@
 //! Making something for somebody who asked for it in a chat: T3 Code builds it in a folder of its own, and GitHub keeps it in a private repository.
 //! Nothing of it is reachable for anybody else until the owner says so.
 use std::io::{Read as _, Write as _};
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use dive_types::{Result, Value, failed, py, re};
+use dive_types::{MAC, Result, Value, failed, here, py, re};
 
 use crate::post::check::unfit;
 
@@ -62,15 +61,17 @@ pub struct Here {
     pub open: Arc<dyn Fn(&str) + Send + Sync>,
 }
 fn t3() -> Option<PathBuf> {
-    let home = std::env::var_os("T3CODE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".t3")));
+    let (own, program) = if MAC { ("HOME", "t3") } else { ("USERPROFILE", "t3.cmd") };
+    let home = std::env::var_os("T3CODE_HOME").map(PathBuf::from).or_else(|| std::env::var_os(own).map(|h| PathBuf::from(h).join(".t3")));
     let path = std::env::var_os("PATH").unwrap_or_default();
-    home.into_iter().map(|h| h.join("bin").join("t3.cmd")).chain(std::env::split_paths(&path).map(|p| p.join("t3.cmd"))).find(|p| p.is_file())
+    home.into_iter().map(|h| h.join("bin").join(program)).chain(std::env::split_paths(&path).map(|p| p.join(program))).find(|p| p.is_file())
 }
 /// Runs a program without a window. (how it ended, what it printed, what it complained about)
 fn runs(program: &Path, args: &[&str], at: &Path, input: &str, longest: f64, over: &dyn Fn() -> bool) -> Result<(i32, String, String)> {
-    const NO_WINDOW: u32 = 0x0800_0000;
     let mut c = Command::new(program);
-    c.args(args).current_dir(at).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(NO_WINDOW).env("GH_PROMPT_DISABLED", "1").env("GIT_TERMINAL_PROMPT", "0");
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // no window
+    c.args(args).current_dir(at).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).env("GH_PROMPT_DISABLED", "1").env("GIT_TERMINAL_PROMPT", "0");
     let Ok(mut child) = c.spawn() else { return failed(format!("{} does not start", program.file_stem().unwrap_or_default().to_string_lossy())) };
     if let Some(mut to) = child.stdin.take() { let _ = to.write_all(input.as_bytes()); }
     let reads = |from: Option<Box<dyn std::io::Read + Send>>| std::thread::spawn(move || {
@@ -156,7 +157,7 @@ impl Outside for Here {
     fn keep(&self, folder: &Path, name: &str, about: &str) -> Result<String> {
         let bad = unfit(folder);
         if !bad.is_empty() { return failed(format!("these files should not go to GitHub: {}", bad.iter().take(3).cloned().collect::<Vec<_>>().join(", "))) }
-        if does("gh", &["auth", "status"], folder)?.0 != 0 { return failed("GitHub is not signed in on this PC") }
+        if does("gh", &["auth", "status"], folder)?.0 != 0 { return failed(here("GitHub is not signed in on this PC")) }
         commits(folder)?;
         let about: String = about.chars().filter(|c| !c.is_control()).take(200).collect();
         let mut why = String::new();

@@ -129,7 +129,7 @@ impl Agent {
             before
         } else if full(a, "code").is_none() {
             let seen = pasted(self.eyes.grab(whole), whole, &view);
-            let report = format!("Nothing ran yet. {}\n\nMeasured in the picture now, color [x0,y0,x1,y1]: {}", reflex::MANUAL.replace("\r\n", "\n"), reflex::things(&seen));
+            let report = format!("Nothing ran yet. {}\n\nMeasured in the picture now, color [x0,y0,x1,y1]: {}", dive_types::here(&reflex::MANUAL.replace("\r\n", "\n")), reflex::things(&seen));
             self.st(|s| s.report = Some(report));
             return Ok(());
         } else {

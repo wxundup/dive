@@ -1,4 +1,5 @@
 //! A PC on which PowerShell takes long. In a program of its own, because all jobs share the PowerShell that reads scripts.
+#![cfg(windows)]
 mod common;
 use common::*;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};

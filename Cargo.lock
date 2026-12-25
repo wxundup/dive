@@ -799,10 +799,12 @@ dependencies = [
  "dive-desk",
  "dive-ears",
  "dive-glass",
+ "dive-mac",
  "dive-models",
  "dive-types",
  "dive-ui",
  "image",
+ "libc",
  "windows 0.101.0",
  "winresource",
 ]
@@ -839,9 +841,11 @@ dependencies = [
  "dive-words",
  "fancy-regex",
  "image",
+ "libc",
  "parking_lot",
  "rand 0.9.5",
  "serde_json",
+ "unicode-normalization",
  "windows 0.101.0",
 ]
 

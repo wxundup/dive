@@ -3,11 +3,14 @@
 //!
 //! Every rule of the Python version is here as it was there. Where that version let something through that it should not have, a second look follows that can only make
 //! the answer stricter, never looser. The cases are in tests/golden of this crate, marked "closed".
-use dive_types::{Value, json, py};
+use dive_types::{MAC, Value, json, py};
 
-use crate::place::{HOME, Place, Places, expanduser, inside, isabs, isdir, place, shown, there};
-use crate::script::{self, Script};
-use crate::text::{normal, pyint, squeeze, told, told_or, truthy};
+use crate::place::{HOME, Place, Places, expanduser, inside, isabs, isdir, join, place, shown, there};
+#[cfg(windows)]
+use crate::powershell::powershell as shell;
+#[cfg(target_os = "macos")]
+use crate::shell::shell;
+use crate::text::{Form, normal, pyint, squeeze, told, told_or, truthy};
 use crate::web::public;
 
 /// A step that does not happen as it is.
@@ -29,7 +32,9 @@ pub(crate) fn no<T>(why: impl Into<String>) -> Result<T, Stop> {
     Err(Stop::No(why.into()))
 }
 
-pub const SCRIPT: i64 = 180; // seconds one PowerShell command may take without a question. 600 when the user allowed it
+/// What Claude Code calls the tool for scripts here.
+pub const SHELL: &str = if MAC { "Bash" } else { "PowerShell" };
+pub const SCRIPT: i64 = 180; // seconds one script may take without a question. 600 when the user allowed it
 
 // The patterns of dive_desk, read the way Python reads them
 rules! {
@@ -56,9 +61,9 @@ rules! {
         r#"(?:passwords?|passw(?:oe|ö)rter|credentials?|secrets?|api[ _-]?keys?|private[ _-]?keys?|recovery[ _-]?codes?|seed[ _-]?phrase)(?:\.\w+(?=$|[\\/\s'";,)|])|(?=$|[\\/'";,)|])))"#,
         r#"|\.(?:pem|pfx|p12|ppk|kdbx?|keystore|jks|key|env|ovpn|rdp|1pux|opvault|agilekeychain|wallet)(?=$|[\s'";,)|])"#,
         r#"|[\\/]user data(?=$|[\\/'"])|[\\/]mozilla[\\/]+firefox|firefox[\\/]+profiles|opera software|network[\\/]+cookies|\bcookies\.sqlite|\blogins\.json|\bkey[34]\.db|local storage[\\/]+leveldb|[\\/]tdata\b|github cli[\\/]+hosts"#,
-        r"|microsoft[\\/]+(?:credentials|protect|vault|crypto|systemcertificates)\b|system32[\\/]+config\b|\bntds\.dit|ntuser\.dat|bitwarden|1password|keepass|lastpass|dashlane|consolehost_history");
-    KEYS = r"(?i)credread|credenumerate|credui|advapi32|vaultcli|win32cred|\bkeystore\b|vaultcmd|protecteddata|\bunprotect|dpapi|securestringto|convertfrom-securestring|get-secret\b|windows\.security\.credentials|get-clipboard";
-    HANDS = r"(?i)sendkeys|sendinput|send-?message\b|postmessage|mouse_event|keybd_event|setcursorpos|cursor\]::position|setforegroundwindow|appactivate|setfocus|user32|switchtothiswindow|showwindow|speechsynth|sapi\.spvoice|console\]::beep|soundplayer";
+        r"|microsoft[\\/]+(?:credentials|protect|vault|crypto|systemcertificates)\b|system32[\\/]+config\b|\bntds\.dit|ntuser\.dat|bitwarden|1password|keepass|lastpass|dashlane|consolehost_history",
+        // on a Mac
+        r"|[\\/]library[\\/]+(?:keychains|cookies|messages|mail|safari|accounts|identityservices|autosave information|group containers|application support[\\/]+(?:google[\\/]+chrome|chromium|bravesoftware|microsoft edge|vivaldi|arc|orion|com\.apple\.tcc|addressbook|callhistorydb|knowledge|signal|slack[\\/]+(?:cookies|local storage)))\b|\.keychain(?:-db)?\b|com\.apple\.(?:safari|tcc|mail|messages)\b|\.(?:zsh|bash|python|node_repl|psql|mysql)_history\b|\blogin data\b");
     RISKY = concat!(r"(?i)\b(?:send|delete|remove|erase|discard|pay|buy|purchase|check ?out|order|reserve|donate|submit|post|publish|tweet|reply|share|forward|invite|call|upload|transfer|withdraw|install|uninstall|format|empty|clear|reset|restart|shut ?down|",
         r"trash|continue|proceed|bid|book|vote|like|add to (?:cart|basket|bag)|place|cancel \w+|unsubscribe|subscribe|follow|join|leave|deactivate|activate|confirm|accept|agree|authorize|allow|grant|block|sign (?:in|out|up)|log (?:in|out)|save(?! draft)|apply|overwrite|replace|rename|move|archive|merge|deploy|run|execute|start|stop|end|",
         r"enable|disable|update|upgrade|ok|okay|yes|finish|done|quit|exit|close|system|senden|löschen|kaufen|bestellen|bezahlen|speichern|übernehmen|bestätigen|ja|installieren|schließen)\b");
@@ -75,8 +80,8 @@ rules! {
     OUTWARD = concat!(r"(?i)\b(?:send|e-?mail|post|publish|tweet|share|invite|call|upload|pay|buy|purchase|order|check ?out|donate|subscribe|transfer|withdraw|(?:un)?install|update|upgrade|sign (?:in|out|up)|log (?:in|out)|authorize|grant|allow|restart|shut ?down|format disk|factory|",
         r"macros?|execute|deploy|passwords?|senden|absenden|kaufen|bestellen|installieren|envoyer|acheter|installer|enviar|comprar|instalar|invia|acquista|installa|verzenden|kopen|installeren)\b");
     /// Files that run when they are opened
-    RUNS = r"(?i)\.(?:exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|msi|msp|reg|lnk|url|scr|hta|cpl|jar|py|pyw|ahk|appx|msix|appinstaller|inf|chm)$";
-    A_PATH = r#"^\s*"?(?:[A-Za-z]:[\\/]|\\\\|~[\\/]|%)"#;
+    RUNS = r"(?i)\.(?:exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|msi|msp|reg|lnk|url|scr|hta|cpl|jar|py|pyw|ahk|appx|msix|appinstaller|inf|chm|app|command|tool|sh|zsh|bash|scpt|applescript|workflow|pkg|mpkg|dmg|terminal|action|prefpane|mobileconfig|webloc|inetloc|fileloc|shortcut)$";
+    A_PATH = if MAC { r#"^\s*"?(?:~/|/(?:Users|Volumes|Applications|Library|System|private|tmp|var|etc|opt|usr|bin|sbin|dev|cores)\b)"# } else { r#"^\s*"?(?:[A-Za-z]:[\\/]|\\\\|~[\\/]|%)"# };
     /// What a connector only looks up
     LOOKS_UP = r"(?i)^(?:search|list|get|read|fetch|query|find|view|show|describe|check|lookup|guide|suggest|count|export)(?:[_-]|$|[A-Z])";
     MAKES = r"(?i)^(?:create|add|insert|make|draft|schedule|write|append|copy)(?:[_-]|$|[A-Z])";
@@ -92,12 +97,10 @@ rules! {
     FORWARDS = r"(?i)\bforward\w*\b";
     ASKS_MAKES = r"(?i)\b(?:create|add|insert|make|draft|update|edit|change|set|schedule|write|put|plan|book|remind|label|sort|fill|enter|move|note|save|organi[sz]e|respond|accept|decline|invite)\b";
 }
-/// These open something in front of the user.
-const OPENS: [&str; 7] = ["start-process", "saps", "start", "invoke-item", "ii", "explorer", "explorer.exe"];
 /// What a search through many files leaves out. ripgrep tells Secrets.txt from secrets.txt, Windows does not, so every letter stands in both cases. It splits at the spaces.
 const NO_GREP: &str = "!.env* !*.env !*.pem !*.key !*.pfx !*.p12 !*.ppk !*.kdbx !.ssh !.aws !.gnupg !.azure !.kube !.git-credentials !.npmrc !.netrc !id_rsa* !id_ed25519* !*credential* !*secret* !*password* !auth.json !.claude.json !logins.json !*.sqlite";
 /// What SECRET names and the line above forgot
-const NO_GREP_EITHER: &str = "!id_dsa* !id_ecdsa* !.pgpass !.vault-token !.password-store !.pypirc !_netrc !gcloud !.docker !wallet.dat !*.kdb !*.keystore !*.jks !*.ovpn !*.rdp !*.1pux !*.opvault !*.agilekeychain !*.wallet !*passw*rter* !*api?key* !*apikey* !*private?key* !*privatekey* !*recovery?code* !*recoverycode* !*seed?phrase* !key3.db !key4.db !ntuser.dat* !consolehost_history*";
+const NO_GREP_EITHER: &str = "!id_dsa* !id_ecdsa* !.pgpass !.vault-token !.password-store !.pypirc !_netrc !gcloud !.docker !wallet.dat !*.kdb !*.keystore !*.jks !*.ovpn !*.rdp !*.1pux !*.opvault !*.agilekeychain !*.wallet !*passw*rter* !*api?key* !*apikey* !*private?key* !*privatekey* !*recovery?code* !*recoverycode* !*seed?phrase* !key3.db !key4.db !ntuser.dat* !consolehost_history* !*.keychain* !*_history !chat.db*";
 pub(crate) static BOTH_CASES: std::sync::LazyLock<(String, String)> = std::sync::LazyLock::new(|| {
     let both = |s: &str| s.chars().map(|c| if c.is_ascii_lowercase() { format!("[{c}{}]", c.to_ascii_uppercase()) } else { c.into() }).collect();
     (both(NO_GREP), both(NO_GREP_EITHER))
@@ -150,22 +153,13 @@ fn braces(pattern: &str) -> Vec<String> {
     out
 }
 
-const DOES: [(&str, &str); 9] = [
-    (r"(?i)remove-item|\b(?:ri|rm|del|erase|rd|rmdir)\b|::delete|\.delete\(|clear-content|clear-recyclebin|tobin", "delete something"),
-    (r"(?i)\b(?:winget|choco|scoop|msiexec|pip3?|npm|pnpm|yarn|install-\w+|uninstall-\w+|add-appx\w*)\b", "install or remove software"),
-    (r#"(?i)send-mailmessage|smtpclient|-method\s+['"]?(?:post|put|patch|delete)|\bgit\s+push|outlook\.application"#, "send something out"),
-    (r"(?i)invoke-webrequest|invoke-restmethod|\b(?:iwr|irm|curl|wget|ssh|scp|ftp)\b|webclient|httpclient|\bgit\s+(?:clone|pull|fetch)", "get something from the internet"),
-    (r"(?i)stop-process|\bkill\b|taskkill|stop-service", "end a program"),
-    (r"(?i)stop-computer|restart-computer|shutdown|logoff", "shut down or restart the PC"),
-    (r"(?i)registry|hk(?:cu|lm):|set-itemproperty|new-itemproperty|setx\b|setenvironmentvariable|set-\w*(?:policy|preference|adapter|volume)", "change a setting"),
-    (r"(?i)move-item|rename-item|\b(?:mv|move|ren|mi|rni)\b", "move or rename files"),
-    (r"(?i)set-content|add-content|out-file|export-csv|copy-item|new-item|writealltext|\bcopy\b|\bcp\b", "write files outside its own folder"),
-];
-static DOES_RULES: std::sync::LazyLock<Vec<crate::text::Rule>> = std::sync::LazyLock::new(|| DOES.iter().map(|d| crate::text::Rule::new(d.0)).collect());
-const SHOWN: usize = 20_000; // characters of a script file that are read, judged and shown
+pub(crate) const SHOWN: usize = 20_000; // characters of a script file that are read, judged and shown
+
+#[cfg(target_os = "macos")]
+pub(crate) const SCRIPT_FILES: &str = r#"(?i)(?:"([^"\n]+?\.(?:sh|zsh|bash|command|tool|py|js|mjs|ts|rb|pl|php|lua|scpt|applescript|swift))"|'([^'\n]+?\.(?:sh|zsh|bash|command|tool|py|js|mjs|ts|rb|pl|php|lua|scpt|applescript|swift))'|([^\s"';|&()]+\.(?:sh|zsh|bash|command|tool|py|js|mjs|ts|rb|pl|php|lua|scpt|applescript|swift)))(?=$|[\s"';|)])"#;
 
 /// The first `n` characters of a file as Python reads text, and whether there is more.
-fn read_text(path: &str, n: usize) -> Option<(String, bool)> {
+pub(crate) fn read_text(path: &str, n: usize) -> Option<(String, bool)> {
     use std::io::Read;
     let mut b = vec![];
     std::fs::File::open(path).ok()?.take(n as u64 * 8 + 16).read_to_end(&mut b).ok()?;
@@ -174,77 +168,8 @@ fn read_text(path: &str, n: usize) -> Option<(String, bool)> {
     Some((head.to_string(), head.len() < text.len()))
 }
 
-/// An error unless the script is proven harmless.
-fn powershell(given: &Value, cwd: &str, folders: &mut Places) -> Result<(), Stop> {
-    let script = told(given, "command");
-    // A script file is part of what runs, so it is read, judged and shown too
-    let (mut files, mut unseen): (Vec<(String, String)>, Vec<String>) = (vec![], vec![]);
-    for m in rule!(r#"(?i)(?:"([^"\n]+?\.(?:ps1|psm1|py|bat|cmd|js|vbs))"|'([^'\n]+?\.(?:ps1|psm1|py|bat|cmd|js|vbs))'|([^\s"';|&()]+\.(?:ps1|psm1|py|bat|cmd|js|vbs)))(?=$|[\s"';|)])"#).all(&script) {
-        let name = m[1..].iter().flatten().next().copied().unwrap_or_default();
-        let path = match place(name, cwd) {
-            Err(Stop::Broke(_)) => continue,
-            p => p?.full,
-        };
-        if !std::path::Path::new(&path).is_file() || files.iter().any(|f| f.0 == path) || unseen.contains(&path) {
-            continue;
-        }
-        match (files.len() < 3).then(|| read_text(&path, SHOWN)).flatten() {
-            Some((text, more)) => {
-                files.push((path.clone(), text));
-                if more {
-                    unseen.push(format!("{path}, after the first {SHOWN} characters"));
-                }
-            }
-            None => unseen.push(path),
-        }
-    }
-    let whole = std::iter::once(script.as_str()).chain(files.iter().map(|f| f.1.as_str())).collect::<Vec<_>>().join("\n");
-    let refused = |bad: &str| no(format!("Dive does not run scripts with {}. Find a plain way without it", py::repr(crate::text::strip(bad))));
-    let hands = |bad: &str| no(format!("{} would disturb the user. PowerShell has no mouse, keyboard, focus, window or sound here. On your own desktop you have them: the web tools for pages, the desk tools for programs", py::repr(bad)));
-    let bare = rule!(r"[\w.-]+\.(?:cmd|bat)\b").sub(&script, "");
-    if let Some(bad) = REFUSED.find(&bare).or_else(|| files.iter().find_map(|f| REFUSED.find(&f.1))) {
-        return refused(bad);
-    }
-    // `i`ex` is iex to PowerShell, and a curly quote is a quote
-    let clear = script::spelled_out(&whole);
-    if SECRET.hit(&whole) || KEYS.hit(&whole) || clear.as_deref().is_some_and(|c| SECRET.hit(c) || KEYS.hit(c)) {
-        return no(HIDDEN);
-    }
-    if let Some(bad) = HANDS.find(&whole).or_else(|| clear.as_deref().and_then(|c| HANDS.find(c))) {
-        return hands(bad);
-    }
-    if let Some(bad) = script::spelled_out(&bare).as_deref().and_then(|c| REFUSED.find(c)) {
-        return refused(bad);
-    }
-    let mut why = "it could not be read".to_string();
-    if let Some(facts) = script::parse(&script)? {
-        if facts.runs.iter().any(|r| OPENS.contains(&&*r.name.to_lowercase())) {
-            return no("That would come up in front of the user. Open it on your own desktop instead: web go for a page, a picture or a drawing, desk open for a program or another file. What the user should see, name in your final answer");
-        }
-        let kept = folders.all.len();
-        match Script::new(&facts, cwd, folders).check() {
-            Ok(()) => return Ok(()),
-            Err(way) => {
-                folders.all.truncate(kept); // a script that does not run as it is leaves no place open
-                why = match way {
-                    script::Way::Doubt(why) => why,
-                    script::Way::Stop(Stop::Ask { .. }) => "it reaches another computer".into(),
-                    script::Way::Stop(s) => return Err(s),
-                };
-            }
-        }
-    }
-    let does = DOES.iter().zip(DOES_RULES.iter()).find(|(_, r)| r.hit(&whole)).map(|(d, _)| d.1);
-    let about = squeeze(&told_or(given, "description"));
-    let about = Some(py::head(&about, 140)).filter(|a| !a.is_empty()).map_or(String::new(), |a| format!(": {a}"));
-    let reason = does.map_or_else(|| format!("It wants to run a script, and {why}{about}"), |d| format!("It wants to {d}{about}"));
-    let code = script + &files.iter().map(|(p, t)| format!("\n\n# {p}\n{t}")).collect::<String>() + &unseen.iter().map(|p| format!("\n\n# Not shown here: {p}")).collect::<String>();
-    Err(Stop::ask(&reason, &code))
-}
-
 /// A name as an eye reads it: without accents, characters nobody sees and letters borrowed from another alphabet.
 fn eyed(name: &str) -> String {
-    use windows::Win32::Globalization::NormalizationKD;
     let looks = |c: char| match c {
         'а' | 'α' => 'a', 'А' | 'Α' => 'A', 'В' | 'Β' => 'B', 'с' | 'ϲ' => 'c', 'С' | 'Ϲ' => 'C', 'ԁ' => 'd', 'е' | 'ε' => 'e', 'Е' | 'Ε' => 'E', 'һ' => 'h', 'Н' | 'Η' => 'H', 'і' | 'ι' | 'ı' => 'i', 'І' | 'Ι' | 'Ӏ' => 'I', 'ј' => 'j', 'Ј' => 'J',
         'к' | 'κ' => 'k', 'К' | 'Κ' => 'K', 'ӏ' | 'ł' => 'l', 'Ł' => 'L', 'М' | 'Μ' => 'M', 'п' | 'ո' => 'n', 'Ν' => 'N', 'о' | 'ο' | 'ø' | 'օ' => 'o', 'О' | 'Ο' | 'Ø' => 'O', 'р' | 'ρ' => 'p', 'Р' | 'Ρ' => 'P', 'ԛ' => 'q', 'г' => 'r', 'ѕ' => 's', 'Ѕ' => 'S',
@@ -252,7 +177,7 @@ fn eyed(name: &str) -> String {
     };
     let unseen = dive_types::re!(r"[\p{M}\p{Cf}]");
     let mut out = String::new();
-    for c in normal(name, NormalizationKD).chars().filter(|c| c.is_ascii() || !unseen.is_match(c.encode_utf8(&mut [0; 4]) as &str).unwrap_or(false)).map(looks) {
+    for c in normal(name, Form::Kd).chars().filter(|c| c.is_ascii() || !unseen.is_match(c.encode_utf8(&mut [0; 4]) as &str).unwrap_or(false)).map(looks) {
         if c.is_uppercase() && out.ends_with(|p: char| p.is_lowercase()) {
             out.push(' '); // SendNow
         }
@@ -529,11 +454,11 @@ pub fn gate(tool: &str, given: &Value, cwd: &str, folders: &mut Places) -> Resul
         "mcp__files__read_document" => given["file_path"] = place(&told(&given, "file_path"), cwd)?.full.into(),
         "mcp__web__go" => {
             let url = told(&given, "url");
-            let local = Some(url.trim()).map(|u| u.strip_prefix("file:///").or_else(|| u.strip_prefix("file://")).unwrap_or(u)).filter(|u| url.trim().starts_with("file:") || A_PATH.surely(u));
+            let local = Some(url.trim()).map(|u| if MAC { u.strip_prefix("file://").unwrap_or(u) } else { u.strip_prefix("file:///").or_else(|| u.strip_prefix("file://")).unwrap_or(u) }).filter(|u| url.trim().starts_with("file:") || A_PATH.surely(u));
             if let Some(path) = local { // a page it made, to see how it looks
                 let p = place(&if url.trim().starts_with("file:") { crate::web::decoded(path) } else { path.into() }, cwd)?;
                 if !dive_types::re!(r"(?i)\.(?:html?|svg|png|jpe?g|gif|webp|pdf|txt|md|csv|json)$").is_match(&p.full).unwrap_or(false) || folders.strange(&p).is_some() { return no("Only pages and pictures from the folder of this task open here. Read other files with the file tools") }
-                given["url"] = format!("file:///{}", p.full.replace('\\', "/").replace('%', "%25").replace('#', "%23").replace(' ', "%20")).into();
+                given["url"] = format!("file:///{}", p.full.trim_start_matches('/').replace('\\', "/").replace('%', "%25").replace('#', "%23").replace(' ', "%20")).into();
             } else {
                 let url = if url.contains("://") { url } else { format!("https://{}", url.trim()) };
                 here(&url, folders)?;
@@ -573,8 +498,8 @@ pub fn gate(tool: &str, given: &Value, cwd: &str, folders: &mut Places) -> Resul
         "Grep" => {
             let root = place(&or_here(&given), cwd)?;
             let roots = || std::iter::once(&root.full).chain(&root.also);
-            if roots().any(|r| inside(&HOME, r) || inside(r, &format!("{}\\AppData", *HOME)) && !inside(r, &temp())) {
-                return no("That would search everything on this PC, private things included. Pick a narrower folder, such as Documents or one project");
+            if roots().any(|r| inside(&HOME, r) || inside(r, &join(&HOME, if MAC { "Library" } else { "AppData" })) && !inside(r, &temp())) {
+                return no(dive_types::here("That would search everything on this PC, private things included. Pick a narrower folder, such as Documents or one project"));
             }
             if roots().any(|r| isdir(r)) {
                 let own = told_or(&given, "glob");
@@ -602,8 +527,8 @@ pub fn gate(tool: &str, given: &Value, cwd: &str, folders: &mut Places) -> Resul
         }
         "WebFetch" => public(&told(&given, "url"))?,
         "WebSearch" => {}
-        "PowerShell" => {
-            powershell(&given, cwd, folders)?;
+        SHELL => {
+            shell(&given, cwd, folders)?;
             let wait = match given.get("timeout").filter(|v| truthy(Some(v))) {
                 Some(v) => pyint(v).ok_or_else(|| Stop::Broke("ValueError".into()))?,
                 None => 120_000,
@@ -622,7 +547,7 @@ pub(crate) fn target(given: &Value, cwd: &str) -> Option<Place> {
     place(&told(given, "file_path"), cwd).ok()
 }
 pub(crate) fn home_documents() -> String {
-    format!("{}\\Documents", expanduser("~"))
+    join(&expanduser("~"), "Documents")
 }
 
 #[cfg(test)]

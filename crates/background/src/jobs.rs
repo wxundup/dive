@@ -1,8 +1,6 @@
 //! The jobs. Each is one real Claude Code program that stays open, so more can be said while it works.
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
-use std::os::windows::io::AsRawHandle;
-use std::os::windows::process::CommandExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -13,14 +11,13 @@ use std::time::Duration;
 
 use dive_desk::browser::Browser;
 use dive_desk::page::{Meaning, Pages};
-use dive_types::{Fault, Value, failed, json, now, py};
+use dive_types::{Fault, MAC, Value, failed, json, now, py};
 use parking_lot::{Condvar, Mutex};
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
-use windows::Win32::System::JobObjects::*;
 
-use crate::gate::{ALWAYS_ASK, OFTEN_AS_NEEDED, Stop, asked_for, control, gate, home_documents, in_program, on_page, page_step, program_step, target, together};
+use crate::cage::{Cage, asleep, date, wake};
+pub use crate::cage::documents;
+use crate::gate::{ALWAYS_ASK, OFTEN_AS_NEEDED, SHELL, Stop, asked_for, control, gate, in_program, on_page, page_step, program_step, target, together};
 use crate::place::{Places, basename, inside, join, realpath};
-use crate::script::NO_WINDOW;
 use crate::private::Private;
 use crate::text::{pyint, pystr, squeeze, strip, told, told_or, truthy};
 use crate::tools::{self, Web};
@@ -32,40 +29,14 @@ pub const SILENT: f64 = 240.0; // seconds without any sign of life, or without a
 const JUDGING: f64 = 400.0; // as much more while it waits for Dive to judge a step. On a busy PC PowerShell alone can need a minute to start, and that is not the silence of the job
 pub const THINKS: f64 = 180.0; // seconds of thinking in one go, without doing anything, until a job is ended
 pub const OFTEN: f64 = 0.3; // seconds between two calls of on_change for one job
-const SYSTEM: &str = include_str!("system.txt");
-
-/// Windows ends all that is in it together, also if Dive itself dies.
-pub(crate) struct Cage(HANDLE);
-unsafe impl Send for Cage {} // a handle belongs to the process, not to a thread
-unsafe impl Sync for Cage {}
-impl Cage {
-    pub fn new() -> windows::core::Result<Self> {
-        unsafe {
-            let me = Self(CreateJobObjectW(None, windows::core::PCWSTR::null())?);
-            let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-            // whatever the user does on the PC goes first
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_PRIORITY_CLASS;
-            info.BasicLimitInformation.PriorityClass = windows::Win32::System::Threading::BELOW_NORMAL_PRIORITY_CLASS.0;
-            SetInformationJobObject(me.0, JobObjectExtendedLimitInformation, (&raw const info).cast(), size_of_val(&info) as u32)?;
-            Ok(me)
-        }
-    }
-    pub fn take(&self, child: &Child) -> windows::core::Result<()> {
-        unsafe { AssignProcessToJobObject(self.0, HANDLE(child.as_raw_handle())) }
-    }
-    fn end(&self) {
-        let _ = unsafe { TerminateJobObject(self.0, 1) };
-    }
-}
-impl Drop for Cage {
-    fn drop(&mut self) {
-        let _ = unsafe { CloseHandle(self.0) };
-    }
-}
-/// Lets a program go that was started asleep, so that it is in its cage before it does anything.
-fn wake(child: &Child) {
-    windows::core::link!("ntdll.dll" "system" fn NtResumeProcess(process: HANDLE) -> i32);
-    unsafe { NtResumeProcess(HANDLE(child.as_raw_handle())) };
+/// The instruction of a job, with the desktop of its own only where there is one.
+fn system(desk: bool) -> String {
+    let text = include_str!("system.txt");
+    if !MAC { return text.into() }
+    let text = [("PowerShell: simple commands that only read, with full literal paths, run at once. Read a file there with Get-Content, never with [System.IO.File].", "Bash runs zsh. Plain commands that only look, such as ls, cat, grep, find, sort, wc, sed -n, date and bc, with full literal paths and without variables, run at once, also one after the other or with a pipe."),
+        ("calculate with PowerShell or a formula", "calculate with bc -l or a formula"), ("PowerShell for what no other tool does", "Bash for what no other tool does"), ("You have your own desktop, everything the task needs, and time.", "You have everything the task needs, and time.")]
+        .iter().fold(text.to_string(), |t, (from, to)| { debug_assert!(t.contains(from), "{from}"); t.replace(from, to) });
+    dive_types::here(&text.lines().filter(|l| desk || !l.starts_with("- desk:")).collect::<Vec<_>>().join("\n")).into_owned()
 }
 
 fn hex(n: usize) -> String {
@@ -78,7 +49,7 @@ fn uuid() -> String {
 
 /// A few words that say what a job is, also fit for a folder.
 pub fn name_of(task: &str) -> String {
-    let mut t = rule!(r#"(?:[A-Za-z]:|\\\\|~|%\w+%)[\\/](?:[^\\/:*?"<>|\n]*[\\/])*"#).sub(&squeeze(task), ""); // of a path only the last part says anything
+    let mut t = rule!(r#"(?:[A-Za-z]:|\\\\|~|%\w+%|(?<![\w/:])/(?:Users|Volumes))[\\/](?:[^\\/:*?"<>|\n]*[\\/])*"#).sub(&squeeze(task), ""); // of a path only the last part says anything
     for _ in 0..4 {
         t = rule!(r"(?i)\A(?:please|hey|ok(?:ay)?|dive|so|can you|could you|would you|will you|i (?:want|need|would like|'d like) you to|i (?:want|need) to|go(?: ahead)? and|in the background|silently|just)\b[ ,]*").sub(&t, "");
     }
@@ -523,15 +494,16 @@ impl Work {
         let mut controls = set.controls.iter();
         let tools = json!({"command": controls.next(), "args": controls.collect::<Vec<_>>(), "env": {"DIVE_PIDS": std::process::id().to_string(), "DIVE_FOLDER": self.job.lock().folder}});
         let inside = |name: &str| json!({"type": "sdk", "name": name}); // Dive itself answers for these
-        let own = !set.desk.is_empty();
-        let server = json!({"mcpServers": if own { json!({"windows": inside("windows"), "web": inside("web"), "files": inside("files"), "desk": tools}) } else { json!({"windows": tools, "web": inside("web"), "files": inside("files")}) }});
+        let desk = !set.desk.is_empty(); // a second desktop is something only Windows has
+        let own = desk || MAC;
+        let server = json!({"mcpServers": if MAC { json!({"windows": inside("windows"), "web": inside("web"), "files": inside("files")}) } else if own { json!({"windows": inside("windows"), "web": inside("web"), "files": inside("files"), "desk": tools}) } else { json!({"windows": tools, "web": inside("web"), "files": inside("files")}) }});
         let job = self.job.lock().clone();
-        if own { exe = set.desk.iter().cloned().chain([format!("{}-{}-{}", dive_desk::apart::NAME, std::process::id(), job.id)]).chain(exe).collect::<Vec<_>>().into_iter() }
-        let system = SYSTEM.trim_end().replace("{today}", &today()).replace("{folder}", &job.folder);
+        if desk { exe = set.desk.iter().cloned().chain([format!("{}-{}-{}", dive_desk::apart::NAME, std::process::id(), job.id)]).chain(exe).collect::<Vec<_>>().into_iter() }
+        let system = system(desk).trim_end().replace("{today}", &today()).replace("{folder}", &job.folder);
         let system = [&set.worker, &system].into_iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
         let mut c = Command::new(exe.next().unwrap_or_default());
         c.args(exe).args(["-p", "--model", &job.model, "--effort", &job.effort, "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--replay-user-messages", "--verbose"])
-            .args(["--tools", "Read,Glob,Grep,Write,Edit,PowerShell,WebSearch,WebFetch", "--permission-prompt-tool", "stdio", "--mcp-config", &server.to_string()])
+            .args(["--tools", &format!("Read,Glob,Grep,Write,Edit,{SHELL},WebSearch,WebFetch"), "--permission-prompt-tool", "stdio", "--mcp-config", &server.to_string()])
             .args(["--setting-sources", "", "--no-session-persistence", "--system-prompt", &system]);
         if !set.connectors {
             c.arg("--strict-mcp-config");
@@ -543,8 +515,10 @@ impl Work {
         for (k, _) in std::env::vars_os().filter(|(k, _)| k.to_string_lossy().to_uppercase().starts_with("CLAUDE")) {
             c.env_remove(k);
         }
-        const ASLEEP: u32 = 4;
-        c.env_remove("MAX_THINKING_TOKENS").current_dir(&*self.scratch.lock()).stdin(Stdio::piped()).creation_flags(NO_WINDOW | ASLEEP);
+        // a cd in one command would otherwise hold for the next, and the paths in there would be judged from the wrong folder
+        if MAC { c.env("CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR", "1"); }
+        c.env_remove("MAX_THINKING_TOKENS").current_dir(&*self.scratch.lock()).stdin(Stdio::piped());
+        asleep(&mut c);
         let out = {
             let mut program = self.program.lock(); // so that a stop cannot fall between the start and the cage around it
             if self.over() {
@@ -553,13 +527,13 @@ impl Work {
             let start = |e: &dyn std::fmt::Display| Fault::Failed(format!("Claude Code could not be started: {e}"));
             let (out, into) = std::io::pipe().map_err(|e| start(&e))?;
             c.stdout(into.try_clone().map_err(|e| start(&e))?).stderr(into);
-            let cage = Cage::new().map_err(|e| start(&e.message()))?;
+            let cage = Cage::new().map_err(|e| start(&e))?;
             let mut child = c.spawn().map_err(|e| start(&e))?;
             drop(c); // it holds the other end of the pipe
             *self.pen.lock() = child.stdin.take();
             if let Err(e) = cage.take(&child) {
                 let _ = child.kill();
-                return Err(start(&e.message()));
+                return Err(start(&e));
             }
             wake(&child);
             *program = (Some(cage), Some(child));
@@ -1033,8 +1007,8 @@ impl Work {
             }
         }
         let given = &given;
-        if tool == "PowerShell" && crate::finder::sweeps(&told(given, "command")) && !std::mem::replace(&mut self.known.lock().swept, true) {
-            return Ok(("deny", SWEEPS.into(), Value::Null));
+        if tool == SHELL && crate::finder::sweeps(&told(given, "command")) && !std::mem::replace(&mut self.known.lock().swept, true) {
+            return Ok(("deny", dive_types::here(SWEEPS).into_owned(), Value::Null));
         }
         // judged with a copy, because PowerShell may take a moment and more can be said meanwhile
         let mut places = self.places.lock().clone();
@@ -1050,7 +1024,7 @@ impl Work {
             let url = told(new, "url");
             let known = self.known.lock();
             if tool == "WebFetch" && known.saw && !known.links.contains(&url) && !mine.words.contains(&url) && (urlsplit(&url).map_or(true, |u| !u.query.is_empty()) || url.chars().count() > 160) {
-                got = Err(Stop::ask("It has read things on this PC and wants to open an address it put together itself", &url)); // which could carry them away
+                got = Err(Stop::ask(&dive_types::here("It has read things on this PC and wants to open an address it put together itself"), &url)); // which could carry them away
             }
             if tool == "mcp__web__go" && !known.links.contains(&url) && !mine.words.contains(&url) && let Ok(u) = urlsplit(&url) {
                 let carries = format!("{} {}", u.path, u.query).replace(['+', '/', '=', '&', '-', '_'], " ").replace("%20", " ");
@@ -1084,7 +1058,7 @@ impl Work {
             }
             Err(Stop::Broke(e)) => return Err(e),
         };
-        if tool == "PowerShell" {
+        if tool == SHELL {
             self.busy_for(new["timeout"].as_i64().unwrap_or(0));
         }
         if tool == "mcp__desk__open" && let Some(file) = new["file"].as_str().filter(|f| !f.is_empty()) {
@@ -1094,7 +1068,7 @@ impl Work {
                 new["file"] = match self.copied(file, "") { Ok(c) => c.into(), Err(why) => return Ok(("deny", why, Value::Null)) };
             }
         }
-        if matches!(tool, "Read" | "Grep" | "Glob" | "PowerShell" | "mcp__files__find_files" | "mcp__files__read_document" | "mcp__files__change_sheet") || tool.starts_with("mcp__windows__") || tool.starts_with("mcp__desk__") || tool.starts_with("mcp__claude_ai_") {
+        if matches!(tool, "Read" | "Grep" | "Glob" | SHELL | "mcp__files__find_files" | "mcp__files__read_document" | "mcp__files__change_sheet") || tool.starts_with("mcp__windows__") || tool.starts_with("mcp__desk__") || tool.starts_with("mcp__claude_ai_") {
             self.known.lock().saw = true;
         }
         if (matches!(tool, "Write" | "Edit") || makes || edits)
@@ -1200,7 +1174,7 @@ impl Work {
         }
         let mut known = self.known.lock();
         // A no stays. A yes counts again only for the same plain script, for the choices in one window and for what they want done again and again: sending or deleting twice is two questions
-        if !ok || e.key.starts_with("switch ") || e.reason.contains(OFTEN_AS_NEEDED) || tool == "PowerShell" && !ALWAYS_ASK.hit(&e.code) && !e.reason.starts_with("It wants to send") {
+        if !ok || e.key.starts_with("switch ") || e.reason.contains(OFTEN_AS_NEEDED) || tool == SHELL && !ALWAYS_ASK.hit(&e.code) && !e.reason.starts_with("It wants to send") {
             known.answers.insert(e.key.clone(), ok);
         } else {
             known.granted.insert(e.key.clone());
@@ -1224,7 +1198,7 @@ impl Work {
     }
     fn yes(&self, tool: &str, given: &Value) {
         match tool {
-            "PowerShell" => {
+            SHELL => {
                 self.known.lock().saw = true; // what it runs now may read things too
                 self.busy_for(given.get("timeout").filter(|t| truthy(Some(t))).and_then(pyint).unwrap_or(120_000).min(600_000));
             }
@@ -1323,24 +1297,12 @@ fn key(tool: &str, given: &Value) -> String {
     json!([tool, sorted(given)]).to_string()
 }
 
-/// The folder Documents of whoever uses this PC.
-pub fn documents() -> String {
-    use windows::Win32::System::Com::CoTaskMemFree;
-    use windows::Win32::UI::Shell::{FOLDERID_Documents, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
-    static DOCUMENTS: LazyLock<Option<String>> = LazyLock::new(|| unsafe {
-        let p = SHGetKnownFolderPath(&FOLDERID_Documents, KF_FLAG_DEFAULT, None).ok()?;
-        let s = p.to_string().ok();
-        CoTaskMemFree(Some(p.0.cast()));
-        s
-    });
-    DOCUMENTS.clone().unwrap_or_else(home_documents)
-}
 /// Wednesday, 23 December 2026
 fn today() -> String {
-    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    let (year, month, day, weekday) = date();
     let days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     let months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    format!("{}, {:02} {} {}", days[t.wDayOfWeek as usize % 7], t.wDay, months[(t.wMonth as usize + 11) % 12], t.wYear)
+    format!("{}, {:02} {} {}", days[weekday % 7], day, months[(month + 11) % 12], year)
 }
 
 /// One step as (short line, kind).
@@ -1358,7 +1320,7 @@ pub fn said(tool: &str, given: &Value) -> (String, &'static str) {
         "Grep" => return (format!("Look for “{}”{}", told(given, "pattern"), within()), "search"),
         "Glob" => return (format!("List {}{}", told(given, "pattern"), within()), "search"),
         "Write" | "Edit" => return (format!("{} {}", if tool == "Write" { "Write" } else { "Change" }, base(&told(given, "file_path"))), "write"),
-        "PowerShell" => return (Some(told_or(given, "description")).filter(|d| !d.is_empty()).unwrap_or_else(|| told(given, "command")), "run"),
+        SHELL => return (Some(told_or(given, "description")).filter(|d| !d.is_empty()).unwrap_or_else(|| told(given, "command")), "run"),
         _ => {}
     }
     let control = control(given).map_or("something".into(), |c| c.1);
@@ -1439,7 +1401,7 @@ pub fn judge_address(url: &str, task: &str, saw: bool, shown: &[&str], own: &[&s
         work.writes_itself(tool, &if tool == "WebSearch" { json!({"query": "x"}) } else { json!({"command": text}) }, Some(id));
         work.shown(&json!([{"type": "tool_result", "tool_use_id": id, "content": text}]));
     };
-    own.iter().for_each(|u| step("PowerShell", "a", u));
+    own.iter().for_each(|u| step(SHELL, "a", u));
     shown.iter().for_each(|u| step("WebSearch", "b", u));
     work.judge("WebFetch", &json!({"url": url, "prompt": "x"}), Some(&std::env::temp_dir().to_string_lossy())).map_or("error", |v| v.0)
 }

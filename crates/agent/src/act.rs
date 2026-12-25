@@ -7,7 +7,7 @@ use dive_glass::cues::Cue;
 use dive_glass::sketch;
 use dive_memory::research;
 use dive_models::nemotron;
-use dive_types::{Element, Fault, Map, Together, Value, difflib, json, py};
+use dive_types::{Element, Fault, MAC, Map, Together, Value, difflib, here, json, py};
 use dive_words::halts;
 use dive_words::persona::plainer;
 
@@ -16,7 +16,7 @@ use crate::comes::{Comes, LOOK};
 use crate::patterns::*;
 use crate::pc::Watch;
 use crate::run::GLANCE;
-use crate::pure::{RICH, a_chip, describe, element, names, only_message, pat, repeats, same, with};
+use crate::pure::{RICH, SCRIPT, a_chip, combo, describe, element, names, only_message, pat, repeats, same, with};
 use crate::py::{E, R, dumps, full, int, items, kind_of, list, need, num, one_line, or_empty, place, repr, round2, run, some, split, str_, strip, text, val, valued, word};
 
 const NO_WINDOW: &str = "no open window with that title";
@@ -146,7 +146,7 @@ impl Agent {
             let high = |e: &Element| (e.b - e.t) as f64 > 120.0 * self.eyes.dpi(self.eyes.front());
             let small = self.view()?.elements.iter().find(|e| ["edit", "document", "combobox"].contains(&e.role.as_str()) && e.state.contains("focused")).is_some_and(|e| !high(e));
             if small || self.st(|s| std::mem::replace(&mut s.held_back, true)) { return Ok(()) }
-            return run("that would replace everything in there, and they only want something added. Nothing was typed. If any text is there, press ctrl+end, then enter, and type only what is new. If it really is empty, send the same again");
+            return run(here("that would replace everything in there, and they only want something added. Nothing was typed. If any text is there, press ctrl+end, then enter, and type only what is new. If it really is empty, send the same again"));
         };
         let plain = |t: &str| t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect::<Vec<_>>().join(" ");
         let new = plain(new);
@@ -154,7 +154,7 @@ impl Agent {
         if lines.iter().map(|l| l.split(' ').count()).sum::<usize>() < 8 { return Ok(()) }
         let lost = lines.iter().filter(|l| !new.contains(l.as_str())).count();
         if lost == 0 { return Ok(()) }
-        run(format!("that would take away text that is there ({lost} of {} lines), and they only want something added. Nothing was typed. Press ctrl+end, then enter, and type only what is new", lines.len()))
+        run(format!("that would take away text that is there ({lost} of {} lines), and they only want something added. Nothing was typed. {}", lines.len(), here("Press ctrl+end, then enter, and type only what is new")))
     }
     /// The new text is another version of what Dive itself wrote in an earlier command, and that is all there is in the field. Models forget to say "clear" then.
     fn corrects(&self, a: &Value, point: Option<(f64, f64)>) -> R<bool> {
@@ -375,6 +375,8 @@ impl Agent {
             let is = |other: &[u16]| keys.iter().all(|k| other.contains(k)) && other.iter().all(|k| keys.contains(k));
             if is(&[0x5B, b'R' as u16]) || is(&[0x5B, b'X' as u16]) { return Ok(Some("Open the Windows command menu".into())) }
             if is(&[0x10, 0x2E]) || keys.contains(&0x2E) && self.eyes.process(hwnd) == "explorer" { return Ok(Some("Delete the selected item".into())) }
+            // in the Finder cmd+backspace puts it into the Trash, with shift the Trash is emptied, and with option it is gone at once
+            if MAC && (keys.contains(&0x08) || keys.contains(&0x2E)) && keys.len() > 1 && self.eyes.process(hwnd).eq_ignore_ascii_case("finder") { return Ok(Some("Delete the selected item".into())) }
         }
         Ok(None)
     }
@@ -383,7 +385,7 @@ impl Agent {
     pub(crate) fn about_to_send(&self, a: &Value) -> bool {
         if !self.messaging() || self.assistant() || self.written().trim().is_empty() { return false }
         match word(a, "a").as_str() {
-            "key" => ["enter", "ctrl+enter"].contains(&word(a, "k").to_lowercase().as_str()) && !self.in_a_small_field(),
+            "key" => ["enter", "ctrl+enter"].contains(&combo(&word(a, "k")).as_str()) && !self.in_a_small_field(),
             "click" => some(a, "id").is_some_and(|id| self.st(|s| s.view.clone()).is_some_and(|v| element(&v, id).is_ok_and(|e| SENDS.is_match(e.name.trim())))),
             _ => false,
         }
@@ -418,7 +420,7 @@ impl Agent {
             "click" => button(a) == "left" && halts::halts(label.trim()),
             // where an answer is being written, Escape breaks it off as well
             "key" if key == "escape" || key == "esc" => self.assistant() && self.st(|s| s.view.clone()).is_some_and(|v| v.elements.iter().any(|e| e.role == "button" && halts::halts(e.name.trim()))),
-            "key" if key == "ctrl+c" => terminal,
+            "key" if key == "ctrl+c" => terminal && !word(a, "k").to_lowercase().starts_with("cmd"), // which copies on a Mac
             _ => false,
         };
         if !ends { return Ok(()) }
@@ -656,7 +658,7 @@ impl Agent {
         if kind == "bad" { return val(full(a, "why").map_or("that line was not valid JSON".into(), str_)) }
         self.hands.check()?;
         let h = &*self.hands;
-        let key = word(a, "k").to_lowercase();
+        let key = combo(&word(a, "k"));
         if ["type", "key", "click", "drag", "set", "scroll", "hover", "swap"].contains(&kind)
             && let Some(adrift) = self.st(|s| s.adrift.take())
             && self.eyes.front() == adrift
@@ -672,14 +674,14 @@ impl Agent {
         }
         let mut point = if ["click", "type", "scroll", "hover", "set", "drag"].contains(&kind) { self.point(a, "")? } else { None };
         if ["click", "type", "key", "drag", "scroll", "hover", "set", "board", "swap", "read"].contains(&kind) && self.eyes.is_elevated(self.eyes.front()) {
-            return run("the active window runs as administrator, so Windows blocks control of it");
+            return run(here("the active window runs as administrator, so Windows blocks control of it"));
         }
         if self.st(|s| s.careful).is_some_and(|c| c == self.eyes.front()) {
             if ["click", "url", "focus", "open"].contains(&kind) || kind == "key" && ["ctrl+n", "ctrl+t", "ctrl+l", "ctrl+k", "ctrl+f"].contains(&&*key) {
                 self.st(|s| s.careful = None);
             } else if kind == "type" && point.is_none() { // once; the model may insist when they do mean this document
                 self.st(|s| s.careful = None);
-                return val(OPEN_ALREADY);
+                return val(here(OPEN_ALREADY));
             }
         }
         if self.st(|s| s.fixing) && self.talking() && (kind == "key" && key == "ctrl+s" || kind == "click" && point.is_some_and(|p| SAVES.is_match(&self.name_at(p).unwrap_or_default()))) {
@@ -805,7 +807,7 @@ impl Agent {
                 // in a table that would select every cell, and typing replaces the one that is chosen anyway
                 let table = point.is_some_and(|p| self.st(|s| s.view.clone()).is_some_and(|v| v.elements.iter().filter(|e| e.role != "text" && holds(e, p)).min_by_key(|e| space(e)).is_some_and(|e| e.role == "cell")));
                 let whole = !table && (full(a, "clear").is_some() || self.corrects(a, point)? || self.replaces(a)?);
-                if whole || !table && self.st(|s| s.log.iter().rev().nth(1).is_some_and(|l| l.1["a"] == "key" && l.1["k"].as_str().is_some_and(|k| k.eq_ignore_ascii_case("ctrl+a")))) { self.keeps(&typed)? }
+                if whole || !table && self.st(|s| s.log.iter().rev().nth(1).is_some_and(|l| l.1["a"] == "key" && l.1["k"].as_str().is_some_and(|k| combo(k) == "ctrl+a"))) { self.keeps(&typed)? }
                 if whole { h.keys("ctrl+a")? }
                 self.st(|s| s.clicked = None);
                 let text = str_(need(a, "text")?);
@@ -817,6 +819,9 @@ impl Agent {
             "key" => {
                 let k = text(a, "k")?;
                 let k = if key == "playpause" && self.plays_by_space() { "space" } else { k };
+                // everywhere else on a Mac ctrl is what Windows calls it, the key for shortcuts. In a terminal it is the one that interrupts
+                let real = MAC && k.to_lowercase().starts_with("ctrl+") && TERMINALS.is_match(&self.eyes.process(self.eyes.front()));
+                let k = if real { &format!("control+{}", &k[5..]) } else { k };
                 if full(a, "times").is_some() || full(a, "ms").is_some() {
                     h.press(k, often(a, "times")?.clamp(1, 200) as u32, full(a, "ms").map_or(Ok(0.0), num)?.clamp(0.0, 10000.0) as u32)?;
                 } else {
@@ -883,7 +888,7 @@ impl Agent {
             }
             "run" => {
                 let given = items(a, "inputs")?;
-                let ps = text(a, "ps")?;
+                let ps = text(a, SCRIPT)?;
                 self.commands.needs_yes(ps, &given, None)?; // refuses the ones that may never run, before anything is kept
                 let about = a.get("about").map(str_).unwrap_or_default();
                 self.script(None, ps, &given, &about)?;
@@ -895,7 +900,7 @@ impl Agent {
             }
             "reflex" => self.reflex(a)?,
             "learn" => {
-                let ps = full(a, "ps").map(|_| text(a, "ps")).transpose()?;
+                let ps = full(a, SCRIPT).map(|_| text(a, SCRIPT)).transpose()?;
                 if let Some(ps) = ps {
                     self.commands.needs_yes(ps, &Map::new(), None)?;
                 } else if pat!(r#""(?:id|x|y|id2|x2|y2|path|at)":"#).is_match(&dumps(a.get("do").unwrap_or(&Value::Null))) {
@@ -1167,7 +1172,7 @@ impl Agent {
             if self.eyes.front() == hwnd { return Ok(()) }
             self.until(&watch, 0.02)?;
         }
-        run("Windows did not bring that window to the front")
+        run(here("Windows did not bring that window to the front"))
     }
 
     // --- research -----------------------------------------------------------

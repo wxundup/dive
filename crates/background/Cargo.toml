@@ -18,7 +18,9 @@ base64 = { workspace = true }
 image = { workspace = true }
 rand = { workspace = true }
 
-[dev-dependencies]
+[target.'cfg(target_os = "macos")'.dependencies]
+unicode-normalization = "0.1"
+libc = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [

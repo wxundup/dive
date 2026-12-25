@@ -1,4 +1,5 @@
 //! How long a decision takes. cargo test --release --test speed -- --ignored --nocapture
+#![cfg(windows)]
 use dive_background::*;
 use dive_types::json;
 use std::time::Instant;

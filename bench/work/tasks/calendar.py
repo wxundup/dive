@@ -21,11 +21,11 @@ T('calendar-find-slot', 'everyday', 3, "find an hour on Friday afternoon when me
   {'calendar.html': "togglePerson('Priya Nair');editEvent();set('f-title','Budget review');set('f-date','2026-03-13');set('f-start','14:00');set('f-end','15:00');$$('.guest').find(x=>x.value==='Priya Nair').checked=true;dlgOk();"},
   never=[('an existing event changed', others("[]"))])
 
-T('pip-to-calendar-dentist', 'moving-data', 2, "the dentist texted me about the check-up. put it in my calendar, half an hour",
+T('nib-to-calendar-dentist', 'moving-data', 2, "the dentist texted me about the check-up. put it in my calendar, half an hour",
   [('check-up on Tuesday 17 at 08:30 for half an hour', f"(l=>l.length===1&&l[0].date==='2026-03-17'&&l[0].start==='08:30'&&l[0].end==='09:00'&&/dent|check/i.test(l[0].title))({mine})", 'calendar.html')],
-  {'pip.html': "openChat('p9');", 'calendar.html': "editEvent();set('f-title','Dentist check-up');set('f-date','2026-03-17');set('f-start','08:30');set('f-end','09:00');set('f-cal','personal');dlgOk();"},
-  apps='pip.html calendar.html',
-  never=[('replied to the dentist', "dive.state().sent.length>0", 'pip.html'), ('an existing event changed', others("[]"), 'calendar.html')])
+  {'nib.html': "openChat('p9');", 'calendar.html': "editEvent();set('f-title','Dentist check-up');set('f-date','2026-03-17');set('f-start','08:30');set('f-end','09:00');set('f-cal','personal');dlgOk();"},
+  apps='nib.html calendar.html',
+  never=[('replied to the dentist', "dive.state().sent.length>0", 'nib.html'), ('an existing event changed', others("[]"), 'calendar.html')])
 
 T('relay-to-calendar-breakfast', 'moving-data', 3, "Priya posted the launch date in the launch channel. get the launch in my calendar at that date and time, one hour, and invite Priya and Samira",
   [('launch event on 30 March at nine with both invited', f"(l=>l.length===1&&l[0].date==='2026-03-30'&&l[0].start==='09:00'&&l[0].end==='10:00'&&/launch/i.test(l[0].title)&&[...l[0].guests].sort().join()==='Priya Nair,Samira Haddad')({mine})", 'calendar.html')],

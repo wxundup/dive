@@ -202,6 +202,38 @@ fn it_finds_free_room_and_colors_that_can_be_read() {
     assert!(contrast(Color(0, 0, 0, 255), Color(255, 255, 255, 255)) > 20.9);
 }
 
+/// What they say has its place at the bottom, so nothing else is written there.
+#[test]
+fn words_leave_the_place_of_what_is_said_free() {
+    let mut s = Stage::new("dark");
+    let low = Place::Near((W as f64 / 2.0 - 20.0, H as f64 - 90.0, W as f64 / 2.0 + 20.0, H as f64 - 86.0));
+    s.note(Note { place: low, ..note(1, "Mei: Could you make me a page that splits a bill?") });
+    s.run(3.0);
+    s.one.say(Say::Heard("Yes, make it for her, and tell her that it takes a few minutes".into(), true));
+    s.run(0.5);
+    s.keep();
+    let (a, said) = (s.area(1), (W as f64 * 0.33, H as f64 * 0.87, W as f64 * 0.67, H as f64 * 0.95));
+    s.save("said");
+    assert!(!hit(a, said), "the words {a:?} stand where the other words appear");
+    // where they have put something, the line of what they say stands above it
+    s.one.say(Say::Heard(String::new(), true));
+    s.one.say(Say::Note(Do::Clear));
+    s.run(1.0);
+    s.note(Note { place: Place::Side("bottom".into()), style: Style { size: Some(30.0), ..Default::default() }, ..note(3, "The list") });
+    s.run(3.0);
+    let list = s.area(3);
+    assert!(hit(list, said), "at the bottom, as they said: {list:?}");
+    let before = s.shot();
+    s.one.say(Say::Heard("And now read it to me".into(), false));
+    s.run(1.0);
+    let after = s.shot();
+    s.shots.push(after.clone());
+    s.save("said above");
+    let differs = |a: &Picture, b: &Picture, r: Spots| (r.1 as usize..r.3 as usize).flat_map(|y| (r.0 as usize..r.2 as usize).map(move |x| (y * W + x) * 3)).filter(|i| a.rgb[*i..*i + 3] != b.rgb[*i..*i + 3]).count();
+    assert_eq!(differs(&before, &after, list), 0, "their words run into the list");
+    assert!(differs(&before, &after, (said.0, list.1 - 60.0, said.2, list.1)) > 200, "their words are not above the list");
+}
+
 /// "Make it green" makes the words green, with nothing new behind them, as long as that can be read.
 #[test]
 fn a_color_brings_no_paper_when_a_shade_of_it_does() {

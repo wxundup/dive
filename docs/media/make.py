@@ -2,7 +2,7 @@
 
 For the clips, film the real app and the moods into one folder, then cut them:
 
-    foreach ($s in "film", "writes", "marks", "things") { cargo run --release -p dive --example film -- bench/readme/$s.mp4 $s }
+    foreach ($s in "film", "writes", "marks", "things", "messages") { cargo run --release -p dive --example film -- bench/readme/$s.mp4 $s }
     cargo run -p dive-glass --example shape -- bench/readme/states states 20
     cargo run -p dive-ui --example shots -- bench/readme/window
     python docs/media/make.py bench/readme
@@ -17,8 +17,8 @@ from PIL import Image, ImageDraw, ImageFont
 ORANGE, INK = (255, 84, 38), (11, 38, 48)
 MEDIA = Path(__file__).parent
 WIDE, FPS = 960, 20
-# name of the clip: film, and from when to when in seconds
-CLIPS = {"weather": ("film", 0.4, 13.0), "train": ("film", 13.0, 33.6), "writes": ("writes", 0.4, 19.0), "marks": ("marks", 0.4, 14.0), "things": ("things", 0.4, 23.0)}
+# name of the clip: film, and from when to when in seconds. A second part follows where the picture is the same, so the wait between them is not seen
+CLIPS = {"weather": ("film", 0.4, 13.0), "train": ("film", 13.0, 33.6), "writes": ("writes", 0.4, 19.0), "marks": ("marks", 0.4, 14.0), "things": ("things", 0.4, 23.0), "messages": ("messages", 2.0, 21.0, 34.0, 45.0)}
 # mood in the scene "states" of 6 seconds each: what it is called, and from when on
 MOODS = [("Waiting", 0.0), ("Listening", 0.0), ("Thinking", 0.0), ("Working", 0.0), ("Asking", 1.4), ("Finished", 0.0), ("Something went wrong", 0.0), ("Asleep", 0.0)]
 
@@ -89,9 +89,9 @@ if __name__ == "__main__":
         icon()
     else:
         folder, only = Path(sys.argv[1]), sys.argv[2:]
-        for name, (film, start, end) in CLIPS.items():
+        for name, (film, *times) in CLIPS.items():
             if not only or name in only:
-                save(cut(folder / f"{film}.mp4", start, end), name)
+                save([p for start, end in zip(times[::2], times[1::2]) for p in cut(folder / f"{film}.mp4", start, end)], name)
         if not only or "moods" in only:
             moods(folder / "states")
         if not only or "window" in only:

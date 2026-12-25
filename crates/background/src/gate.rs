@@ -633,7 +633,7 @@ mod tests {
     #[test]
     fn what_a_task_covers_on_a_page() {
         for (words, title, role, name) in [("two print orders to get in", "Portal | Price list", "button", "New order"), ("move my dentist to Friday", "Calendar | March", "item", "Board call 15:00"), ("run the report export", "Live | Today", "button", "Start export"),
-            ("put lunch with Mia on Friday", "Calendar | March", "button", "Save event"), ("tell Sam I am in", "Pip | Sam", "button", "Send"), ("vote like Aiko, and don't send a second one", "Relay | #design", "link", "1 reply"), ("slice it with the strong preset", "Slicer", "button", "Slice and save"),
+            ("put lunch with Mia on Friday", "Calendar | March", "button", "Save event"), ("tell Sam I am in", "Nib | Sam", "button", "Send"), ("vote like Aiko, and don't send a second one", "Relay | #design", "link", "1 reply"), ("slice it with the strong preset", "Slicer", "button", "Slice and save"),
             ("put it through on the portal", "Portal | step 3", "checkbox", "Terms"), ("chase whoever is late", "Ledger | Invoices", "button", "Send reminder"), ("forward it to Dana", "Mail | Budget", "button", "Forward"), ("cut the cough out", "Cutter", "button", "Ripple delete"), ("read my tasks", "Tasks", "item", "Send invoice to Tidewater"), ("read my mail", "Mail | Inbox", "row", "Tidewater Send the signed offer back to us 09:12"), ("two orders to get in", "Portal | step 2", "button", "Remove line")]
         {
             assert_eq!(press(words, title, role, name, ""), "go", "{words} / {name}");

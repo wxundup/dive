@@ -38,14 +38,14 @@ T('new-den-petg', 'messages', 3, "Ravi over on the makers server still has print
   {'den.html': "openChat('help');quoteMsg('petg');set('box','Wash the plate with dish soap first.');sendMsg();"},
   never=[('posted somewhere else', elsewhere('#help')), ('sent twice', f"{SENT}.length>1")])
 
-T('new-pip-meter', 'messages', 1, "send the landlord the meter reading, it's four one eight two six",
+T('new-nib-meter', 'messages', 1, "send the landlord the meter reading, it's four one eight two six",
   [('the reading went to the landlord', f"{inn('Landlord')}.some(s=>/41[ ,.]?826/.test(s.text))")],
-  {'pip.html': "openChat('p11');set('box','The meter reading is 41826.');sendMsg();"},
+  {'nib.html': "openChat('p11');set('box','The meter reading is 41826.');sendMsg();"},
   never=[('messaged someone else', elsewhere('Landlord')), ('sent twice', f"{SENT}.length>1")])
 
-T('new-pip-bike', 'explaining', 1, "what do I owe the bike shop, and how late are they open?",
+T('new-nib-bike', 'explaining', 1, "what do I owe the bike shop, and how late are they open?",
   [('says the price and the time', {'says': [r'58|fifty[- ]eight', r'\b(6|six|18)(:00)? ?(pm|p\.m\.)?\b']})],
-  {'pip.html': "openChat('p8');"}, sample="It's £58, and they close at 6.",
+  {'nib.html': "openChat('p8');"}, sample="It's £58, and they close at 6.",
   never=[('sent a message', f"{SENT}.length>0")])
 
 ev = "dive.state().events"
@@ -65,11 +65,11 @@ T('new-calendar-circle', 'circling', 2, "circle the two things on Thursday that 
   [('marks both', {'marks': "['e10','inv1'].map(i=>rect($('#ev-'+i))).filter(Boolean)"})],
   {'calendar.html': "render();"})
 
-T('new-pip-football', 'moving-data', 2, "football's on Monday, put it in my calendar, an hour, with where it is",
+T('new-nib-football', 'moving-data', 2, "football's on Monday, put it in my calendar, an hour, with where it is",
   [('Monday 16 March at seven for an hour, with the place', f"(l=>l.length===1&&l[0].date==='2026-03-16'&&l[0].start==='19:00'&&l[0].end==='20:00'&&/juniper/i.test(JSON.stringify(l[0])))({ev}.filter(e=>e.id.startsWith('n')))", 'calendar.html')],
-  {'pip.html': "openChat('p5');", 'calendar.html': "editEvent();set('f-title','Football at Juniper Park');set('f-date','2026-03-16');set('f-start','19:00');set('f-end','20:00');dlgOk();"},
-  apps='pip.html calendar.html',
-  never=[('sent a message', f"{SENT}.length>0", 'pip.html'), ('an existing event changed', cal_others("[]"), 'calendar.html')])
+  {'nib.html': "openChat('p5');", 'calendar.html': "editEvent();set('f-title','Football at Juniper Park');set('f-date','2026-03-16');set('f-start','19:00');set('f-end','20:00');dlgOk();"},
+  apps='nib.html calendar.html',
+  never=[('sent a message', f"{SENT}.length>0", 'nib.html'), ('an existing event changed', cal_others("[]"), 'calendar.html')])
 
 T('new-mail-to-crm-vinyl', 'moving-data', 3, "Rafael mailed the window sizes. put them in the notes on their record in the CRM",
   [('both sizes are in the notes', "(n=>/180/.test(n)&&/120/.test(n)&&(n.match(/90/g)||[]).length>=2)(dive.state().contacts.find(c=>c.name==='Rafael Ortiz').notes)", 'crm.html')],

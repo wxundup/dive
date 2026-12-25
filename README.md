@@ -84,6 +84,10 @@ Each task gets a hidden Windows desktop with its own browser, mouse and keyboard
 
 While you are here, Dive writes who said what and sends the answer you say. While you are away, it answers by itself, after a second model has checked the draft. When a friend wants something small made, it asks its questions, has it built in T3 Code, puts it into a private repository and shows you a picture of it when you are back. [What it does, and what to know first](docs/guide.md#looking-after-your-messages)
 
+<img src="docs/media/messages.webp" width="100%" alt="Beside a list of orders the dot writes: Sam: Quiz night on Thursday, are you in? The answer said out loud is sent to Sam. Then Mei asks for a page that splits a bill, and after a yes Dive asks Mei three questions. When the page is made, the line opens into a frame with a picture of it, above the words: Finished for Mei, private on GitHub.">
+
+Sam, Mei and the page are made up for this clip.
+
 ## You can use the whole PC without hands
 
 > "Show numbers." "Twelve." "Scroll down." "Start dictation."

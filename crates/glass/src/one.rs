@@ -12,7 +12,7 @@ use windows::core::Result;
 use crate::cues::Cue;
 use crate::form::{At, BREATH, DOWN, Dot, Form, Hue, Kind, Look, Morph, ORANGE, POINTER, Size, Tri, YELLOW, mix, out, sine, span, takes};
 use crate::glass::{Shared, World};
-use crate::ground::{Ground, Map, meet, taken, wide};
+use crate::ground::{Ground, Map, NEVER, SELDOM, Taken, meet, taken, wide};
 use crate::notes::{Do, INK, Note, Place, Style, WHITE, contrast};
 use crate::picture::{Picture, Side};
 use crate::script::{End, Pace, Script};
@@ -111,7 +111,7 @@ struct Shown {
     drawn: bool,
 }
 /// left, up: where the first of its lines begins, and how far it is above the foot. It moves there while more words come
-struct Heard { words: Vec<(String, f64)>, over: Option<f64>, screen: Area, u: f64, ground: Ground, drawn: bool, left: Way, up: Way, foot: f64 }
+struct Heard { words: Vec<(String, f64)>, over: Option<f64>, screen: Area, u: f64, ground: Ground, drawn: bool, left: Way, up: Way, foot: f64, room: Area }
 
 /// Yes and no, below a question. Their places are seen from the corner of its words, so that they go along with those.
 struct Answers { at: Spot, wide: [f64; 2], px: f64, ink: Color, edge: Option<Color>, since: f64, hot: [Way; 2], drawn: bool }
@@ -249,11 +249,20 @@ impl Actor {
         }
         (self.is, self.since) = (is, now);
     }
-    fn asked<'a>(&'a self, others: &'a [Area], now: f64) -> Asked<'a> { Asked { world: &self.world, tools: &self.tools, others, now, calm: self.still, dot: self.middle(now) } }
-    fn others(&self, id: u64) -> Vec<Area> {
-        let mut all: Vec<Area> = self.words.iter().filter(|w| w.note.id != id && w.gone.is_none()).map(|w| w.area(f64::MAX)).collect();
-        all.extend(self.shown.as_ref().filter(|s| s.gone.is_none()).map(|s| s.room));
+    fn asked<'a>(&'a self, others: &'a [Taken], now: f64) -> Asked<'a> { Asked { world: &self.world, tools: &self.tools, others, now, calm: self.still, dot: self.middle(now) } }
+    fn others(&self, id: u64) -> Vec<Taken> {
+        let mut all: Vec<Taken> = self.words.iter().filter(|w| w.note.id != id && w.gone.is_none()).map(|w| (w.area(f64::MAX), NEVER)).collect();
+        all.extend(self.shown.as_ref().filter(|s| s.gone.is_none()).map(|s| (s.room, NEVER)));
+        // and where what they say is going to stand
+        if self.captions { all.extend((self.world.screens)().into_iter().map(|s| { let (s, k) = (wide(s), (self.world.scale)(s)); (usual(self.foot(s, k), s, k), SELDOM) })) }
         all
+    }
+    /// The strip at the bottom of a screen for what they say, and the line it stands on: as far up as in the film, or right above the taskbar.
+    fn foot(&self, screen: Area, k: f64) -> (Area, f64) {
+        let ((px, w), mid) = (caption(screen, k), (screen.0 + screen.2) / 2.0);
+        let work = (self.world.screens)().into_iter().find(|s| wide(*s) == screen).map_or(screen, |s| wide((self.world.work)(s)));
+        let foot = (screen.3 - (px * 1.5).max((screen.3 - screen.1) * 0.055)).min(work.3 - px * 0.9);
+        ((mid - w / 2.0 - px, foot - px * 5.0, mid + w / 2.0 + px, foot + px * 0.6), foot)
     }
 
     // --- what it is told ----------------------------------------------------------
@@ -310,10 +319,14 @@ impl Actor {
             let (screen, k) = self.on(self.middle(now));
             let foot = (screen.0 + (screen.2 - screen.0) * 0.25, screen.3 - 150.0 * k, screen.2 - (screen.2 - screen.0) * 0.25, screen.3 - 40.0 * k);
             let ground = Map::new(&(self.world.grab)(whole(foot)), foot, 12.0 * k).ground(foot).1;
-            self.heard = Some(Heard { words: vec![], over: None, screen, u: k, ground, drawn: false, left: Way::still(f64::NAN), up: Way::still(0.0), foot: 0.0 });
-            // as far up as in the film, or right above the taskbar
-            let work = (self.world.screens)().into_iter().find(|s| wide(*s) == screen).map_or(screen, |s| wide((self.world.work)(s)));
-            if let Some(h) = &mut self.heard { let px = Self::caption(h).0; h.foot = (screen.3 - (px * 1.5).max((screen.3 - screen.1) * 0.055)).min(work.3 - px * 0.9) }
+            let (mut room, mut foot) = self.foot(screen, k);
+            // above what stands there because they have put it there
+            let (px, was) = (caption(screen, k).0, foot);
+            let there: Vec<Area> = self.others(0).into_iter().filter(|o| o.1 >= NEVER).map(|o| o.0).collect();
+            while let Some(o) = there.iter().find(|o| meet(**o, usual((room, foot), screen, k))) { foot = o.1 - px * 0.9 }
+            if foot < (screen.1 + screen.3) / 2.0 { foot = was }
+            (room.1, room.3) = (room.1 + foot - was, room.3 + foot - was);
+            self.heard = Some(Heard { words: vec![], over: None, screen, u: k, ground, drawn: false, left: Way::still(f64::NAN), up: Way::still(0.0), foot, room });
         }
         let Some(h) = &mut self.heard else { return };
         let mut born = h.words.last().map_or(now, |w| w.1.max(now));
@@ -1074,7 +1087,7 @@ impl Actor {
             Part::Words(id) => self.words.iter().find(|w| w.note.id == id).map(|w| { let (a, m) = (w.area(now), w.margin()); ((-m, -m, a.2 - a.0 + m, a.3 - a.1 + m), w.place(now)) }),
             Part::Answers => self.answers.as_ref().zip(self.words.iter().find(|w| w.note.id == ASK)).map(|(a, w)| { let (r, q, e) = (a.area(0), a.area(1), a.px * 0.5); ((r.0 - e, r.1 - e, q.2 + e, q.3 + e), w.place(now)) }),
             Part::Picture | Part::Stops => self.shown.as_ref().filter(|s| s.now.is_some()).map(|s| { let e = 24.0 * s.u; ((s.room.0 - e, s.room.1 - e, s.room.2 + e, s.room.3 + e), (0.0, 0.0)) }),
-            Part::Heard => self.heard.as_ref().map(|h| { let (px, w) = Self::caption(h); ((h.screen.0 + (h.screen.2 - h.screen.0 - w) / 2.0 - px, h.foot - px * 5.0, h.screen.2 - (h.screen.2 - h.screen.0 - w) / 2.0 + px, h.foot + px * 0.6), (0.0, 0.0)) }),
+            Part::Heard => self.heard.as_ref().map(|h| (h.room, (0.0, 0.0))),
             Part::Shape => { let b = self.form(now).bounds(); let e = 5.0 * self.u; (self.is != Is::Hid || !self.morph.over(now) || now < self.since + 0.5).then_some(((b.0 - e, b.1 - e, b.2 + e, b.3 + e), (0.0, 0.0))) }
         }
     }
@@ -1165,16 +1178,10 @@ impl Actor {
         }
         Ok(())
     }
-    /// Size of the letters of what they say, and how wide a line may get.
-    fn caption(h: &Heard) -> (f64, f64) {
-        // 34 on a screen 1080 high, as in the film
-        let px = 25.2 * unit(h.screen, h.u);
-        (px, (h.screen.2 - h.screen.0 - 40.0 * h.u).min(px * 26.0))
-    }
     /// The words with their marks, and which of them stand in which line, with its length.
     #[allow(clippy::type_complexity)]
     fn lines_of(tools: &Tools, h: &Heard) -> Result<(Vec<(String, f64)>, Vec<(Vec<usize>, f64)>)> {
-        let ((px, most), n) = (Self::caption(h), h.words.len());
+        let ((px, most), n) = (caption(h.screen, h.u), h.words.len());
         let face = tools.face(px, REGULAR, false)?;
         let words: Vec<(String, f64)> = h.words.iter().enumerate().map(|(i, w)| { let s = format!("{}{}{}", if i == 0 { "“" } else { "" }, w.0, if i + 1 == n && h.over.is_some() { "”" } else { "" }); let long = tools.wide(&face, &s); (s, long) }).collect();
         let (gap, mut rows): (f64, Vec<(Vec<usize>, f64)>) = (tools.wide(&face, " "), vec![(vec![], 0.0)]);
@@ -1185,7 +1192,7 @@ impl Actor {
         Ok((words, rows))
     }
     fn paint_heard(&self, h: &Heard, p: &Paint, now: f64) -> Result<()> {
-        let px = Self::caption(h).0;
+        let px = caption(h.screen, h.u).0;
         let face = self.tools.face(px, REGULAR, false)?;
         let (words, rows) = Self::lines_of(&self.tools, h)?;
         let gap = self.tools.wide(&face, " ");
@@ -1235,6 +1242,14 @@ pub fn paint_form(p: &Paint, m: &Form, c: Color, edge: Option<(Color, f64, f64)>
 }
 
 // --- on the screen ----------------------------------------------------------------------
+/// Size of the letters of what they say, and how wide a line may get.
+fn caption(screen: Area, k: f64) -> (f64, f64) {
+    // 34 on a screen 1080 high, as in the film
+    let px = 25.2 * unit(screen, k);
+    (px, (screen.2 - screen.0 - 40.0 * k).min(px * 26.0))
+}
+/// The part of its strip that nearly every sentence needs: two lines.
+fn usual((room, foot): (Area, f64), screen: Area, k: f64) -> Area { let px = caption(screen, k).0; (room.0, foot - px * 2.4, room.2, foot + px * 0.6) }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Part { Words(u64), Answers, Picture, Heard, Shape, Stops }
 /// The window it is on, which is small while it rests, and a layer for each part.

@@ -1,6 +1,6 @@
 //! Films the whole of Dive doing what docs/look/dive-loop.mp4 shows, on a desktop nobody sees: the real core, agent, hands and eyes on a real page in a real
 //! browser (docs/look/trains.html), in a throwaway folder. Only the model is scripted, and the words come as text instead of sound.
-//! cargo run --release -p dive --example film -- <film.mp4> [film, writes, marks or things] [frames a second]
+//! cargo run --release -p dive --example film -- <film.mp4> [film, writes, marks, things or messages] [frames a second]
 use std::collections::VecDeque;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -10,9 +10,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use dive_core::Options;
+use dive_core::post::{chat::Chat, make::Outside, minds};
 use dive_desk::{apart, screen, win};
 use dive_glass::{ground::Ground, notes::{Style, WHITE}, surface::Color};
-use dive_types::{Area, Brain, Check, Result, json};
+use dive_types::{Area, Brain, Check, Element, Result, View, json};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, HBRUSH};
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
@@ -121,7 +122,65 @@ const THINGS: Scene = Scene {
     secs: 24.0,
 };
 
-struct Scripted { replies: Arc<Mutex<VecDeque<&'static str>>>, now: Mutex<VecDeque<String>>, turns: AtomicUsize }
+/// Somebody writes, they say what to answer, and somebody else gets a page made. The chat is only a list here, and T3 Code and GitHub are stand-ins.
+const MESSAGES: Scene = Scene {
+    said: &[(5.2, 6.9, "Tell him I’m in, around nine."), (13.6, 14.7, "Yes, make it for her.")],
+    replies: &[],
+    page: "orders",
+    open: true,
+    tint: None,
+    secs: 46.0,
+};
+/// (seconds, conversation, words)
+const WRITTEN: [(f64, usize, &str); 3] = [(0.8, 0, "Quiz night on Thursday, are you in?"), (9.6, 1, "Could you make me a page that splits a bill?"), (17.5, 1, "Dollars, and it should be simple. No GitHub.")];
+type Talks = Arc<Mutex<Vec<(&'static str, Vec<(bool, String)>, usize)>>>;
+struct Listed(Talks, usize);
+impl Chat for Listed {
+    fn glance(&mut self) -> Option<String> { Some(format!("{:?}", self.0.lock().unwrap())) }
+    fn look(&mut self) -> Option<View> {
+        let all = self.0.lock().unwrap();
+        let mut e: Vec<Element> = all.iter().enumerate().map(|(i, c)| Element::new("item", &if c.2 > 0 { format!("{} {} unread", c.0, c.2) } else { c.0.into() }, (0, 40 * i as i32, 200, 40 * i as i32 + 30), "")).collect();
+        e.extend(all[self.1].1.iter().enumerate().map(|(i, m)| Element::new("text", &m.1, (300, 30 * i as i32, 800, 30 * i as i32 + 20), "")));
+        e.push(Element::new("edit", "Message", (300, 900, 800, 940), ""));
+        Some(View { title: format!("Nib | {}", all[self.1].0), elements: e, ..View::default() })
+    }
+    fn open(&mut self, row: &str) -> Result {
+        let mut all = self.0.lock().unwrap();
+        self.1 = all.iter().position(|c| row.starts_with(c.0)).unwrap_or(0);
+        all[self.1].2 = 0;
+        Ok(())
+    }
+    fn send(&mut self, _: &str, text: &str) -> Result { self.0.lock().unwrap()[self.1].1.push((true, text.into())); Ok(()) }
+}
+struct Shows;
+impl Outside for Shows {
+    fn builds(&self) -> bool { true }
+    fn build(&self, _: &str, folder: &Path, _: &str, _: &dyn Fn() -> bool) -> Result<String> {
+        let _ = std::fs::write(folder.join("index.html"), "<!doctype html><meta charset=utf-8><title>Split it</title><style>body{margin:0;background:#fff;color:#0b2630;font:600 34px Segoe UI}main{width:760px;margin:70px auto}h1{font-size:74px;margin:0 0 40px}div{display:flex;justify-content:space-between;padding:18px 0;border-bottom:3px solid #0b2630}i{display:block;height:14px;border-radius:7px;background:#ff5426;width:60%;margin:34px 0}b{font-size:104px}</style><main><h1>Split it</h1><div>Total<span>$84.60</span></div><div>People<span>4</span></div><div>Tip<span>18 %</span></div><i></i>Each pays<br><b>$24.96</b></main>");
+        Ok("A page that splits a bill.".into())
+    }
+    fn keep(&self, _: &Path, name: &str, _: &str) -> Result<String> { Ok(format!("you/{name}")) }
+    fn picture(&self, folder: &Path, to: &Path) -> Result { dive_desk::made::picture(folder, to) }
+}
+/// What the model would say to each kind of question about messages.
+fn about_messages(system: &str, text: &str) -> Option<String> {
+    Some(match system {
+        // the window of Listed: the names of the list, the messages, the box
+        s if s == minds::READS => {
+            let rows: Vec<&str> = text.lines().collect();
+            let chat = rows.iter().find_map(|r| r.split_once("Nib | ")).map_or("", |r| r.1);
+            let words = |r: &str| r.split_once(" text ").map(|r| r.1.to_string());
+            let mine = |t: &str| WRITTEN.iter().all(|w| w.2 != t) && !t.contains("day");
+            json!({"chat": chat, "group": false, "messages": rows.iter().filter_map(|r| words(r)).map(|t| json!({"from": chat, "me": mine(&t), "text": t, "to_me": false})).collect::<Vec<_>>(), "unread": []}).to_string()
+        }
+        s if s == minds::ANSWERS => if text.contains("around nine") { json!({"do": "send", "text": "I’m in, around nine"}) } else { json!({"do": "make"}) }.to_string(),
+        s if s == minds::DRAFTS => json!({"reply": "", "ask": "", "make": {"name": "bill splitter", "what": "a page that splits a bill", "hello": "Sure! Three questions first:", "questions": ["Which currency?", "How should it look?", "Are you on GitHub?"]}}).to_string(),
+        s if s == minds::TRACKS => json!({"answers": {"1": "dollars", "2": "simple", "3": "none"}, "more": [], "reply": "", "github": "", "hello": "", "stop": false}).to_string(),
+        s if s == minds::CHECKS || s == minds::BRIEFS => json!({"ok": true, "steers": false, "why": ""}).to_string(),
+        _ => return None,
+    })
+}
+struct Scripted { system: String, replies: Arc<Mutex<VecDeque<&'static str>>>, now: Mutex<VecDeque<String>>, turns: AtomicUsize }
 impl Brain for Scripted {
     fn kind(&self) -> &str { "haiku" }
     fn label(&self) -> String { "Haiku".into() }
@@ -133,6 +192,10 @@ impl Brain for Scripted {
     fn ask(&self, text: &str, _: &[String], _: bool, _: Check) -> Result {
         self.turns.fetch_add(1, SeqCst);
         if std::env::var_os("DIVE_FILM_TELL").is_some() { println!("--- asked\n{text}\n") }
+        if let Some(said) = about_messages(&self.system, text) {
+            *self.now.lock().unwrap() = ["~500".to_string(), said].into();
+            return Ok(());
+        }
         let next = self.replies.lock().unwrap().pop_front().unwrap_or(r#"{"a":"done"}"#);
         *self.now.lock().unwrap() = next.lines().map(|l| format!("{l}\n")).collect();
         Ok(())
@@ -198,6 +261,15 @@ fn covers(p: [u8; 4], tint: Option<Color>) -> u8 {
     if b > r && edge > 0.0 && ink + edge <= 1.02 && (g - ink * 38.0 - edge * 255.0).abs() < 5.0 { return ((ink + edge) * 255.0).min(255.0) as u8 }
     most as u8
 }
+/// What belongs to the picture of a page in a row: from its white on the left to its white on the right. Nothing shows through there.
+fn page(row: &[[u8; 4]]) -> std::ops::Range<usize> {
+    let (mut out, mut from) = (0..0, None);
+    for x in 0..=row.len() {
+        if row.get(x).is_some_and(|p| p[0] & p[1] & p[2] == 255) { from.get_or_insert(x); continue }
+        if let Some(a) = from.take() && x - a >= 120 { out = if out.is_empty() { a } else { out.start }..x }
+    }
+    out
+}
 fn shape(tint: Option<Color>) -> Vec<Ink> {
     glass().into_iter().filter_map(|h| {
         let mut r = RECT::default();
@@ -217,7 +289,11 @@ fn shape(tint: Option<Color>) -> Vec<Ink> {
             if let Some(x) = row.iter().rposition(filled) { right = right.max(x + 1) }
         }
         let mut out = Vec::with_capacity((right - left) * (end - top));
-        for y in top..end { out.extend(px[y * w as usize + left..y * w as usize + right].iter().map(|p| [p[0], p[1], p[2], covers(*p, tint)])) }
+        for y in top..end {
+            let row = &px[y * w as usize + left..y * w as usize + right];
+            let page = page(row);
+            out.extend(row.iter().enumerate().map(|(x, p)| [p[0], p[1], p[2], if page.contains(&x) { 255 } else { covers(*p, tint) }]));
+        }
         Some(Ink { at: (r.left + left as i32, r.top + top as i32), w: right - left, px: out })
     }).collect()
 }
@@ -233,7 +309,7 @@ fn main() {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let to = PathBuf::from(args.first().expect("a file for the film"));
-    let scene = match args.get(1).map_or("film", String::as_str) { "writes" => WRITES, "marks" => MARKS, "things" => THINGS, _ => FILM };
+    let scene = match args.get(1).map_or("film", String::as_str) { "writes" => WRITES, "marks" => MARKS, "things" => THINGS, "messages" => MESSAGES, _ => FILM };
     let fps: f64 = args.get(2).and_then(|f| f.parse().ok()).unwrap_or(30.0);
     let whole = screen::screens()[0];
 
@@ -258,13 +334,16 @@ fn main() {
 
     std::fs::write(folder.join("config.json"), json!({"model": "haiku", "decider": "off", "mode": "wake", "microphone": "none", "memory": false, "spot": if scene.open { json!(null) } else { json!([0.5, 0.5375]) }}).to_string()).expect("the settings");
     let replies = Arc::new(Mutex::new(scene.replies.iter().copied().collect::<VecDeque<_>>()));
+    let before = |t: &str| vec![(false, t.to_string()), (true, "See you there".to_string())];
+    let talks: Talks = Arc::new(Mutex::new(vec![("Sam", before("Then on Friday"), 0), ("Mei", before("Is it Monday or Tuesday?"), 0)]));
+    let listed = talks.clone();
     let app = dive_app::App::start_with(folder.clone(), Default::default(), |why| { eprintln!("ended: {why:?}"); std::process::exit(1) }, move |_, folder| {
-        let brains: dive_core::Brains = Arc::new(move |_, _, _| Ok(Arc::new(Scripted { replies: replies.clone(), now: Default::default(), turns: AtomicUsize::new(0) })));
+        let brains: dive_core::Brains = Arc::new(move |_, system, _| Ok(Arc::new(Scripted { system: system.into(), replies: replies.clone(), now: Default::default(), turns: AtomicUsize::new(0) })));
         // no real key or mouse reaches this desktop, so both are messages to the windows, as they are for a task in the background
         let real = Arc::new(dive_desk::hands::Hands::with(Box::new(apart::Posted::default()), vec![]));
         let (hands, eyes, _) = dive_desk::beside::with(false, Box::new(apart::Posted::default()));
         let agent_pc = dive_agent::Pc::real(hands.clone());
-        (Options { folder, listen: false, brains: Some(brains), linger: 30.0, hands: Some(real.clone()), eyes: Some(Arc::new(screen::Eyes::new())), own: Some((hands, eyes)), pc: Some(dive_core::Pc::real(real)), agent_pc: Some(agent_pc), ..Default::default() }, None)
+        (Options { folder, listen: false, brains: Some(brains), linger: 30.0, hands: Some(real.clone()), eyes: Some(Arc::new(screen::Eyes::new())), own: Some((hands, eyes)), pc: Some(dive_core::Pc { chat: Arc::new(move |_| Box::new(Listed(listed.clone(), 0))), outside: Arc::new(Shows), idle: Arc::new(|| 1.0), ..dive_core::Pc::real(real) }), agent_pc: Some(agent_pc), ..Default::default() }, None)
     });
     let core = loop {
         if let Some(c) = app.core() { break c.clone() }
@@ -272,6 +351,17 @@ fn main() {
     };
     std::thread::sleep(Duration::from_secs(2));
 
+    if args.get(1).is_some_and(|s| s == "messages") {
+        core.post.begins(dive_agent::Inbox { say: "watch my messages".into(), ..Default::default() }, 1, "Nib | Sam").expect("it begins");
+        std::thread::sleep(Duration::from_secs(3));
+        let begun = Instant::now();
+        std::thread::spawn(move || for (at, chat, text) in WRITTEN {
+            std::thread::sleep(Duration::from_secs_f64(at).saturating_sub(begun.elapsed()));
+            let mut all = talks.lock().unwrap();
+            all[chat].1.push((false, text.into()));
+            all[chat].2 += 1;
+        });
+    }
     // the pictures: the shape as often as asked, the windows below it whenever they changed
     let (start, over) = (Instant::now(), Arc::new(AtomicBool::new(false)));
     let secs = scene.secs;

@@ -78,7 +78,7 @@ pub fn side(name: &str, screen: Area, (w, h): Spot, k: f64) -> Spot {
     (x, y)
 }
 /// The same place, but on nothing: along that edge, a third of the screen at most, and only as far as it has to.
-pub fn aside(map: &Map, name: &str, (w, h): Spot, not: &[Area], k: f64) -> Spot {
+pub fn aside(map: &Map, name: &str, (w, h): Spot, not: &[Taken], k: f64) -> Spot {
     let (a, step) = (map.area, 24.0 * k);
     let at = side(name, a, (w, h), k);
     let (wide, high) = (a.2 - a.0, a.3 - a.1);
@@ -89,17 +89,25 @@ pub fn aside(map: &Map, name: &str, (w, h): Spot, not: &[Area], k: f64) -> Spot 
         for x in ways(if corner { 0.0 } else { wide / 4.0 }).map(|d| at.0 + d).filter(|x| *x >= a.0.min(at.0) && *x + w <= a.2.max(at.0 + w)) {
             let own = (x, y, x + w, y + h);
             let off = (x - at.0).abs() / wide + (y - at.1).abs() / high;
-            let cost = map.ground((own.0 - 6.0 * k, own.1 - 6.0 * k, own.2 + 6.0 * k, own.3 + 6.0 * k)).0 * 2.4 + off * 0.5 + if not.iter().any(|n| meet(own, *n)) { 10.0 } else { 0.0 };
+            let cost = map.ground((own.0 - 6.0 * k, own.1 - 6.0 * k, own.2 + 6.0 * k, own.3 + 6.0 * k)).0 * 2.4 + off * 0.5 + if against(not, own) >= NEVER { 10.0 } else { 0.0 };
             if cost < best - 1e-9 { (best, out) = (cost, (x, y)) }
         }
     }
     out
 }
+/// A place that something else has, and how much that counts.
+pub type Taken = (Area, f64);
+/// Nothing is written there, unless there is no other place at all.
+pub const NEVER: f64 = 4.0;
+/// Something stands there only now and then: better on a quiet part of a window, but not on its text. A side they have named does not mind it.
+pub const SELDOM: f64 = 0.3;
+/// How much is against a place.
+pub fn against(not: &[Taken], own: Area) -> f64 { not.iter().filter(|n| meet(own, n.0)).map(|n| n.1).fold(0.0, f64::max) }
 /// Where nothing may be written: on other words and under the mouse.
-pub fn taken(world: &World, others: &[Area], k: f64) -> Vec<Area> {
+pub fn taken(world: &World, others: &[Taken], k: f64) -> Vec<Taken> {
     let more = |a: Area, e: f64| (a.0 - e * k, a.1 - e * k, a.2 + e * k, a.3 + e * k);
     let (x, y, _) = (world.mouse)();
     let (x, y) = (x as f64, y as f64);
-    others.iter().map(|a| more(*a, 10.0)).chain([(x - 30.0 * k, y - 30.0 * k, x + 40.0 * k, y + 40.0 * k)]).collect()
+    others.iter().map(|a| (more(a.0, 10.0), a.1)).chain([((x - 30.0 * k, y - 30.0 * k, x + 40.0 * k, y + 40.0 * k), NEVER)]).collect()
 }
 

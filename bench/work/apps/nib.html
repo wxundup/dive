@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<meta charset="utf-8"><title>Pip</title>
+<meta charset="utf-8"><title>Nib</title>
 <style>
 /*<kit-css>*/
 *{box-sizing:border-box;margin:0;padding:0}
@@ -250,7 +250,7 @@ function view(){
   const lastOf=x=>inChat(x.id).at(-1);
   const rank=x=>(x.pinned?1e9:0)+D.msgs.filter(m=>m.chat===x.id&&m.from===ME&&!m.old&&m.id.startsWith('me')).length*1e6-x.order;
   const q=V.q.toLowerCase();
-  return `<div class="phone">${V.list?`<div class="bar"><h2 class="fill">Pip</h2>${ib('pencil','quickSwitch','New chat')}${ib('more','appMenu','Menu')}</div>
+  return `<div class="phone">${V.list?`<div class="bar"><h2 class="fill">Nib</h2>${ib('pencil','quickSwitch','New chat')}${ib('more','appMenu','Menu')}</div>
 <div style="padding:6px 10px"><input type="search" id="q" style="width:100%" placeholder="Search" aria-label="Search chats and messages" data-in="searchMsgs" value="${esc(V.q)}"></div>
 <div class="scroll fill" data-scroll="convs">${D.chats.filter(x=>!q||x.name.toLowerCase().includes(q)).sort((a,b)=>rank(b)-rank(a)).map(x=>{const l=lastOf(x);return `<div class="conv" role="button" tabindex="0" data-act="openChat:${x.id}" data-ctx="chatActions:${x.id}">${avatar(x.name)}<div class="fill"><div class="row"><b class="fill cut">${esc(x.name)}</b><span class="mut">${l.time}</span></div><div class="row"><span class="mut cut fill">${x.group?esc(l.from.split(' ')[0])+': ':''}${esc(l.text)}</span>${x.muted?'<span class="mut">muted</span>':''}${x.unread?`<span class="badge">${x.unread}</span>`:''}</div></div></div>`;}).join('')}${q?hits().filter(m=>m.text.toLowerCase().includes(q)).map(m=>`<div class="conv" data-act="goHit:${m.id}"><div class="fill"><b>${esc(chat(m.chat).name)}</b><div class="cut mut">${esc(m.from)}: ${esc(m.text)}</div></div></div>`).join(''):''}</div>`:
 `<div class="bar">${ib('left','back','Back to chats')}${avatar(c.name)}<h2 class="fill cut">${esc(c.name)}</h2>${ib('phone','call','Voice call')}${ib('video','call','Video call')}</div>
@@ -262,7 +262,7 @@ function back(){V.list=true;V.quote=null;render();}
 function call(){toast('Calls do not work on this computer');}
 function emojiBox(_,e){menu(e.clientX,e.clientY-160,REACTS.map(x=>[x,()=>{V.text[V.chat]=(V.text[V.chat]||'')+x;render();}]));}
 function appMenu(_,e){menu(e.clientX,e.clientY,[['Mark all as read',()=>commit(()=>D.chats.forEach(c=>c.unread=0))],['Undo',undo]]);}
-startChat({name:'Pip',view,chats:CHATS,msgs:MSGS,first:'p0',quoteOnly:true});
+startChat({name:'Nib',view,chats:CHATS,msgs:MSGS,first:'p0',quoteOnly:true});
 const openRaw=openChat;openChat=id=>{V.list=false;openRaw(id);};
 if(!START.ui?.chat){V.list=true;CHATS[0].unread=D.chats[0].unread=2;render();}
 APP.title=()=>V.list?'Chats':chat(V.chat).name;render();

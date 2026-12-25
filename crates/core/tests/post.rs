@@ -45,7 +45,7 @@ impl Chat for Window {
         let mut all: Vec<Element> = a.chats.iter().enumerate().map(|(i, c)| Element::new("item", &if c.3 > 0 { format!("{} {} unread", c.0, c.3) } else { c.0.clone() }, (0, 40 * i as i32, 200, 40 * i as i32 + 30), "")).collect();
         all.extend(a.chats[a.open].2.iter().enumerate().map(|(i, m)| Element::new("text", &m.1, (300, 30 * i as i32, 800, 30 * i as i32 + 20), "")));
         all.push(Element::new("edit", "Message", (300, 900, 800, 940), ""));
-        Some(View { title: format!("Pip | {}", a.chats[a.open].0), elements: all, ..View::default() })
+        Some(View { title: format!("Nib | {}", a.chats[a.open].0), elements: all, ..View::default() })
     }
     fn open(&mut self, row: &str) -> Result {
         let mut a = self.0.lock();
@@ -110,7 +110,7 @@ impl Test {
         a.says.retain(|s| s.0 != what);
         a.says.push((what, replies.iter().map(Value::to_string).collect()));
     }
-    fn begins(&self, wish: Inbox) -> String { self.s.core.post.begins(wish, HWND, "Pip | Sam").unwrap() }
+    fn begins(&self, wish: Inbox) -> String { self.s.core.post.begins(wish, HWND, "Nib | Sam").unwrap() }
 }
 /// (the open conversation as JSON) What a model that reads well would say.
 fn reads(a: &App) -> String {
@@ -161,7 +161,7 @@ fn auto() -> Inbox { Inbox::default() }
 #[test]
 fn they_are_here_and_say_what_to_answer() {
     with(|t| {
-        assert!(t.begins(auto()).contains("Pip"));
+        assert!(t.begins(auto()).contains("Nib"));
         t.here(8.0);
         assert_eq!(t.says(), Vec::<String>::new(), "what stood there before is no news");
         t.writes(0, "Sam", "Quiz night on Thursday, are you in?");
@@ -315,7 +315,7 @@ fn it_ends_when_they_say_so_or_close_the_window() {
     with(|t| {
         t.begins(auto());
         t.here(4.0);
-        assert!(t.s.core.quiet.event()["jobs"][0]["title"].as_str().unwrap().contains("Messages in Pip"));
+        assert!(t.s.core.quiet.event()["jobs"][0]["title"].as_str().unwrap().contains("Messages in Nib"));
         t.s.core.submit("stop watching my messages");
         t.here(3.0);
         assert!(t.s.core.post.all().is_empty() && t.last().contains("stopped"));

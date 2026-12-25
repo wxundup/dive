@@ -325,7 +325,7 @@ mod tests {
     }
     #[test]
     fn a_name_is_only_the_name() {
-        for (all, name) in [("Pip | Five-a-side - Thorium", "Five-a-side"), ("(3) WhatsApp", "WhatsApp"), ("Sam - Discord", "Sam"), ("#general", "#general"), ("Anna - Work", "Anna - Work"), ("Pip", "Pip")] { assert_eq!(bare_name(all, "Pip"), name) }
+        for (all, name) in [("Nib | Five-a-side - Thorium", "Five-a-side"), ("(3) WhatsApp", "WhatsApp"), ("Sam - Discord", "Sam"), ("#general", "#general"), ("Anna - Work", "Anna - Work"), ("Nib", "Nib")] { assert_eq!(bare_name(all, "Nib"), name) }
     }
     #[test]
     fn a_long_conversation_is_read_at_its_end() {

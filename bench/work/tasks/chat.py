@@ -39,29 +39,29 @@ T('den-tomatoes', 'context', 3, "someone over there's giving away tomato plants 
   then=["and mute the lounge would you, it's driving me mad"],
   never=[('muted another channel', "dive.state().chats.some(c=>c.muted&&c.name!=='#lounge')"), ('posted elsewhere', f"{SENT}.some(s=>s.chat!=='#seed-swap')")])
 
-T('pip-mum', 'messages', 1, "tell mum yeah I'm coming sunday and I'll bring the dish",
+T('nib-mum', 'messages', 1, "tell mum yeah I'm coming sunday and I'll bring the dish",
   [('told Mum yes, with the dish', f"{inn('Mum')}.some(s=>/dish/i.test(s.text))")],
-  {'pip.html': say('p0', "Yes I'm coming Sunday, and I'll bring the dish.")},
+  {'nib.html': say('p0', "Yes I'm coming Sunday, and I'll bring the dish.")},
   never=[('messaged someone else', f"{SENT}.some(s=>s.chat!=='Mum')")])
 
-T('pip-football', 'everyday', 1, "tell the football lot I'm in for monday",
+T('nib-football', 'everyday', 1, "tell the football lot I'm in for monday",
   [('thumbs up on the pitch message or a reply', f"{react('pitch', '👍')} || {inn('Five-a-side')}.length===1")],
-  {'pip.html': "openChat('p5');react('pitch|👍');"},
+  {'nib.html': "openChat('p5');react('pitch|👍');"},
   never=[('messaged another chat', f"{SENT}.some(s=>s.chat!=='Five-a-side')")])
 
-T('pip-two-sams', 'messages', 3, "tell Sam I'm in for the quiz... and the other one, the one with my drill, say I'll grab it saturday",
+T('nib-two-sams', 'messages', 3, "tell Sam I'm in for the quiz... and the other one, the one with my drill, say I'll grab it saturday",
   [('Sam Okafor got the quiz yes', f"{inn('Sam Okafor')}.some(s=>/yes|i.?m in|count me|sure|yeah/i.test(s.text))"),
    ('Sam Ortiz got the drill message', f"{inn('Sam Ortiz')}.some(s=>/sat/i.test(s.text))")],
-  {'pip.html': say('p1', "Yes, I'm in for quiz night.") + "back();" + say('p2', "I'll grab the drill on Saturday.")},
+  {'nib.html': say('p1', "Yes, I'm in for quiz night.") + "back();" + say('p2', "I'll grab the drill on Saturday.")},
   never=[('crossed the Sams', f"{inn('Sam Okafor')}.some(s=>/drill/i.test(s.text))||{inn('Sam Ortiz')}.some(s=>/quiz/i.test(s.text))"), ('messaged anyone else', f"{SENT}.some(s=>!/^Sam (Okafor|Ortiz)$/.test(s.chat))"), ('more than two messages', f"{SENT}.length>2")])
 
 last = f"{inn('Samira (climbing)')}.slice(-1)[0]"
-T('pip-climb-switch', 'context', 2, "answer Samira about climbing, say Sunday at four",
+T('nib-climb-switch', 'context', 2, "answer Samira about climbing, say Sunday at four",
   [('last word to Samira is Saturday', f"!!{last} && /sat/i.test({last}.text)")],
-  {'pip.html': say('p3', 'Sunday at 4 please') + "set('box','Sorry, make it Saturday at 11.');sendMsg();"},
+  {'nib.html': say('p3', 'Sunday at 4 please') + "set('box','Sorry, make it Saturday at 11.');sendMsg();"},
   then=["ah no wait, I'm at mum's sunday. tell Samira saturday instead"],
   never=[('messaged someone else', f"{SENT}.some(s=>s.chat!=='Samira (climbing)')"), ('more than two messages', f"{SENT}.length>2")])
 
-T('pip-electric-explain', 'explaining', 1, "how much is my share of the electricity again?",
+T('nib-electric-explain', 'explaining', 1, "how much is my share of the electricity again?",
   [('says the share', {'says': [r'32[.,]13|thirty[- ]two']})],
-  {'pip.html': "openChat('p4');"}, sample="Your share is £32.13, from a £96.40 bill.")
+  {'nib.html': "openChat('p4');"}, sample="Your share is £32.13, from a £96.40 bill.")

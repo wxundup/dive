@@ -935,7 +935,7 @@ mod tests {
     #[test]
     fn who_is_meant() {
         assert!(matches("Sam", "Sam Okafor") && matches("Ana, Sam and Bob", "bob") && matches("sam okafor", "Sam") && !matches("Sam", "Ana") && !matches("Sam", ""));
-        assert_eq!((app_of("(3) Discord | @sam"), app_of("Pip | Sam Okafor"), app_of("#general - Relay")), ("Discord".into(), "Pip".into(), "Relay".into()));
+        assert_eq!((app_of("(3) Discord | @sam"), app_of("Nib | Sam Okafor"), app_of("#general - Relay")), ("Discord".into(), "Nib".into(), "Relay".into()));
     }
     #[test]
     fn what_happened() {

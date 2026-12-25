@@ -291,23 +291,23 @@ mod tests {
         for (a, b) in [("Ana 5 min ago hey", "Ana hey"), ("Ana 3d hey", "Ana hey"), ("Ana an hour ago hey", "Ana hey"), ("Sam is typing", "Sam")] { assert_eq!(lasting(a), plain(b), "{a}") }
         for t in ["Mum And can you bring the dish back? 2", "Sam a day at the sea", "Ana a minute please", "Bob us and them"] { assert_eq!(lasting(t), plain(t)) }
         // rows whose words hold all of that are still known as standing there
-        let v = view("Pip", &[("button", "Mum Wed 08:15 And can you bring the dish back? 2", 0, 40), ("button", "Sam 5 min ago Are you in? 1", 0, 120), ("edit", "Message", 400, 600)]);
+        let v = view("Nib", &[("button", "Mum Wed 08:15 And can you bring the dish back? 2", 0, 40), ("button", "Sam 5 min ago Are you in? 1", 0, 120), ("edit", "Message", 400, 600)]);
         let all = marked(&v);
         assert!(all.len() == 2 && all.iter().all(|m| stands(&v, &m.0)), "{all:?}");
     }
     #[test]
     fn the_way_back_to_the_list() {
         let phone = [("button", "Back to chats", 0, 10), ("text", "hey", 0, 300), ("edit", "Message", 40, 600)];
-        assert_eq!(way_back(&view("Pip", &phone)).unwrap().name, "Back to chats");
+        assert_eq!(way_back(&view("Nib", &phone)).unwrap().name, "Back to chats");
         let mut wide = vec![("button", "Back in history", 0, 10), ("edit", "Message Sam", 400, 600)];
         wide.extend((4..12).map(|i| ("item", "Ana", 0, 40 * i)));
         assert!(way_back(&view("Slack", &wide)).is_none(), "the list stands beside it");
     }
     #[test]
     fn the_browser_around_it_is_not_the_app() {
-        let mut v = view("Pip | Sam", &[("button", "Back", 0, 0), ("tab", "Bank", 300, 0), ("button", "Back to chats", 0, 60), ("text", "hey", 400, 300)]);
+        let mut v = view("Nib | Sam", &[("button", "Back", 0, 0), ("tab", "Bank", 300, 0), ("button", "Back to chats", 0, 60), ("text", "hey", 400, 300)]);
         assert_eq!(page_of(v.clone()).elements.len(), 4, "an app without a page is left as it is");
-        v.elements.push(Element::new("document", "Pip | Sam", (0, 50, 1000, 900), ""));
-        assert_eq!(page_of(v).elements.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["Back to chats", "hey", "Pip | Sam"]);
+        v.elements.push(Element::new("document", "Nib | Sam", (0, 50, 1000, 900), ""));
+        assert_eq!(page_of(v).elements.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["Back to chats", "hey", "Nib | Sam"]);
     }
 }

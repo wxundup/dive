@@ -7,7 +7,7 @@ use windows::core::Result;
 
 use crate::form::At;
 use crate::glass::{COLORS, World, ink};
-use crate::ground::{Ground, Map, aside, meet, taken, wide};
+use crate::ground::{Ground, Map, NEVER, Taken, against, aside, taken, wide};
 use crate::notes::{INK, Note, Place, Style, WHITE, contrast, items, readable};
 use crate::script::{End, Inks, Pace, Script};
 use crate::sketch::{Area, Spot};
@@ -89,14 +89,14 @@ pub fn colors(s: &Style, ground: Ground) -> (Color, Option<Color>, Option<Color>
 }
 
 /// Free room for something of this size, near a place, and what it stands on there. The second number is how much is in the way.
-pub fn room(map: &Map, (w, h): Spot, near: Spot, not: &[Area], k: f64) -> (Spot, f64) {
+pub fn room(map: &Map, (w, h): Spot, near: Spot, not: &[Taken], k: f64) -> (Spot, f64) {
     let (edge, step, a) = (22.0 * k, 22.0 * k, map.area);
     let (most_x, most_y) = ((a.2 - edge - w).max(a.0 + edge), (a.3 - 60.0 * k - h).max(a.1 + edge)); // the taskbar is at the bottom
     let far = (a.2 - a.0).hypot(a.3 - a.1);
     let (mut best, mut out, mut own) = (f64::MAX, (a.0 + edge, a.1 + edge), 1.0);
     let mut look = |x: f64, y: f64| {
         let r = (x, y, x + w, y + h);
-        let busy = map.ground((r.0 - 26.0 * k, r.1 - 10.0 * k, r.2 + 26.0 * k, r.3 + 10.0 * k)).0 + if not.iter().any(|n| meet(r, *n)) { 4.0 } else { 0.0 };
+        let busy = map.ground((r.0 - 26.0 * k, r.1 - 10.0 * k, r.2 + 26.0 * k, r.3 + 10.0 * k)).0 + against(not, r);
         // a place with nothing in it, even a thin line, is worth a way
         let cost = busy * 2.4 + if busy > CLEAR { 0.2 } else if busy > EMPTY { 0.06 } else { 0.0 } + ((r.0 + r.2) / 2.0 - near.0).hypot((r.1 + r.3) / 2.0 - near.1) / far * 0.8;
         if cost < best - 1e-9 { (best, out, own) = (cost, (x, y), busy) }
@@ -115,7 +115,7 @@ pub const CLEAR: f64 = 0.004;
 /// Not even a thin line.
 pub const EMPTY: f64 = 1e-5;
 
-pub struct Asked<'a> { pub world: &'a World, pub tools: &'a Tools, pub others: &'a [Area], pub now: f64, pub calm: bool, /// where the dot is
+pub struct Asked<'a> { pub world: &'a World, pub tools: &'a Tools, pub others: &'a [Taken], pub now: f64, pub calm: bool, /// where the dot is
     pub dot: Spot }
 fn on(world: &World, at: Spot) -> (Area, f64) {
     let screens = (world.screens)();
@@ -143,7 +143,7 @@ impl Words {
         let mid = near.unwrap_or(((screen.0 + screen.2) / 2.0, (screen.1 + screen.3) / 2.0 - 10.0 * u));
         let map = Map::new(&(a.world.grab)(whole(screen)), screen, 12.0 * k);
         let mut not = taken(a.world, a.others, k);
-        if let Place::Near(r) = &note.place { not.push((r.0 - 8.0 * k, r.1 - 8.0 * k, r.2 + 8.0 * k, r.3 + 8.0 * k)) }
+        if let Place::Near(r) = &note.place { not.push(((r.0 - 8.0 * k, r.1 - 8.0 * k, r.2 + 8.0 * k, r.3 + 8.0 * k), NEVER)) }
         let (w, h) = (screen.2 - screen.0, screen.3 - screen.1);
         let sizes: Vec<f64> = match note.style.size {
             Some(_) => vec![note.style.points() * k],
@@ -162,7 +162,7 @@ impl Words {
                 Place::Side(name) => {
                     let at = aside(&map, name, size, &not, k);
                     let r = (at.0, at.1, at.0 + size.0, at.1 + size.1);
-                    (at, map.ground(r).0 + if not.iter().any(|n| meet(r, *n)) { 4.0 } else { 0.0 })
+                    (at, map.ground(r).0 + against(&not, r))
                 }
                 Place::At(x, y) => ((*x, *y), 0.0),
                 // the period is not counted: the words are in the middle, not they and the dot
@@ -202,7 +202,7 @@ impl Words {
                     let r = (at.0, at.1, at.0 + w, at.1 + h);
                     if r.0 < screen.0 + 8.0 * k || r.1 < screen.1 + 8.0 * k || r.2 > screen.2 - 8.0 * k || r.3 > screen.3 - 8.0 * k { continue }
                     let e = 6.0 * k;
-                    let busy = map.ground((r.0 - e, r.1 - e, r.2 + e, r.3 + e)).0 + i as f64 * 0.012 + if a.others.iter().any(|o| meet(r, *o)) { 2.0 } else { 0.0 };
+                    let busy = map.ground((r.0 - e, r.1 - e, r.2 + e, r.3 + e)).0 + i as f64 * 0.012 + against(a.others, r) / 2.0;
                     if best.is_none_or(|b| busy < b.1) { best = Some((at, busy)) }
                 }
                 let Some((at, busy)) = best else { continue };
@@ -247,7 +247,7 @@ impl Words {
                 let script = Script::new(a.tools, &self.note.text, &self.note.style, px, (self.screen.2 - self.screen.0) * 0.84, None)?;
                 let size = (script.w + px * 0.3, script.h);
                 let busy = match &self.note.place {
-                    Place::Side(name) => { let at = aside(map(), name, size, &not, self.k); let r = (at.0, at.1, at.0 + size.0, at.1 + size.1); map().ground(r).0 + if not.iter().any(|n| meet(r, *n)) { 4.0 } else { 0.0 } }
+                    Place::Side(name) => { let at = aside(map(), name, size, &not, self.k); let r = (at.0, at.1, at.0 + size.0, at.1 + size.1); map().ground(r).0 + against(&not, r) }
                     _ => { let s = self.stand.lock(); room(map(), size, (s.x.to + s.script.w / 2.0, s.y.to + s.script.h / 2.0), &not, self.k).1 }
                 };
                 if busy < found.1 * 0.6 { found = (px, busy) }

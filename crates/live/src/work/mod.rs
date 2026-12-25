@@ -3,7 +3,7 @@
 //! work front [kinds or ids, separated by commas] [model=haiku] [jobs=3] [out=folder]: Dive as it is in front of the user, with its real eyes, mouse and keyboard, on a desktop nobody sees
 //! work aside ...: as front, but after the first step they go to a window of their own, write a letter in it and ask Dive for something else. The task has to go on in its window without the mouse
 //! work back ...: the same tasks as jobs in the background, in Dive's own browser
-//! work chats [pip|den|relay]: a messaging app is watched while made-up people write into it, see chats.rs
+//! work chats [nib|den|relay]: a messaging app is watched while made-up people write into it, see chats.rs
 //! work own "a task" ["another"] [model=haiku] [out=folder] [yes]: any task of your own as a job in the background, on the real web, with a browser that is signed in nowhere. A question is answered no, or yes with `yes`
 //! Nothing of the user's is opened, read or pressed, and their clipboard stays as it is.
 mod chats;

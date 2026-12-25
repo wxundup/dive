@@ -125,7 +125,7 @@ You can use the whole PC without a mouse or a keyboard. Turn on Settings, **Hand
 
 | For | Say |
 |---|---|
-| Help | "what can I say": a card with the commands. While you dictate or numbers are shown, only the ones for that |
+| Help | "what can I say": Dive writes the commands beside your work. While you dictate or numbers are shown, only the ones for that |
 | Rest | "go to sleep", "wake up" |
 | Something with a name | "click save", "double click invoice", "right click address book", "drag invoice to archive" |
 | Something without one | "show numbers", then "12", "double click 12", "right click 12", "drag 3 to 9", "set 5 to 40 percent", "hide numbers". Also "show numbers on the taskbar" and "on screen 2" |
@@ -185,7 +185,7 @@ You can use the whole PC without a mouse or a keyboard. Turn on Settings, **Hand
 
 **How long they stay.** Drawings, diagrams and answers have no time limit. They go when you say "move it away", "clear that" or "I'm done with that", when you go on to another task, or when you click beside them. Turning up the music, scrolling or asking about them leaves them where they are. A click on another screen does too.
 
-**Research.** "Research how lyrics affect students and compile it with a diagram." Dive searches from several sides, reads the pages itself in the background, and makes one report: the answer, a diagram, a chart when a source has the numbers, findings with their sources beside them, and what is still open. It takes about 40 to 70 seconds and you can use Dive meanwhile. The report opens in your browser if you have not gone on to something else. It also stays behind **Open the report** in Pip's bar and in the list of tasks, and is a file of its own in `data/research`. Say "stop the research" to end it. Links the search never found are taken out, but a model wrote the text, so check a source before you rely on a number.
+**Research.** "Research how lyrics affect students and compile it with a diagram." Dive searches from several sides, reads the pages itself in the background, and makes one report: the answer, a diagram, a chart when a source has the numbers, findings with their sources beside them, and what is still open. It takes about 40 to 70 seconds and you can use Dive meanwhile. The report opens in your browser if you have not gone on to something else. It also stays behind **Open the report** with its question in Dive's window under History, and is a file of its own in `data/research`. Say "stop the research" to end it. Links the search never found are taken out, but a model wrote the text, so check a source before you rely on a number.
 
 Research uses Claude's web search when Claude Code is installed, and else the one of your ChatGPT plan. With only an OpenRouter key it uses OpenRouter's search, which costs up to $0.007 per search on top of the model. The question leaves your PC. Nothing from your screen does.
 

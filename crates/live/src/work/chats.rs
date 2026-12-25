@@ -17,7 +17,7 @@ use windows::Win32::UI::WindowsAndMessaging::{IsIconic, SW_SHOWMINNOACTIVE, Show
 use crate::session::{Body, FakeEars, Scene, Setting};
 
 pub fn all(only: &str) -> Vec<Value> {
-    ["pip", "den", "relay"].iter().filter(|n| only.is_empty() || only.split(',').any(|o| o == **n)).map(|n| json!({"id": format!("chats-{n}"), "kind": "chats", "level": 1, "apps": [format!("{n}.html")], "say": ""})).collect()
+    ["nib", "den", "relay"].iter().filter(|n| only.is_empty() || only.split(',').any(|o| o == **n)).map(|n| json!({"id": format!("chats-{n}"), "kind": "chats", "level": 1, "apps": [format!("{n}.html")], "say": ""})).collect()
 }
 
 /// What the builder would have made.
@@ -117,7 +117,7 @@ impl Try<'_> {
 }
 
 /// They sit at the PC and say what to answer.
-fn pip(t: &Try) {
+fn nib(t: &Try) {
     if !t.begins("hey dive watch my messages in here and tell me when somebody writes to me") { return }
     t.holds("nothing was said about what was there before", !t.shown().iter().any(|s| s.contains("What do you want to say")));
     t.writes("p1", "Sam Okafor", "Also, can you bring the blue folder on Thursday?");
@@ -234,7 +234,7 @@ pub(super) fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out
     for _ in 0..5 { if !dive_types::Eyes::look(&eyes, 2.0, None, &[]).elements.is_empty() { break } }
     let begun = now();
     let t = Try { scene: &scene, ears: &ears, rack, begun, idle, story: Mutex::default(), wrong: Mutex::default() };
-    match app.as_str() { "pip.html" => pip(&t), "den.html" => den(&t), _ => relay(&t) }
+    match app.as_str() { "nib.html" => nib(&t), "den.html" => den(&t), _ => relay(&t) }
     let (mut story, wrong) = (t.story.into_inner(), t.wrong.into_inner());
     story.push(format!("\nBuilder and GitHub:\n{}", pretends.0.lock().join("\n")));
     let shown: Vec<String> = scene.events.lock().iter().filter(|e| e.1["type"] == "state").map(|e| format!("{:6.1} {}: {}", e.0 - begun, e.1["phase"].as_str().unwrap_or(""), e.1["text"].as_str().unwrap_or(""))).collect();

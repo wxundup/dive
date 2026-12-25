@@ -59,7 +59,7 @@ cargo run --release -p dive-live -- coherence haiku
 | `waiting`, `background_real` | A condition and background jobs, on made-up files and windows |
 | `work front [ids] [model=haiku]` | 135 practice tasks in `bench/work` with mail, sheets, accounts, drawing, video, design and games, done in a window as if on your screen. `model=` also takes `sonnet`, `opus` and `nemotron`; `part=1/3` does every third task |
 | `work back [ids] [jobs=4]` | The same tasks as background jobs, several at once. It also watches your desktop and counts windows, consoles and mouse moves that are not yours |
-| `work chats [pip\|den\|relay]` | Somebody writes in a made-up chat app: they are here and say what to answer, they are away, or a friend wants a page made. T3 Code and GitHub are stand-ins, and nothing goes out |
+| `work chats [nib\|den\|relay]` | Somebody writes in a made-up chat app: they are here and say what to answer, they are away, or a friend wants a page made. T3 Code and GitHub are stand-ins, and nothing goes out |
 | `work aside [ids] [jobs=4]` | The same tasks while somebody else uses the PC: after the first step they go to a window of their own, write a letter in it, and ask Dive for something else and which model it is. The letter must hold exactly what was typed, and nothing may come in front of it |
 | `answers [times]` | What the model makes of 44 replies to "may I do this?", of 40 things said while a message waits for an answer, and of 20 windows in which something they wait for has happened or not. Fails at a single yes that was none, and at a single message that should not have gone out |
 | `work own "a task"` | One task of your own as a background job, on real websites and files |

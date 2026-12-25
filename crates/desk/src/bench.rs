@@ -2,36 +2,19 @@
 //!
 //! What a control does is decided in the crate background, by the name it is given here. So a named one is only ever worked by its name, never by its place.
 use crate::apart;
-use crate::canvas::Clipboard;
+use crate::canvas::{Clipboard, Piece, count};
 use crate::controls::{self, Controls, No};
 use crate::hands::Hands;
 use crate::mcp::{self, Said, Tool};
 use crate::text::{dumps, str_};
-use crate::win::{self, h};
+use crate::os::bench::{BLIND, alive, big, closed, files_of, is_menu, main_button, only_there, owner, repaint, starts};
+use crate::win;
 use dive_types::{Area, Map, Picture, Value, View, json, re};
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
-use std::os::windows::process::CommandExt;
-use std::process::{Command, Stdio};
+use std::path::MAIN_SEPARATOR;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use windows::Win32::Graphics::Gdi::{RDW_ALLCHILDREN, RDW_FRAME, RDW_INVALIDATE, RedrawWindow};
-use windows::Win32::UI::WindowsAndMessaging::*;
-
-/// Browsers, chat, music and games, tools of Windows itself, and editors that bring back the user's own open files. Why they are not started here, and what to do instead.
-fn closed(program: &str) -> Option<&'static str> {
-    match program {
-        "msedge" | "chrome" | "thorium" | "brave" | "vivaldi" | "chromium" | "helium" | "opera" | "firefox" | "zen" | "librewolf" | "waterfox" | "arc" | "iexplore" => Some("Pages are for the web tools: web go"),
-        "cmd" | "powershell" | "pwsh" | "wt" | "windowsterminal" | "wsl" | "bash" | "git-bash" | "git-cmd" | "mintty" | "autohotkey" | "autohotkeyux" | "autohotkey64" | "wscript" | "cscript" | "mshta" | "rundll32" | "conhost" => Some("Commands are for the PowerShell tool"),
-        "regedit" | "mmc" | "taskmgr" | "control" | "msconfig" | "explorer" | "msinfo32" | "resmon" | "perfmon" | "dfrgui" | "cleanmgr" | "systemsettings" | "bleachbit" | "bleachbit_console" | "systeminformer" | "processhacker" | "hwinfo64" | "anydesk" | "teamviewer" | "parsecd" | "sunshine" | "tailscale-ipn" | "virtualbox" | "odbcad32" | "iscsicpl" => Some("Tools that change Windows stay closed to you. For files use the file tools"),
-        "notepad" | "notepad++" | "code" | "vscodium" | "code - insiders" | "cursor" | "windsurf" | "sublime_text" | "zed" | "devenv" | "obsidian" | "notion" | "onenote" => Some("It would bring back what the user has open in it. Read and write the files themselves with the file tools"),
-        "discord" | "slack" | "telegram" | "whatsapp" | "signal" | "ms-teams" | "teams" | "spotify" | "steam" | "epicgameslauncher" | "outlook" | "olk" | "thunderbird" | "zoom" | "battle.net" | "claude" | "chatgpt" =>
-            Some("It runs once for the whole PC and would come up in front of the user. Use its website with the web tools"),
-        "blender" | "blender-launcher" => Some("It takes no mouse and no keys on this desktop. Write a Python script for it and run that with PowerShell: blender.exe --background --python script.py"),
-        p if p.starts_with("dive") || p.contains("uninst") || p.contains("setup") || p.contains("installer") => Some("That stays closed to you"),
-        _ => None,
-    }
-}
 
 /// (window, title) of all that is open here, dialogs too.
 fn windows() -> Vec<(isize, String)> {
@@ -47,42 +30,23 @@ pub enum Files {
 }
 const NOT_OPENED: &str = "Files are not opened in this window. Press Cancel in it and use desk open with the file, which works on a copy when it is one of the user's";
 impl Files {
-    fn of(hwnd: isize, title: &str) -> Option<Self> {
-        let (opens, saves) = (re!(r"(?i)\b(?:open|load|öffnen|ouvrir|abrir|apri|openen|otwórz|öppna)\b"), re!(r"(?i)^\W*(?:save|export|speichern|exportieren|enregistrer|exporter|guardar|exportar|salva|esporta|salvar|opslaan|zapisz|spara)\b(?!.*\?)"));
-        if win::class(hwnd) == "#32770" {
-            // the numbers of its fields are the same in every language
-            let field = win::parts(hwnd).into_iter().filter(|p| win::class(*p) == "Edit").find_map(|p| match unsafe { GetDlgCtrlID(h(p)) } { 1001 => Some((true, p)), 1148 | 1152 => Some((false, p)), _ => None });
-            return match field {
-                Some((true, p)) => Some(Files::Save(Some(win::held(p)))),
-                Some((_, p)) if saves.is_match(title).unwrap_or(false) => Some(Files::Save(Some(win::held(p)))),
-                // a picture to put in is only read
-                Some(_) if !opens.is_match(title).unwrap_or(true) && re!(r"(?i)\b(?:insert|import|add|place|attach|pictures?|images?|photos?|audio|video|media|fonts?|einfügen|importieren|bild|insérer|importer|insertar|importar)\b").is_match(title).unwrap_or(false) => None,
-                Some(_) => Some(Files::Open),
-                None => None,
-            };
-        }
-        // programs that draw their own, such as GIMP
-        let own = win::class(hwnd).starts_with("gdk") || win::class(hwnd).starts_with("Qt");
-        let short = title.split_whitespace().count() < 5 && !title.contains(" - ") && !title.contains(" — ");
-        (own && short).then(|| if opens.is_match(title).unwrap_or(false) { Some(Files::Open) } else { saves.is_match(title).unwrap_or(false).then_some(Files::Save(None)) }).flatten()
-    }
     /// Why a step does not happen in it. typed: the whole paths that were typed, each of them judged before. folder: where a job puts its files
     pub fn no(&self, s: &Value, typed: &[String], folder: &str) -> Option<String> {
         let (what, on) = (s["do"].as_str().unwrap_or(""), s["on"].as_str().unwrap_or(""));
         let leaves = re!(r#"(?i)^\w+ "\W*(?:cancel|close|abbrechen|schließen|annuler|fermer|cancelar|cerrar|annulla|chiudi|annuleren|sluiten|anuluj|avbryt)\W*"$"#).is_match(on).unwrap_or(false) || what == "keys" && matches!(s["keys"].as_str().map(|k| k.trim().to_lowercase()).as_deref(), Some("escape" | "esc" | "alt+f4"));
         if leaves || matches!(what, "wait" | "scroll" | "hover") { return None }
-        let path = |s: &str| s.trim().trim_matches('"').replace('/', "\\").to_lowercase();
+        let path = |s: &str| { let s = s.trim().trim_matches('"'); if cfg!(windows) { s.replace('/', "\\") } else { s.into() }.to_lowercase() };
         let known = |held: &str| {
             let bare = |s: &str| { let p = path(s); std::path::Path::new(&p).with_extension("").to_string_lossy().into_owned() };
             std::path::Path::new(held.trim().trim_matches('"')).is_absolute() && typed.iter().any(|t| path(t) == path(held) || bare(t) == bare(held) || path(t) == bare(held))
         };
         match self {
             Files::Open => Some(NOT_OPENED.into()),
-            Files::Save(_) if what == "type" => (!std::path::Path::new(s["text"].as_str().unwrap_or("").trim().trim_matches('"')).is_absolute()).then(|| format!("Type the whole path, such as {folder}\\name.odt")),
+            Files::Save(_) if what == "type" => (!std::path::Path::new(s["text"].as_str().unwrap_or("").trim().trim_matches('"')).is_absolute()).then(|| format!("Type the whole path, such as {folder}{MAIN_SEPARATOR}name.odt")),
             Files::Save(_) if what == "choose" || on.starts_with("checkbox") || on.starts_with("combobox") || what == "keys" && s["keys"].as_str().is_some_and(|k| re!(r"(?i)^\s*(?:shift\+)?tab\s*$|^\s*ctrl\+a\s*$").is_match(k).unwrap_or(false)) => None,
             Files::Save(held) if (on.starts_with("button") || on.starts_with("splitbutton")) && held.as_deref().map_or(!typed.is_empty(), known) => None,
             Files::Save(None) if what == "keys" && !typed.is_empty() => None,
-            Files::Save(_) => Some(format!("First type the whole path into the field for the file name, such as {folder}\\name.odt, then press the button that saves. Folders and files in the list are not needed")),
+            Files::Save(_) => Some(format!("First type the whole path into the field for the file name, such as {folder}{MAIN_SEPARATOR}name.odt, then press the button that saves. Folders and files in the list are not needed")),
         }
     }
 }
@@ -118,8 +82,8 @@ pub struct Bench {
     told: HashMap<isize, Vec<String>>,
     /// where a program may keep what it needs for itself
     scratch: String,
-    /// what was copied here last. The clipboard of Windows is the user's
-    copied: Vec<(u32, Vec<u8>)>,
+    /// what was copied here last. The one of the PC is the user's
+    copied: Vec<Piece>,
     /// the files that were opened here, by their names without the ending, and the whole paths that were typed
     ours: Vec<String>,
     typed: Vec<String>,
@@ -139,7 +103,7 @@ fn clips(s: &Value) -> bool {
 }
 
 impl Bench {
-    pub fn new() -> windows::core::Result<Self> {
+    pub fn new() -> Result<Self, crate::os::Fail> {
         let apps = crate::hands::installed().unwrap_or_default();
         Ok(Self { ui: Controls::new()?, hands: Hands::with(Box::new(apart::Posted::default()), apps), programs: crate::hands::programs().unwrap_or_default(), looked: None, told: HashMap::new(), scratch: std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(), copied: vec![], ours: vec![], typed: vec![] })
     }
@@ -152,7 +116,7 @@ impl Bench {
             return crate::hands::opens(&ext).map(|e| (e, String::new())).ok_or(format!("No program is set up for {ext} files. Name an app"));
         }
         let id = self.hands.app_to_open(app).map_err(plain)?;
-        self.programs.iter().find(|p| p.0 == id).map(|p| (p.1.clone(), p.2.clone())).ok_or(format!("{app} is an app that Windows only opens on the user's own desktop. Use its website with the web tools, or another program"))
+        self.programs.iter().find(|p| p.0 == id).map(|p| (p.1.clone(), p.2.clone())).ok_or(only_there(app))
     }
     pub fn open(&mut self, app: &str, file: &str) -> Res {
         let (exe, args) = self.program(app, file)?;
@@ -164,12 +128,7 @@ impl Bench {
         let had = theirs();
         if !had.is_empty() && !office { return Err(format!("The user has {name} open. A second start would come up in front of them, so do it without: use the file tools, a website or another program")) }
         let before: Vec<isize> = windows().iter().map(|w| w.0).collect();
-        let mut c = Command::new(&exe);
-        if !args.is_empty() { c.raw_arg(&args); }
-        if office { c.arg(format!("-env:UserInstallation=file:///{}/office", crate::text::quote(&self.scratch.replace('\\', "/")))).args(["--norestore", "--nologo", "--nofirststartwizard"]); }
-        if !file.is_empty() { c.arg(file); }
-        c.current_dir(std::path::Path::new(&exe).parent().unwrap_or(std::path::Path::new("C:\\"))).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        let mut child = c.spawn().map_err(|e| format!("It did not start: {e}"))?;
+        let mut child = starts(&exe, &args, office.then_some(self.scratch.as_str()), file).map_err(|e| format!("It did not start: {e}"))?;
         let begun = Instant::now();
         let new = loop {
             std::thread::sleep(Duration::from_millis(150));
@@ -177,7 +136,7 @@ impl Bench {
             // what comes first is often only a picture of the program that is starting
             if let Some(w) = new.first() && big(w.0) && begun.elapsed() > Duration::from_millis(600) { break w.clone() }
             if theirs().iter().any(|w| !had.contains(w)) { return Err("It came up on the user's desktop, not here. Leave it, tell the user in your final answer, and go on another way".into()) }
-            let over = matches!(child.try_wait(), Ok(Some(_)));
+            let over = child.ended();
             if begun.elapsed() > Duration::from_secs(if over { 8 } else { 40 }) {
                 return match new.first() { Some(w) => self.read(&w.1), None => Err(format!("{name} started but showed no window here{}", if over { ", and it has ended" } else { " in 40 seconds. Look again with desk windows" })) };
             }
@@ -205,7 +164,7 @@ impl Bench {
     /// Menus and opened lists have small windows of their own.
     fn popups(&self, hwnd: isize) -> Vec<isize> {
         let pid = win::pid(hwnd);
-        apart::shown().into_iter().filter(|w| *w != hwnd && win::pid(*w) == pid && (win::title(*w).is_empty() || win::class(*w) == "#32768")).filter(|w| apart::edge(*w).is_some_and(|e| e.2 - e.0 > 12 && e.3 - e.1 > 12)).collect()
+        apart::shown().into_iter().filter(|w| *w != hwnd && win::pid(*w) == pid && is_menu(*w)).filter(|w| apart::edge(*w).is_some_and(|e| e.2 - e.0 > 12 && e.3 - e.1 > 12)).collect()
     }
     fn lines(&self, w: &(isize, String, String)) -> Res<Vec<String>> {
         let whole = self.ui.read(w.0, &w.1, &w.2).map_err(why)?;
@@ -213,10 +172,10 @@ impl Bench {
         let idle = re!(r#"^(?:(?:button|checkbox|menuitem|slider|spinner|item|radio|splitbutton|treeitem) ""|button "(?:Minimi[sz]e|Maximi[sz]e|Restore|Close)"$|menuitem "System")"#);
         let mut out: Vec<String> = whole.trim_start_matches(controls::HEAD).lines().filter(|l| !idle.is_match(l).unwrap_or(false)).map(Into::into).collect();
         // what else lies in the folders of the user is nothing for a job, and hundreds of lines
-        if let Some(f) = Files::of(w.0, &w.1) {
+        if let Some(f) = files_of(w.0, &w.1) {
             let held = if let Files::Save(Some(held)) = &f { format!("= '{held}'") } else { String::new() };
             out.retain(|l| l.starts_with("Window:") || re!(r#"^(?:combobox|checkbox|text) |^button "(?!Line |Page |Filter dropdown|View Slider|Organi[sz]e|New folder)"#).is_match(l).unwrap_or(false) || l.starts_with("edit ") && !held.is_empty() && l.ends_with(&held));
-            out.push(format!("({})", if f == Files::Open { NOT_OPENED.into() } else { format!("Type the whole path into the field for the file name, such as {}\\name.odt, then press the button that saves", self.folder()) }));
+            out.push(format!("({})", if f == Files::Open { NOT_OPENED.into() } else { format!("Type the whole path into the field for the file name, such as {}{MAIN_SEPARATOR}name.odt, then press the button that saves", self.folder()) }));
         }
         for p in self.popups(w.0) {
             let more: Vec<String> = self.ui.all(p).unwrap_or_default().iter().filter(|c| c.role != "text").take(80).map(|c| c.label.clone()).collect();
@@ -237,7 +196,7 @@ impl Bench {
         let mut at = apart::edge(w.0).ok_or("It shows nothing")?;
         for p in self.popups(w.0) { if let Some(e) = apart::edge(p) { at = (at.0.min(e.0), at.1.min(e.1), at.2.max(e.2), at.3.max(e.3)) } }
         // some programs only paint what they believe is new
-        unsafe { let _ = RedrawWindow(Some(h(w.0)), None, None, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME); }
+        repaint(w.0);
         std::thread::sleep(Duration::from_millis(150));
         let shot: Picture = apart::grab(at);
         let mut view = View { shot: Some(Arc::new(shot)), ..View::default() };
@@ -287,15 +246,15 @@ impl Bench {
     /// Their own files are safe from what a program does here: it opens them only as copies, and saves only where that was judged.
     fn may(&mut self, hwnd: isize, title: &str, s: &Value) -> Res<()> {
         let folder = self.folder();
-        let files = Files::of(hwnd, title);
+        let files = files_of(hwnd, title);
         if let Some(no) = files.as_ref().and_then(|f| f.no(s, &self.typed, &folder)) { return Err(no) }
         if s["do"] == "type" && let Some(t) = s["text"].as_str() && matches!(files, Some(Files::Save(_))) {
             self.typed.push(t.trim().trim_matches('"').into());
             self.ours.push(stem(t));
         }
         if files.is_none() && saves(s) {
-            let whose = unsafe { GetWindow(h(hwnd), GW_OWNER) }.map(|o| win::title(o.0 as isize)).unwrap_or_default(); // "Save changes?" belongs to the window with the file
-            if let Some(name) = [title, &whose].iter().find_map(|t| stranger(t, &self.ours)) { return Err(format!("{name} was not opened with desk open, so it may be the user's own file, and it is not written over. Use Save as with a whole path, such as {folder}\\{name}")) }
+            let whose = owner(hwnd).map(win::title).unwrap_or_default(); // "Save changes?" belongs to the window with the file
+            if let Some(name) = [title, &whose].iter().find_map(|t| stranger(t, &self.ours)) { return Err(format!("{name} was not opened with desk open, so it may be the user's own file, and it is not written over. Use Save as with a whole path, such as {folder}{MAIN_SEPARATOR}{name}")) }
         }
         Ok(())
     }
@@ -387,13 +346,12 @@ impl Bench {
     }
     /// Lends the clipboard for one step. There is only one on the PC, and programs know no other. The user has theirs back a moment later.
     fn with_clipboard(&mut self, step: impl FnOnce(&mut Self) -> Res) -> Res {
-        use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
         let theirs = Clipboard::lend().map_err(plain)?;
         if !self.copied.is_empty() { theirs.fill(&self.copied, true).map_err(plain)? }
-        let (before, begun) = (unsafe { GetClipboardSequenceNumber() }, Instant::now());
+        let (before, begun) = (count(), Instant::now());
         let done = step(self);
-        while unsafe { GetClipboardSequenceNumber() } == before && begun.elapsed() < Duration::from_millis(400) { std::thread::sleep(Duration::from_millis(10)) }
-        if unsafe { GetClipboardSequenceNumber() } != before {
+        while count() == before && begun.elapsed() < Duration::from_millis(400) { std::thread::sleep(Duration::from_millis(10)) }
+        if count() != before {
             std::thread::sleep(Duration::from_millis(60)); // it writes one format after the other
             if let Ok(new) = Clipboard::lend() { self.copied = new.into_kept() }
         }
@@ -407,7 +365,7 @@ impl Bench {
             let on = self.ui.focused();
             let button = on.as_ref().filter(|f| matches!(f.0, "button" | "link" | "menuitem" | "checkbox" | "radio" | "splitbutton"));
             if let Some((role, name)) = button { return Err(format!("{combo} would work {role} \"{name}\" now. Use it by its name")) }
-            if low != "space" && win::class(hwnd) == "#32770" { return Err("Enter would press the main button of this dialog. Press that button by its name".into()) }
+            if low != "space" && main_button(hwnd) { return Err("Enter would press the main button of this dialog. Press that button by its name".into()) }
         }
         if times > 1 { self.hands.press(combo, times.min(200), 30).map_err(plain) } else { self.hands.keys(combo).map_err(plain) }
     }
@@ -422,7 +380,7 @@ impl Bench {
         for (i, s) in steps.iter().enumerate() {
             let new = windows().into_iter().find(|n| !before.contains(&n.0));
             if let Some(n) = new { trouble = Some(format!("Step {} and all after it did not happen: another window came up", i + 1)); self.settle(n.0, 1.5); break }
-            if !unsafe { IsWindow(Some(h(w.0))) }.as_bool() { trouble = Some(format!("Step {} and all after it did not happen: the window is closed", i + 1)); break }
+            if !alive(w.0) { trouble = Some(format!("Step {} and all after it did not happen: the window is closed", i + 1)); break }
             let did = if clips(s) { self.with_clipboard(|me| me.step(&w, s)) } else { self.step(&w, s) };
             match did {
                 Ok(what) => done.push(what),
@@ -452,7 +410,7 @@ impl Bench {
                     Some(d) => {
                         let blind = d == "Nothing changed" && new.is_empty();
                         let same = blind && seen(w.0) == shown;
-                        out.push(format!("Window: {}\n{d}{}", now.1, if same { ". The picture of it is the same too. Some programs, mostly for drawing and 3D, take no mouse and no keys on this desktop: use their named menus and buttons then, a website that does the same, or a script" } else if blind { " in its words, but the picture of it did. Look at it" } else { "" }));
+                        out.push(format!("Window: {}\n{d}{}", now.1, if same { BLIND } else if blind { " in its words, but the picture of it did. Look at it" } else { "" }));
                     }
                     None if new.is_empty() => out.push(dive_types::py::head(&lines.join("\n"), controls::LONGEST).into()),
                     None => {}
@@ -479,9 +437,6 @@ impl Bench {
             }
         }
     }
-}
-fn big(hwnd: isize) -> bool {
-    apart::edge(hwnd).is_some_and(|e| e.2 - e.0 > 200 && e.3 - e.1 > 100) && !re!(r"(?i)^(?:loading|starting|splash)").is_match(&win::title(hwnd)).unwrap_or(false)
 }
 /// The steps of `act`, the same words for pages and for programs. on: how a thing is named there.
 pub fn steps(on: &str, more: Value) -> Value {
@@ -526,7 +481,7 @@ pub fn serve() {
         let Ok(line) = line else { break };
         let Ok(message) = serde_json::from_slice::<Value>(&line) else { continue };
         let reply = mcp::answer(&message, "desk", &all, |tool, args| {
-            if bench.is_none() { bench = Some(Bench::new().map_err(|e| e.message())?) }
+            if bench.is_none() { bench = Some(Bench::new().map_err(|e| e.message().to_string())?) }
             bench.as_mut().ok_or("It did not start")?.run(tool, args)
         });
         let Some(reply) = reply else { continue };

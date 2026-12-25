@@ -15,7 +15,6 @@ use std::time::{Duration, Instant};
 #[cfg(windows)]
 pub use crate::os::screen::{Canvas, ROLES, grab_from, small_from};
 #[cfg(windows)]
-pub(crate) use crate::os::screen::{cached_int, cached_text, cached_yes, condition, create, name, walk};
 pub use crate::os::screen::{filled, frame, inside, screen_scale, work_area};
 pub use dive_types::View;
 

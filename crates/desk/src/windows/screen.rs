@@ -172,7 +172,7 @@ pub fn name(b: windows::core::Result<BSTR>) -> String {
 }
 
 /// What an app tells about one control.
-struct Told<'a>(&'a IUIAutomationElement);
+pub(crate) struct Told<'a>(pub &'a IUIAutomationElement);
 impl crate::screen::Told for Told<'_> {
     fn value(&self) -> String { cached_text(self.0, UIA_ValueValuePropertyId) }
     fn pressed(&self) -> Option<bool> { match cached_int(self.0, UIA_ToggleToggleStatePropertyId) { 0 => Some(false), 1 => Some(true), _ => None } }

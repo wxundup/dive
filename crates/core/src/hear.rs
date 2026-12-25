@@ -803,9 +803,19 @@ impl Core {
         self.note("say", text, "", ASKED, &[]);
     }
     /// Something was finished for them: what it is, and how it looks.
-    pub(crate) fn presents(&self, text: &str, _folder: &std::path::Path) {
+    pub(crate) fn presents(&self, text: &str, picture: Option<std::path::PathBuf>) {
         let text = text.to_string();
-        self.surface(move |c| c.say(&text, 40.0));
+        self.surface(move |c| {
+            let hold = (text.chars().count() as f64 * 0.07).clamp(10.0, 40.0);
+            // a long text is read best by itself
+            let Some(path) = picture.filter(|p| p.is_file() && crate::core::in_short(&text) == text) else { return c.say(&text, hold) };
+            let card = json!({"title": "", "text": text, "views": [{"kind": "photo", "path": path, "says": "what was made"}]});
+            c.agent.speaking(false);
+            let now = c.now();
+            c.set(|s| (s.ended_at, s.question, s.window_until) = (now, false, now + crate::core::AFTER_TASK + s.linger));
+            c.keep(Some((&text, card)));
+            if c.free() { c.idle() } // otherwise it comes as soon as the rest is done
+        });
     }
     /// What goes on beside everything else, in small.
     pub(crate) fn on_the_side(&self, text: &str) {

@@ -47,6 +47,18 @@ impl Form {
         let b = self.s.iter().flatten().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |b, p| (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1)));
         (b.0 - e, b.1 - e, b.2 + e, b.3 + e)
     }
+    /// What is within it wherever one looks, for a line that runs around something. Its rounded corners do not count.
+    pub fn inside(&self) -> (f64, f64, f64, f64) {
+        let (b, e) = (self.bounds(), self.w / 2.0);
+        let wide = (b.2 - b.0) / 8.0;
+        let (mut top, mut foot) = (b.1, b.3);
+        for i in 1..=7 {
+            let x = b.0 + wide * i as f64;
+            let (t, f) = self.s.iter().flatten().filter(|p| (p.0 - x).abs() < wide / 2.0).fold((f64::MAX, f64::MIN), |y, p| (y.0.min(p.1), y.1.max(p.1)));
+            if t < f { (top, foot) = (top.max(t + e), foot.min(f - e)) } else { return (x, b.1, x, b.1) }
+        }
+        (b.0 + e, top, b.2 - e, foot)
+    }
 }
 
 /// A line through points, walked at an even pace.

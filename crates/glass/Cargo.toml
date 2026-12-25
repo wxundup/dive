@@ -14,10 +14,10 @@ windows = { workspace = true, features = [
     "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 windows-core = "0.101"
 windows-numerics = "0.101"
+image = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true, features = ["float_roundtrip"] }
-image = { workspace = true }
 windows = { workspace = true, features = ["Win32_Storage_Xps", "Win32_System_ProcessStatus", "Win32_System_WindowsProgramming"] }
 
 [lints]

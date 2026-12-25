@@ -10,7 +10,7 @@ use dive_core::Clock;
 use dive_core::post::chat::Chat;
 use dive_core::post::make::Outside;
 use dive_core::post::{SIMPLER_AFTER, minds};
-use dive_types::{Element, Result, Value, View, failed, json};
+use dive_types::{Element, Fault, Result, Value, View, failed, json};
 use parking_lot::Mutex;
 
 static ONE: Mutex<()> = Mutex::new(());
@@ -77,6 +77,7 @@ impl Outside for Maker {
         self.0.lock().kept.push((folder.into(), name.into()));
         Ok(format!("jo/{name}"))
     }
+    fn picture(&self, _: &Path, to: &Path) -> Result { std::fs::write(to, "a picture").map_err(|e| Fault::Failed(e.to_string())) }
     fn let_in(&self, repo: &str, who: &str) -> Result {
         self.0.lock().let_in.push((repo.into(), who.into()));
         Ok(())
@@ -380,6 +381,9 @@ fn something_small_is_made_for_somebody() {
         // and then they come back
         t.here(4.0);
         assert!(t.last().contains("Finished for Sam: A page that splits a bill. Private on GitHub: jo/tip-calculator"), "{}", t.last());
+        let shown = t.s.w.log.lock().iter().rev().find(|e| e[1] == "send" && e[2]["phase"] == "say").map(|e| e[2]["card"]["views"][0].clone()).unwrap();
+        assert!(shown["kind"] == "photo" && std::fs::read(shown["path"].as_str().unwrap()).is_ok_and(|b| b == b"a picture"), "{shown}");
+        std::fs::remove_file(shown["path"].as_str().unwrap()).unwrap();
         t.here(20.0);
         assert!(t.s.core.get(|s| s.asking && s.about.0 == "Let Sam see jo/tip-calculator? They are samk on GitHub"));
         t.s.core.answer(true);

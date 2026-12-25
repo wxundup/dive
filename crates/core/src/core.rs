@@ -432,7 +432,7 @@ pub(crate) fn truthy(v: &Value) -> bool {
 pub(crate) type More<'a> = &'a [(&'a str, Value)];
 
 /// What of half a page fits below a picture: its beginning, up to the end of a sentence. All of it is in the history.
-fn in_short(text: &str) -> String {
+pub(crate) fn in_short(text: &str) -> String {
     if text.chars().count() <= 420 && text.lines().count() <= 10 { return text.into() }
     let head = py::head(text.lines().find(|l| !l.trim().is_empty()).unwrap_or(text), 260);
     let end = head.rmatch_indices(['.', '!', '?']).map(|(i, _)| i + 1).find(|i| *i > 60 && head[*i..].starts_with([' ']) || *i == head.len());

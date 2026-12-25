@@ -418,3 +418,36 @@ fn at_rest_it_hardly_does_anything() {
     s.run(2.0);
     assert_eq!(s.what(), "resting");
 }
+
+/// Something that was made: the line opens into a frame, and the page is inside of it.
+#[test]
+fn a_photo_opens_out_of_the_line() {
+    let file = std::env::temp_dir().join(format!("dive_photo_{}.png", std::process::id()));
+    image::RgbImage::from_fn(1200, 750, |x, y| image::Rgb(if y < 90 { [20, 90, 60] } else if (x / 60 + y / 60) % 2 == 0 { [240, 240, 240] } else { [60, 160, 110] })).save(&file).unwrap();
+    for kind in ["white", "dark"] {
+        let mut s = Stage::new(kind);
+        s.one.say(Say::Show(Some((String::new(), vec![json!({"kind": "photo", "path": file, "says": "the page Split It"})]))));
+        s.note(Note { place: Place::Under, ..note(1, "Finished for Sam: a page that splits a bill") });
+        s.run(1.6);
+        for _ in 0..9 { s.run(0.12); s.keep(); }
+        s.run(3.0);
+        s.keep();
+        let a = s.seen().shown.expect("it is on show");
+        assert!(s.seen().says.contains("Split It"));
+        let c = s.shot().at(((a.0 + a.2) / 2.0) as usize, (a.1 + (a.3 - a.1) * 0.08) as usize);
+        assert!(c[1].abs_diff(90) < 12 && c[0].abs_diff(20) < 12, "the head of the page: {c:?}");
+        s.one.say(Say::Show(None));
+        s.one.say(Say::Note(Do::Clear));
+        for _ in 0..4 { s.run(0.12); s.keep(); }
+        s.run(3.0);
+        assert!(s.seen().shown.is_none() && s.what() == "resting", "{:?}", s.seen());
+        s.save(&format!("9 photo {kind}"));
+    }
+    let _ = std::fs::remove_file(file);
+    // a file that is gone takes nothing with it
+    let mut s = Stage::new("white");
+    s.one.say(Say::Show(Some((String::new(), vec![json!({"kind": "photo", "path": "C:/nothing/here.jpg"})]))));
+    s.note(Note { place: Place::Under, ..note(1, "Finished") });
+    s.run(3.0);
+    assert!(s.seen().words.len() == 1);
+}

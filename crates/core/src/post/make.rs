@@ -21,6 +21,8 @@ pub trait Outside: Send + Sync {
     fn build(&self, _title: &str, _folder: &Path, _order: &str, _over: &dyn Fn() -> bool) -> Result<String> { failed("there is nothing here that builds") }
     /// Puts the folder into a new private repository. Its name, as owner/name.
     fn keep(&self, _folder: &Path, _name: &str, _about: &str) -> Result<String> { failed("GitHub is not set up here") }
+    /// How it looks: a picture of its page, saved as `to`.
+    fn picture(&self, _folder: &Path, _to: &Path) -> Result { failed("nothing here takes pictures") }
     /// Lets somebody read it.
     fn let_in(&self, _repo: &str, _who: &str) -> Result { failed("GitHub is not set up here") }
 }
@@ -159,6 +161,7 @@ impl Outside for Here {
         }
         failed(format!("GitHub: {}", py::head(why.trim(), 160)))
     }
+    fn picture(&self, folder: &Path, to: &Path) -> Result { dive_desk::made::picture(folder, to) }
     fn let_in(&self, repo: &str, who: &str) -> Result {
         let name = who.trim().trim_start_matches('@').trim_start_matches("https://").trim_start_matches("github.com/").trim_end_matches('/');
         if !re!(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$").is_match(name).unwrap_or(false) || !re!(r"^[\w.-]+/[\w.-]+$").is_match(repo).unwrap_or(false) { return failed("that is no name on GitHub") }

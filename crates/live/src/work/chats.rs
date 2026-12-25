@@ -19,6 +19,10 @@ pub fn all(only: &str) -> Vec<Value> {
     ["pip", "den", "relay"].iter().filter(|n| only.is_empty() || only.split(',').any(|o| o == **n)).map(|n| json!({"id": format!("chats-{n}"), "kind": "chats", "level": 1, "apps": [format!("{n}.html")], "say": ""})).collect()
 }
 
+/// What the builder would have made.
+const PAGE: &str = "<!doctype html><title>Split It</title><style>body{margin:0;background:#0e1512;color:#e7f3ea;font:500 26px Segoe UI}main{max-width:520px;margin:90px auto}h1{font-size:64px;color:#38c172}\
+b{display:block;font-size:88px;margin-top:30px}input{width:100%;accent-color:#38c172}</style><main><h1>Split It</h1>Total $84.60, 4 people, 18 percent tip<p><input type=range value=60></p>Each one pays<b>$24.96</b></main>";
+
 /// Builds nothing: it writes down the order, and says what a builder would.
 #[derive(Default)]
 struct Pretends(Mutex<Vec<String>>);
@@ -27,11 +31,16 @@ impl Outside for Pretends {
     fn build(&self, title: &str, folder: &Path, order: &str, _: &dyn Fn() -> bool) -> Result<String> {
         self.0.lock().push(format!("BUILD {title} in {}\n{order}", folder.display()));
         nap(3.0);
+        let _ = std::fs::write(folder.join("index.html"), PAGE);
         Ok("A one-page site that splits a restaurant bill. Open index.html to use it.".into())
     }
     fn keep(&self, _: &Path, name: &str, _: &str) -> Result<String> {
         self.0.lock().push(format!("KEEP {name}"));
         Ok(format!("jordan/{name}"))
+    }
+    fn picture(&self, folder: &Path, to: &Path) -> Result {
+        self.0.lock().push("PICTURE".into());
+        dive_desk::made::picture(folder, to)
     }
     fn let_in(&self, repo: &str, who: &str) -> Result {
         self.0.lock().push(format!("LET IN {who} to {repo}"));
@@ -166,6 +175,7 @@ fn relay(t: &Try) {
     t.note(format!("All of it: {:#?}", t.sent()));
     t.returns();
     t.until("they hear about it when they are back", 20.0, || t.shown().iter().any(|s| s.contains("Private on GitHub")));
+    t.until("with a picture of it", 20.0, || t.scene.events.lock().iter().any(|e| e.1["card"]["views"][0]["path"].as_str().is_some_and(|p| Path::new(p).is_file())));
     t.note(format!("  shown: {:?}", t.shown().iter().rev().take(3).collect::<Vec<_>>()));
 }
 

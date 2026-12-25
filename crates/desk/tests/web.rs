@@ -191,3 +191,28 @@ fn what_is_wrong_with_the_look() {
     assert!(done.contains("There is no") && !done.contains("-Ben"), "{done}");
     has(&o.act(json!([{"do":"click","on":ben}])), "-Ann -Ben");
 }
+
+/// A finished project on a picture: its own files are there, and nothing else is, however it asks.
+#[test]
+fn a_picture_of_what_was_made() {
+    if program().is_none() { return }
+    let at = std::env::temp_dir().join(format!("dive-made-{}", std::process::id()));
+    std::fs::create_dir_all(at.join("site/my files")).unwrap();
+    std::fs::write(at.join("secret.css"), "body{background:#f00 !important}").unwrap();
+    std::fs::write(at.join("site/my files/look.css"), "body{margin:0;background:#10203a}div{width:620px;height:800px;background:#18a058}").unwrap();
+    std::fs::write(at.join("site/index.html"), r##"<!doctype html><title>x</title><link rel=stylesheet href="/my files/look.css"><link rel=stylesheet href="../secret.css"><link rel=stylesheet href="%2e%2e/secret.css"><body><div></div>
+        <script>alert(1); for (const u of ["https://example.com/", "file:///C:/Windows/win.ini", "//localhost/c$/x"]) fetch(u).then(() => document.body.style.background = "#f00", () => {}); fetch("data.json").then(r => r.json()).then(d => document.querySelector("div").style.background = d.color)</script>"##).unwrap();
+    std::fs::write(at.join("site/data.json"), r##"{"color":"#f0b429"}"##).unwrap();
+    let to = at.join("look.jpg");
+    let begun = std::time::Instant::now();
+    dive_desk::made::picture(&at, &to).unwrap();
+    eprintln!("taken in {:.1} s", begun.elapsed().as_secs_f64());
+    let shot = image::open(&to).unwrap().into_rgb8();
+    let (left, right) = (shot.get_pixel(300, 400).0, shot.get_pixel(1000, 400).0);
+    let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) < 14);
+    assert!(near(left, [0xf0, 0xb4, 0x29]) && near(right, [0x10, 0x20, 0x3a]), "{left:?} {right:?}");
+    // nothing to see is no picture
+    std::fs::write(at.join("site/index.html"), "<!doctype html>").unwrap();
+    assert!(dive_desk::made::picture(&at, &at.join("none.jpg")).is_err() && !at.join("none.jpg").exists());
+    std::fs::remove_dir_all(&at).unwrap();
+}

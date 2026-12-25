@@ -361,6 +361,15 @@ pub struct Paint {
     y: f64,
     pub opacity: f64,
 }
+/// A photo from a file, ready to be painted.
+pub struct Photo { pub w: u32, pub h: u32, bits: Vec<u8> }
+impl Photo {
+    pub fn open(path: &str) -> Option<Self> {
+        let all = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?.into_rgb8();
+        let (w, h) = all.dimensions();
+        (w > 1 && h > 1).then(|| Self { w, h, bits: all.pixels().flat_map(|p| [p[2], p[1], p[0], 255]).collect() })
+    }
+}
 /// A line drawn once and used for its edge, its color and its filling.
 pub struct Line(ID2D1Geometry);
 
@@ -430,6 +439,15 @@ impl Paint {
             if let Some((c, wide)) = pen {
                 self.to.DrawEllipse(&e, &self.brush(c)?, wide as f32, None::<&ID2D1StrokeStyle>);
             }
+        }
+        Ok(())
+    }
+    /// A photo, as large as this place.
+    pub fn photo(&self, photo: &Photo, a: Rect) -> Result<()> {
+        let how = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
+        unsafe {
+            let map = self.to.CreateBitmap(D2D_SIZE_U { width: photo.w, height: photo.h }, Some(photo.bits.as_ptr().cast()), photo.w * 4, &how)?;
+            self.to.DrawBitmap(&map, Some(&rect(a)), self.opacity.clamp(0.0, 1.0) as f32, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
         }
         Ok(())
     }

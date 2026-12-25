@@ -101,6 +101,8 @@ struct Made {
     said: String,
     folder: PathBuf,
     repo: std::result::Result<String, String>,
+    /// how it looks
+    picture: Option<PathBuf>,
 }
 /// One messaging window that is looked after.
 pub struct Inbox {
@@ -140,7 +142,8 @@ enum Did {
     Answered(String),
     /// what waits for them, in a few words
     Waits(String),
-    Made(String),
+    /// what became of something they asked for, and how it looks
+    Made(String, Option<PathBuf>),
 }
 #[derive(Default)]
 struct Presence {
@@ -328,7 +331,7 @@ impl Post {
         let text = summary(&did);
         if !text.is_empty() {
             core.agent.push_aside(&format!("they were told what happened with their messages while they were away: {}", py::repr(&text)));
-            core.say(&text, (text.chars().count() as f64 * 0.06).clamp(8.0, 40.0));
+            core.presents(&text, did.into_iter().rev().find_map(|d| if let Did::Made(_, p) = d.1 { p } else { None }));
         } else if asked {
             core.say(if self.all().iter().any(|i| i.talks.lock().iter().any(|t| !t.open.is_empty() || !t.new.is_empty())) { "These wait for you" } else { "Nobody wrote" }, 0.0);
         }
@@ -695,7 +698,9 @@ impl Post {
         };
         let _ = inbox;
         let repo = outside.keep(&folder, &order.name, &order.what).map_err(|e| e.to_string());
-        Ok(Made { said, folder, repo })
+        let to = std::env::temp_dir().join(format!("dive_made_{}_{:08x}.jpg", order.name, rand::random::<u32>()));
+        let picture = outside.picture(&folder, &to).is_ok().then_some(to);
+        Ok(Made { said, folder, repo, picture })
     }
     fn finished(&self, core: &Core, inbox: &Arc<Inbox>, chat: &mut dyn chat::Chat, name: &str, order: &Order, made: std::result::Result<Made, String>, away: bool) {
         inbox.talk(name, |t| t.stage = Stage::Nothing);
@@ -704,7 +709,7 @@ impl Post {
             Err(why) => {
                 let line = format!("couldn’t finish what {name} asked for ({}): {why}", order.what);
                 let _ = self.says(core, inbox, chat, name, &[], "Something got in the way while I was making it. They’ll have a look when they’re back.", &format!("{MAKES} It tried to make this one and did not finish."));
-                if away { self.did.lock().push((name.into(), Did::Made(format!("I {line}")))) } else { core.say(&format!("I {line}"), 30.0) }
+                if away { self.did.lock().push((name.into(), Did::Made(format!("I {line}"), None))) } else { core.say(&format!("I {line}"), 30.0) }
                 return;
             }
         };
@@ -719,7 +724,8 @@ impl Post {
         core.set(|s| s.keep_entry(json!({"at": core.now(), "command": format!("{name} asked for {}", order.name.replace('-', " ")), "steps": [], "result": line, "status": "done", "secs": 0.0, "folder": made.folder.to_string_lossy()})));
         core.write_history();
         core.send(core.history_event());
-        if away { self.did.lock().push((name.into(), Did::Made(line))) } else { core.presents(&line, &made.folder) }
+        core.agent.push_aside(&format!("{}. It lies in the folder {}", line.replace('\n', ". "), made.folder.display()));
+        if away { self.did.lock().push((name.into(), Did::Made(line, made.picture))) } else { core.presents(&line, made.picture) }
     }
     /// Somebody gets to see what was made for them, once the owner has said yes.
     fn lets_in(&self, core: &Core, inbox: &Arc<Inbox>, chat: &mut dyn chat::Chat) {
@@ -838,7 +844,7 @@ fn summary(did: &[(String, Did)]) -> String {
         if let Some(last) = of().filter_map(|d| if let Did::Answered(t) = d { Some(t) } else { None }).next_back() {
             out.push(if answered == 1 { format!("- {name}: I said “{}”", short(last, 110)) } else { format!("- {name}: I answered {answered} times, last “{}”", short(last, 90)) });
         }
-        out.extend(of().filter_map(|d| if let Did::Made(t) = d { Some(format!("- {}", t.replace('\n', ". "))) } else { None }));
+        out.extend(of().filter_map(|d| if let Did::Made(t, _) = d { Some(format!("- {}", t.replace('\n', ". "))) } else { None }));
         if let Some(what) = of().filter_map(|d| if let Did::Waits(w) = d { Some(w) } else { None }).next_back() { out.push(format!("- {name} waits for you: {}", short(what, 110))) }
         out
     }).collect();

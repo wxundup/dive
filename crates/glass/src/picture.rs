@@ -7,7 +7,7 @@ use dive_types::{Fault, Result, Value};
 use crate::form::{Along, Bars, Look};
 use crate::icons;
 use crate::sketch::{self, Area, Item, Spot};
-use crate::surface::{REGULAR, SEMIBOLD, Tools};
+use crate::surface::{Photo, REGULAR, SEMIBOLD, Tools};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side { Left, Middle, Right }
@@ -35,6 +35,8 @@ pub struct Picture {
     what: What,
     pub words: Vec<Word>,
     pub stops: Vec<Stop>,
+    /// what is inside of its frame, and where
+    pub photo: Option<(Arc<Photo>, Area)>,
     /// all the room it takes
     pub area: Area,
     /// the line it grows out of: its middle, and half its length
@@ -119,6 +121,7 @@ impl Picture {
             "line" => curve(&pen, view)?,
             "map" => map(&pen, view)?,
             "part" => part(view),
+            "photo" => photo(view)?,
             "table" => table(&pen, view)?,
             "steps" => steps(&pen, view)?,
             "flow" => flow(&pen, view)?,
@@ -160,7 +163,7 @@ impl Picture {
 }
 fn made(what: What, words: Vec<Word>, area: Area, line: (Spot, f64), takes: f64, says: String) -> Picture {
     let zoom = match &what { What::Bars { .. } => 0.93, What::Lines { lives: false, .. } => 1.0, _ => 1.05 };
-    Picture { what, words, stops: vec![], area, line, takes, zoom, says }
+    Picture { what, words, stops: vec![], photo: None, area, line, takes, zoom, says }
 }
 fn bare(what: What, half: f64, says: String) -> Picture { made(what, vec![], (-half, -half, half, half), ((0.0, 0.0), 170.0), 0.8, says) }
 
@@ -320,6 +323,21 @@ fn table(pen: &Pen, v: &Value) -> Result<Picture> {
     }
     let says = format!("Table. {}", rows.iter().map(|r| r.iter().enumerate().map(|(c, s)| head.get(c).filter(|h| !h.is_empty()).map_or(s.clone(), |h| format!("{h}: {s}"))).collect::<Vec<_>>().join(", ")).collect::<Vec<_>>().join("; "));
     Ok(made(What::Lines { of: vec![vec![(left, line), (left + all, line)]], w: 7.0, lives: false }, words, (left, line - 44.0, left + all, y - 40.0), ((0.0, line), all / 2.0), 0.5, says))
+}
+/// A photo from this PC. The line opens up and down into its frame, and the photo is inside.
+fn photo(v: &Value) -> Result<Picture> {
+    let photo = Photo::open(&text(v, "path")).ok_or_else(|| Fault::Failed("that photo could not be opened".into()))?;
+    let k = (680.0 / photo.w as f64).min(440.0 / photo.h as f64);
+    let (x, y, r) = (photo.w as f64 * k / 2.0, photo.h as f64 * k / 2.0, 12.0);
+    // from the middle of the left side over the top to the middle of the right side
+    let round = |mid: Spot, from: f64| (0..=6).map(move |i| { let a = (from + i as f64 * 15.0).to_radians(); (mid.0 + r * a.cos(), mid.1 + r * a.sin()) });
+    let half: Vec<Spot> = std::iter::once((-x, 0.0)).chain(round((-x + r, -y + r), 180.0)).chain(round((x - r, -y + r), 270.0)).chain([(x, 0.0)]).collect();
+    let (way, n) = (Along::new(&half, false), 30);
+    // piece by piece above and below, so that every part of the line goes to both
+    let piece = |i: usize, s: f64| (0..=4).map(|j| { let p = way.at((i as f64 + j as f64 / 4.0) / n as f64); (p.0, p.1 * s) }).collect::<Vec<Spot>>();
+    let of = (0..n).flat_map(|i| [piece(i, 1.0), piece(i, -1.0)]).collect();
+    let says = Some(text(v, "says")).filter(|s| !s.is_empty()).unwrap_or("a picture".into());
+    Ok(Picture { photo: Some((Arc::new(photo), (-x, -y, x, y))), ..made(What::Lines { of, w: 9.0, lives: false }, vec![], (-x - 5.0, -y - 5.0, x + 5.0, y + 5.0), ((0.0, 0.0), x), 0.7, says) })
 }
 /// The line stands upright and has a stop for every step.
 fn steps(pen: &Pen, v: &Value) -> Result<Picture> {

@@ -1132,6 +1132,15 @@ impl Actor {
                 if k > 0.0 { p.within(0.0, 0.0, 1.0, k * (1.0 - gone), |p| p.circle(to(q.at), q.r * k * s.u, Some(if ink == WHITE { WHITE } else { INK }), None))? }
             }
         }
+        if let Some((photo, a)) = pic.photo.as_ref().filter(|_| !stops) {
+            let (l, t) = to((a.0, a.1));
+            let (r, b) = to((a.2, a.3));
+            // it shows as far as the frame around it is open, and goes the way it came
+            let (mid, shut) = ((t + b) / 2.0, 1.0 - gone);
+            let mut open = (l, mid - (mid - t) * shut, r, mid + (b - mid) * shut);
+            if self.is == Is::Shows && !self.morph.over(now) { let i = self.form(now).inside(); open = (open.0.max(i.0), open.1.max(i.1), open.2.min(i.2), open.3.min(i.3)) }
+            if open.0 < open.2 && open.1 < open.3 { p.clip(open, |p| p.photo(photo, (l, t, r, b)))? }
+        }
         if let Some(since_) = s.inked.filter(|_| !stops) {
             let k = if self.still { 1.0 } else { span(now, since_, 0.25, sine) };
             let look = pic.look(*at, s.u, *since);

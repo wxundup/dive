@@ -10,6 +10,7 @@ pub mod controls;
 pub mod hands;
 pub mod light;
 pub mod loan;
+pub mod made;
 pub mod mcp;
 pub mod page;
 pub mod screen;

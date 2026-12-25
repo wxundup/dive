@@ -12,6 +12,7 @@ use dive_background::{Job, Setup, Step, name_of};
 use dive_core::clock::Guest;
 use dive_core::{Clock, Core, Hearing, Mind, Options, Pc, Work};
 use dive_core::Cue;
+use dive_ears::voice::Speaker;
 use dive_types::{Area, Check, Element, Eyes, Fault, Hands, Map, Picture, Result, Value, View, failed, json};
 use parking_lot::{Condvar, Mutex};
 
@@ -259,7 +260,10 @@ impl Hands for FakeHands {
         self.w.note("hands", &[json!("show_file"), json!(dated(&Path::new(path).file_name().unwrap().to_string_lossy()))]);
         Ok(())
     }
-    fn windows(&self) -> Vec<(isize, String)> { vec![(1, self.w.at("front")[0].as_str().unwrap().into()), (2, "Inbox - Mail".into())] }
+    fn windows(&self) -> Vec<(isize, String)> {
+        let came = self.w.at("came").as_str().map(|t| (9, t.to_string()));
+        came.into_iter().chain([(1, self.w.at("front")[0].as_str().unwrap().into()), (2, "Inbox - Mail".into())]).collect()
+    }
     fn find_window(&self, _: &str) -> Option<(isize, String)> { None }
     fn focus(&self, hwnd: isize) -> Result {
         self.w.note("hands", &[json!("focus"), json!(hwnd)]);
@@ -290,7 +294,7 @@ impl Eyes for FakeEyes {
     fn screens(&self) -> Vec<Area> { vec![(0, 0, 1568, 882)] }
     fn screen_of(&self, _: isize) -> usize { 1 }
     fn front(&self) -> isize { self.0.num("hwnd") as isize }
-    fn title(&self, _: isize) -> String { String::new() }
+    fn title(&self, _: isize) -> String { self.0.at("title").as_str().unwrap_or("").into() }
     fn frame(&self, _: isize) -> Option<Area> { None }
     fn process(&self, _: isize) -> String { String::new() }
     fn is_elevated(&self, _: isize) -> bool { false }
@@ -594,6 +598,7 @@ impl Hearing for FakeEars {
     fn set_mic(&self, mic: Option<String>) { self.w.note("ears", &[json!("mic"), json!(mic)]) }
     fn set_expecting(&self, on: bool) { self.w.note("ears", &[json!("expecting"), json!(on)]) }
     fn other(&self) -> String { self.other.lock().clone() }
+    fn speaker(&self) -> Speaker { match self.w.at("speaker").as_str() { Some("another") => Speaker::Another, Some("theirs") => Speaker::Theirs, Some("unsure") => Speaker::Unsure, _ => Speaker::Unknown } }
     fn done(&self) -> f64 { self.w.num("done") }
     fn knows(&self, word: &str) -> bool { ["dive", "computer", "hello", "friday"].contains(&word) }
 }
@@ -709,7 +714,7 @@ fn recorded(m: Value) -> Value {
                 out[k] = m[k].clone();
             }
             if let Some(s) = out["settings"].as_object_mut() {
-                s.retain(|k, v| !(k == "hands_free" && *v == false || k == "patience" && *v == "normal" || (k == "spot" || k == "writing") && v.is_null())); // Python never had these
+                s.retain(|k, v| !(k == "hands_free" && *v == false || k == "my_voice" && *v == true || k == "patience" && *v == "normal" || (k == "spot" || k == "writing") && v.is_null())); // Python never had these
             }
             out
         }

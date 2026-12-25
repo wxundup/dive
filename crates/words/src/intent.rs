@@ -281,6 +281,22 @@ pub struct State<'a> {
     /// Dive's last message asked something
     pub question: bool,
 }
+
+/// Whether this waits for an app or a window to come up, which is over in seconds, and not for work that it does, such as an export.
+pub fn comes_up(condition: &str) -> bool {
+    p!(r"(?i)\b(?:load(?:s|ed|ing)?|start(?:s|ed|ing)?(?: up)?|splash|placeholders?|initiali[sz]\w*|boot(?:s|ed|ing)?|launch(?:es|ed|ing)?|responsive|responds?|spinner)\b|\b(?:is|are|has|have) (?:\w+ )?(?:ready|open(?:ed)?|come up|up|there|appeared|visible)\b|\b(?:opens?|comes? up|appears?|shows? up|is up)\b").is_match(condition)
+        && !works_on(condition)
+}
+/// Whether this waits for work that takes its time, or for somebody. "Finished loading" is no such work.
+pub fn works_on(condition: &str) -> bool {
+    let plain = p!(r"(?i)\b(?:finish\w*|done|complet\w*|fully) (?:loading|starting|opening|launching|booting|initiali[sz]ing)(?: (?:up|(?:its|the|all) \w+))?").replace(condition, "loaded");
+    p!(r"(?i)\b(?:export\w*|download\w*|render\w*|upload\w*|build\w*|install\w*|cop(?:y|ied|ying)|scan\w*|test\w*|messages?|mails?|emails?|repl\w+|answers?|call\w*|time|minutes?|hours?|percent|sale|stock|tickets?|results?|queue|turn|match|game|round|stream|live|finish\w*|done|complet\w*|error\w*|somebody|someone|he|she|they)\b").is_match(&plain)
+}
+/// Whether they themselves spoke of waiting for something. Otherwise what is asked is wanted now.
+pub fn waits_for(command: &str) -> bool {
+    p!(r"(?i)\b(?:when(?:ever)?|once|after(?:wards)?|as soon as|until|till|wait(?:s|ing)?|if|while|every|watch|monitor|keep (?:an eye|track|checking)|tell me|let me know|notify|remind|later|then)\b").is_match(command)
+}
+
 impl Default for State<'_> {
     fn default() -> Self {
         Self { mode: "wake", forced: false, running: false, asking: false, window: false, question: false }
@@ -307,7 +323,7 @@ pub fn decide(text: &str, state: State) -> (&'static str, String) {
         // reply: a change, a question, or not for Dive at all. See judge::ALLOWED
         return (if STOP.is_match(&rest) { "no" } else { "reply" }, rest);
     }
-    if running && (STOP.is_match(&rest) || repair::takes_back(&rest) && !p!(r"(?i)\blast\b").is_match(&rest)) {
+    if running && (STOP.is_match(&rest) || crate::halts::stops(&rest) || repair::takes_back(&rest) && !p!(r"(?i)\blast\b").is_match(&rest)) {
         return ("stop", rest);
     }
     if !sure && someone_else(&rest) {

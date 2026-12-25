@@ -119,6 +119,8 @@ pub struct State {
     /// since when the task runs, in milliseconds since 1970
     pub began: Option<f64>,
     pub running: bool,
+    /// what the task that runs is about, in their words
+    pub command: String,
     pub steps: Vec<Step>,
     pub tasks: Vec<Task>,
     pub listening: bool,
@@ -151,7 +153,7 @@ impl Default for State {
             "hands_free": false, "patience": "normal", "fast": false, "background_model": "opus", "decider": "free", "memory": true});
         let no = String::new;
         State {
-            phase: "starting".into(), text: "Starting".into(), hint: no(), kind: no(), code: no(), heard: no(), began: None, running: false, steps: vec![], tasks: vec![],
+            phase: "starting".into(), text: "Starting".into(), hint: no(), kind: no(), code: no(), heard: no(), began: None, running: false, command: no(), steps: vec![], tasks: vec![],
             listening: true, wakes: false, problem: false, limits: None, cloud: false, claude: false, chatgpt: ChatGpt::default(), notes: Map::new(), commands: vec![], keys: vec![], mics: vec![], overhear: false, teach: None,
             jobs: vec![], ink: false, fast_problem: no(), decider_problem: no(), about: vec![], habits: vec![], recent: vec![], settings: settings.as_object().cloned().unwrap_or_default(), count: 0,
         }
@@ -169,6 +171,7 @@ impl State {
                 }
                 self.began = if !running { None } else if self.running { self.began } else { Some(epoch) };
                 self.running = running;
+                self.command = text(m, "command");
                 (self.text, self.hint, self.kind) = (text(m, "text"), text(m, "hint"), text(m, "kind"));
                 (self.code, self.heard) = (text(m, "code"), text(m, "heard"));
             }

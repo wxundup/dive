@@ -5,6 +5,7 @@
 //! Claude (Haiku, Sonnet or Opus, see claude.rs) runs through the installed, unmodified Claude Code program with the user's own sign-in. It gets no tools:
 //! it writes one JSON action per line, and each line runs as soon as it arrives. With "auto", each command goes to the size that fits it, in one conversation.
 mod act;
+pub mod comes;
 mod draw;
 pub mod lines;
 pub mod patterns;
@@ -188,7 +189,7 @@ struct State {
     /// the window that they last had brought to the front, by which name, and when
     brought: Option<(isize, String, f64)>,
     /// the view in which the last step of the command was taken
-    struck: Option<Arc<View>>,
+    struck: Option<(Arc<View>, Option<(f64, f64)>)>,
     /// and that step changed nothing there
     nothing: bool,
     did: Vec<String>,
@@ -249,6 +250,16 @@ struct State {
     arriving: bool,
     /// what they added while a step waited, and the model was told at once
     heeded: String,
+    /// a message that has just been sent off, until it is seen that it left its field
+    going: Option<String>,
+    /// how often this command has waited for an app to come up
+    waited: usize,
+    /// apps in which something may go on that Dive began for them. Core knows them
+    used: Vec<dive_words::halts::Used>,
+    /// buttons they said yes to, with the text that was written then. The yes stays until a press has done something
+    allowed: Vec<(String, String)>,
+    /// the one of these that was pressed last
+    spent: Option<(String, String)>,
     /// buttons they said yes to in this command
     sure: Vec<String>,
     budget: i64,
@@ -447,6 +458,7 @@ impl Agent {
         let now = self.now();
         self.st(|s| s.overheard = Some((now, words.into())));
     }
+    pub fn set_used(&self, used: &[dive_words::halts::Used]) { self.st(|s| s.used = used.to_vec()) }
     pub fn push_aside(&self, line: &str) { self.st(|s| s.aside.push(line.into())) }
     pub fn later(&self) -> Vec<String> { self.st(|s| s.later.clone()) }
     /// "" opens it: from here on a model that thinks more does it.

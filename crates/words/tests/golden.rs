@@ -238,7 +238,7 @@ fn judge_questions() {
         let (w, c) = (row["words"].as_str().unwrap(), &row["c"]);
         let strings = |v: &Value| -> Vec<String> { v.as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect() };
         let (told, names) = (strings(&c["told"]), strings(&c["names"]));
-        let context = judge::Context {
+        let context = judge::Context { others: None, strange: false,
             told: &told,
             names: &names,
             running: c["running"].as_bool().unwrap(),

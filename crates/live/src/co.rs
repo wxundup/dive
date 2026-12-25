@@ -31,12 +31,22 @@ pub struct World {
     undo: Vec<(usize, String)>,
     /// seconds each action takes, so that something can be said while a task runs
     pub slow: f64,
+    /// messages to the assistant that wait, how many lines it has written since, and how often it was looked at
+    pub queue: Vec<String>,
+    lines: usize,
+    /// when the editor has come up, which takes a few seconds from the first look at it
+    up_at: Option<f64>,
+    /// its Stop was pressed
+    halted: bool,
+    /// what does nothing at the first press
+    pub deaf: Vec<String>,
 }
 impl Default for World {
     fn default() -> Self {
         Self {
             log: vec![], docs: vec![("recipes.txt".into(), RECIPES.into())], fields: Default::default(), sel: false,
             open: vec!["firefox".into(), "notepad".into()], front: "firefox".into(), doc: 0, at: String::new(), url: "about:home".into(), chat: String::new(), sent: vec![], pasted: 0, undo: vec![], slow: 0.0,
+            queue: vec!["The export button does nothing on the second page. Please fix it.".into()], lines: 0, halted: false, up_at: None, deaf: ["Rename", "New thread"].map(String::from).to_vec(),
         }
     }
 }
@@ -61,9 +71,23 @@ impl World {
             "calculator" => "Calculator".into(),
             "discord" => format!("{} - Discord", if self.chat.is_empty() { "Friends" } else { &self.chat }),
             "form" => "Address book".into(),
+            "t3 code" => format!("{} - T3 Code", if self.chat.is_empty() { "Fix the export" } else { &self.chat }),
             "files" => "Reports - File Explorer".into(),
+            "cut studio" => "Cut Studio 2026".into(),
+            "sheet" => "budget.xlsx - Sheets".into(),
             _ => format!("{} - Firefox", self.page()),
         }
+    }
+    /// What the editor shows: 0 still loads, 1 its first page, 2 the window for a new project, 3 that project
+    fn stage(&self) -> u8 {
+        if self.front != "cut studio" { return 9 }
+        if self.up_at.is_none_or(|t| now() < t) { 0 } else { match self.at.as_str() { "name" => 2, "cut" => 3, _ => 1 } }
+    }
+    /// A picture that differs from stage to stage, as a real one would.
+    fn drawn(&self, w: usize, h: usize) -> Picture {
+        let mut p = Picture::new(w, h);
+        p.rgb.fill([20, 90, 160, 220].get(self.stage() as usize).copied().unwrap_or(255));
+        p
     }
     pub fn title(&self) -> String {
         self.title_of(&self.front)
@@ -99,9 +123,22 @@ impl World {
                 self.sent.iter().map(|m| one("text", &format!("You: {}", m.1), String::new())).collect(), (0..self.pasted).map(|_| one("button", "Remove attachment image.png", String::new())).collect(),
                 self.mentions().iter().map(|m| one("listitem", m, String::new())).collect(),
                 vec![one("edit", &format!("Message {}", self.with()), f("msg"))], bare("button", &["Start voice call", "User settings"])].concat(),
+            // it writes while one looks, so everything below moves all the time
+            "t3 code" => [bare("button", &["New thread", "Search"]), bare("listitem", &["Fix the export", "Tidy the menu"]),
+                (0..if self.chat.is_empty() { self.lines.min(9) } else { 0 }).map(|i| one("text", &format!("Reading file {} of 40", i + 1), String::new())).collect(),
+                if self.chat.is_empty() { self.queue.iter().flat_map(|q| [one("text", &format!("Queued: {q}"), String::new()), one("button", "Edit", String::new()), one("button", "Send now", String::new()), one("button", "Remove", String::new())]).collect() } else { vec![] },
+                self.sent.iter().map(|m| one("text", &format!("You: {}", m.1), String::new())).collect(),
+                vec![one("edit", "Message the agent", f("msg"))], bare("button", &[if self.halted { "Send" } else { "Stop" }])].concat(),
             "form" => [["Name", "Home city", "Home street", "Work city", "Work street"].iter().map(|n| one("edit", n, f(n))).collect(),
                 vec![one("checkbox", "Newsletter", "off".into())], bare("button", &["Save", "Delete entry"])].concat(),
-            "files" => [bare("item", &["report-draft.docx", "report-final.docx", "budget.xlsx", "team.jpg"]), bare("button", &["New folder", "Rename", "Delete"]), vec![one("edit", "Search Reports", f("find"))]].concat(),
+            "sheet" => bare("item", &["A1 Rent", "B1 900", "A2 Food", "B2 320"]),
+            "cut studio" => match self.stage() {
+                0 => bare("text", &["Loading the importers"]),
+                2 => [vec![one("edit", "Project name", if self.field("name").is_empty() { "value='Untitled' focused".into() } else { f("name") })], bare("button", &["Create", "Cancel"])].concat(),
+                3 => [bare("text", &["Timeline: no clips"]), bare("button", &["Import media", "Export"])].concat(),
+                _ => bare("button", &["New project", "Open project", "Learn"]),
+            },
+            "files" => [bare("item", &["report-draft.docx", "report-final.docx", "budget.xlsx", "team.jpg"]), bare("button", &["New folder", "Rename", "Delete"]), vec![one("edit", "Search Reports", f("find"))], if self.at == "rename" { vec![one("edit", "New name", f("rename"))] } else { vec![] }].concat(),
             _ => [vec![one("edit", "Search or enter address", if self.at == "url" { f("url") } else { format!("value={}", py::repr(&self.url)) }), one("tab", &self.page(), "selected".into())],
                 bare("button", &["New tab", "Back", "Reload"]), bare("link", &["Help", "Community"]), bare("text", &["An invented page"])].concat(),
         };
@@ -114,14 +151,35 @@ impl World {
         let role = e.as_ref().map_or("", |e| &e.role).to_string();
         self.log.push(Entry { what: "click", arg: n.clone(), count: Some(count as i64) });
         self.sel = false;
-        if self.front == "notepad" && n == "Add New Tab" {
+        if let Some(i) = self.deaf.iter().position(|d| *d == n) {
+            self.deaf.remove(i);
+        } else if self.front == "t3 code" && n == "New thread" {
+            (self.chat, self.at) = ("New thread".into(), "msg".into());
+        } else if self.front == "cut studio" && role == "button" {
+            match n.as_str() { "New project" => self.at = "name".into(), "Create" => self.at = "cut".into(), "Cancel" => self.at.clear(), _ => {} }
+        } else if self.front == "t3 code" && n == "Stop" {
+            self.halted = true;
+        } else if self.front == "t3 code" && role == "listitem" {
+            self.chat = if n == "Fix the export" { String::new() } else { n };
+        } else if self.front == "t3 code" && role == "button" && ["Edit", "Send now", "Remove"].contains(&n.as_str()) && !self.queue.is_empty() {
+            let q = self.queue.remove(0);
+            match n.as_str() {
+                "Edit" => { self.fields.insert("msg".into(), q); self.at = "msg".into() }
+                "Send now" => self.sent.push(("Fix the export".into(), q)),
+                _ => {}
+            }
+        } else if self.front == "files" && count > 1 && n.ends_with(".xlsx") {
+            self.show("sheet");
+        } else if self.front == "files" && n == "Rename" {
+            self.at = "rename".into();
+        } else if self.front == "notepad" && n == "Add New Tab" {
             self.new_doc();
         } else if self.front == "notepad" && role == "tab" {
             self.doc = self.docs.iter().position(|d| d.0 == n).unwrap_or(self.doc);
         } else if self.front == "discord" && role == "item" {
             self.chat = n;
         } else if role == "edit" && self.front != "notepad" {
-            self.at = if n.starts_with("Message") { "msg".into() } else if n.starts_with("Search R") { "find".into() } else if n.starts_with("Search or") { "url".into() } else { n };
+            self.at = if n == "Project name" { "name".into() } else if n.starts_with("Message") { "msg".into() } else if n.starts_with("Search R") { "find".into() } else if n.starts_with("Search or") { "url".into() } else { n };
             self.sel = self.at == "url";
         } else if n == "New tab" {
             (self.url, self.at) = (String::new(), "url".into());
@@ -183,6 +241,11 @@ impl World {
                 let text = [text.trim(), if self.pasted > 0 { "[image.png]" } else { "" }].join(" ").trim().to_string();
                 self.pasted = 0;
                 if !text.is_empty() { self.sent.push((self.with().to_string(), text)) }
+            }
+            // it is at work in this thread, so what is written there waits
+            [0x0D] if self.front == "t3 code" && self.at == "msg" => {
+                let text = self.fields.remove("msg").unwrap_or_default().trim().to_string();
+                if !text.is_empty() { if self.chat.is_empty() { self.queue.push(text) } else { self.sent.push((self.chat.clone(), text)) } }
             }
             [0x0D] if self.at == "url" && !self.field("url").is_empty() => {
                 let u = self.fields.remove("url").unwrap_or_default();
@@ -301,11 +364,13 @@ impl Pretend for Desk {
         }
     }
     fn look(&self) -> View {
-        let w = self.0.lock();
-        let mut white = Picture::new(SIZE.0, SIZE.1);
-        white.rgb.fill(255);
+        let mut w = self.0.lock();
+        w.lines += usize::from(w.front == "t3 code" && !w.halted);
+        if w.front == "cut studio" { w.up_at.get_or_insert(now() + 4.0); }
+        let white = w.drawn(SIZE.0, SIZE.1);
         View { size: SIZE, title: w.title(), hwnd: 1, elements: w.items(), shot: Some(Arc::new(white)), at: now(), ..View::default() }
     }
+    fn grab(&self, a: (i32, i32, i32, i32)) -> Picture { self.0.lock().drawn((a.2 - a.0).max(1) as usize, (a.3 - a.1).max(1) as usize) }
     fn front(&self) -> isize {
         let mut new = self.1.lock();
         if *new == Some(std::thread::current().id()) {

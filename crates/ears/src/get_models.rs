@@ -1,4 +1,4 @@
-//! Downloads the speech models into models/, about 1.4 GB, the one that hears when a sentence is over, and the font. Skips what is already there. Every file
+//! Downloads the speech models into models/, about 1.5 GB, the one that hears when a sentence is over, and the font. Skips what is already there. Every file
 //! is checked before it is used. At the end the big ones are prepared for this PC, see speech.rs, which takes another 3.6 GB on the disk.
 use std::collections::HashSet;
 use std::fs::{self, File};
@@ -17,9 +17,11 @@ pub const NEEDED: [&str; 4] = ["encoder.int8.onnx", "decoder.int8.onnx", "joiner
 /// folder or file, download, SHA-256
 pub type Item = (&'static str, &'static str, &'static str);
 /// Smart Turn is by Daily, BSD-2-Clause
-pub const MODELS: [Item; 5] = [
+pub const MODELS: [Item; 7] = [
     ("silero_vad.onnx", "silero_vad.onnx", "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"),
     ("smart-turn-v3.2-cpu.onnx", "https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/smart-turn-v3.2-cpu.onnx", "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f"),
+    ("wespeaker-resnet34-lm.onnx", "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx", "ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b"),
+    ("titanet-large.onnx", "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_large.onnx", "d51abcf31717ef28162f26acb9d44dd4127c3d44c9b8624f699f3425daca8e77"),
     ("nemotron-speech-streaming-en-0.6b", "sherpa-onnx-nemotron-speech-streaming-en-0.6b-int8-2026-01-14.tar.bz2", "e4d001a058a6f736fa4f59accfd61bd03465fd2f8b4a8864079b2c3f86c74ac8"),
     ("parakeet-tdt-0.6b-v3", "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2", "a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1"),
     ("parakeet-tdt-0.6b-v2", "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2", "6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714"),
@@ -228,7 +230,7 @@ pub fn print(step: Step) -> Result {
 /// get_models [folder] [--only-font]. Returns the exit code.
 pub fn main(args: &[String]) -> i32 {
     if args.iter().any(|a| a == "-h" || a == "--help") {
-        println!("get_models [folder] [--only-font]\n\nDownloads the speech models, about 1.4 GB, the one that hears when a sentence is over, and the font. Skips what is already there.\n\nfolder       where the models go\n--only-font  leaves out the speech models");
+        println!("get_models [folder] [--only-font]\n\nDownloads the speech models, about 1.5 GB, the one that hears when a sentence is over, and the font. Skips what is already there.\n\nfolder       where the models go\n--only-font  leaves out the speech models");
         return 0;
     }
     if let Some(odd) = args.iter().find(|a| a.starts_with('-') && *a != "--only-font").or(args.iter().filter(|a| !a.starts_with('-')).nth(1)) {

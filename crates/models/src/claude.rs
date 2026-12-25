@@ -257,6 +257,15 @@ fn read(program: std::io::PipeReader, shared: &Shared, tier_name: &str, fast: bo
     shared.queue.put(Line::Gone);
 }
 
+/// characters of an instruction that still go into the command line
+const LONG: usize = 8000;
+/// A file with these words that only this start uses.
+fn handed_over(system: &str) -> std::io::Result<std::path::PathBuf> {
+    let path = std::env::temp_dir().join(format!("dive-{}-{:016x}.txt", std::process::id(), rand::random::<u64>()));
+    std::fs::File::create_new(&path)?.write_all(system.as_bytes())?;
+    Ok(path)
+}
+
 /// One warm conversation. Started ahead of time so a command never waits for start-up.
 pub struct Claude {
     tier: &'static Tier,
@@ -301,7 +310,13 @@ impl Claude {
         let mut command = Command::new(exe);
         command.args(["-p", "--model", about.id, "--effort", about.effort, "--input-format", "stream-json", "--output-format", "stream-json",
             "--include-partial-messages", "--verbose", "--tools", "", "--setting-sources", "", "--strict-mcp-config",
-            "--no-session-persistence", "--system-prompt", system]);
+            "--no-session-persistence"]);
+        // Windows takes no more than 32767 characters for a whole command line, and starts nothing when there are more
+        let file = (system.len() > LONG).then(|| handed_over(system)).transpose().map_err(cannot)?;
+        match &file {
+            Some(path) => command.arg("--system-prompt-file").arg(path),
+            None => command.args(["--system-prompt", system]),
+        };
         if fast {
             command.args(["--settings", r#"{"fastMode": true}"#]);
         }
@@ -317,7 +332,7 @@ impl Claude {
             command.current_dir(home);
         }
         command.stdin(Stdio::piped()).stdout(writer.try_clone().map_err(cannot)?).stderr(writer);
-        let mut child = command.spawn().map_err(cannot)?;
+        let mut child = command.spawn().map_err(cannot).inspect_err(|_| if let Some(f) = &file { let _ = std::fs::remove_file(f); })?;
         drop(command); // it holds the writing end of the pipe, which would keep the end from ever arriving
         let job = Job::holding(&child);
         let stdin = Arc::new(Mutex::new(child.stdin.take()));
@@ -338,6 +353,7 @@ impl Claude {
                     }
                 }
             }
+            if let Some(f) = file { let _ = std::fs::remove_file(f); } // it has been read by now
             *s.warm.lock() = true;
             s.warmed.notify_all();
         });

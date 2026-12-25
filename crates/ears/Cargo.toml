@@ -8,6 +8,7 @@ license.workspace = true
 dive-types = { workspace = true }
 dive-words = { workspace = true }
 parking_lot = { workspace = true }
+serde_json = { workspace = true }
 sherpa-onnx = { workspace = true }
 ort = { workspace = true }
 realfft = { workspace = true }
@@ -16,11 +17,10 @@ sha2 = { workspace = true }
 ureq = { workspace = true }
 bzip2 = "0.6"
 tar = { version = "0.4", default-features = false }
-windows = { workspace = true, features = ["Win32_Storage_FileSystem", "Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
 [dev-dependencies]
 dive-models = { workspace = true }
-serde_json = { workspace = true }
 
 [lints]
 workspace = true

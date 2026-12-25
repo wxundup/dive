@@ -91,7 +91,7 @@ function Install-Dive {
     } finally { Remove-Item -LiteralPath $new -Recurse -Force -ErrorAction SilentlyContinue }
 
     if (-not $NoModels) {
-        Say 'Getting the speech models, 1.4 GB the first time. This is the long part'
+        Say 'Getting the speech models, 1.5 GB the first time. This is the long part'
         $p = Start-Process -FilePath $exe -ArgumentList '--get-models' -NoNewWindow -Wait -PassThru
         if ($p.ExitCode) { throw 'The speech models did not arrive. The lines above say why. Run the installer again to go on from here.' }
     }

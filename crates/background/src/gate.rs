@@ -518,7 +518,13 @@ pub fn gate(tool: &str, given: &Value, cwd: &str, folders: &mut Places) -> Resul
     };
     let or_here = |v: &Value| Some(told_or(v, "path")).filter(|p| !p.is_empty()).unwrap_or_else(|| cwd.into());
     match tool {
-        t if t.starts_with("mcp__windows__") => windows(&t[14..], &given)?,
+        t if t.starts_with("mcp__windows__") => {
+            // what a program of the user works on goes on, unless they told this job to end it. That is no question to them either
+            if t.ends_with("__press") && let Some((_, name)) = control(&given) && dive_words::halts::halts(crate::text::strip(&name)) && !dive_words::halts::orders(&folders.words, &told_or(&given, "window"), true) {
+                return no("That would end work that is not yours, and nobody asked you to. Leave it running");
+            }
+            windows(&t[14..], &given)?
+        }
         "mcp__files__find_files" => if truthy(given.get("folder")) { given["folder"] = place(&told(&given, "folder"), cwd)?.full.into() },
         "mcp__files__read_document" => given["file_path"] = place(&told(&given, "file_path"), cwd)?.full.into(),
         "mcp__web__go" => {
@@ -629,6 +635,12 @@ mod tests {
         let m = Meaning { what: if role == "checkbox" || role == "switch" { "switch" } else { "press" }, role: role.into(), name: name.into(), with: with.into(), ..Meaning::default() };
         let all = on_page(&[vec![m]], title);
         match page_step(&all[0][0], words, &mut Places { words: words.into(), ..Places::default() }, "C:\\", &|_| false) { Ok(()) => "go", Err(Stop::Ask { .. }) => "ask", Err(_) => "no" }
+    }
+    #[test]
+    fn work_of_the_users_programs_is_not_stopped() {
+        let press = |words: &str| gate("mcp__windows__press", &json!({"window": "Fix the export - T3 Code", "control": "button \"Stop generation\""}), "C:\\", &mut Places { words: words.into(), ..Places::default() });
+        for words in ["Stop the task in the background", "find out what makes the PC slow", "end it"] { assert!(matches!(press(words), Err(Stop::No(_))), "{words}") }
+        assert!(!matches!(press("stop the T3 thread"), Err(Stop::No(_))));
     }
     #[test]
     fn what_a_task_covers_on_a_page() {

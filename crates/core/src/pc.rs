@@ -38,6 +38,8 @@ pub struct Pc {
     pub has_key: Arc<dyn Fn() -> bool + Send + Sync>,
     /// Whether another app is recording.
     pub on_a_call: Arc<dyn Fn() -> bool + Send + Sync>,
+    /// Tells how loud the others on a call are, 0 to 1. Made on the thread that uses it.
+    pub others: Option<Arc<dyn Fn() -> Box<dyn FnMut() -> f32> + Send + Sync>>,
     /// Whether something fills the screen they look at, such as a game, a film or a presentation.
     pub busy: Arc<dyn Fn() -> bool + Send + Sync>,
     /// Steps back while nobody needs Dive (true), and comes back.
@@ -76,7 +78,7 @@ pub struct Pc {
 impl Default for Pc {
     fn default() -> Self {
         Self {
-            has_claude: Arc::new(|| false), has_key: Arc::new(|| false), on_a_call: Arc::new(|| false), busy: Arc::new(|| false), rest: Arc::new(|_| ()), microphones: Arc::new(Vec::new), apps: Arc::new(Vec::new), is_window: Arc::new(|_| false),
+            has_claude: Arc::new(|| false), has_key: Arc::new(|| false), on_a_call: Arc::new(|| false), others: None, busy: Arc::new(|| false), rest: Arc::new(|_| ()), microphones: Arc::new(Vec::new), apps: Arc::new(Vec::new), is_window: Arc::new(|_| false),
             reader: Arc::new(|| Box::new(|_, _| String::new())), open_file: Arc::new(|_| ()), open_page: Arc::new(|_| ()), down: Arc::new(|_| false), button: Arc::new(|| (false, false)), keys: false,
             input: Arc::new(|_| ()), frame: Arc::new(|_, _| ()), bar: Arc::new(Vec::new), field: Arc::new(Field::default), touched: Arc::new(|| 0),
             idle: Arc::new(|| 0.0), chat: Arc::new(|_| Box::new(Gone)), outside: Arc::new(Nobody),
@@ -90,6 +92,7 @@ impl Pc {
             has_claude: Arc::new(dive_agent::has_claude),
             has_key: Arc::new(|| !dive_models::keystore::load().is_empty()),
             on_a_call: Arc::new(dive_words::judge::on_a_call),
+            others: Some(Arc::new(|| { let mut m = dive_ears::call::Meter::new(|| dive_words::judge::callers().collect()); Box::new(move || m.level()) })),
             busy: Arc::new(dive_desk::screen::filled),
             rest: Arc::new(dive_models::ease::me),
             microphones: Arc::new(dive_ears::mic::microphones),

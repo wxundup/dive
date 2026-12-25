@@ -14,7 +14,7 @@ Open PowerShell and paste:
 irm https://raw.githubusercontent.com/wxundup/dive/main/install.ps1 | iex
 ```
 
-You need 64-bit Windows 10 or 11 and 8 GB of free space, of which Dive keeps 5.3 GB. The installer needs no administrator. It downloads Dive (18 MB) and, once, 1.4 GB of speech models. When it is done, an orange dot appears in the lower right corner of your screen.
+You need 64-bit Windows 10 or 11 and 8 GB of free space, of which Dive keeps 5.4 GB. The installer needs no administrator. It downloads Dive (18 MB) and, once, 1.5 GB of speech models. When it is done, an orange dot appears in the lower right corner of your screen.
 
 Then click the dot, open Settings and connect one of these:
 
@@ -150,7 +150,7 @@ The 400 MB are Dive's own while it is in use, and about 230 MB 45 seconds later.
 
 ## What leaves your PC
 
-- **Your voice does not.** Speech becomes text on your machine, and talk that is not for Dive is dropped there.
+- **Your voice does not.** Speech becomes text on your machine, and talk that is not for Dive is dropped there. To know you from other people, Dive keeps rows of numbers about how your voice sounds in `data/voice.json`, and no recording.
 - **A command does.** Your words, the names of the controls in the active window, open window titles and, when needed, a screenshot go to the model you chose. With an OpenRouter key, a small decision model also gets the sentence and window titles, unless you switch it off.
 - **A background task sends what it reads to Claude:** the web pages, files and windows it opens for that task. When Dive looks after your messages, that is the text of the window it watches.
 - **Keys stay with Windows.** The OpenRouter key is in Credential Manager. The ChatGPT sign-in is encrypted for your user.

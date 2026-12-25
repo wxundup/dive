@@ -22,6 +22,7 @@ use parking_lot::{Condvar, Mutex};
 use sherpa_onnx::{OfflineRecognizer, OnlineRecognizer, OnlineStream, SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
 
 use crate::turn::Turn;
+use crate::voice::{self, Mine, Print, Voice, Speaker};
 use crate::{mic, speech, turn};
 
 /// how strongly names on the screen are preferred over words that sound like them
@@ -194,6 +195,15 @@ struct Shared {
     expecting: AtomicBool,
     done: AtomicU64,
     other: Mutex<String>,
+    /// what Dive knows of their voice, and the voice of the words that were heard last with how long it was heard
+    mine: Mutex<Mine>,
+    last: Mutex<Option<(Print, f64)>>,
+    speaker: Mutex<Speaker>,
+}
+impl Shared {
+    fn learn(&self) {
+        if let Some((print, secs)) = self.last.lock().take() { self.mine.lock().learn(print, secs) }
+    }
 }
 
 /// What the core reads and sets while a Listener plays a recording to it, see Listener::side.
@@ -208,6 +218,12 @@ impl Side {
     pub fn expect(&self, on: bool) {
         self.0.expecting.store(on, Relaxed);
     }
+    pub fn speaker(&self) -> Speaker {
+        *self.0.speaker.lock()
+    }
+    pub fn learn(&self) {
+        self.0.learn();
+    }
 }
 
 /// The models and what the last words were: everything but the microphone. Recordings can be played to it.
@@ -217,6 +233,8 @@ pub struct Listener {
     rec: OnlineRecognizer,
     careful: [OfflineRecognizer; 2],
     turn: Arc<Turn>,
+    /// None when its models are missing: then nobody's voice is known
+    voice: Option<Voice>,
     /// How finished a voice sounds, 0 to 1. The turn model, unless a test gives the answers.
     pub judge: Arc<dyn Fn(&[f32]) -> f64 + Send + Sync>,
     vad: VoiceActivityDetector,
@@ -300,6 +318,14 @@ fn hear(model: &OfflineRecognizer, sound: &[f32], names: &str) -> String {
     s.get_result().map(|r| r.text.trim().to_string()).unwrap_or_default()
 }
 
+/// Speaker voice that was, before anything is done with the words.
+fn tell(voice: Option<&Voice>, sound: &[f32], shared: &Shared) {
+    let secs = sound.len() as f64 / RATE as f64;
+    let print = voice.and_then(|v| v.print(sound));
+    *shared.speaker.lock() = print.as_ref().map_or(Speaker::Unknown, |p| shared.mine.lock().whose(p, secs));
+    *shared.last.lock() = print.map(|p| (p, secs));
+}
+
 impl Listener {
     /// Opens all models side by side and lets each hear a second of nothing, so that the first word is not slower than the others.
     pub fn new(calls: Calls) -> Result<Self> {
@@ -346,11 +372,11 @@ impl Listener {
         let vad = VoiceActivityDetector::create(&vad, 60.0).ok_or(Fault::Failed("The voice detector does not open".into()))?;
         // words common enough to be a single piece
         let known = speech::pieces(&v2)?.iter().filter_map(|p| p.strip_prefix('▁')).map(str::to_lowercase).collect();
-        let turn = Arc::new(turn);
+        let (turn, voice) = (Arc::new(turn), Voice::new(&voice::models()).ok());
         let model = turn.clone();
         let mut new = Self {
             judge: Arc::new(move |sound| model.finished(sound).unwrap_or(0.0)),
-            calls, shared: Arc::default(), rec, careful: [first, second], turn, vad, known: Arc::new(known),
+            calls, shared: Arc::default(), rec, careful: [first, second], turn, voice, vad, known: Arc::new(known),
             utt: None, text: String::new(), forced: false, quiet: 0.0, long: 0.0, flushed: false, wait: None, looked: false,
             raw: String::new(), better: String::new(), settled: String::new(), since: vec![], replaced: 0,
             ring: VecDeque::new(), ring_size: 16, tail: VecDeque::new(), loud: vec![], after: vec![], paused: (0, 0),
@@ -390,6 +416,7 @@ impl Listener {
         self.vad.reset();
         self.reset(vec![]);
         self.shared.other.lock().clear();
+        (*self.shared.last.lock(), *self.shared.speaker.lock()) = (None, Speaker::Unknown);
         self.set_done(0.0);
         (self.again, self.ended, self.stuck, self.spoke, self.rested) = (false, 0.0, 0.0, 0.0, 0);
     }
@@ -547,6 +574,11 @@ impl Listener {
         self.tail.iter().take(upto).for_each(|b| out.extend_from_slice(b));
         out.resize(out.len() + RATE / 5, 0.0);
         out
+    }
+    /// The last seconds of this sentence, only where somebody speaks.
+    fn spoken(&self) -> Vec<f32> {
+        let loud = last(&self.loud, self.tail.len());
+        self.tail.iter().zip(loud).filter(|b| !b.1.is_nan()).flat_map(|b| b.0.iter().copied()).collect()
     }
     /// How finished they sounded that many blocks ago.
     fn sounded(&self, ago: usize) -> f64 {
@@ -734,13 +766,20 @@ impl Listener {
             } else if ago == 0 && !self.forced && (!self.raw.is_empty() || self.shared.expecting.load(Relaxed)) {
                 // the voice is judged while the words are heard again
                 let (judge, sound) = (self.judge.clone(), self.before(0));
+                let voice = self.voice.take();
+                let (spoken, shared) = (self.spoken(), self.shared.clone());
                 let (text, done) = thread::scope(|s| {
                     let judged = s.spawn(|| judge(&sound));
-                    (self.improve(), judged.join())
+                    let known = s.spawn(|| tell(voice.as_ref(), &spoken, &shared));
+                    let text = self.improve();
+                    let _ = known.join();
+                    (text, judged.join())
                 });
+                self.voice = voice;
                 self.set_done(done.unwrap_or(0.0));
                 text
             } else {
+                tell(self.voice.as_ref(), &self.spoken(), &self.shared);
                 self.improve()
             };
             if text != self.text {
@@ -834,6 +873,19 @@ impl Ears {
     /// How finished the voice sounded at the last pause, 0 to 1.
     pub fn done(&self) -> f64 {
         f64::from_bits(self.shared.done.load(Relaxed))
+    }
+    /// Speaker voice the last words were.
+    pub fn speaker(&self) -> Speaker {
+        *self.shared.speaker.lock()
+    }
+    /// The last words were theirs for certain, so Dive knows their voice better from now on.
+    pub fn learn(&self) {
+        self.shared.learn();
+    }
+    /// Where the prints of their voice are kept. None: nowhere, and what was known is forgotten.
+    pub fn keep_voice(&self, file: Option<PathBuf>) {
+        let mut mine = self.shared.mine.lock();
+        match file { Some(f) => *mine = Mine::open(f), None => mine.forget() }
     }
     /// Sound from somewhere else than the microphone, 16 kHz mono in blocks of BLOCK, for tests.
     pub fn play(&self, block: Vec<f32>) {

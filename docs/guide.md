@@ -13,7 +13,7 @@ Everything you can say and set. To install it, see the [README](../README.md).
 - "Hey Dive, open Notepad" works hands-free. You can also hold Right Ctrl while you talk.
 - Call it what you like. Settings, **Wake phrase** takes up to five: "Hey Jarvis", "Computer", "Assistant" or a word you made up. Or say "from now on I call you Jarvis". The microphone beside a phrase learns how you say it: say it three times and Dive keeps how it was heard. With an everyday word such as "computer", a sentence that only begins with that word is checked before Dive acts on it.
 - While it works, just talk to correct it: "No, the other one", "and then save it". It pauses while you speak and carries on from there. You can also ask or tell it something else meanwhile, and use the PC yourself. See [While it works](#while-it-works).
-- "Stop" ends it. So does Esc while Dive has your mouse. When it works beside you, Esc is yours, so press it twice, and in a game or a film it never means Dive. Nothing else you do with your mouse or keyboard ends a task. Afterwards, say what to do instead, or "continue".
+- "Stop" ends it. So does Esc while Dive has your mouse. When it works beside you, Esc is yours, so press it twice, and in a game or a film it never means Dive. Nothing else you do with your mouse or keyboard ends a task. Afterwards, say what to do instead, or "continue". See [What "stop" ends](#what-stop-ends).
 - "This" and "that" work. Dive knows which text you selected and which control the mouse is on. Both go to the model with your command.
 - You can turn to someone else at any moment, also in the middle of a sentence. Dive leaves that alone and comes back when you do. See [Who was that for?](#who-was-that-for)
 - It remembers the last few commands of a conversation: "make it blue", "now do that on the second one", "do that again".
@@ -58,7 +58,7 @@ A running task does not keep Dive or the PC to itself.
 | "Turn the music down", "open the calculator" | does it |
 | "No, the second one", "and then save it" | changes the task |
 | "Give me my mouse back" | goes on without the mouse |
-| "Stop" | stops everything |
+| "Stop" | stops the task |
 
 Two such things run at once beside the task. More wait their turn, and each gets its own answer. This also works while Dive waits for your yes: the answer appears in the question, which stays open.
 
@@ -117,7 +117,18 @@ Every question can be answered by voice, in your own words and without the name.
 - With push to talk, the microphone opens while a question is on the screen and closes after it. If you switched listening off, it stays closed: hold the talk key to answer.
 - Words you began before the question appeared never count as a yes. During a call a bare "yes" is not enough: say "allow it".
 - Clear answers are recognized on this PC. Unclear ones go to the model as one short question with your words and what Dive asked.
-- A "yes" from a video or another person in the room can be taken for yours. Dive does not know voices apart.
+- Dive learns your voice from what you say to it. After a few sentences, somebody else who talks near the microphone can neither start a task nor say yes. They can say "stop". It is not a lock: a voice much like yours, or a recording of you, may pass. Settings, **Only my voice** turns it off.
+
+## What "stop" ends
+
+Dive works out whose work you mean from what is going on, and does it at once.
+
+- "Stop", "end it" and "stop the task" end what Dive is doing: the task in front of you first, otherwise the background task it began last. "Stop everything" ends all of it.
+- When Dive has just begun something in an app, such as music, "stop it" means that.
+- "Stop listening" puts Dive to sleep. When Dive has been running a recorder for you, "stop listening in on this" means the recorder. "Stop listening to me" always means Dive.
+- "Cancel that" right after a command takes back what was just done.
+- What an assistant or a terminal of yours works on goes on. Dive only presses Stop there when you name it: "stop the thread", "stop Claude from writing".
+- The menu lists everything Dive is doing. Each has a **Stop** of its own, and there is one for all of them.
 
 ## Working by voice alone
 
@@ -223,7 +234,7 @@ A model needs about a second for each answer, which is too slow for a moving gam
 
 **What it asks.** The task is the yes for what belongs to it: "tell Sam I am in" covers Send, "complete the quiz" covers its answers and Submit. Buying, agreeing to terms, deleting something you did not name, signing in and scripts that Dive cannot prove harmless need a yes of their own. Dive collects these questions until all the rest is done. Only a step that cannot wait, such as the next bid in an auction, is asked about at once. The question shows what is filled in, such as the amount. No question and no result appears while a game, film or presentation fills your screen.
 
-**While it runs.** "How is the background job going?", "tell the background job to skip March", "stop the background job". Click the dot to see each step. "Switch to background mode" sends every task there until you say "normal mode". A task may wait for something on a page, such as a price going over 150, and act within a tenth of a second. It can run for hours as long as it does something. If it only thinks for three minutes, or shows no sign of life for four, Dive ends it and says so.
+**While it runs.** "How is the background job going?", "tell the background job to skip March", "stop the background job". Click the dot to see each step, and to stop any of them by hand. "Switch to background mode" sends every task there until you say "normal mode". A task may wait for something on a page, such as a price going over 150, and act within a tenth of a second. It can run for hours as long as it does something. If it only thinks for three minutes, or shows no sign of life for four, Dive ends it and says so.
 
 **Results** go to a folder of their own in Documents, Dive, or where you said.
 
@@ -231,7 +242,7 @@ A model needs about a second for each answer, which is too slow for a moving gam
 
 ## When something has happened
 
-"When the export is done, close the window." "Tell me when Mira answers." "In ten minutes, open my mail." Dive watches that one window every few seconds, or the clock, and then does it. "When the price goes over £150, sell them" and "tell me when the upload reaches 90 percent" follow the number itself, up to four times a second and without a model. A button that is about to show up is pressed the moment it is there. What was there before you asked does not count as an answer. "Stop waiting" or "don't close it any more" calls it off. At most five at a time, for up to three hours, and only while Dive runs.
+"When the export is done, close the window." "Tell me when Mira answers." "In ten minutes, open my mail." Dive watches that one window every few seconds, or the clock, and then does it. "When the price goes over £150, sell them" and "tell me when the upload reaches 90 percent" follow the number itself, up to four times a second and without a model. A button that is about to show up is pressed the moment it is there. What was there before you asked does not count as an answer. When you ask for something in an app that is still starting, Dive goes on the moment it is up. Ask again and it does it right away. "Stop waiting" or "don't close it any more" calls it off. At most five at a time, for up to three hours, and only while Dive runs.
 
 ## Looking after your messages
 

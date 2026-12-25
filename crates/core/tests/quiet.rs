@@ -6,6 +6,7 @@ use std::sync::Arc;
 use common::{Stage, stage};
 use dive_core::{Clock, hear, quiet};
 use dive_types::{Value, json};
+use dive_words::judge::For;
 use parking_lot::Mutex;
 
 /// The names Dive listens to are shared by the whole program, so one core at a time.
@@ -276,9 +277,47 @@ fn waits_then_does_it() {
         s.wait(41.0);
         assert_eq!(asked(), 2, "ever less often");
         s.w.now.lock()["screen"] = json!("Export finished");
-        s.wait(21.0);
-        assert_eq!(s.ran(), ["close the window"]);
+        s.wait(3.0);
+        assert_eq!(s.ran(), ["close the window"], "what has changed is looked at right away");
         assert!(s.core.quiet.watches().is_empty());
+    });
+}
+#[test]
+fn an_app_that_comes_up_is_gone_on_in_at_once() {
+    const LOADED: &str = "Premiere Pro's loading placeholders are gone";
+    // the place to go on may be another window than the one that was there while it loaded, and has nothing to read
+    with(json!({"screen": ""}), |s| {
+        s.core.quiet.when(LOADED, "create a new project", 1, "Premiere Pro").unwrap();
+        s.wait(3.0);
+        assert!(s.ran().is_empty());
+        s.w.now.lock()["came"] = json!("New Project");
+        s.wait(1.5);
+        assert_eq!(s.ran(), ["create a new project"]);
+        assert_eq!(s.all("agent", "who_for").len(), 0, "and no model was asked for that");
+    });
+    // "create a new project" once more, or "it's open": they see it, so nobody tells them to wait, and it is done once
+    for text in ["creating a new project", "it's already open", "come on do it"] {
+        with(json!({"screen": ""}), |s| {
+            s.core.quiet.when(LOADED, "create a new project", 1, "Premiere Pro").unwrap();
+            s.wait(1.0);
+            s.submit(text);
+            assert_eq!((s.ran(), s.core.quiet.watches().len()), (vec![text.to_string()], 0));
+            s.wait(20.0);
+            assert_eq!(s.ran().len(), 1);
+        });
+    }
+    // it was up already, or is it now without any sign: whoever goes on sees it
+    with(json!({"screen": ""}), |s| {
+        s.core.quiet.when(LOADED, "create a new project", 1, "Premiere Pro").unwrap();
+        s.wait(11.0);
+        assert_eq!(s.ran(), ["create a new project"]);
+    });
+    // an export is no app that comes up, and to tell them too early would be wrong
+    with(json!({"screen": "Exporting 40%"}), |s| {
+        s.core.quiet.when("the export has started up and is done", "close it", 1, "Editor").unwrap();
+        s.core.quiet.when(LOADED, "tell me", 1, "Editor").unwrap();
+        s.wait(30.0);
+        assert!(s.ran().is_empty() && !s.says().iter().any(|t| t.starts_with("It’s time")));
     });
 }
 #[test]
@@ -324,7 +363,7 @@ fn level() {
 fn decision_model_alone_never_makes_a_yes_while_the_judge_says_no() {
     let words = "turn your music down";
     let reads = json!([["music", {"dive": 0.97, "level": ["quick", 1]}]]);
-    for (judge, yes) in [(json!([["music", "other"]]), Some(false)), (json!([]), Some(true))] {
+    for (judge, yes) in [(json!([["music", "other"]]), Some(For::Other)), (json!([["music", "unsure"]]), Some(For::Unsure)), (json!([]), Some(For::Dive))] {
         with(json!({"reads": reads, "judge": judge}), |s| {
             let now = s.core.now();
             s.core.set(|s| s.window_until = now + 60.0); // a sentence right after an answer: it is asked who it was for
@@ -333,6 +372,209 @@ fn decision_model_alone_never_makes_a_yes_while_the_judge_says_no() {
             assert_eq!(s.core.meant(words), yes);
         });
     }
+}
+
+// --- Whose voice it is, and whether they meant Dive
+/// Something in the pretend world is another way from now on.
+fn becomes(s: &Stage, key: &str, value: Value) { s.w.now.lock()[key] = value; }
+fn said(s: &Stage, text: &str) {
+    s.core.on_partial(text, false);
+    s.wait(0.3);
+    s.core.on_heard(text, false);
+    s.wait(1.5);
+}
+#[test]
+fn somebody_else_starts_nothing() {
+    with(free(), |s| {
+        becomes(s, "speaker", json!("theirs"));
+        said(s, "hey dive open the calculator");
+        assert_eq!(s.ran().len(), 1);
+        // right after it, without the name, by another voice in the room
+        becomes(s, "speaker", json!("another"));
+        said(s, "close all the windows");
+        assert_eq!(s.ran().len(), 1);
+        // with the name a guest may use it, but nobody out of the loudspeaker of a call
+        said(s, "hey dive open the notes");
+        assert_eq!(s.ran().len(), 2);
+        becomes(s, "call", json!(true));
+        s.wait(3.0);
+        said(s, "hey dive close all the windows");
+        assert_eq!(s.ran().len(), 2, "{:?}", s.ran());
+        // switched off, it listens to anybody again
+        s.core.set(|s| s.cfg["my_voice"] = json!(false));
+        said(s, "hey dive open the calculator");
+        assert_eq!(s.ran().len(), 3);
+    });
+}
+#[test]
+fn somebody_else_cannot_say_yes_but_can_say_stop() {
+    with(json!({"plan": [["ask", "send it", ""], ["end", "It is sent."]]}), |s| {
+        let result = || s.core.get(|s| s.history.first().map(|h| h["status"].clone()));
+        s.submit("tell mira");
+        assert!(s.core.get(|s| s.asking));
+        becomes(s, "speaker", json!("another"));
+        for yes in ["yes", "yeah go ahead", "dive yes send it"] {
+            said(s, yes);
+            assert!(s.core.get(|s| s.asking), "{yes}");
+        }
+        becomes(s, "speaker", json!("unsure"));
+        said(s, "yes");
+        assert_eq!(result(), Some(json!("done")), "a yes that is only not certain to be theirs counts");
+        s.submit("tell mira");
+        becomes(s, "speaker", json!("another"));
+        said(s, "no");
+        assert_eq!(result(), Some(json!("stopped")), "anybody may stop it");
+    });
+}
+#[test]
+fn it_asks_when_it_cannot_tell() {
+    for (answer, runs) in [("yes", 2), ("yeah for you", 2), ("no", 1), ("did you see the match", 1)] {
+        with(json!({"judge": [["thinner", "unsure"], ["match", "other"]]}), |s| {
+            said(s, "hey dive open the calculator");
+            said(s, "make that line a bit thinner");
+            assert_eq!(s.ran().len(), 1);
+            assert_eq!(s.says().last().map(String::as_str), Some("Was that for me?"));
+            said(s, answer);
+            assert_eq!(s.ran().len(), runs, "{answer}: {:?}", s.ran());
+        });
+    }
+}
+#[test]
+fn a_stop_said_twice_does_nothing_the_second_time() {
+    with(free(), |s| {
+        s.submit(NOTES);
+        s.submit("stop the task in the background");
+        assert_eq!((s.live(), s.ran().len()), (0, 0));
+        for again in ["no no stop", "Stop!", "stop it"] {
+            s.submit(again);
+            assert_eq!(s.ran().len(), 0, "{again} is no work for a model: {:?}", s.ran());
+        }
+        // later it may well be about something else
+        s.wait(120.0);
+        s.submit("stop");
+        assert_eq!(s.ran().len(), 1);
+        assert!(s.all("agent", "aside").iter().any(|e| e.to_string().contains("nothing of yours is running")));
+    });
+}
+#[test]
+fn stopping_what_runs_in_the_background_starts_nothing_there() {
+    for text in ["Stop the task in the background", "cancel everything in the background", "stop whatever is running in the background", "kill the background task", "stop what you're doing in the background", "stop what you’re doing in the background"] {
+        with(free(), |s| {
+            s.submit(text);
+            assert_eq!((s.live(), s.ran().len()), (0, 0), "{text}");
+            assert_eq!(s.says().last().map(String::as_str), Some("Nothing of mine is running in the background"), "{text}");
+            s.submit(NOTES);
+            assert_eq!(s.live(), 1);
+            s.submit(text);
+            assert_eq!((s.live(), s.ran().len()), (0, 0), "{text}");
+        });
+    }
+    with(free(), |s| {
+        s.submit("stop the music in the background");
+        assert_eq!((s.live(), s.ran().len()), (0, 1), "that is something on their PC");
+    });
+}
+/// What the mind was told with the last command.
+fn hint(s: &Stage) -> String { s.all("agent", "aside").last().map_or(String::new(), |e| e.to_string()) }
+#[test]
+fn an_app_dive_works_with_comes_before_dives_own_ears() {
+    with(free(), |s| {
+        s.submit("stop listening in on this");
+        assert!(s.core.asleep() && s.ran().is_empty(), "nothing else listens, so it is Dive");
+    });
+    let mut recorder = free();
+    recorder["title"] = json!("Voice Recorder");
+    with(recorder, |s| {
+        s.submit("start recording in Voice Recorder");
+        s.wait(600.0);
+        s.submit("stop listening in on this");
+        assert!(!s.core.asleep());
+        assert_eq!(s.ran(), ["start recording in Voice Recorder", "stop listening in on this"]);
+        assert!(hint(s).contains("Voice Recorder"), "{}", hint(s));
+        // that one is over now, so the next one can only be Dive
+        s.submit("stop listening");
+        assert!(s.core.asleep());
+        assert_eq!(s.ran().len(), 2);
+    });
+}
+#[test]
+fn stop_it_is_what_was_begun_last() {
+    let mut music = free();
+    music["title"] = json!("Spotify");
+    with(music, |s| {
+        s.submit(NOTES);
+        s.wait(5.0);
+        s.submit("play some jazz");
+        s.submit("stop the task");
+        assert_eq!((s.live(), s.ran().len()), (0, 1), "music is no task");
+    });
+    let mut music = free();
+    music["title"] = json!("Spotify");
+    with(music, |s| {
+        s.submit(NOTES);
+        s.wait(5.0);
+        s.submit("play some jazz");
+        s.submit("stop it");
+        assert_eq!((s.live(), s.ran().len()), (1, 2));
+        assert!(hint(s).contains("play some jazz"));
+        s.submit("stop everything");
+        assert_eq!((s.live(), s.ran().len()), (0, 2));
+    });
+}
+#[test]
+fn cancel_that_takes_back_what_was_just_done() {
+    with(free(), |s| {
+        s.submit(NOTES);
+        s.wait(20.0);
+        s.submit("rename the file to report");
+        s.submit("cancel that");
+        assert_eq!((s.live(), s.ran()), (1, vec!["rename the file to report".to_string(), "cancel that".into()]), "the job has nothing to do with it");
+        s.submit("stop that");
+        assert_eq!(s.live(), 0);
+    });
+}
+#[test]
+fn a_thread_of_theirs_is_never_what_stop_means() {
+    let mut t3 = free();
+    t3["title"] = json!("T3 Code");
+    with(t3, |s| {
+        s.submit("tell it to fix the build");
+        s.submit("stop the task");
+        assert_eq!(s.ran().len(), 1);
+        assert_eq!(s.says().last().map(String::as_str), Some("Nothing of mine is running. For the one in front of you, say “stop the thread”"));
+        s.submit("stop the thread");
+        assert_eq!(s.ran().len(), 2, "that is an order");
+    });
+}
+#[test]
+fn stop_ends_a_job_that_asks_and_no_only_denies() {
+    for (text, live) in [("no", 1), ("cancel", 1), ("stop", 0), ("no no stop", 0), ("stop the task in the background", 0)] {
+        asks(free(), |s| {
+            s.submit(text);
+            s.wait(0.2);
+            assert_eq!(s.live(), live, "{text}");
+            assert!(s.ran().is_empty(), "{text}");
+        });
+    }
+}
+#[test]
+fn the_button_that_stops_all_of_it() {
+    with(free(), |s| {
+        s.submit(NOTES);
+        s.core.quiet.when(EXPORT, "close the window", 1, "Editor").unwrap();
+        s.core.call("stop_all", Value::Null);
+        assert_eq!((s.live(), s.core.quiet.watches().len()), (0, 0));
+    });
+}
+#[test]
+fn one_condition_is_waited_for_once() {
+    with(json!({"screen": "Exporting, 40 percent"}), |s| {
+        s.core.quiet.when(EXPORT, "close the window", 1, "Editor").unwrap();
+        s.core.quiet.when(EXPORT, "close the window and tell me", 1, "Editor").unwrap();
+        assert_eq!(s.core.quiet.watches().len(), 1);
+        s.core.quiet.when(EXPORT, "close the window", 2, "Player").unwrap();
+        assert_eq!(s.core.quiet.watches().len(), 2, "another window is another thing");
+    });
 }
 
 // --- Remembering and Forgetting
@@ -512,10 +754,10 @@ fn a_time_is_kept_to_the_moment() {
 #[test]
 fn five_at_most_and_none_for_ever() {
     with(json!({"screen": "Exporting"}), |s| {
-        for _ in 0..quiet::WATCHES {
-            s.core.quiet.when("the export is done", "close it", 1, "Exporter").unwrap();
+        for n in 0..quiet::WATCHES {
+            s.core.quiet.when("the export is done", "close it", 1 + n as isize, "Exporter").unwrap();
         }
-        assert_eq!(s.core.quiet.when("the export is done", "close it", 1, "Exporter").unwrap_err().to_string(), "already waiting for 5 things, which is the most");
+        assert_eq!(s.core.quiet.when("the export is done", "close it", 99, "Exporter").unwrap_err().to_string(), "already waiting for 5 things, which is the most");
         s.wait(quiet::LONGEST + 60.0);
         assert!(s.core.quiet.watches().is_empty() && s.ran().is_empty());
     });

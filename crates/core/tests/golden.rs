@@ -136,7 +136,7 @@ fn talks() {
         let python: Vec<Value> = x["log"].as_array().unwrap().iter().cloned().map(|mut e| { if e[1] == "send" || e[1] == "snapshot" { e[2] = plain(e[2].take()) } e }).collect();
         let mut wrong = compare(&python, &log);
         for (file, python) in x["files"].as_object().unwrap() {
-            let rust = std::fs::read_to_string(s.folder.join(file)).map(|t| dated(&t).replace(r#""idle_mark":true,"#, "").replace("\r\n", "\n").replace(",\n \"hands_free\": false,\n \"patience\": \"normal\",\n \"spot\": null,\n \"writing\": null", "").replace("\n", if python.as_str().unwrap().contains("\r\n") { "\r\n" } else { "\n" })).unwrap_or_default(); // staying on show was the default then, so the stage asks for it
+            let rust = std::fs::read_to_string(s.folder.join(file)).map(|t| dated(&t).replace(r#""idle_mark":true,"#, "").replace("\r\n", "\n").replace(",\n \"hands_free\": false,\n \"my_voice\": true,\n \"patience\": \"normal\",\n \"spot\": null,\n \"writing\": null", "").replace("\n", if python.as_str().unwrap().contains("\r\n") { "\r\n" } else { "\n" })).unwrap_or_default(); // staying on show was the default then, so the stage asks for it
             let written = |t: &str| (re!(r"\d+(?:\.\d+)?(?:e-?\d+)?").replace_all(t, "#").into_owned(), serde_json::from_str::<Value>(t).unwrap_or_default());
             let ((p, mut pv), (mut r, mut rv)) = (written(python.as_str().unwrap()), written(&rust));
             if file == "config.json" {

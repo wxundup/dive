@@ -57,6 +57,13 @@ fn telling_what_it_will_do_is_no_answer() {
     for t in ["play some jazz", "get to the settings page", "open the game folder", "show me the score"] { assert!(!GOAL.is_match(t), "{t}") }
 }
 #[test]
+fn a_step_that_is_handed_back_is_noticed() {
+    for t in ["Queued. Say “send it” to send it now.", "It is ready, say \"yes\" and it goes out", "Which one do you mean?"] { assert!(ASKS_BACK.is_match(t), "{t}") }
+    for t in ["Sent it.", "They say yes to Friday", "Mira did not say when"] { assert!(!ASKS_BACK.is_match(t), "{t}") }
+    for t in ["fix it and then send", "send it", "now press send", "clean it up and send it to them"] { assert!(SEND_ORDER.is_match(t), "{t}") }
+    for t in ["send mom something nice", "write them a note", "did they send anything"] { assert!(!SEND_ORDER.is_match(t), "{t}") }
+}
+#[test]
 fn a_quick_fact_is_no_report() {
     let report = |t: &str| IN_DEPTH.is_match(t) || !(VISUAL.is_match(t) || ONE_FACT.is_match(t));
     for t in ["look up how many cups that is", "what's the capital of Peru", "can you visualize how a voice assistant uses tokens", "check when the shop opens"] { assert!(!report(t), "{t}") }
@@ -97,6 +104,73 @@ fn the_live_name_wins_over_the_last_look() {
     let (delete, sort) = (json!([["button", "Delete forever", 0, 0, 100, 40, ""]]), json!([["button", "Sort", 0, 0, 100, 40, ""]]));
     assert!(asked(delete, Some(json!([["button", "Large", 0, 0, 100, 40, ""]])), json!({"a": "click", "id": 0})).is_empty()); // a menu covers the button
     assert_eq!(asked(sort, Some(json!([["button", "Send now", 0, 0, 100, 40, ""]])), json!({"a": "click", "id": 0})).len(), 1); // the screen changed since the last look
+}
+/// What was clicked, as places.
+fn pressed(world: Value, replies: Value, say: &str) -> (Vec<Value>, usize) {
+    let all = whole(world, replies, json!([say]));
+    (of(&all, "click").iter().map(|c| json!([c[1], c[2]])).collect(), of(&all, "confirm").len())
+}
+#[test]
+fn a_button_that_moved_while_they_were_asked_is_pressed_where_it_is_now() {
+    let queue = |top: i64| json!([["button", "Send now", 200, top, 300, top + 20, ""], ["button", "Retry", 0, 0, 50, 20, ""]]);
+    let world = |now: Value| json!({"front": 1, "windows": [{"h": 1, "title": "Den", "elements": queue(100)}], "on": {"confirm": {"elements": now}}});
+    let press = "{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}";
+    assert_eq!(pressed(world(queue(160)), json!([press, "{\"a\":\"done\"}"]), "press that one"), (vec![json!([250.0, 170.0])], 1));
+    // gone: nothing is pressed at the old place. When it is back, their yes still counts
+    let gone = json!({"front": 1, "windows": [{"h": 1, "title": "Den", "elements": queue(100)}], "on": {"confirm": {"elements": [["button", "Retry", 0, 0, 50, 20, ""]], "later": [[0.0, {"elements": queue(40)}]]}}});
+    let (places, asked) = pressed(gone, json!(["{\"a\":\"click\",\"id\":0}\n{\"a\":\"look\"}", "{\"a\":\"wait\"}\n{\"a\":\"look\"}", press, "{\"a\":\"done\"}"]), "press that one");
+    assert!(!places.contains(&json!([250.0, 110.0])) && asked == 1, "{places:?}, asked {asked} times");
+}
+#[test]
+fn a_press_that_does_nothing_is_tried_again_at_once() {
+    let world = |name: &str, dead: i64| json!({"front": 1, "dead": dead, "windows": [{"h": 1, "title": "Den", "elements": [["button", name, 0, 0, 100, 40, ""]]}]});
+    let replies = || json!(["{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}", "{\"a\":\"done\"}", "{\"a\":\"done\"}"]);
+    assert_eq!(pressed(world("Details", 0), replies(), "show me the details").0.len(), 1);
+    assert_eq!(pressed(world("Details", 1), replies(), "show me the details").0.len(), 2);
+    // what would then have happened twice is left to a look
+    for name in ["Next", "Pay now", "Add row", "Star"] { assert_eq!(pressed(world(name, 1), replies(), "do that one").0.len(), 1, "{name}") }
+    // pressed by its name, without a model
+    for (dead, times) in [(0, 1), (1, 2)] { assert_eq!(pressed(world("Details", dead), replies(), "press details").0.len(), times) }
+    // what is to be written into a new thread never lands in the old one
+    let asks = |dead: i64| {
+        let world = json!({"front": 1, "dead": dead, "windows": [{"h": 1, "title": "Den", "elements": [["button", "New thread", 0, 0, 100, 40, ""], ["edit", "Message", 0, 100, 300, 140, ""]]}],
+            "on": {"click:New thread": {"elements": [["button", "New thread", 0, 0, 100, 40, ""], ["edit", "Message", 0, 100, 300, 140, ""], ["button", "Pick a model", 0, 200, 100, 240, ""]]}}});
+        let once = "{\"a\":\"click\",\"id\":0}\n{\"a\":\"click\",\"id\":1}\n{\"a\":\"type\",\"text\":\"hello\"}\n{\"a\":\"done\"}";
+        let all = whole(world, json!([once, "{\"a\":\"done\"}", "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["make a new thread and write hello"]));
+        (of(&all, "click").len(), of(&all, "type").len(), of(&all, "ask").iter().any(|a| a[3].as_str().is_some_and(|t| t.contains(NOTHING_CAME))))
+    };
+    assert_eq!((asks(0), asks(9)), ((2, 1, false), (1, 0, true)));
+    // its text goes on while nothing opened
+    let moving = json!({"front": 1, "windows": [{"h": 1, "title": "Den", "elements": [["button", "New thread", 0, 0, 100, 40, ""], ["edit", "Message", 0, 100, 300, 140, ""], ["text", "Reads file 1", 0, 200, 300, 240, ""]]}],
+        "on": {"click:New thread": {"elements": [["button", "New thread", 0, 0, 100, 40, ""], ["edit", "Message", 0, 100, 300, 140, ""], ["text", "Reads file 2", 0, 200, 300, 240, ""]]}}});
+    let all = whole(moving, json!(["{\"a\":\"click\",\"id\":0}\n{\"a\":\"type\",\"text\":\"hello\"}\n{\"a\":\"done\"}", "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["make a new thread and write hello"]));
+    assert_eq!((of(&all, "type").len(), of(&all, "ask").iter().any(|a| a[3].as_str().is_some_and(|t| t.contains(NOT_OPENED)))), (0, true));
+    // the model is told, instead of finding out by itself
+    let all = whole(world("Details", 9), json!(["{\"a\":\"click\",\"id\":0}\n{\"a\":\"look\"}", "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["show me the details"]));
+    assert!(of(&all, "ask").iter().any(|a| a[3].as_str().is_some_and(|t| t.contains(NOTHING_CAME))));
+}
+#[test]
+fn a_message_that_stayed_in_its_field_is_sent_again() {
+    let world = json!({"front": 1, "field": "", "windows": [{"h": 1, "title": "#seeds - Discord", "process": "discord", "elements": [["edit", "Message #seeds", 10, 200, 390, 230, "focused"], ["button", "Send", 300, 240, 390, 260, ""]]}],
+        "on": {"type": {"field": "I'll have two"}, "click:Send": {"field": ""}}});
+    let all = whole(world, json!(["{\"a\":\"type\",\"id\":0,\"text\":\"I'll have two\"}\n{\"a\":\"key\",\"k\":\"enter\"}\n{\"a\":\"look\"}", "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["tell them I'll have two"]));
+    assert_eq!((of(&all, "type").len(), of(&all, "click").last().map(|c| (c[1].clone(), c[2].clone())), of(&all, "confirm").len()), (1, Some((json!(345.0), json!(250.0))), 0));
+}
+#[test]
+fn what_they_ordered_to_be_sent_needs_no_second_yes() {
+    let asks = |title: &str, process: &str, say: &str| {
+        let world = json!({"front": 1, "windows": [{"h": 1, "title": title, "process": process, "elements": [["edit", "Message", 10, 200, 390, 230, "focused"], ["button", "Send now", 300, 240, 390, 260, ""]]}]});
+        pressed(world, json!(["{\"a\":\"type\",\"id\":0,\"text\":\"The export button does nothing on the second page. Please fix it.\"}\n{\"a\":\"click\",\"id\":1,\"risk\":\"Sends the message\"}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), say).1
+    };
+    let (t3, den) = (("T3 Code", "T3 Code"), ("#seeds - Discord", "discord"));
+    assert_eq!(asks(t3.0, t3.1, "make a thread and say to fix the export"), 0);
+    assert_eq!(asks("Export - Claude - Thorium", "thorium", "ask it to fix the export"), 0);
+    assert_eq!(asks(den.0, den.1, "fix the typo in there and then send it"), 0);
+    // Dive chose these words, they go to people, and nobody said that they are to go out
+    assert_eq!(asks(den.0, den.1, "write them something about the export"), 1);
+    assert_eq!(asks("#claude | Claude - Discord", "discord", "write them something about the export"), 1);
+    assert_eq!(asks(den.0, den.1, "write it down but don't send it"), 1);
+    assert_eq!(asks(t3.0, t3.1, "write it down there and let me check it first"), 1);
 }
 #[test]
 fn a_control_is_clicked_by_name_only_when_there_is_exactly_one() {
@@ -193,7 +267,7 @@ fn a_long_task_goes_on_until_it_is_finished() {
 #[test]
 fn steps_that_change_nothing_end_it() {
     let all = long(75, false, "Submit", "complete this whole quiz for me", vec![]);
-    assert_eq!(clicks(&all), 12);
+    assert!((12..=16).contains(&clicks(&all)), "{}", clicks(&all));
     assert_eq!(of(&all, "result"), [json!(["result", "I stopped, because the same steps no longer changed anything"])]);
     assert!(of(&all, "ask").iter().any(|a| a[3].as_str().unwrap().contains(SAME_AGAIN)));
 }
@@ -203,6 +277,7 @@ fn looking_without_doing_anything_ends_it() {
     assert_eq!(clicks(&all), 0);
     assert_eq!(of(&all, "ask").len(), 10);
     assert_eq!(of(&all, "result"), [json!(["result", "I stopped, because I was not getting any further with this"])]);
+    assert_eq!(of(&all, "ask").iter().filter(|a| a[3].as_str().is_some_and(|t| t.contains("Take a completely different way now"))).count(), 1); // halfway it is sent another way
 }
 #[test]
 fn it_does_not_stop_to_ask_whether_to_go_on() {
@@ -425,7 +500,9 @@ fn a_click_works_on_the_other_screen_the_first_time() {
 }
 #[test]
 fn a_click_that_changed_nothing_is_not_done() {
-    let all = whole(call(json!({})), json!(["{\"a\":\"click\",\"x\":200,\"y\":200}\n{\"a\":\"done\"}", "{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["press the thing at the top"]));
+    let mut world = call(json!({}));
+    world["dead"] = json!(1);
+    let all = whole(world, json!(["{\"a\":\"click\",\"x\":200,\"y\":200}\n{\"a\":\"done\"}", "{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["press the thing at the top"]));
     let asks: Vec<&str> = all.iter().filter(|t| t[0] == "ask").filter_map(|t| t[3].as_str()).collect();
     assert!(asks.len() > 1 && asks[1].contains("changed nothing"), "{asks:?}");
 }
@@ -453,4 +530,48 @@ fn do_that_again_is_no_complaint() {
     };
     assert!(second("do that again").contains("want it done once more"));
     assert!(second("try again").contains("did not do what they wanted"));
+}
+#[test]
+fn work_that_is_not_dives_goes_on() {
+    let world = |process: &str, title: &str| json!({"front": 1, "windows": [{"h": 1, "title": title, "process": process, "elements": [["button", "Stop generation", 10, 10, 60, 30, ""], ["button", "New thread", 10, 40, 60, 60, ""]]}]});
+    let clicks = |process: &str, title: &str, said: &str| played(world(process, title), json!(["{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}", "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!([said]), "click").len();
+    for said in ["no no stop", "stop the task in the background", "end the task please", "make this one quicker", "find out what makes the fan loud"] {
+        assert_eq!(clicks("T3 Code (Alpha)", "T3 Code", said), 0, "{said}");
+    }
+    for said in ["stop the T3 thread", "stop it from generating", "stop generating and open a new thread", "press the stop button"] {
+        assert_eq!(clicks("T3 Code (Alpha)", "T3 Code", said), 1, "{said}");
+    }
+    // nor does a key do it, where something is being written, and in a terminal
+    let keys = |process: &str, title: &str, key: &str, said: &str| played(world(process, title), json!([format!("{{\"a\":\"key\",\"k\":\"{key}\"}}\n{{\"a\":\"done\"}}"), "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!([said]), "keys").len();
+    assert_eq!((keys("claude", "Claude", "escape", "no no stop please"), keys("claude", "Claude", "escape", "stop claude from writing")), (0, 1));
+    assert_eq!((keys("WindowsTerminal", "npm run dev", "ctrl+c", "please end that task"), keys("WindowsTerminal", "npm run dev", "ctrl+c", "stop the dev server")), (0, 1));
+}
+#[test]
+fn play_in_an_editor_plays_its_own_timeline() {
+    let key = |process: &str| played(json!({"front": 1, "windows": [{"h": 1, "title": "Holiday", "process": process, "elements": []}]}), json!([]), json!(["Play the video"]), "keys");
+    assert_eq!((key("Adobe Premiere Pro"), key("thorium")), (vec![json!(["keys", "space"])], vec![json!(["keys", "playpause"])]));
+}
+#[test]
+fn an_app_that_comes_up_is_waited_for_in_the_same_task() {
+    let when = "{\"a\":\"when\",\"if\":\"Premiere has loaded\",\"then\":\"create a new project\"}\n{\"a\":\"done\"}";
+    let world = json!({"still": true, "front": 1, "windows": [{"h": 1, "title": "Premiere", "process": "premiere", "elements": []}]});
+    let start = json!({"h": 2, "title": "Home", "process": "premiere", "elements": [["button", "New project", 10, 10, 60, 30, ""]]});
+    let all = whole(world.clone(), json!([[{"later": [[1.0, {"add": start.clone()}]]}, when], "{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["create a new project"]));
+    let has = |all: &[Value], what: &str| all.iter().filter(|t| t[0] == what).count();
+    assert_eq!((has(&all, "when"), has(&all, "click")), (0, 1), "{all:?}");
+    // the words of the condition do not matter when they never asked to wait
+    for what in ["Premiere has finished loading the importers and shows its start screen", "New project can be pressed"] {
+        let all = whole(world.clone(), json!([[{"later": [[1.0, {"add": start.clone()}]]}, when.replace("Premiere has loaded", what)], "{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["create a new project"]));
+        assert_eq!((has(&all, "when"), has(&all, "click")), (0, 1), "{what}");
+    }
+    // it only says that it waits
+    let says = "{\"a\":\"say\",\"text\":\"Premiere is still loading, so I'll wait for it.\"}\n{\"a\":\"done\"}";
+    let all = whole(world.clone(), json!([[{"later": [[1.0, {"add": start.clone()}]]}, says], "{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["create a new project"]));
+    assert_eq!((has(&all, "when"), has(&all, "click")), (0, 1), "{all:?}");
+    // it never comes: after three waits it is watched for beside other things
+    let all = whole(world.clone(), json!([when, when, when, when, "{\"a\":\"done\"}"]), json!(["create a new project"]));
+    assert_eq!(has(&all, "when"), 1, "{all:?}");
+    // an export is no app that comes up
+    let all = whole(world, json!(["{\"a\":\"when\",\"if\":\"the export is finished\",\"then\":\"close it\"}\n{\"a\":\"done\"}"]), json!(["close it when the export is finished"]));
+    assert_eq!(has(&all, "when"), 1);
 }

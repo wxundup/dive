@@ -30,7 +30,7 @@ If instead it is about a body, a room, the weather, an object or a person's life
 Short words that only make sense as a change to Dive's last task are for Dive: "the other one", "a bit lower", "no, Friday", "again", "now the second one".
 The words come from a speech recogniser and may be slightly wrong.
 Every message is a question of its own. The same sentence often comes again, or with more words, only because it was still being spoken: that says nothing about your last answer.
-Reply with exactly one word: dive or other."#;
+Reply with exactly one word: dive or other. Only when both are just as likely, such as an instruction that fits this PC and a person on their call equally well, reply unsure."#;
 
 /// Their answer to "may I do this?", when it is not a plain yes or no. Those are understood on this PC, see approval() in intent.rs
 pub const ALLOWED: &str = r#"A voice assistant on a PC has stopped before a risky step and asks its user to allow it. You get the question and what a microphone heard next. Decide what they meant. Reply with one line:
@@ -65,6 +65,10 @@ pub struct Context<'a> {
     pub everyday: bool,
     /// what Dive has written on the screen because they wanted it there
     pub notes: &'a [String],
+    /// on a call: seconds between the last sound from the others and the newest words, 0 while they spoke, none when that is not known
+    pub others: Option<f64>,
+    /// it may be somebody else's voice
+    pub strange: bool,
 }
 
 /// str() of a list of strings
@@ -104,6 +108,14 @@ pub fn question(words: &str, c: Context) -> String {
     }
     if c.call {
         out.push("Another app is using the microphone now, so they are probably on a call with someone.".into());
+        match c.others {
+            Some(s) if s < 2.0 => out.push("Somebody else on that call was speaking until just before the newest words, so an answer to them is likely.".into()),
+            Some(s) if s > 15.0 => out.push(format!("Nobody else on that call has said anything for {} s, so there is nobody they would be answering.", py::fixed0(s))),
+            _ => (),
+        }
+    }
+    if c.strange {
+        out.push("The voice sounds a little unlike theirs, so it may be somebody else near the microphone.".into());
     }
     if c.aside {
         out.push("Since then they were talking to somebody else.".into());
@@ -144,6 +156,13 @@ pub fn plain(words: &str) -> String {
     strip(&p!(r"\W+").replace(&words.to_lowercase(), " ")).to_string()
 }
 
+/// Who the words were for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum For { Dive, Other, Unsure }
+pub fn meant_for(reply: &str) -> Option<For> {
+    if p!(r"\bunsure\b").is_match(&reply.to_lowercase()) { return Some(For::Unsure) }
+    verdict(reply).map(|dive| if dive { For::Dive } else { For::Other })
+}
 pub fn verdict(reply: &str) -> Option<bool> {
     p!(r"\b(dive|other)\b").captures(&reply.to_lowercase()).map(|m| &m[1] == "dive")
 }
@@ -237,15 +256,19 @@ impl<T: Clone + Send + 'static, Q: Send + 'static> Judge<T, Q> {
 
 const MICROPHONE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
 
-/// Whether another app is recording right now, as Windows itself keeps track of it for the microphone sign in the taskbar.
+/// Whether another app is recording right now.
 pub fn on_a_call() -> bool {
+    callers().next().is_some()
+}
+/// The apps that are recording right now, as Windows itself keeps track of it for the microphone sign in the taskbar.
+pub fn callers() -> impl Iterator<Item = String> {
     let apps = |path: String| consent::keys(&path).into_iter().map(move |name| (path.clone(), name));
-    apps(MICROPHONE.to_string()).chain(apps(format!(r"{MICROPHONE}\NonPackaged"))).any(|(path, name)| {
+    apps(MICROPHONE.to_string()).chain(apps(format!(r"{MICROPHONE}\NonPackaged"))).filter_map(|(path, name)| {
         if name == "NonPackaged" || p!(r"(?i)python(w)?\.exe$|dive").is_match(&name) {
-            return false;
+            return None;
         }
         let key = format!(r"{path}\{name}");
-        consent::number(&key, "LastUsedTimeStart").is_some_and(|t| t != 0) && consent::number(&key, "LastUsedTimeStop") == Some(0)
+        (consent::number(&key, "LastUsedTimeStart").is_some_and(|t| t != 0) && consent::number(&key, "LastUsedTimeStop") == Some(0)).then_some(name)
     })
 }
 

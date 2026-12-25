@@ -356,6 +356,10 @@
       "command",
       "Hello thive open the settings"
     ],
+    "Hey Dive, stop no wait / state 4": [
+      "stop",
+      "stop no wait"
+    ],
     "Hey Josh, Friday hmm I mean no wait / state 6": [
       "command",
       "Hey Josh, Friday hmm I mean no wait"
@@ -1744,6 +1748,10 @@
       "command",
       "nineteen eighty four"
     ],
+    "no cancel that for me / state 9": [
+      "stop",
+      "no cancel that for me"
+    ],
     "not\u001cepadⒶ / state 6": [
       "command",
       "not epadⒶ"
@@ -1775,6 +1783,10 @@
     "now not Bergen, don't go ahead um close the tab alone / state 6": [
       "command",
       "now not Bergen, don't go ahead um close the tab alone"
+    ],
+    "now stop no wait / state 4": [
+      "stop",
+      "now stop no wait"
     ],
     "now thank you oh openΣ the reddit website, then yes / state 6": [
       "command",

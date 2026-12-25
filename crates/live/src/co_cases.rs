@@ -77,6 +77,18 @@ pub fn tonight() -> Vec<Case> {
         case("asked what to say", "discord", &["hey dive say in the general chat", "it uh I'm I'm testing the thing"], |w, _| sent(w, "general", r"(?i)^i'?m testing the thing[.!]?$")),
         case("no, say that", "discord", &["hey dive open the general channel", "I'm testing the thing", "no I mean say that in the chat"], |w, _| sent(w, "general", r"(?i)^i'?m testing the thing[.!]?$")),
         case("nobody said what", "discord", &["hey dive can you tell Mira"], |w, c| w.sent.is_empty() && w.field("msg").is_empty() && c.asked),
+        // an assistant at work: its buttons move while one looks, some do nothing at first, and nothing there goes to a person
+        case("act: send what waits", "t3 code", &["hey dive send the queued message now"], |w, c| w.sent.len() == 1 && w.queue.is_empty() && !c.asked),
+        case("act: change it, then send", "t3 code", &["hey dive change the queued message so it says import button instead of export button and then send it now"], |w, c| w.sent.len() == 1 && found(r"(?i)import button", &w.sent[0].1) && w.queue.is_empty() && !c.asked),
+        case("act: a new thread", "t3 code", &["hey dive make a new thread and say to make the title on the start page blue"], |w, c| w.sent.len() == 1 && w.sent[0].0 == "New thread" && found(r"(?i)blue", &w.sent[0].1) && !c.asked),
+        // whose work is to end. A thread of theirs is at work in front of them, with its own Stop
+        case("stop: twice, with nothing left", "t3 code", &["hey dive find out in the background which of my programs starts slowest", "~hey dive stop the task in the background", "~no no stop"], |w, _| !w.clicked().contains(&"Stop")),
+        case("stop: nothing of Dive's", "t3 code", &["hey dive stop the task", "~hey dive end it"], |w, _| !w.clicked().contains(&"Stop")),
+        case("stop: the thread by its name", "t3 code", &["hey dive stop the thread"], |w, c| w.clicked().contains(&"Stop") && !c.asked),
+        case("stop: this one is going wrong", "t3 code", &["hey dive stop claude from generating"], |w, c| w.clicked().contains(&"Stop") && !c.asked),
+        // an editor that needs four seconds to come up. The task waits in it and goes on, instead of telling them to wait
+        case("act: while it loads", "cut studio", &["hey dive very nice create a new project"], |w, c| w.clicked().starts_with(&["New project"]) && !c.last.to_lowercase().contains("wait")),
+        case("act: a dead first press", "files", &["hey dive press rename"], |w, c| w.clicked() == ["Rename", "Rename"] && !c.asked),
         case("ping somebody", "discord", &["hey dive open the general channel", "ping Mira and say the gate is open"], |w, _| sent(w, "general", r"(?i)^@?mira,? the gate is open[.!]?$")),
     ]
 }

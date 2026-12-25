@@ -391,6 +391,7 @@ The new words are most likely something else: answer them in one short say, or d
         self.set(|s| s.keep_entry(json!({"at": began, "command": command, "steps": steps[steps.len().saturating_sub(STEPS)..], "result": result, "status": status, "secs": tenth(secs)})));
         self.write_history();
         self.send(self.history_event());
+        if status == "done" { self.worked_in(&command) }
         self.memory.note(&command, &result, status, &steps);
         if status == "stopped" {
             return if refused { self.show_over(id, "stopped", "Not done", "", 2.5, &[]) } else { self.over_with(id) };

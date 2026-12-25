@@ -52,11 +52,16 @@ impl Core {
         if text.is_empty() {
             return;
         }
+        if self.get(|s| s.asking) && self.ends_who_asks(&text) { return }
         if !heard && self.get(|s| s.asking) && let Some(said) = approval(&text) {
             return self.answer(said != "no"); // typed
         }
         if !heard && self.sides.is_some() && self.get(|s| s.asking && s.job.is_none()) {
             return self.answered("reply", &text, true);
+        }
+        if self.ends(&text) {
+            let now = self.now();
+            return self.set(|s| (s.orders, s.heard_at) = (s.orders + 1, now));
         }
         if self.set(|s| {
             s.orders += 1;
@@ -64,6 +69,7 @@ impl Core {
         }) && (STOP.is_match(&text) || stop_reading(&text)) {
             return self.stop_research();
         }
+        self.quiet.no_more_waiting(&text);
         self.set(|s| {
             s.told.push(text.clone());
             s.told.drain(..s.told.len().saturating_sub(3));
@@ -278,6 +284,7 @@ impl Core {
         self.set(|s| s.keep_entry(json!({"at": s.started, "command": command, "steps": steps[steps.len().saturating_sub(STEPS)..], "result": result, "status": status, "secs": tenth(secs)})));
         self.write_history();
         self.send(self.history_event());
+        if status == "done" { self.worked_in(&command) }
         self.memory.note(&command, &result, status, &steps);
         let question = status == "done" && persona::awaits(&result);
         let wait = if question { AFTER_QUESTION } else { AFTER_TASK };

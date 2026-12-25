@@ -89,6 +89,7 @@ impl Game {
             match k.as_str() {
                 "front" => self.to_front(n(v) as isize),
                 "title" | "elements" => set(k, v),
+                "field" => self.world.lock()["field"] = v.clone(),
                 "add" => {
                     if let Some(all) = self.world.lock()["windows"].as_array_mut() { all.push(v.clone()) }
                     self.to_front(n(&v["h"]) as isize);
@@ -233,7 +234,13 @@ impl Hands for FakeHands {
     fn keys(&self, combo: &str) -> Result { self.act(json!(["keys", combo]), &format!("key:{}", combo.to_lowercase())) }
     fn press(&self, combo: &str, times: u32, ms: u32) -> Result { self.act(json!(["press", combo, times, ms]), &format!("key:{}", combo.to_lowercase())) }
     fn type_text(&self, text: &str) -> Result { self.act(json!(["type", text]), "type") }
-    fn click(&self, x: f64, y: f64, button: &str, count: u32, hold: Option<&str>) -> Result { self.act(json!(["click", x, y, button, count, hold]), &format!("click:{}", self.g.under(x, y).unwrap_or_default())) }
+    fn click(&self, x: f64, y: f64, button: &str, count: u32, hold: Option<&str>) -> Result {
+        // something on a screen always looks different after a click, but for the first few when the world says "dead"
+        let dead = n(&self.g.get("dead"));
+        if dead > 0.0 { self.g.world.lock()["dead"] = json!(dead - 1.0) } else { let done = n(&self.g.get("pressed")); self.g.world.lock()["pressed"] = json!(done + 1.0) }
+        if dead > 0.0 { self.g.note(json!(["click", x, y, button, count, hold])); return Ok(()) }
+        self.act(json!(["click", x, y, button, count, hold]), &format!("click:{}", self.g.under(x, y).unwrap_or_default()))
+    }
     fn glide(&self, x: f64, y: f64) -> Result { self.act(json!(["move", x, y]), &format!("hover:{}", self.g.under(x, y).unwrap_or_default())) }
     fn drag(&self, points: &[(f64, f64)], button: &str, hold: Option<&str>) -> Result { self.act(json!(["drag", spots(points), button, hold]), "drag") }
     fn scroll(&self, x: f64, y: f64, amount: i32) -> Result { self.act(json!(["scroll", x, y, amount]), "scroll") }
@@ -280,7 +287,7 @@ impl Eyes for FakeEyes {
         if at != mine { hwnd = windows.iter().map(|w| w.0).find(|h| self.screen_of(*h) == at).unwrap_or(0) }
         let (w, mon) = (g.window(hwnd).unwrap_or(json!({})), screens[at - 1]);
         let shot = match w.get("shot") { None => Some((400, 300)), Some(Value::Null) => None, Some(s) => Some((n(&s[0]) as usize, n(&s[1]) as usize)) };
-        let shown = shot.map(|(w, h)| { let mut p = Picture::new(w, h); p.rgb.as_chunks_mut::<3>().0.fill([90, 120, 200]); Arc::new(p) });
+        let shown = shot.map(|(w, h)| { let mut p = Picture::new(w, h); p.rgb.as_chunks_mut::<3>().0.fill([90 + 40 * (n(&g.get("pressed")) as i64 % 3) as u8, 120, 200]); Arc::new(p) });
         let mouse = g.get("mouse");
         let view = View {
             jpeg: String::new(), size: shot.unwrap_or(((mon.2 - mon.0) as usize, (mon.3 - mon.1) as usize)), origin: (mon.0, mon.1), scale: 1.0, title: texts(&w["title"]), hwnd, shot: shown, at: *g.now.lock(), screen: at,
@@ -296,6 +303,7 @@ impl Eyes for FakeEyes {
         let name = self.0.under(x as f64, y as f64);
         if name.as_ref().is_some_and(|n| array(&self.0.get("unreadable")).iter().any(|u| u == n)) { None } else { Some(name.unwrap_or_default()) }
     }
+    fn text_in(&self, _: Option<(i32, i32)>) -> Option<String> { self.0.get("field").as_str().map(Into::into) }
     fn set_value(&self, x: i32, y: i32, value: &str) -> Result<String> {
         self.0.note(json!(["set_value", x, y, value]));
         self.0.effect("set")?;
@@ -303,7 +311,8 @@ impl Eyes for FakeEyes {
     }
     fn grab(&self, a: Area) -> Picture {
         let mut p = Picture::new((a.2 - a.0) as usize, (a.3 - a.1) as usize);
-        p.rgb.as_chunks_mut::<3>().0.fill([200, 30, 30]);
+        let looks = [90 + 40 * (n(&self.0.get("pressed")) as i64 % 3) as u8, 120, 200];
+        p.rgb.as_chunks_mut::<3>().0.fill(if self.0.get("shot").is_null() && !self.0.get("windows").is_null() && self.0.get("still") == true { looks } else { [200, 30, 30] });
         p
     }
     fn screens(&self) -> Vec<Area> { let s = self.0.get("screens"); if s.is_array() { array(&s).iter().map(area).collect() } else { vec![(0, 0, 400, 300)] } }
@@ -443,6 +452,7 @@ pub fn played(case: &Value, folder: &std::path::Path) -> Arc<Game> {
     setup.on_cue = with!(|g, m| g.note(json!(["cue", cue(&m)])));
     setup.confirm = with!(|g, reason, code| {
         g.note(json!(["confirm", reason, code]));
+        let _ = g.effect("confirm");
         let yes = { let mut all = g.yes.lock(); if all.is_empty() { json!(true) } else { all.remove(0) } };
         if yes.is_object() { let _ = g.act(&yes); }
         yes == true || yes["yes"] == true

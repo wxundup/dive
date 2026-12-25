@@ -35,7 +35,7 @@ use crate::written::Written;
 pub const KEY_CODES: [(&str, u16); 7] = [("right ctrl", 0xA3), ("right alt", 0xA5), ("right shift", 0xA1), ("caps lock", 0x14), ("f8", 0x77), ("f9", 0x78), ("f10", 0x79)];
 const ESCAPE: u16 = 0x1B;
 pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| match json!({"mode": "wake", "wake": &*wake::DEFAULT, "talk_key": "right ctrl", "microphone": null, "model": "haiku", "chatgpt_model": null, "fast": false,
-    "background_model": "opus", "decider": "free", "memory": true, "captions": true, "hands_free": false, "patience": "normal", "spot": null, "writing": null}) {
+    "background_model": "opus", "decider": "free", "memory": true, "captions": true, "hands_free": false, "my_voice": true, "patience": "normal", "spot": null, "writing": null}) {
     Value::Object(o) => o,
     _ => Map::new(),
 });
@@ -165,7 +165,7 @@ pub struct Research {
     id: u64,
     pub question: String,
     then: String,
-    at: f64,
+    pub(crate) at: f64,
     steps: Vec<Value>,
     stop: Arc<AtomicBool>,
     orders: u64,
@@ -196,6 +196,10 @@ pub struct State {
 
     /// research under way; the answer that stays open; how many commands so far
     pub jobs: Vec<Research>,
+    /// apps in which something may go on that Dive began for them, the oldest first
+    pub(crate) used: Vec<dive_words::halts::Used>,
+    /// when something of Dive's was stopped by their words
+    pub(crate) halted: f64,
     pub(crate) reading: bool,
     pub kept: Option<(String, Value)>,
     /// its words have been typed on the screen
@@ -237,6 +241,10 @@ pub struct State {
     pub said: Vec<String>,
     /// a request without the name, and when; when they last called everything off
     pub unnamed: (String, f64),
+    /// until when a yes, or the name alone, says that those words were for Dive after all
+    pub unsure_until: f64,
+    /// on a call: since when it is known whether the others speak, and when they last did
+    pub others: (f64, f64),
     pub called_off: f64,
     /// words of this sentence already handed over, words at the last pause
     pub upto: usize,
@@ -378,7 +386,7 @@ pub struct Core {
     pub memory: Arc<Memory>,
     pub account: Arc<Account>,
     pub(crate) decider: Decides,
-    pub judge: Judge<bool, Asking<String>>,
+    pub judge: Judge<judge::For, Asking<String>>,
     pub(crate) readings: Judge<Reading, Asking<(Value, &'static Value)>>,
     pub(crate) replies: Judge<(String, String), Asking<String>>,
     pub quiet: Quiet,
@@ -504,9 +512,9 @@ impl Core {
         let decides = Decides { now: Mutex::new(Decider::new(decider(&chosen("decider")))), instead: o.decide };
         let state = State {
             history, muted: false, mic_problem: None, limits: Value::Null, notes: Map::new(), gpts: vec![], state: json!({"type": "state", "phase": "starting", "text": "Starting", "hint": "", "running": false}), idle_at: None, steps: vec![], closed: false,
-            jobs: vec![], reading: false, kept: None, kept_told: false, drawn: false, teaching: None, orders: 0,
+            jobs: vec![], used: vec![], halted: f64::NEG_INFINITY, reading: false, kept: None, kept_told: false, drawn: false, teaching: None, orders: 0,
             heard_at: 0.0, talking: false, same_thought: false, window_until: 0.0, strikes: 0, cut: false, linger: o.linger, question: false, named: false, carry: None, carry_until: 0.0, before: Default::default(), sure: true, everyday: String::new(), vouched: String::new(),
-            aside: false, deciding: 0, pricked: false, told: vec![], ended_at: 0.0, call: false, called_at: 0.0, said: vec![], unnamed: Default::default(), called_off: 0.0, upto: 0, mark: 0, dropped: false, speech: String::new(), guesses: 0, early: 0,
+            aside: false, deciding: 0, pricked: false, told: vec![], ended_at: 0.0, call: false, called_at: 0.0, said: vec![], unnamed: Default::default(), unsure_until: 0.0, others: (0.0, 0.0), called_off: 0.0, upto: 0, mark: 0, dropped: false, speech: String::new(), guesses: 0, early: 0,
             began: 0.0, view: None, view_at: 0.0, scout_on: false, turn: (0, 0), releases: vec![], keys: vec![], held: false, tapped: 0.0, pressed: None,
             running: false, handing: 0, ending: false, command: String::new(), started: 0.0, was_open: (0.0, false), task_at: 0.0, stepped_aside: false, lanes: vec![], lane_ids: 0, over: None, read_until: 0.0, unread: vec![], turns: vec![], set_apart: false, asker: 0, escaped: 0.0, lead: String::new(), turned_down: HashSet::new(),
             asking: false, answered: None, one_question: false, about: Default::default(), about_id: 0, ask_until: 0.0, asked_at: 0.0, note: String::new(), noted: false, weighing: 0, weighed: Map::new(), job: None, written: Written::default(), cfg,
@@ -544,13 +552,13 @@ impl Core {
             let told = |me: Weak<Core>| move || if let Some(c) = me.upgrade() { c.clock.ring() };
             let (rang, asked) = (told(me.clone()), agent.clone());
             let judges = me.clone();
-            let judge = Judge::new(move |q: Asking<String>| asked.who_for(&q.begin(), judge::PROMPT), move |words, verdict: Option<bool>| {
+            let judge = Judge::new(move |q: Asking<String>| asked.who_for(&q.begin(), judge::PROMPT), move |words, verdict: Option<judge::For>| {
                 if let Some(c) = judges.upgrade() {
                     c.judged(words, verdict);
                 }
                 rang();
                 GUEST.take();
-            }, |r: &String| judge::verdict(r));
+            }, |r: &String| judge::meant_for(r));
             let (rang, asked) = (told(me.clone()), agent.clone());
             let replies = Judge::new(move |q: Asking<String>| asked.answer_to(&q.begin()), move |_, _: Option<(String, String)>| { rang(); GUEST.take(); }, |r: &String| judge::reply(r));
             let rang = told(me.clone());
@@ -573,6 +581,7 @@ impl Core {
         claude::set_on_fast(move || if let Some(c) = me.upgrade() { c.send(c.settings_event()) });
         core.go("models", |c| c.gpts());
         core.go("scout", |c| c.scout());
+        if core.pc.others.is_some() { core.go("others", |c| c.hears_others()) }
         if core.pc.keys {
             let me = core.me.clone();
             *core.keys.lock() = Keys::listen(Box::new(move |vk, down, theirs| if let Some(c) = me.upgrade() {
@@ -636,7 +645,10 @@ impl Core {
             hints: back!(|c| c.names(), vec![]),
             worth: back!(|c, text, forced| c.worth(text, forced), false),
         };
-        Ok(Arc::new(dive_ears::Ears::new(self.get(|s| s.cfg["microphone"].as_str().map(Into::into)), calls)?))
+        let (mic, mine) = self.get(|s| (s.cfg["microphone"].as_str().map(Into::into), s.on("my_voice")));
+        let ears = dive_ears::Ears::new(mic, calls)?;
+        ears.keep_voice(mine.then(|| self.voice_file()));
+        Ok(Arc::new(ears))
     }
 
     // --- the state, waiting and threads -------------------------------------
@@ -875,6 +887,7 @@ impl Core {
             "open_report" => self.open_report(&text(&value)),
             "background" => self.background(&text(&value)),
             "stop_job" => self.quiet.stop(&text(&value)),
+            "stop_all" => self.stop_all(),
             "browser_sign_in" => self.quiet.sign_in(&text(&value)),
             "open_job" => self.open_job(&text(&value)),
             "forget_fact" => self.forget_fact(&text(&value)),
@@ -892,11 +905,11 @@ impl Core {
         let one_of = |v: &Value, all: &[&str]| v.as_str().is_some_and(|v| all.contains(&v));
         let model = |v: &Value| one_of(v, &CLAUDES) || one_of(v, &["chatgpt", "nemotron"]) || v.as_str().is_some_and(|v| cloud::about(v).is_some());
         if !(fits("mode", &|v| one_of(v, &["wake", "open", "key"])) && fits("talk_key", &|v| one_of(v, &KEY_CODES.map(|k| k.0))) && fits("model", &model) && fits("background_model", &|v| one_of(v, &BEHIND))
-            && fits("decider", &|v| one_of(v, &DECIDERS.map(|d| d.0))) && fits("patience", &|v| one_of(v, &PATIENCE)) && ["fast", "memory", "captions", "hands_free"].iter().all(|k| fits(k, &Value::is_boolean)) && fits("chatgpt_model", &|v| v.is_null() || v.is_string()))
+            && fits("decider", &|v| one_of(v, &DECIDERS.map(|d| d.0))) && fits("patience", &|v| one_of(v, &PATIENCE)) && ["fast", "memory", "captions", "hands_free", "my_voice"].iter().all(|k| fits(k, &Value::is_boolean)) && fits("chatgpt_model", &|v| v.is_null() || v.is_string()))
         {
             return;
         }
-        let mode = changes.contains_key("mode");
+        let (mode, voice) = (changes.contains_key("mode"), changes.contains_key("my_voice"));
         let (cfg, gpts) = self.set(|s| {
             for (k, v) in changes {
                 s.cfg.insert(k, v);
@@ -913,6 +926,7 @@ impl Core {
         self.write_config();
         if let Some(ears) = self.ears() {
             ears.set_mic(cfg["microphone"].as_str().map(Into::into));
+            if voice { ears.keep_voice((cfg["my_voice"] == true).then(|| self.voice_file())) }
         }
         self.listen(!self.get(|s| s.muted));
         self.expects();
@@ -926,6 +940,7 @@ impl Core {
             self.write_config();
         }
     }
+    fn voice_file(&self) -> PathBuf { self.history_path.with_file_name("voice.json") }
     pub(crate) fn write_config(&self) {
         let cfg = self.get(|s| s.cfg.clone());
         if let Err(e) = write_json(&self.config_path, &Value::Object(cfg)) {

@@ -146,3 +146,12 @@ fn goes_on_after_a_task() {
         assert_eq!(open(t), "ignore", "{t}");
     }
 }
+
+#[test]
+fn what_is_only_loading_is_no_long_work() {
+    use dive_words::intent::{comes_up, waits_for, works_on};
+    for t in ["the editor has finished loading and its start screen is showing", "Cut Studio has finished loading the importers", "the loading placeholders are gone", "the window is open"] { assert!(comes_up(t) && !works_on(t), "{t}") }
+    for t in ["the export has finished", "the download is done", "Mira replies", "the build finished and its window opens"] { assert!(!comes_up(t) && works_on(t), "{t}") }
+    for t in ["close it when the export is done", "tell me once it is up", "keep an eye on the price", "wait until it has loaded"] { assert!(waits_for(t), "{t}") }
+    for t in ["very nice, create a new project", "send the queued message now", "open the file"] { assert!(!waits_for(t), "{t}") }
+}

@@ -625,6 +625,7 @@ impl App {
         let keys = self.s.keys.iter().map(|k| two(k, title(k))).collect();
         rows.push(self.choice("key", "Talk key", set(&self.s, "talk_key", ""), keys, "", "", "talk_key"));
         rows.push(self.switched("hands_free", "Hands-free", self.s.is_on("hands_free"), "Say “what can I say” to see the commands"));
+        rows.push(self.switched("my_voice", "Only my voice", self.s.settings.get("my_voice") != Some(&json!(false)), "Learns it when you say the name. Kept on this PC as numbers, never as sound."));
         let pauses = vec![two("quick", "Go ahead quickly".into()), two("normal", "Normal".into()), two("more", "Give me more time".into())];
         rows.push(self.choice("patience", "When I pause", set(&self.s, "patience", "normal"), pauses, "", "", "patience"));
         let (mic, mut mics) = (set(&self.s, "microphone", ""), vec![two("", "Windows default".into())]);
@@ -720,6 +721,26 @@ impl App {
         });
         Node::column(vec![head, fold]).named(nth("item", t.at), Role::GenericContainer, "")
     }
+    /// Ends one thing that goes on. It says so, because it is what they look for when something has to end now.
+    fn stop_button(&mut self, id: Id, name: &str, run: impl Fn(&mut App) + 'static) -> Node {
+        let l = self.l;
+        let n = Node::row(vec![Node::icon("stop-fill", 12.0, l.ink), text("Stop", BOLD, l.ink)]).gap(7.0).middle().high(32.0).pad(0.0, 12.0, 0.0, 12.0).fill(self.shade(id), ROUND).line(l.edge, 1.5);
+        let mut n = self.button(n, id, name, run);
+        n.size = self.press(id);
+        n
+    }
+    /// What Dive does itself right now, or the research it reads for: with its own way to end it, like all that goes on.
+    fn goes_on(&mut self, key: &'static str, title: String, step: String, call: &'static str) -> Node {
+        let l = self.l;
+        let mut icon = Node::icon("circle-notch-bold", 16.0, l.accent);
+        let round = self.turning();
+        if let Kind::Icon { turn, .. } = &mut icon.kind { *turn = round }
+        icon.alive = true;
+        let mut name = text(title.clone(), NAME, l.ink).named(nth("job", key), Role::Label, title.clone());
+        name.hint = title.clone();
+        let x = self.stop_button(nth("stop", key), &format!("Stop: {title}"), move |a| a.call(call, Value::Null));
+        Node::row(vec![icon, Node::column(vec![name, text(step, SMALL, l.soft)]).rest(), x]).gap(12.0).pad(7.0, 0.0, 7.0, 0.0)
+    }
     /// One that is going on in the background.
     fn job(&mut self, j: &Job) -> Node {
         let (asks, key, l) = (j.status == "asking", j.id.to_string(), self.l);
@@ -751,7 +772,7 @@ impl App {
         } else {
             text(if j.step.is_empty() { "Starting".into() } else { j.step.clone() }, SMALL, l.soft)
         };
-        let x = self.small_button(nth("stop", &key), "stop-fill", &format!("Stop: {}", j.title), "Stop", move |a| a.call("stop_job", stop.clone()));
+        let x = self.stop_button(nth("stop", &key), &format!("Stop: {}", j.title), move |a| a.call("stop_job", stop.clone()));
         let time = if secs < 60.0 { format!("{secs} s") } else { format!("{} min", (secs / 60.0).floor()) };
         Node::row(vec![icon, Node::column(vec![name, second]).rest(), text(time, SMALL.tabular(), l.soft), x]).gap(12.0).pad(7.0, 0.0, 7.0, 0.0)
     }
@@ -812,15 +833,23 @@ impl App {
             let n = self.big_button(nth("form", "wipe"), Some("eraser-bold"), "Clear drawing", false, |a| a.call("wipe", Value::Null));
             kids.push(Node::row(vec![n]).margin(12.0, 0.0, 0.0, 0.0));
         }
-        if self.s.phase == "research" {
-            let n = self.big_button(nth("form", "research"), Some("stop-fill"), "Stop the research", false, |a| a.call("stop_research", Value::Null));
-            kids.push(Node::row(vec![n]).margin(12.0, 0.0, 0.0, 0.0));
-        }
+        // all that goes on, each with its own stop
         let jobs: Vec<Job> = self.s.jobs.iter().filter(|j| j.runs()).cloned().collect();
-        if !jobs.is_empty() {
-            let rows = jobs.iter().map(|j| self.job(j)).collect();
+        let mut rows = vec![];
+        if self.s.running && !self.s.command.is_empty() {
+            rows.push(self.goes_on("front", self.s.command.clone(), self.s.steps.last().map_or("Working on it".into(), |s| s.text.clone()), "stop"));
+        }
+        if self.s.phase == "research" {
+            rows.push(self.goes_on("research", "Research".into(), self.s.text.clone(), "stop_research"));
+        }
+        rows.extend(jobs.iter().map(|j| self.job(j)).collect::<Vec<_>>());
+        if !rows.is_empty() {
+            if rows.len() > 1 {
+                let n = self.big_button(nth("form", "all"), Some("stop-fill"), &format!("Stop all {}", rows.len()), false, |a| a.call("stop_all", Value::Null));
+                rows.push(Node::row(vec![n]).margin(8.0, 0.0, 4.0, 0.0));
+            }
             let mut n = Node::column(rows).margin(12.0, 0.0, 0.0, 0.0);
-            (n.role, n.name, n.id) = (Role::Group, "In the background".into(), nth("form", "jobs"));
+            (n.role, n.name, n.id) = (Role::Group, "Going on now".into(), nth("form", "jobs"));
             kids.push(n);
         }
         let mut rows = vec![];

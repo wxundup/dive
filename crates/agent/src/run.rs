@@ -15,6 +15,8 @@ use crate::py::{E, R, dump_list, dumps, last, need, rows, some, str_, strip, tru
 use crate::talks::{KEEP_TURNS, Talk, is};
 use crate::Agent;
 
+const PRESSED: [&str; 7] = ["button", "link", "tab", "item", "listitem", "menuitem", "treeitem"];
+
 /// How one step of a command ended.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Out {
@@ -71,6 +73,10 @@ struct Task {
     halted: Option<String>,
     /// how often each step was taken from each screen: exactly, and with the numbers left out
     seen: HashMap<u64, usize>,
+    /// it was told once to stop what it does and take another way
+    other_way: bool,
+    /// a press seemed to do nothing before something was to be written, and it has been told
+    doubted: bool,
     /// turns in a row that got nothing done, and conversations in a row that broke
     fruitless: usize,
     broken: usize,
@@ -101,6 +107,8 @@ impl Agent {
             s.on = None;
             if !s.active.as_ref().is_some_and(|a| is(&s.brain, a) || is(&s.small, a)) { s.active = None } // that conversation was closed since
             s.sure.clear();
+            s.allowed.clear();
+            (s.spent, s.going) = (None, None);
             s.heeded.clear();
             for x in [&mut s.refused, &mut s.warned, &mut s.told, &mut s.hint, &mut s.said, &mut s.progress] { x.clear() }
             s.who.clear();
@@ -108,6 +116,7 @@ impl Agent {
             s.seen.clear();
             s.log.clear();
             s.posted = None;
+            s.waited = 0;
             s.flipped = None;
             (s.asked, s.t0, s.view, s.struck) = (command.into(), now, view.map(Arc::new), None);
             s.fronted = s.view.as_ref().map_or(0, |v| v.hwnd);
@@ -228,7 +237,7 @@ impl Agent {
             if self.talking() || !self.st(|s| s.unseen && !s.sent && (s.log.iter().filter(|l| touches(&l.1)).count() > usize::from(!alone) || s.log.iter().any(|l| PRECISE.contains(&word(&l.1, "a").as_str()) || guessed(&l.1)) || FAILED.is_match(&s.asked) || s.struck.is_some())) { break }
             let told = told.clone();
             self.settle()?;
-            let nothing = self.nothing_came();
+            let nothing = self.insists()?.is_some();
             if !nothing && !self.needs_a_look(!alone) { break }
             self.st(|s| (s.unseen, s.view) = (false, None));
             let asked = self.st(|s| s.asked.clone());
@@ -246,9 +255,63 @@ impl Agent {
     fn needs_a_look(&self, one: bool) -> bool {
         self.st(|s| s.log.iter().filter(|l| touches(&l.1)).count() > usize::from(one) || s.log.iter().any(|l| PRECISE.contains(&word(&l.1, "a").as_str()) || guessed(&l.1)) || FAILED.is_match(&s.asked))
     }
+    /// Remembers a click with the screen before it, until its effect has been looked at.
+    fn strikes(&self, action: &Value) {
+        if action["a"] == "click" && action.get("button").is_none() {
+            self.st(|s| (s.struck, s.unseen) = (s.view.clone().map(|v| (v, s.clicked)), true));
+        } else if touches(action) {
+            self.st(|s| s.struck = None);
+        }
+    }
+    /// The last step was a press on something that opens or does something.
+    fn pressed(&self) -> bool {
+        self.st(|s| s.struck.as_ref().and_then(|(v, at)| crate::act::target(v, (*at)?)).is_some_and(|e| PRESSED.contains(&e.role.as_str())))
+    }
+    /// A click that puts the cursor into a field.
+    fn on_field(&self, action: &Value) -> bool {
+        self.st(|s| action["id"].as_u64().and_then(|id| s.view.as_ref()?.elements.get(id as usize)).is_some_and(|e| ["edit", "document"].contains(&e.role.as_str())))
+    }
+    /// Whether the last step did anything. What did nothing is tried once more here, at once and without asking a model. What to tell the model when that was no use either.
+    fn insists(&self) -> R<Option<&'static str>> {
+        let struck = self.st(|s| s.struck.take());
+        if let Some(text) = self.st(|s| s.going.take()) && self.unsent(&text) {
+            let view = self.eyes.look(GLANCE, None, &[]);
+            let sends = view.elements.iter().filter(|e| e.role == "button" && SENDS.is_match(e.name.trim())).collect::<Vec<_>>();
+            if let [only] = sends[..] { let (x, y) = only.center(); self.hands.click(x, y, "left", 1, None)? } else { self.hands.keys("enter")? }
+            self.eyes.settle(&|| self.hands.check(), 0.9)?;
+            if !self.unsent(&text) { return Ok(None) }
+            self.st(|s| s.posted = None);
+            return Ok(Some(STILL_THERE));
+        }
+        let Some((before, at)) = struck else { return Ok(None) };
+        let spent = self.st(|s| s.spent.take());
+        if !self.nothing_came(&before) { return Ok(None) }
+        if let Some(spent) = spent { self.st(|s| s.allowed.push(spent)) } // their yes still stands
+        let again = at.and_then(|p| crate::act::target(&before, p)).filter(|e| PRESSED.contains(&e.role.as_str()))
+            .filter(|e| !RISKY.is_match(&e.name) && !FLIPS.is_match(e.name.trim()) && !TWICE_IS_TWO.is_match(&e.name) && !dive_words::asked::heavy(&e.name));
+        let Some(e) = again else { return Ok(Some(NOTHING_CAME)) };
+        let now = self.eyes.look(GLANCE, Some(before.screen), &self.hands.windows());
+        let mut there = now.elements.iter().filter(|o| o.role == e.role && o.name == e.name && o.area() == e.area());
+        let Some(e) = there.next() else { return Ok(Some(NOTHING_CAME)) };
+        let (x, y) = e.center(); // the first press may have hit an edge
+        self.hands.click(x, y, "left", 1, None)?;
+        self.eyes.settle(&|| self.hands.check(), 0.9)?;
+        Ok(self.nothing_came(&before).then_some(NOTHING_CAME))
+    }
+    /// Whether these words are still in the field with the cursor, although they were sent.
+    fn unsent(&self, text: &str) -> bool {
+        let plain = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        let text = plain(text);
+        !text.is_empty() && self.eyes.text_in(None).is_some_and(|now| plain(&now).contains(&text))
+    }
+    /// The same window with the same controls, whatever the text between them does.
+    fn same_controls(&self, before: &View) -> bool {
+        let now = self.eyes.look(GLANCE, Some(before.screen), &self.hands.windows());
+        let of = |v: &View| { let mut all: Vec<_> = v.elements.iter().filter(|e| e.role != "text" && !e.name.trim().is_empty()).map(|e| (e.role.clone(), e.name.clone())).collect(); all.sort(); all };
+        before.title == now.title && !now.elements.is_empty() && of(before) == of(&now)
+    }
     /// The screen is just as it was before the last click. Without pictures nobody can tell.
-    fn nothing_came(&self) -> bool {
-        let Some(before) = self.st(|s| s.struck.take()) else { return false };
+    fn nothing_came(&self, before: &View) -> bool {
         let now = self.eyes.look(GLANCE, Some(before.screen), &self.hands.windows());
         let (Some(a), Some(b)) = (&before.shot, &now.shot) else { return false };
         before.title == now.title && before.listing() == now.listing() && a.w == b.w && a.h == b.h && a.rgb.chunks_exact(3 * 97).zip(b.rgb.chunks_exact(3 * 97)).filter(|(a, b)| a[0].abs_diff(b[0]).max(a[1].abs_diff(b[1])).max(a[2].abs_diff(b[2])) > 24).count() < 12
@@ -471,6 +534,8 @@ impl Agent {
             }
             if kind == "new" && !s.last.is_empty() && !s.wanted.is_empty() && FAILED.is_match(command) && !ONCE_MORE.is_match(command) {
                 note.push(AMISS.replace("{wanted}", &py::repr(&s.wanted)).replace("{ran}", &rows(last(&s.last, 8))));
+            } else if !s.last.is_empty() && takes_back(command, s.recent.last().map_or("", |r| r)) {
+                note.push(format!("The last command ran these steps: {}. \"Again\" here means back to how it was before those: undo what they did, and do not take them once more", rows(last(&s.last, 8))));
             } else if !s.last.is_empty() && AGAIN.is_match(command) && !COMPLAINS.is_match(command) {
                 note.push(format!("The last command ran these steps: {}. \"Again\" and \"the same\" mean those. They know that it is done, and want it done once more: a second one next to the first. Take the same steps from the start, also when the result of the first time is still on the screen, and do not ask or tell them that it is there", rows(last(&s.last, 8))));
             }
@@ -558,6 +623,7 @@ impl Agent {
                 }
                 done => done?,
             }
+            self.strikes(action);
         }
         let front = self.st(|s| s.reused).then(|| self.eyes.title(self.eyes.front()));
         self.st(|s| {
@@ -616,7 +682,7 @@ impl Agent {
         let mut t = Task {
             broad: small && talk.brain.broad(), talk, small, command: command.into(), kind: kind.into(), note, replies, partial: false, every: vec![], look: false, place: None, troubles: 0, blind: String::new(), idle: false,
             looks: 0, picture: check.then_some(true), sharp: check, tries: 0, nudged: check, pushed_at: None, announced: false, promised: false, pushed: check, silent: 0, tidy: false, before, fixes: vec![], open_fixes: vec![], since: 0, halted,
-            seen: HashMap::new(), fruitless: 0, broken: 0, sent_on: None,
+            seen: HashMap::new(), fruitless: 0, broken: 0, sent_on: None, other_way: false, doubted: false,
         };
         loop { // as long as it gets somewhere
             self.renew(&mut t)?;
@@ -802,6 +868,11 @@ impl Agent {
         } else if t.announced && finished && t.every.is_empty() && problem.is_none() && !t.pushed {
             (t.pushed, finished) = (true, false);
             problem = Some("You only said what you would do. Nothing ran. Do it now".into());
+        } else if t.promised && finished && problem.is_none() && t.kind != "check" && !self.talking() && self.waits_here()? {
+            // it said "I'll wait for it": that is done here, and then it goes on
+            (t.promised, t.silent, finished) = (false, 0, false);
+            self.st(|s| s.said.clear());
+            problem = Some(GO_NOW.into());
         } else if t.promised && (finished || !t.look && acted.last().is_some_and(says_or_shows)) && problem.is_none() && !t.pushed && !t.every.iter().any(|a| a["a"] == "when" || a["a"] == "inbox") {
             (t.pushed, finished) = (true, false);
             self.st(|s| s.said.clear());
@@ -810,7 +881,7 @@ impl Agent {
         finished = finished || !acted.is_empty() && !t.look && problem.is_none() && (t.broad || self.talking() && (t.partial || self.says_more()?));
         // Dive watches now and does the rest itself. Waiting next to it would do everything twice
         finished = finished || problem.is_none() && acted.iter().any(|a| a["a"] == "when" || a["a"] == "inbox") && acted.last().is_some_and(|a| a["a"] == "when" || a["a"] == "inbox" || a["a"] == "say");
-        t.troubles += problem.as_ref().is_some_and(|p| p != OPEN_ALREADY && p != GO_ON && !p.contains(MEDDLED)) as usize;
+        t.troubles += problem.as_ref().is_some_and(|p| p != OPEN_ALREADY && p != GO_ON && p != GO_NOW && !p.contains(MEDDLED)) as usize;
         let down = |other: &str| Err(E::Down(problem.clone().unwrap_or(other.into())));
         if t.small && !t.broad {
             let (n, reported) = (t.every.len(), self.st(|s| s.report.as_ref().is_some_and(|r| !r.is_empty())));
@@ -845,8 +916,19 @@ impl Agent {
         if !said.is_empty() && !t.look && acted.len() == 1 && ["say", "show"].contains(&word(&acted[0], "a").as_str()) { return Ok(Some(Said(said))) }
         let (output, report) = self.st(|s| (s.output.clone(), s.report.clone()));
         let has_problem = problem.is_some();
+        let turned;
         let stuck = match self.stuck(t, &before, &acted, has_problem) {
+            Ok(_) if t.fruitless == FRUITLESS / 2 && !t.other_way && (has_problem || acted.is_empty()) => {
+                t.other_way = true;
+                turned = OTHER_WAY.replace("{ran}", &dump_list(last(&t.every, 8)));
+                Some(turned.as_str())
+            }
             Ok(hint) => hint,
+            Err(_) if !t.other_way && t.fruitless < FRUITLESS && !self.talking() => { // one more push, away from what it has been doing
+                t.other_way = true;
+                turned = OTHER_WAY.replace("{ran}", &dump_list(last(&t.every, 8)));
+                Some(turned.as_str())
+            }
             Err(why) => {
                 self.st(|s| s.unseen = false); // it was given up, so there is nothing to look over
                 return Ok(Some(Said(why.into())));
@@ -870,6 +952,7 @@ impl Agent {
             self.wait_for_page()?;
         } else if (!acted.is_empty() || has_problem) && report.is_none_or(|r| r.is_empty()) { // a game never settles
             self.settle()?;
+            if !has_problem && !self.talking() && let Some(why) = self.insists()? { t.note = format!("{why}{}", t.note) }
         }
         Ok(None)
     }
@@ -984,7 +1067,7 @@ impl Agent {
         if t.broad && self.main().is_some() {
             // the smallest model gets no second try of its own: what it hands back or cannot tell apart goes to the next one
             let told = crate::pure::told(&t.command);
-            let gives_up = action["a"] == "say" && { let s = word(&action, "text"); REFUSES.is_match(&s) || LACKS.is_match(&s) || NOT_THERE.is_match(&s) || CANNOT_SEE.is_match(&s) || DEFERS.is_match(&s) || told && ASKS_BACK.is_match(&s) || self.st(|st| st.view.clone()).is_some_and(|v| crate::pure::made_up(&t.command, &s, &v)) };
+            let gives_up = action["a"] == "say" && { let s = word(&action, "text"); REFUSES.is_match(&s) || LACKS.is_match(&s) || NOT_THERE.is_match(&s) || CANNOT_SEE.is_match(&s) || DEFERS.is_match(&s) || told && FELL_SHORT.is_match(&s) || told && ASKS_BACK.is_match(&s) || self.st(|st| st.view.clone()).is_some_and(|v| crate::pure::made_up(&t.command, &s, &v)) };
             let several = action["a"] == "click" && self.st(|s| s.view.clone()).is_some_and(|v| crate::pure::several(&action, &v));
             if gives_up || several { return wrong(t, if several { "there are several controls with that name".into() } else { "it was not found".into() }) }
         }
@@ -1036,14 +1119,14 @@ impl Agent {
         }
         if let Some(s) = says.filter(|s| (!t.nudged || t.pushed_at.is_some_and(|n| self.tried() <= n + 2)) && !t.broad && t.kind != "check" && !pat!(r"(?i)\b(?:passwords?|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|captcha|verif\w+)\b").is_match(s)) {
             let told = crate::pure::told(&t.command);
-            let further = if told && DEFERS.is_match(&s) || NOT_THERE.is_match(&s) { Some(YOURS) } else if (told || asks(&t.command)) && LACKS.is_match(&s) { Some(LOOK_FURTHER) } else if told && ASKS_BACK.is_match(&s) { Some(ASK_LESS) } else { None };
+            let further = if told && (DEFERS.is_match(&s) || FELL_SHORT.is_match(&s)) || NOT_THERE.is_match(&s) { Some(YOURS) } else if (told || asks(&t.command)) && LACKS.is_match(&s) { Some(LOOK_FURTHER) } else if told && ASKS_BACK.is_match(&s) { Some(ASK_LESS) } else { None };
             if let Some(further) = further.filter(|f| !t.nudged || *f != ASK_LESS) {
                 let again = t.pushed_at.take().is_some(); // it only said the same once more, or hardly tried
                 if !again { t.pushed_at = Some(self.tried()) }
                 return wrong(t, if again { TRIED_NOTHING } else { further }.into());
             }
         }
-        if action["a"] == "when" && !t.nudged && !t.broad && FIRST_THEN.is_match(&word(&action, "if")) {
+        if action["a"] == "when" && !t.nudged && !t.broad && FIRST_THEN.is_match(&word(&action, "if")) && !self.within(&word(&action, "if")) {
             return wrong(t, WAIT_TWICE.into());
         }
         if says_or_shows(&action) && !t.nudged && !t.broad && t.kind != "check" && WHY_OUT.is_match(&t.command) && pat!(r"\d[\d,]*\.\d\d\b").is_match(&dumps(&action)) {
@@ -1074,6 +1157,20 @@ impl Agent {
         if action["a"] == "say" && let Some(before) = acted.last().filter(|b| b["a"] == "say") { // one thought in two lines: show both
             action["text"] = format!("{} {}", str_(need(before, "text")?), str_(need(&action, "text")?)).into();
         }
+        // what is written after a press belongs into what that press opens. Without this it would land in the old place, and might be sent from there
+        if !t.doubted && !t.broad && (["type", "key"].contains(&kind(&action).as_str()) || action["a"] == "click" && self.on_field(&action)) && self.pressed() {
+            self.settle()?;
+            let (before, opens) = self.st(|s| (s.struck.as_ref().map(|k| k.0.clone()), s.struck.as_ref().and_then(|(v, at)| crate::act::target(v, (*at)?)).is_some_and(|e| OPENS_NEW.is_match(e.name.trim()))));
+            let why = match self.insists()? {
+                None if opens && before.is_some_and(|b| self.same_controls(&b)) => Some(NOT_OPENED), // the text of the page moves on, but nothing new is there
+                why => why,
+            };
+            if let Some(why) = why {
+                t.doubted = true;
+                *problem = Some(format!("{why}The rest of that reply was skipped."));
+                return Ok(Next::Break);
+            }
+        }
         let done = if action["a"] == "reflex" && t.tries >= if GOAL.is_match(&t.command) { 20 } else { 4 } { Err(E::Run("that is enough tries. Say how far it got".into())) } else { self.act(&mut action, 0) };
         match done {
             Ok(()) => {}
@@ -1088,7 +1185,7 @@ impl Agent {
         {
             self.st(|s| s.removed = s.view.as_ref().and_then(|v| Some((v, v.elements.get(id as usize)?))).filter(|(_, e)| !e.name.is_empty() && !["edit", "document", "combobox"].contains(&e.role.as_str())).map(|(v, e)| (e.role.clone(), e.name.clone(), count(v, &e.role, &e.name))));
         }
-        if action["a"] == "click" && action.get("button").is_none() { self.st(|s| s.struck = s.view.clone()) } else if touches(&action) { self.st(|s| s.struck = None) }
+        self.strikes(&action);
         acted.push(action.clone());
         t.every.push(action.clone());
         let (report, output, reflexed, went) = self.st(|s| (s.report.is_some(), s.output.is_some(), s.reflexed.is_some(), s.went));
@@ -1202,6 +1299,12 @@ pub(crate) fn lacks(command: &str, view: &View) -> bool {
     let all = format!("{} {}", view.title, view.elements.iter().map(|e| e.name.as_str()).collect::<Vec<_>>().join(" ")).to_lowercase();
     !words.is_empty() && !words.iter().any(|w| all.contains(w.as_str()))
 }
+/// "Clear that again" after something was written, or "close it again" after it was opened. After "delete the last word", "delete that again" is one more.
+fn takes_back(command: &str, before: &str) -> bool {
+    let Some(verb) = TAKES_BACK.captures(command).and_then(|m| m.get(1)).map(|m| m.as_str().to_lowercase()) else { return false };
+    let first = |w: &str| w.eq_ignore_ascii_case(&verb);
+    !before.split(|c: char| !c.is_alphanumeric()).take(9).any(first)
+}
 /// It works in the app in front.
 fn touches(a: &Value) -> bool {
     match word(a, "a").as_str() { "click" | "type" | "drag" | "set" | "repeat" | "each" | "use" | "board" => true, "key" => !GLOBAL_KEY.is_match(&word(a, "k")), "draw" => a["on"] != "screen", _ => false }
@@ -1223,7 +1326,7 @@ fn acts(a: &Value) -> bool {
     touches(a) || ["open", "url", "focus", "scroll", "run", "reflex", "move"].contains(&word(a, "a").as_str())
 }
 /// ASKS.match(command)
-fn asks(command: &str) -> bool {
+pub(crate) fn asks(command: &str) -> bool {
     ASKS.is_match(command)
 }
 impl crate::State {
@@ -1231,5 +1334,18 @@ impl crate::State {
     fn end_trail(&mut self) {
         let did: Vec<String> = self.did.iter().filter(|x| **x != self.said).cloned().collect();
         self.trail = last(&did, 10).to_vec();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::takes_back;
+    #[test]
+    fn again_can_mean_back() {
+        let wrote = "They said 'write Quito as the work city'. Done";
+        for t in ["actually clear that again", "close it again", "okay, delete that again", "take it out again", "put it back"] { assert!(takes_back(t, wrote), "{t}") }
+        for t in ["do that again", "write it again", "again", "send it again", "clear that"] { assert!(!takes_back(t, wrote), "{t}") }
+        assert!(!takes_back("delete one again", "They said 'delete the last word'. Done"));
+        assert!(!takes_back("turn it down again", "They said 'turn it down a bit'. Done"));
     }
 }

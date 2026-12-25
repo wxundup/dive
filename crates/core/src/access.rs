@@ -10,11 +10,12 @@ use dive_glass::cues::Cue;
 use dive_glass::numbers::{ninth, order, place};
 use dive_types::{Element, Fault, Result, Value, View, failed, json};
 use dive_words::access::{Around, At, By, Do, Edit, Frame, Part, Reading, Way, Where, at_once, begins, completed, quiet, titled, understand};
+use dive_words::halts::Pick;
 use dive_words::intent::{STOP, hailed, silence_needed};
 use dive_words::plain::plain;
 use dive_words::wake::like;
 
-use crate::core::{AFTER_TASK, Core, State, dive_title};
+use crate::core::{AFTER_TASK, Core, State, dive_title, hit};
 use crate::hear::CARRY;
 use crate::pc::Input;
 use crate::typing::{Text, writes};
@@ -438,6 +439,10 @@ impl Core {
         }
         if (r.acts == [Do::Stop] || r.acts.is_empty() && !mode && STOP.is_match(&rest)) && self.get(State::at_work) && !self.here(|h| h.goes() || h.holds()) {
             return None; // it is the task that has to stop
+        }
+        // a recorder that Dive runs for them, or the microphone of the call they are in
+        if r.acts == [Do::Sleep] && (matches!(self.to_end(&rest), Some((_, Pick::App(_)))) || hit(dive_types::re!(r"(?i)\bmi(?:c|crophone)\b"), &rest) && self.calls()) {
+            return None;
         }
         // "double click", and now "seven"
         if let Some((before, done, from, _)) = self.here(|h| h.tail.clone().filter(|t| now < t.3))
@@ -1110,7 +1115,7 @@ impl Core {
     }
 
     // --- sleep, and help ---------------------------------------------------------------------------------------------------------------
-    fn fall_asleep(&self) {
+    pub(crate) fn fall_asleep(&self) {
         self.halt();
         self.hide();
         self.here(|h| (h.asleep, h.dictating, h.spelling, h.carry, h.open_until) = (true, false, None, None, 0.0));

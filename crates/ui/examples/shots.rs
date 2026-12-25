@@ -74,6 +74,11 @@ fn main() {
         s.send(json!({"type": "jobs", "jobs": [{"id": 1, "title": "Find a lamp under 40 euros", "status": "running", "step": "Reads the third shop", "began": NOW - 125.0}, {"id": 2, "title": "Sort the mail from last week", "status": "asking", "began": NOW - 60.0}]}));
         snap(&mut s, &format!("{tone}-open"));
         let mut s = stage(dark, size);
+        s.send(state("working", "Fills in the city", json!({"running": true, "command": "Fill in the form for the new office"})));
+        s.send(json!({"type": "step", "step": {"text": "Click Home city", "kind": "click", "t": 0.8}}));
+        s.send(json!({"type": "jobs", "jobs": [{"id": 1, "title": "Find a lamp under 40 euros", "status": "running", "step": "Reads the third shop", "began": NOW - 125.0}, {"id": 2, "title": "When the export of the holiday film is finished", "status": "working", "waits": true, "step": "Then: close the window", "began": NOW - 60.0}]}));
+        snap(&mut s, &format!("{tone}-running"));
+        let mut s = stage(dark, size);
         s.press("Settings");
         snap(&mut s, &format!("{tone}-settings"));
         s.press("Model");

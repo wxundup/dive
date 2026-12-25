@@ -4,11 +4,12 @@
 //! Core owns one Quiet and asks it first about every command: some are about this work, such as "stop the background job", or are to be done there.
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::SeqCst};
 use std::sync::{Arc, LazyLock, Weak};
 
 use chrono::{Local, NaiveTime, TimeZone};
 use dive_agent::Sign;
+use dive_agent::comes::{self, Comes};
 use dive_background::{Job, Jobs, Setup};
 use dive_models::decide as deciding;
 use dive_types::{Fault, Result, Value, json, py};
@@ -25,7 +26,7 @@ macro_rules! pats {
     ($($(#[$m:meta])* $v:vis $name:ident = $p:expr;)*) => {$($(#[$m])* $v static $name: LazyLock<Pat> = LazyLock::new(|| Pat::new($p));)*};
 }
 const MODE: &str = r"(?:(?:please|okay|ok|now|and|can you|could you|let's|i want you to|go|switch|change|turn|enter|start|activate|use|put|get|be|work|move|over|back|into|in|to|on|yourself|dive|the|a|your)[, ]+)*";
-const JOB: &str = r"(?:the |that |this |your |my |all |those |these )*(?:background (?:job|task|work|thing|one|agent|worker|stuff)s?|(?:job|agent|worker)s?(?: in the background)?)";
+const JOB: &str = r"(?:the |that |this |your |my |all |those |these )*(?:background (?:job|task|work|thing|one|agent|worker|stuff)s?|(?:job|agent|worker)s?(?: in the background)?|(?:tasks?|things?|work|stuff|process(?:es)?|scripts?|everything|it|whatever(?:(?: i|')s (?:running|going on))?|what(?: i|')s running)(?: (?:running|going on|you(?: a|')re doing))? in the background)";
 pats! {
     /// May be meant for the background. Only then is it worth asking the decision model
     pub MAYBE = r"(?i)\bbackground\b|\bmeanwhile\b|\bon the side\b|\bwhile (?:i|i'm|im|we)\b|\b(?:quietly|silently|by yourself|on your own)\b|\bwithout (?:me|touching|using|taking|moving)\b|\bout of my way\b";
@@ -53,6 +54,7 @@ pats! {
     pub TELL_ME = r"(?i)^\W*(?:(?:tell|let|notify|alert|warn|remind|inform|ping)\b|say\b|$)";
     pub JUST_PRESS = r"(?i)^(?:please )?(?:click|press|hit|tap|push|claim|take|grab)\b(?:(?!\b(?:and|then|unless|if|but|or)\b)[^.,;])*$";
     TAKES = r"(?i)^(?:please )?(?:take|grab|claim)\b";
+    HURRY = r"(?i)\b(?:it'?s|it is|its|that'?s) (?:\w+ )?(?:up|open|there|ready|loaded|done)\b|\b(?:go ahead|do it|hurry|come on|already|now|right there|what are you waiting)\b";
     pub CALLED_OFF = r"(?i)\b(?:stop|cancel|forget|call off|never ?mind|quit|no need to|don't|do not|dont)\b[^.?!]*\b(?:wait(?:ing)?|watch(?:ing)?|conditions?|timer|keep an eye|look(?:ing)? out)\b";
     pub NOT_ANY_MORE = r"(?i)^(?:(?:no|okay|ok|actually|wait|please|oh)[, ]+)*(?:don't|do not|dont|no need to) (?P<verb>\w+)\b.*\b(?:any ?more|after all|when|once|then)\b";
     APPEARS = r"(?i)\b(?:appears?|shows?(?: up)?|pops? up|comes? up|turns? up|is (?:there|visible|available|back|on (?:the )?screen)|becomes?)\b";
@@ -218,6 +220,8 @@ pub struct Watch {
     /// what the number says that has to pass a limit
     pub now: String,
     over: Arc<AtomicBool>,
+    /// where it goes on, when that is another window than the one they waited in
+    place: Arc<AtomicIsize>,
 }
 
 pub struct Quiet {
@@ -422,6 +426,18 @@ impl Quiet {
         !out.is_empty()
     }
 
+    /// They ask again for what waits until an app is up, or say to go ahead: they see that it is. Then it is done now, and only once.
+    pub fn no_more_waiting(&self, text: &str) {
+        let Some(core) = self.core.upgrade() else { return };
+        let stems = |t: &str| t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 3 && !["that", "this", "with", "then", "when", "them", "what", "into", "open"].contains(w)).map(|w| w.chars().take(5).collect::<String>()).collect::<HashSet<_>>();
+        let said = stems(text);
+        for w in self.watches().iter().filter(|w| !w.then.is_empty() && dive_words::intent::comes_up(&w.condition)) {
+            if stems(&w.then).is_disjoint(&said) && !HURRY.is_match(text) { continue }
+            self.stop(&w.id);
+            core.agent.push_aside(&format!("you waited until this was so: {}. That wait is over, because they ask for it now. Look and do it: {}. Never answer that they should wait", w.condition, w.then));
+        }
+    }
+
     pub fn close(&self) {
         for w in self.watches() {
             self.end(&w);
@@ -506,10 +522,12 @@ impl Quiet {
         let now = core.now();
         let w = Watch {
             id: format!("{:08x}", rand::random::<u32>()), condition: condition.into(), then: if TELL_ME.is_match(then) { String::new() } else { then.into() }, hwnd, name: title.into(), due: due(condition, now),
-            title: format!("When {}", WHEN.replace(condition, "")), began: now, now: sign.now.into(), shows: sign.shows.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(Into::into).collect(), over: Arc::default(),
+            title: format!("When {}", WHEN.replace(condition, "")), began: now, now: sign.now.into(), shows: sign.shows.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(Into::into).collect(), over: Arc::default(), place: Arc::new(AtomicIsize::new(hwnd)),
         };
         {
             let mut all = self.watches.lock();
+            // the same once more, because they went on with their sentence: it is waited for once, and what they said last counts
+            all.retain(|x| { let same = x.hwnd == hwnd && w.due == x.due && dive_words::judge::plain(&x.condition) == dive_words::judge::plain(condition); if same { x.over.store(true, SeqCst) } !same });
             if all.len() >= WATCHES {
                 return dive_types::failed(format!("already waiting for {WATCHES} things, which is the most"));
             }
@@ -535,7 +553,7 @@ impl Quiet {
         } else if let Err(why) = hit {
             core.say(&format!("I stopped waiting for this: {}{}", w.condition, if why.is_empty() { String::new() } else { format!(". {}", cap(why)) }), 20.0);
         } else {
-            core.came_true(&w.condition, &then, w.hwnd);
+            core.came_true(&w.condition, &then, w.place.load(SeqCst));
         }
     }
 
@@ -546,11 +564,23 @@ impl Quiet {
             core.until(due, over);
             return if over() || core.closed() { Err("") } else { Ok(None) };
         }
+        // an app that comes up has often nothing to read yet, and is up in another window than the one that was there while it loaded. Whoever goes on in it looks for itself
+        if !w.then.is_empty() && dive_words::intent::comes_up(&w.condition) && w.now.is_empty() {
+            let (eyes, hands) = (&*core.eyes, &*core.hands);
+            let mut c = Comes::new(eyes, hands, w.hwnd, 2, None, core.now());
+            loop {
+                if core.until(core.now() + comes::LOOK, over) || core.closed() { return Err("") }
+                if let Some(to) = c.look(eyes, hands, core.now()) {
+                    w.place.store(to, SeqCst);
+                    return Ok(None);
+                }
+            }
+        }
         let mut read = (core.pc.reader)();
-        let (mut before, mut same, mut again, mut start, mut claude) = (None, 0, 0.0, None::<HashSet<String>>, 0.0);
+        let (mut before, mut same, mut again, mut start, mut claude) = (None::<String>, 0, 0.0, None::<HashSet<String>>, (0.0, 0.0));
         // with a sign to look for, a model looks later: the one that asked for this has just seen that it is not there
         let signs = !w.shows.is_empty() || awaits(&w.condition, &w.then);
-        let (mut wait, mut old, mut judge) = (0.5, None::<String>, if signs { core.now() + SLOWER } else { 0.0 });
+        let (mut wait, mut old, mut judge) = (0.5, None::<String>, if signs { core.now() + if core.decider.on() { SLOWER } else { 4.0 } } else { 0.0 });
         let (mut meter, mut looked, mut met) = (None::<Meter>, 0, 0.0);
         loop {
             if core.until(core.now() + wait, over) || core.closed() || core.now() - w.began > LONGEST {
@@ -559,6 +589,7 @@ impl Quiet {
             wait = if core.decider.on() { deciding::WATCH * self.watches.lock().len().max(1) as f64 } else { SLOWER };
             let reading = core.now();
             let mut shown = read(w.hwnd, &w.name);
+            if !core.decider.on() { wait = (3.0 * (core.now() - reading)).clamp(0.25, 2.0) } // reading costs nothing, and Claude is asked when something has changed
             if !(core.pc.is_window)(w.hwnd) {
                 return if CLOSES.is_match(&w.condition) { Ok(None) } else { Err("its window was closed") };
             }
@@ -608,7 +639,7 @@ impl Quiet {
                 }
                 shown = format!("New since they asked:\n{}", new.join("\n"));
             }
-            let alike = before.as_ref() == Some(&shown);
+            let alike = before.as_ref().is_some_and(|b| *b == shown || !core.decider.on() && counted(b) == counted(&shown));
             if alike && !TIMED.is_match(&w.condition) && core.now() < again {
                 continue;
             }
@@ -623,7 +654,7 @@ impl Quiet {
     }
 
     /// None when nobody could say. claude: when Claude judged it last.
-    fn is_true(&self, core: &Core, w: &Watch, shown: &str, claude: &mut f64) -> Option<bool> {
+    fn is_true(&self, core: &Core, w: &Watch, shown: &str, claude: &mut (f64, f64)) -> Option<bool> {
         let now = core.now();
         let time = if TIMED.is_match(&w.condition) {
             let at = Local.timestamp_opt(now as i64, 0).earliest().map_or(String::new(), |t| t.format("%H:%M").to_string());
@@ -635,15 +666,19 @@ impl Quiet {
         if let Some(got) = core.decider.ask((&state, questions), 3.0).filter(|g| !g.is_empty()) {
             return Some(deciding::r#true(Some(&got)) >= SURE);
         }
-        if core.now() - *claude < SLOWER - 1.0 {
-            return None; // the decision model is only busy, it gets the next look
+        // at first as soon as something has changed, and ever less often for a page that never keeps still, because that costs some of the plan
+        if core.now() - claude.0 < claude.1 {
+            return None;
         }
-        *claude = core.now();
+        *claude = (core.now(), if core.decider.on() { SLOWER - 1.0 } else { (claude.1 * 1.6).clamp(2.0, SLOWER - 1.0) });
         // no model, no network: look again later
         let said = core.agent.who_for(&format!("Condition: {}\nWindow: {}\n{time}{}", w.condition, py::repr(&w.name), py::head(shown, 6000)), HOLDS).ok()?;
         Some(says_yes(&said))
     }
 }
+
+/// Without its numbers: 41 percent and 42 percent are the same news.
+fn counted(shown: &str) -> String { shown.split(|c: char| c.is_ascii_digit()).collect() }
 
 /// The verdict in an answer that should be one word. A model sometimes thinks aloud first and gives it at the end.
 pub fn says_yes(said: &str) -> bool {

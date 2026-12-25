@@ -4,6 +4,7 @@ use std::sync::Arc;
 use dive_agent::Agent;
 use dive_background::{Job, Jobs};
 use dive_ears::Ears;
+use dive_ears::voice::Speaker;
 use dive_types::{Check, Hands, Map, Result, Value, View};
 
 /// The agent, as far as the core uses it. The names are those of `dive_agent::Agent`.
@@ -69,6 +70,8 @@ pub trait Mind: Send + Sync {
     fn set_mended(&self, line: &str);
     fn set_tentative(&self, text: &str);
     fn push_aside(&self, line: &str);
+    /// The apps that Dive has begun something in for them. What goes on there it may end.
+    fn set_used(&self, _used: &[dive_words::halts::Used]) {}
     /// Words that were not meant for Dive. Only "say that in the chat" ever uses them.
     fn overhear(&self, _words: &str) {}
     fn push_later(&self, text: &str);
@@ -135,6 +138,7 @@ impl Mind for Agent {
     fn set_mended(&self, line: &str) { self.set_mended(line) }
     fn set_tentative(&self, text: &str) { self.set_tentative(text) }
     fn push_aside(&self, line: &str) { self.push_aside(line) }
+    fn set_used(&self, used: &[dive_words::halts::Used]) { self.set_used(used) }
     fn overhear(&self, words: &str) { self.overhear(words) }
     fn push_later(&self, text: &str) { self.push_later(text) }
     fn recent(&self) -> Vec<String> { self.recent() }
@@ -161,6 +165,12 @@ pub trait Hearing: Send + Sync {
     fn other(&self) -> String;
     /// How finished the voice sounded at the last pause, 0 to 1.
     fn done(&self) -> f64;
+    /// Whose voice the last words were.
+    fn speaker(&self) -> Speaker { Speaker::Unknown }
+    /// Those words were theirs for certain.
+    fn learn(&self) {}
+    /// Where to keep what is known of their voice. None forgets it.
+    fn keep_voice(&self, _file: Option<std::path::PathBuf>) {}
     /// Whether the speech model knows this word without a hint.
     fn knows(&self, word: &str) -> bool;
     /// Sound from a file instead of the microphone, 16 kHz in blocks of 512, for tests.
@@ -174,6 +184,9 @@ impl Hearing for Ears {
     fn set_expecting(&self, on: bool) { self.set_expecting(on) }
     fn other(&self) -> String { self.other() }
     fn done(&self) -> f64 { self.done() }
+    fn speaker(&self) -> Speaker { self.speaker() }
+    fn learn(&self) { self.learn() }
+    fn keep_voice(&self, file: Option<std::path::PathBuf>) { self.keep_voice(file) }
     fn knows(&self, word: &str) -> bool { self.known.contains(word) }
 }
 

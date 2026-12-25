@@ -5,6 +5,7 @@ pub mod pat;
 pub mod access;
 pub mod asked;
 pub mod dictate;
+pub mod halts;
 pub mod intent;
 pub mod judge;
 pub mod lanes;

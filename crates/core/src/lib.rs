@@ -1,9 +1,10 @@
 //! Decides what was meant for Dive, when a sentence is over, what corrects what, what waits for a yes, and what the interface is told.
-//! `Core` is one struct in eight files: core (what is shown, settings, accounts, research), hear (sentences), run (commands, memory), ask (may I do
-//! this?), access and typing (working the PC by voice alone, and dictation), written (its words on the screen), and beside it quiet.rs for the work in the
+//! `Core` is one struct in nine files: core (what is shown, settings, accounts, research), hear (sentences), run (commands, memory), ask (may I do
+//! this?), ends (whose work "stop" is about), access and typing (working the PC by voice alone, and dictation), written (its words on the screen), and beside it quiet.rs for the work in the
 //! background and post for looking after their messages.
 mod access;
 mod ask;
+mod ends;
 pub mod clock;
 pub mod core;
 pub mod field;

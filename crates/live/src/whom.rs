@@ -57,10 +57,13 @@ pub fn run(args: &Args) -> bool {
     let times = args.number().unwrap_or(1);
     let jobs: Vec<_> = (0..times).flat_map(|_| if args.has("unseen") { UNSEEN.iter() } else { CASES.iter() }).collect();
     // for each kind: right, all
-    let (took, score) = (Mutex::new(vec![]), Mutex::new([[0usize; 2]; 2]));
+    let (took, score, asked) = (Mutex::new(vec![]), Mutex::new([[0usize; 2]; 2]), Mutex::new(0));
     side_by_side(&jobs, 4, || {
         let desk = Arc::new(crate::answers::Empty);
-        dive_agent::Agent::new(dive_agent::Setup::with(&folder, Arc::new(FakeHands::new(desk.clone())), Arc::new(FakeEyes(desk))))
+        let agent = dive_agent::Agent::new(dive_agent::Setup::with(&folder, Arc::new(FakeHands::new(desk.clone())), Arc::new(FakeEyes(desk))));
+        // Dive starts its judge long before anybody speaks, so the start is no part of this
+        for _ in 0..5 { if agent.who_for(&judge::question("hello", judge::Context::default()), judge::PROMPT).is_ok() { break } }
+        agent
     }, |agent, (c, words, _)| {
         let window = c.ago <= if c.call { 45.0 } else { 180.0 };
         let state = intent::State { window, question: !c.said.is_empty(), ..Default::default() };
@@ -68,9 +71,10 @@ pub fn run(args: &Args) -> bool {
         let told = [c.told.to_string()];
         let q = judge::question(words, judge::Context { told: &told, asked: c.said, window: c.window, call: c.call, since: Some(c.ago), called: Some("Dive"), ..Default::default() });
         let at = now();
-        let said = agent.who_for(&q, judge::PROMPT).ok().and_then(|r| judge::verdict(&r));
+        let said = agent.who_for(&q, judge::PROMPT).ok().and_then(|r| judge::meant_for(&r));
         took.lock().push(now() - at);
-        (said == Some(true), if said.is_none() { "no answer" } else { "the model" })
+        if said == Some(judge::For::Unsure) { *asked.lock() += 1 }
+        (said == Some(judge::For::Dive), match said { None => "no answer", Some(judge::For::Unsure) => "it would ask", _ => "the model" })
     }, |(c, words, right), (got, who)| {
         let mut s = score.lock();
         s[usize::from(*right)][1] += 1;
@@ -79,6 +83,6 @@ pub fn run(args: &Args) -> bool {
     }, |agent| agent.close());
     untemp(&folder);
     let [others, dive] = score.into_inner();
-    println!("for Dive: {} of {} taken | for others: {} of {} left alone | {:.2} s each", dive[0], dive[1], others[0], others[1], median(&took.into_inner()));
+    println!("for Dive: {} of {} taken | for others: {} of {} left alone | asked “was that for me?” {} times | {:.2} s each", dive[0], dive[1], others[0], others[1], asked.into_inner(), median(&took.into_inner()));
     dive[0] * 10 >= dive[1] * 9 && others[0] * 10 >= others[1] * 9
 }

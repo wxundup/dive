@@ -2,7 +2,7 @@
 use dive_background::Job;
 use dive_types::{json, py, re};
 use dive_words::intent::{CHANGE, COMMAND};
-use dive_words::judge;
+use dive_words::{halts, judge};
 use dive_words::lanes::{asks_model, shows, stands_alone};
 
 use crate::core::{Core, EVER, State, hit};
@@ -126,8 +126,10 @@ impl Core {
     pub(crate) fn answered(&self, kind: &str, rest: &str, forced: bool) {
         let now = self.now();
         let (early, sure) = self.get(|s| (s.began < s.asked_at + 0.2 && !forced, s.sure)); // they were talking already, so it is no answer to this
+        if self.ends_who_asks(rest) { return }
         match kind {
             "no" => self.set(|s| s.answered = Some(false)),
+            "reply" if halts::stops(rest) => self.stop(),
             "yes" | "weak" if !early => {
                 if kind == "weak" && !forced && !sure && (self.pc.on_a_call)() {
                     return self.ask_view("", Some("You’re on a call, so say “allow it”"));

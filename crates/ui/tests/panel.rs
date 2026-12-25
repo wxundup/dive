@@ -141,6 +141,21 @@ fn background_jobs() {
     assert!((0..6).all(|n| words.contains(&format!("Job {n}"))), "all of them: {words}");
 }
 #[test]
+fn everything_that_goes_on_has_its_own_stop() {
+    let mut s = panel();
+    s.send(json!({"type": "state", "phase": "working", "text": "Clicking", "running": true, "command": "Fill in the form"}));
+    s.send(json!({"type": "jobs", "jobs": [{"id": 1, "title": "Find a lamp", "status": "running", "began": START}, {"id": "w", "title": "When the export is done", "status": "working", "waits": true, "began": START}]}));
+    s.go(300.0);
+    assert_eq!(presses(&mut s, "Stop: Fill in the form"), [("stop", Value::Null)]);
+    assert_eq!(presses(&mut s, "Stop: When the export is done"), [("stop_job", json!("w"))]);
+    assert_eq!(presses(&mut s, "Stop all 3"), [("stop_all", Value::Null)]);
+    // one alone needs no button for all of them
+    s.send(json!({"type": "state", "phase": "idle", "text": "", "running": false, "command": ""}));
+    s.send(json!({"type": "jobs", "jobs": [{"id": 1, "title": "Find a lamp", "status": "running", "began": START}]}));
+    s.go(300.0);
+    assert!(!names(&s).iter().any(|n| n.starts_with("Stop all")));
+}
+#[test]
 fn choices() {
     for (row, pick, set) in [("Listen ", "To any command", json!({"mode": "open"})), ("Talk key", "F8", json!({"talk_key": "f8"})), ("Microphone", "Mic B", json!({"microphone": "Mic B, MME"})), ("Microphone", "Windows default", json!({"microphone": null})), ("Decisions", "Off", json!({"decider": "off"})), ("When I pause", "Give me more time", json!({"patience": "more"}))] {
         let mut s = in_settings(row);

@@ -21,7 +21,7 @@ fn delta(text: &str) {
 
 fn pretend(args: &[String]) {
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
-    let system = flag("--system-prompt").unwrap_or_default();
+    let system = flag("--system-prompt").or_else(|| flag("--system-prompt-file").map(|f| std::fs::read_to_string(f).expect("the instruction"))).unwrap_or_default();
     let spec = |name: &str| system.split('|').find_map(|p| p.strip_prefix(name)?.strip_prefix('=')).map(String::from);
     let fast = flag("--settings").and_then(|s| serde_json::from_str::<Value>(&s).ok()).is_some_and(|s| s["fastMode"] == true);
     if let Some(ms) = spec("slow") {
@@ -214,6 +214,18 @@ fn a_refusal_never_breaks_a_reply() {
     }
 }
 
+fn an_instruction_of_any_length_arrives() {
+    let mine = || std::fs::read_dir(std::env::temp_dir()).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().starts_with(&format!("dive-{}-", std::process::id()))).count();
+    // longer than a command line may be, with what has to be escaped there. Whether it came whole shows in what stands at its end
+    let long = "{\"a\":\"click\"} – ".repeat(4000);
+    let before = mine();
+    drop(brain("haiku", &long, false));
+    let b = Claude::with(&me(), "haiku", |_| {}, &format!("{long}|boot=fail"), false).unwrap();
+    b.warm(10.0);
+    assert!(b.error().is_some_and(|e| e.contains("Invalid API key")), "{:?}", b.error());
+    drop(b);
+    assert!(mine() <= before, "the file is gone once it was read");
+}
 fn what_goes_to_the_program_and_what_comes_back() {
     let heard = Arc::new(Mutex::new(Value::Null));
     let h = heard.clone();
@@ -345,7 +357,7 @@ fn main() {
     }
     // one after the other: what fast mode says is one thing for the whole program
     let tests = tests![each_tier_asks_for_its_own_model_and_effort, fast_is_asked_for_on_sonnet_and_opus_and_never_on_haiku, every_reason_is_said_in_plain_words,
-        a_pause_after_the_rate_limit_is_said_and_nothing_when_it_is_on, a_refusal_never_breaks_a_reply, what_goes_to_the_program_and_what_comes_back,
+        a_pause_after_the_rate_limit_is_said_and_nothing_when_it_is_on, a_refusal_never_breaks_a_reply, an_instruction_of_any_length_arrives, what_goes_to_the_program_and_what_comes_back,
         the_rest_of_a_reply_is_dropped_in_milliseconds, cancel_from_another_thread_ends_the_wait, a_stop_ends_the_wait_and_so_does_a_program_that_ends,
         starting_takes_a_moment_and_can_be_stopped, closing_leaves_no_program_behind, it_never_outlives_dive, the_program_is_found];
     let (mut passed, mut failed) = (0, 0);

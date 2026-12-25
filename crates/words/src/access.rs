@@ -224,7 +224,7 @@ const LINES: &[Line] = &[
     (0, false, "hands free [mode]", |_| Some(Do::HandsFree(true))),
     (0, true, "[turn|switch] hands free [mode] off", |_| Some(Do::HandsFree(false))),
     (0, true, "(turn off|switch off|stop|end|disable|exit|leave|quit) hands free [mode]", |_| Some(Do::HandsFree(false))),
-    (0, true, "(go to sleep|go sleep|sleep mode|stop listening [to me] [for now]|dont listen [to me]|(turn off|switch off|mute) [my] (microphone|mic))", |_| Some(Do::Sleep)),
+    (0, true, "(go to sleep|go sleep|sleep mode|stop listening [in] [on] [to] [me|us|this|that|it|here|now] [for now]|dont listen [to me]|(turn off|switch off|mute) [my] (microphone|mic))", |_| Some(Do::Sleep)),
     (ASLEEP, true, "(wake up|wake|start listening|listen [to me]|im back|unmute|(turn on|switch on|unmute) [my] (microphone|mic))", |_| Some(Do::Wake)),
     (0, false, "(wake up|start listening)", |_| Some(Do::Wake)),
     (0, true, "(what can i (say|do)|what do i say|show [me] [all] [my] commands|what are [my] commands|list [all] commands|voice commands)", |_| Some(Do::Help)),

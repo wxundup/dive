@@ -8,9 +8,11 @@ use dive_glass::sketch;
 use dive_memory::research;
 use dive_models::nemotron;
 use dive_types::{Element, Fault, Map, Together, Value, difflib, json, py};
+use dive_words::halts;
 use dive_words::persona::plainer;
 
 use crate::Agent;
+use crate::comes::{Comes, LOOK};
 use crate::patterns::*;
 use crate::pc::Watch;
 use crate::run::GLANCE;
@@ -59,6 +61,11 @@ fn differs(now: &dive_types::Picture, then: &dive_types::Picture) -> bool {
     if (now.w, now.h) != (then.w, then.h) || now.w * now.h == 0 { return false }
     let other = now.rgb.chunks_exact(3).zip(then.rgb.chunks_exact(3)).filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 14)).count();
     other * 5 > now.w * now.h
+}
+
+/// The control at this place.
+pub(crate) fn target(view: &dive_types::View, p: (f64, f64)) -> Option<&Element> {
+    view.elements.iter().filter(|e| e.role != "text" && !e.name.trim().is_empty() && holds(e, p)).min_by_key(|e| space(e))
 }
 
 impl Agent {
@@ -298,6 +305,11 @@ impl Agent {
             ("click", Some(p), Some(v)) => self.name_at(p).unwrap_or_else(|| v.label_at(p.0, p.1).into()), // unreadable: fall back to the last look
             _ => String::new(),
         };
+        // they have said yes to just this, and it did nothing yet. Or they told Dive to send it
+        if !label.is_empty() && !no {
+            let text = self.written();
+            if self.st(|s| s.allowed.iter().any(|(l, t)| *l == label && *t == text)) || SENDS.is_match(label.trim()) && self.ordered(&text) { return Ok(None) }
+        }
         // the button that belongs to what they asked for: "finish this quiz" is the yes to every Submit in it. When the model says that this one deletes, sends or costs something, it is asked about
         let covered = !label.is_empty() && !no && !full(a, "risk").is_some_and(|r| dive_words::asked::heavy(&str_(r))) && view.as_ref().is_some_and(|v| dive_words::asked::moves_along(&asked, &label, &v.title));
         if let Some(risk) = full(a, "risk").filter(|_| !covered) {
@@ -331,7 +343,7 @@ impl Agent {
             if self.messaging() && !self.in_a_small_field() {
                 let (typed, t0, warned) = self.st(|s| (s.typed.clone(), s.t0, s.warned.clone()));
                 let text = if kind == "type" { strip(&word(a, "text")).to_string() } else if typed.1 == t0 { typed.0 } else { String::new() };
-                if self.theirs(&text) { return Ok(None) }
+                if self.ordered(&text) { return Ok(None) }
                 return Ok(Some(if !text.is_empty() { format!("Send “{}” in {}?", py::head(&text, 200), py::head(&self.eyes.title(hwnd), 60)) } else if !warned.is_empty() { warned } else { "Press Enter here, which may send a message".into() }));
             }
         }
@@ -341,6 +353,100 @@ impl Agent {
             if is(&[0x10, 0x2E]) || keys.contains(&0x2E) && self.eyes.process(hwnd) == "explorer" { return Ok(Some("Delete the selected item".into())) }
         }
         Ok(None)
+    }
+
+    /// What was typed last in this command.
+    fn written(&self) -> String { self.st(|s| if s.typed.1 == s.t0 { s.typed.0.clone() } else { String::new() }) }
+    /// Whether sending this needs no yes any more: the words are theirs, they gave the order to send it, or it goes to an assistant of theirs and not to people.
+    fn ordered(&self, text: &str) -> bool {
+        let now = self.st(|s| format!("{} {}", s.asked, s.heeded));
+        // what it does on its own later, when something has happened, was not ordered now
+        if !self.st(|s| s.refused.is_empty() && !s.waits.iter().any(|w| w.0 == s.asked)) || dive_words::asked::holds_back(&now) { return false }
+        if self.theirs(text) { return true }
+        if self.assistant() { return !text.trim().is_empty() && crate::pure::told(&now) || dive_words::asked::gives(&now) }
+        // one order is for one message
+        SEND_ORDER.is_match(&now) && !crate::run::asks(&now) && self.st(|s| s.posted.as_ref().is_none_or(|p| strip(&p.0) == strip(text)))
+    }
+    /// Whether a button or a key here would end work that is not Dive's. Nobody is asked about that: it is just not done.
+    fn spares(&self, a: &Value, kind: &str, key: &str, point: Option<(f64, f64)>) -> R<()> {
+        let hwnd = self.eyes.front();
+        let (process, title) = (self.eyes.process(hwnd), self.eyes.title(hwnd));
+        let terminal = TERMINALS.is_match(&process);
+        let label = match (kind, point) {
+            ("click", Some(p)) => self.name_at(p).filter(|l| !l.trim().is_empty()).or_else(|| self.st(|s| s.view.clone()).map(|v| v.label_at(p.0, p.1).to_string())).unwrap_or_default(),
+            _ => String::new(),
+        };
+        let ends = match kind {
+            "click" => button(a) == "left" && halts::halts(label.trim()),
+            // where an answer is being written, Escape breaks it off as well
+            "key" if key == "escape" || key == "esc" => self.assistant() && self.st(|s| s.view.clone()).is_some_and(|v| v.elements.iter().any(|e| e.role == "button" && halts::halts(e.name.trim()))),
+            "key" if key == "ctrl+c" => terminal,
+            _ => false,
+        };
+        if !ends { return Ok(()) }
+        let words = self.st(|s| format!("{}. {}", s.asked, s.heeded));
+        let machine = self.assistant() || terminal;
+        let by_dive = self.st(|s| s.used.iter().any(|u| u.hwnd == hwnd && u.kind != halts::Kind::Write));
+        let plays = !machine && halts::app_does(&process, &title).is_some();
+        if by_dive || plays || halts::orders(&words, &title, machine) || key == "ctrl+c" && dive_types::re!(r"(?i)\bcopy|ctrl|control c\b").is_match(&words).unwrap_or(false) { return Ok(()) }
+        run(format!("{} would end work that is not yours, and they did not say to end that, so nothing was pressed. Leave it running. If all they wanted was that something of yours stops, you are done: it has", if label.is_empty() { format!("the key {key}") } else { format!("“{}”", label.trim()) }))
+    }
+    /// Whether a wait belongs into this task. Something that only comes up is there in seconds, and a wait they never spoke of is only a pause on the way to what they want now.
+    pub(crate) fn within(&self, what: &str) -> bool {
+        use dive_words::intent::{comes_up, waits_for, works_on};
+        comes_up(what) || !works_on(what) && !waits_for(&self.st(|s| s.asked.clone()))
+    }
+    /// The wait that was only spoken of. False when it is none for this task, or has been tried often enough.
+    pub(crate) fn waits_here(&self) -> R<bool> {
+        let (said, hwnd) = (self.st(|s| s.said.clone()), self.eyes.front());
+        Ok(hwnd != 0 && self.within(&said) && self.comes_up(hwnd)?)
+    }
+    /// Waits here for an app to come up. False: this has been done often enough in this command, so that Dive watches for it beside other things.
+    fn comes_up(&self, hwnd: isize) -> R<bool> {
+        let (tries, seen) = self.st(|s| {
+            s.waited += 1;
+            (s.waited - 1, s.view.clone().filter(|v| v.hwnd == hwnd).and_then(|v| v.shot.clone()))
+        });
+        if tries > 2 { return Ok(false) }
+        let mut c = Comes::new(&*self.eyes, &*self.hands, hwnd, tries, seen.as_deref(), self.now());
+        loop {
+            self.hands.check()?;
+            if let Some(to) = c.look(&*self.eyes, &*self.hands, self.now()) {
+                if to != 0 && to != self.eyes.front() { let _ = self.hands.focus(to); }
+                return Ok(true);
+            }
+            self.hands.pause(LOOK)?;
+        }
+    }
+    /// "Play it" in an editor is about its own timeline. Not while something is written there, where it would be a space.
+    fn plays_by_space(&self) -> bool {
+        let front = self.eyes.front();
+        EDITOR.is_match(&self.eyes.process(front)) && !self.st(|s| s.view.clone()).is_some_and(|v| v.hwnd == front && v.elements.iter().any(|e| e.role == "edit" && e.state.contains("focused")))
+    }
+    /// Whether the window in front is one where they talk to a machine.
+    fn assistant(&self) -> bool {
+        let hwnd = self.eyes.front();
+        let (process, title) = (self.eyes.process(hwnd), self.eyes.title(hwnd));
+        ASSISTANT.is_match(process.trim_end_matches(".exe")) || ASSISTANT_PAGE.is_match(title.trim()) && !WITH_PEOPLE.is_match(&format!("{process} {title}"))
+    }
+    /// Where the control that is meant is by now. A page moves its buttons while it loads, and while they are asked. `waited`: they have just been asked.
+    fn follow(&self, p: (f64, f64), waited: bool) -> R<(f64, f64)> {
+        let Some(view) = self.st(|s| s.view.clone()) else { return Ok(p) };
+        let Some(meant) = target(&view, p) else { return Ok(p) };
+        let name = meant.name.trim();
+        if !waited {
+            let here = self.name_at(p).unwrap_or_default();
+            let here = here.trim();
+            if here.is_empty() || here.contains(name) || name.contains(here) { return Ok(p) }
+        }
+        let now = self.eyes.look(GLANCE, Some(view.screen), &self.hands.windows());
+        if now.hwnd != view.hwnd || now.elements.is_empty() { return Ok(p) }
+        let same = |v: &dive_types::View| v.elements.iter().filter(|e| e.role == meant.role && e.name.trim() == name).cloned().collect::<Vec<_>>();
+        let (then, there) = (same(&view), same(&now));
+        let nth = then.iter().position(|e| e.area() == meant.area()).unwrap_or(0);
+        if there.len() == then.len() || there.len() == 1 { return Ok(if there[0..].get(nth).or(there.first()).is_some_and(|e| holds(e, p)) { p } else { spot(there.get(nth).unwrap_or(&there[0])) }) }
+        if !waited { return Ok(p) }
+        run(if there.is_empty() { format!("“{name}” is not there any more, so nothing was pressed. They have said yes, so do not ask again: look whether it has happened already, and otherwise do it with what is there now") } else { format!("there are {} times “{name}” now, so nothing was pressed. They have said yes to the one you meant: take that one, without asking again", there.len()) })
     }
 
     /// Whether these words are their own: they have just said them, or said that what they gave before is to be sent. Then sending them needs no second yes. Words of Dive's own do.
@@ -566,6 +672,8 @@ impl Agent {
                 }
             }
         }
+        if kind == "click" && let Some(p) = point { point = Some(self.follow(p, false)?) }
+        self.spares(a, kind, &key, point)?;
         if let Some(reason) = self.risk(a, kind, point)? {
             if point.is_some() && self.talking() { self.show("aim", point) }
             self.let_them_finish()?;
@@ -573,12 +681,20 @@ impl Agent {
             let yes = (self.confirm)(&reason, "");
             if yes && let Some(p) = point.filter(|_| kind == "click") {
                 let label = self.name_at(p).unwrap_or_default();
-                self.st(|s| s.sure.push(label));
+                let text = self.written();
+                let once = dive_words::asked::costs(&label) || dive_words::asked::costs(&reason); // paying twice is worse than being asked twice
+                self.st(|s| {
+                    if !once && !label.trim().is_empty() { s.allowed.push((label.clone(), text)) }
+                    s.sure.push(label);
+                });
             }
             if !yes { self.st(|s| s.refused = reason) }
             self.cue("clear");
             if !yes { return Err(E::Stop) }
             h.begin(); // the user may have moved the mouse while deciding
+            if kind == "click" && let Some(p) = point { point = Some(self.follow(p, true)?) }
+        } else if kind == "click" && let Some(p) = point { // the page went on moving while this was judged
+            point = Some(self.follow(p, false)?);
         }
         let enters = kind == "key" && ["enter", "ctrl+enter"].contains(&&*key);
         let to_people = enters && { let to = self.st(|s| s.typed_in.clone()); TO_PEOPLE.is_match(&to) || to.is_empty() && self.messaging() };
@@ -590,6 +706,7 @@ impl Agent {
             if kind != "type" && kind != "wait" { s.opened = None }
             if (to_people || kind == "click" && SENDS.is_match(&field)) && s.typed.1 == s.t0 && !s.typed.0.trim().is_empty() {
                 s.posted = Some((s.typed.0.clone(), s.typed_in.clone()));
+                s.going = Some(s.typed.0.clone());
             } else if ["url", "focus", "open"].contains(&kind) || kind == "click" && s.posted.as_ref().is_some_and(|p| p.1 != field) {
                 s.posted = None; // another conversation may get the same words
             }
@@ -601,6 +718,10 @@ impl Agent {
             "click" => {
                 let Some((x, y)) = point else { return val("click needs id or x,y") };
                 self.show("click", point);
+                if self.st(|s| !s.allowed.is_empty()) {
+                    let label = self.name_at((x, y)).unwrap_or_default();
+                    self.st(|s| if let Some(i) = s.allowed.iter().position(|a| a.0 == label) { s.spent = Some(s.allowed.remove(i)) });
+                }
                 let count = often(a, "count")?.clamp(1, 3) as u32;
                 h.click(x, y, button(a), count, hold(a)?)?;
                 if button(a) == "left" && hold(a)?.is_none() && ["", "document", "image", "cell", "edit", "group", "pane"].contains(&&*on) { self.st(|s| s.opened = Some(((x, y), count, self.now()))) }
@@ -638,6 +759,7 @@ impl Agent {
             }
             "key" => {
                 let k = text(a, "k")?;
+                let k = if key == "playpause" && self.plays_by_space() { "space" } else { k };
                 if full(a, "times").is_some() || full(a, "ms").is_some() {
                     h.press(k, often(a, "times")?.clamp(1, 200) as u32, full(a, "ms").map_or(Ok(0.0), num)?.clamp(0.0, 10000.0) as u32)?;
                 } else {
@@ -809,6 +931,10 @@ impl Agent {
                 // left out, they would only be told that it is time
                 if then.is_empty() && !ONLY_TELL.is_match(&self.st(|s| s.asked.clone())) {
                     return val("when needs \"then\": in words, what to do once it is true, or \"tell them\"");
+                }
+                // an app that is just coming up is waited for right here, and the task goes on in it
+                if hwnd == self.eyes.front() && !then.is_empty() && self.within(&what) && self.comes_up(hwnd)? {
+                    return run(format!("what you waited for has probably come: the screen has changed or is ready. Do it now, in this reply: {then}. Only if it plainly still loads, send the same when again"));
                 }
                 on_when(py::head(&what, 300), py::head(&then, 600), hwnd, &self.eyes.title(hwnd), crate::Sign { shows: py::head(&one_line(&or_empty(a, "shows")), 80), now: py::head(&one_line(&or_empty(a, "now")), 40) })?;
                 self.st(|s| {

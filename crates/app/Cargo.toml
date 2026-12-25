@@ -13,7 +13,7 @@ dive-models = { workspace = true }
 dive-ui = { workspace = true }
 dive-glass = { workspace = true }
 dive-core = { workspace = true }
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Networking_WinHttp", "Win32_Security", "Win32_System_Console", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 dive-agent = { workspace = true }

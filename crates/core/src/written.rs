@@ -4,12 +4,13 @@
 //! they want it gone. "Make it red" and "way bigger" need no model: words::writing understands them, and glass::notes types them again.
 use dive_agent::Writing;
 use dive_glass::cues::Cue;
-use dive_glass::notes::{Do, LARGEST, Note, Place, SMALLEST, Style, has_font, points};
+use dive_glass::notes::{Do, EACH, LARGEST, Note, Place, SMALLEST, Style, has_font, items, named, points};
 use dive_types::{Fault, Map, Result, Value, json, py, re};
 use dive_words::persona;
 use dive_words::writing::{self, Asked, Change};
 
 use crate::core::{AFTER_TASK, Core, State, hit};
+use crate::fonts::Came;
 
 /// seconds a changed look holds for what Dive writes next. "From now on" keeps it for good
 const LOOK: f64 = 600.0;
@@ -244,13 +245,39 @@ impl Core {
             format!("n {} {}, size {}{done}", o.note.id, py::repr(py::head(&o.note.text, 300)), o.points().round())
         }).collect())
     }
+    fn fonts(&self, names: &[&str]) -> Vec<Came> { (self.pc.fonts)(names) }
     pub fn write(&self, w: Writing) -> Result {
         let now = self.now();
         // what cannot be had is left out and told, and the rest is done
         let mut w = w;
         let mut without = vec![];
-        if let Some(f) = w.font.take_if(|f| !f.is_empty() && f != "auto" && !has_font(f)) {
-            without.push(format!("there is no font called {f} on this PC. Handwriting, serif and typewriter are there"));
+        let had = w.n.and_then(|n| self.get(|s| s.written.all.iter().find(|o| o.note.id == n).map(|o| (o.note.style.font.clone(), o.note.text.clone()))));
+        if w.font.as_deref().or(had.as_ref().and_then(|h| h.0.as_deref())) == Some(EACH) {
+            // a list of fonts, each written in itself
+            if let Some(text) = w.text.as_deref().or(had.as_ref().map(|h| h.1.as_str())) {
+                let (all, headline) = (items(text), points(text).first() == Some(&1));
+                let names: Vec<&str> = all.iter().skip(headline as usize).map(|i| named(&i.0)).collect();
+                let (mut new, mut none) = (text.to_string(), vec![]);
+                for (name, came) in names.iter().zip(self.fonts(&names)) {
+                    match came {
+                        Came::There => {}
+                        // they see that it is not the real one
+                        Came::Like(l) => if !new.contains(&format!("{name} (")) { new = new.replacen(name, &format!("{name} ({l}, a look-alike)"), 1) },
+                        Came::No => none.push(*name),
+                    }
+                }
+                if !none.is_empty() { without.push(format!("no font called {} is to be had anywhere, so those lines are in plain letters", none.join(" or "))) }
+                w.text = Some(new);
+            }
+        } else if let Some(f) = w.font.as_deref().filter(|f| !f.is_empty() && *f != "auto") {
+            match &self.fonts(&[f])[0] {
+                Came::There => {}
+                Came::Like(l) => without.push(format!("{f} is a font that is sold, so they are in {l}, a free one that looks much like it. Tell them in a few words")),
+                Came::No => {
+                    without.push(format!("no font called {f} is to be had. Handwriting, serif and typewriter are there"));
+                    w.font = None;
+                }
+            }
         }
         for color in [&mut w.color, &mut w.paper] {
             let Some(name) = color.take_if(|c| !["", "auto", "none"].contains(&&**c)) else { continue };
@@ -325,19 +352,25 @@ impl Core {
         let (now, mouse) = (self.now(), self.hands.cursor());
         let everything = hit(re!(r"(?i)\b(?:all|everything|screen)\b"), text);
         let had = self.get(|s| (s.look(now).0.font, s.written.fonts));
-        let mut font = None;
+        let (mut font, mut like) = (None, None);
         for c in &asked.changes {
             match c {
                 Change::Font(f) if f == "another" => {
                     let all: Vec<usize> = (1..=FONTS.len()).map(|n| (had.1 + n) % FONTS.len()).filter(|n| had.0.as_deref() != Some(FONTS[*n]) && has_font(FONTS[*n])).collect();
                     font = all.first().map(|n| (FONTS[*n].to_string(), *n));
                 }
-                Change::Font(f) if !has_font(f) => {
-                    self.puts(&format!("There’s no font called {} on this PC", crate::core::dive_title(f)), true);
-                    self.talks_on();
-                    return true;
+                Change::Font(f) => {
+                    match &self.fonts(&[f])[0] {
+                        Came::There => {}
+                        Came::Like(l) => like = Some(format!("This is {l}. {} costs money, and they look much the same", crate::core::dive_title(f))),
+                        Came::No => {
+                            self.puts(&format!("I can’t find a font called {}", crate::core::dive_title(f)), true);
+                            self.talks_on();
+                            return true;
+                        }
+                    }
+                    font = Some((f.clone(), had.1));
                 }
-                Change::Font(f) => font = Some((f.clone(), had.1)),
                 _ => {}
             }
         }
@@ -394,6 +427,7 @@ impl Core {
             }
         });
         self.pen(out);
+        if let Some(l) = like { self.puts(&l, true) }
         if asked.always || asked.changes.contains(&Change::Normal) { self.write_config() }
         self.agent.push_aside(&format!("they said {} about the words you had written on the screen, and Dive changed them", py::repr(py::head(text, 120))));
         self.talks_on();

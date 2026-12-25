@@ -82,6 +82,8 @@ pub struct Tools {
     faces: Mutex<HashMap<(u32, u32, bool), Arc<Face>>>,
     fonts: Mutex<HashMap<(String, u32, u32, bool), Arc<Face>>>,
     own: Option<(IDWriteFontCollection, String)>,
+    /// fonts that are not installed, by the name they are asked for with
+    more: Mutex<HashMap<String, (IDWriteFontCollection, String)>>,
 }
 /// A font at a size: how far letters reach above and below their line.
 pub struct Face {
@@ -122,7 +124,7 @@ impl Tools {
             let round = d2d.cast::<ID2D1Factory>()?.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: caps, endCap: caps, dashCap: caps, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, ..Default::default() }, None)?;
             let dashed = d2d.cast::<ID2D1Factory>()?.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: caps, endCap: caps, dashCap: caps, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, dashStyle: D2D1_DASH_STYLE_CUSTOM, dashOffset: 0.0 }, Some(&[2.6, 3.2]))?;
             let own = general_sans(&write).ok();
-            Ok(Self { d2d, write, round, dashed, faces: Default::default(), fonts: Default::default(), own })
+            Ok(Self { d2d, write, round, dashed, faces: Default::default(), fonts: Default::default(), own, more: Default::default() })
         }
     }
     /// The font of Dive, or Segoe, which is part of Windows.
@@ -163,6 +165,12 @@ impl Tools {
         self.faces.lock().insert(key, face.clone());
         Ok(face)
     }
+    /// Takes in a font from the bytes of its file, for as long as Dive runs. Nothing is installed.
+    pub fn add(&self, name: &str, file: Vec<u8>) -> Result<()> {
+        let font = loaded(&self.write, vec![file])?;
+        self.more.lock().insert(name.to_lowercase(), font);
+        Ok(())
+    }
     /// A font of this PC by its name, or None when there is none of that name.
     pub fn font(&self, name: &str, px: f64, weight: u32, italic: bool) -> Result<Option<Arc<Face>>> {
         let key = (name.to_lowercase(), (px * 16.0) as u32, weight, italic);
@@ -172,14 +180,16 @@ impl Tools {
         let face = unsafe {
             let mut all = None;
             self.write.cast::<IDWriteFactory>()?.GetSystemFontCollection(&mut all, false)?;
-            let (all, family) = (all.ok_or_else(windows::core::Error::empty)?, wide(name));
+            let (mut all, mut family) = (all.ok_or_else(windows::core::Error::empty)?, wide(name));
             let (mut at, mut there) = (0, BOOL(0));
             all.FindFamilyName(PCWSTR(family.as_ptr()), &mut at, &mut there)?;
-            if !there.as_bool() {
-                return Ok(None);
+            let own = !there.as_bool();
+            if own {
+                let Some((from, named)) = self.more.lock().get(&name.to_lowercase()).cloned() else { return Ok(None) };
+                (all, family, at) = (from, wide(&named), 0);
             }
             let (weight, style) = (DWRITE_FONT_WEIGHT(weight as i32), if italic { DWRITE_FONT_STYLE_ITALIC } else { DWRITE_FONT_STYLE_NORMAL });
-            let format = self.write.CreateTextFormat(PCWSTR(family.as_ptr()), None, weight, style, DWRITE_FONT_STRETCH_NORMAL, px as f32, w!("en-us"))?;
+            let format = self.write.CreateTextFormat(PCWSTR(family.as_ptr()), own.then_some(&all), weight, style, DWRITE_FONT_STRETCH_NORMAL, px as f32, w!("en-us"))?;
             format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
             let mut m = DWRITE_FONT_METRICS::default();
             all.GetFontFamily(at)?.GetFirstMatchingFont(weight, DWRITE_FONT_STRETCH_NORMAL, style)?.GetMetrics(&mut m);
@@ -278,19 +288,26 @@ fn v(p: Spot) -> Vector2 {
 
 /// General Sans from the folder of the interface. It comes packed for the web, and DirectWrite unpacks it.
 fn general_sans(write: &IDWriteFactory5) -> Result<(IDWriteFontCollection, String)> {
-    let none = windows::core::Error::empty;
+    let files = ["500", "600"].iter().map(|n| std::fs::read(dive_types::home().join(format!("ui/fonts/general-sans-{n}.woff2"))).map_err(|_| windows::core::Error::empty())).collect::<Result<Vec<_>>>()?;
+    loaded(write, files)
+}
+/// The font in these files, and what it calls itself.
+fn loaded(write: &IDWriteFactory5, files: Vec<Vec<u8>>) -> Result<(IDWriteFontCollection, String)> {
     unsafe {
         let loader = write.CreateInMemoryFontFileLoader()?;
         write.RegisterFontFileLoader(&loader)?;
         let set = write.CreateFontSetBuilder()?;
-        for n in ["500", "600"] {
-            let packed = std::fs::read(dive_types::home().join(format!("ui/fonts/general-sans-{n}.woff2"))).map_err(|_| none())?;
-            let open = write.UnpackFontFile(DWRITE_CONTAINER_TYPE_WOFF2, packed.as_ptr().cast(), packed.len() as u32)?;
-            let mut bytes = vec![0u8; open.GetFileSize()? as usize];
-            let (mut from, mut hold) = (std::ptr::null_mut(), std::ptr::null_mut());
-            open.ReadFileFragment(&mut from, 0, bytes.len() as u64, &mut hold)?;
-            std::ptr::copy_nonoverlapping(from.cast::<u8>(), bytes.as_mut_ptr(), bytes.len());
-            open.ReleaseFileFragment(hold);
+        for mut bytes in files {
+            let packed = match bytes.get(..4) { Some(b"wOF2") => Some(DWRITE_CONTAINER_TYPE_WOFF2), Some(b"wOFF") => Some(DWRITE_CONTAINER_TYPE_WOFF), _ => None };
+            if let Some(kind) = packed {
+                let open = write.UnpackFontFile(kind, bytes.as_ptr().cast(), bytes.len() as u32)?;
+                let mut out = vec![0u8; open.GetFileSize()? as usize];
+                let (mut from, mut hold) = (std::ptr::null_mut(), std::ptr::null_mut());
+                open.ReadFileFragment(&mut from, 0, out.len() as u64, &mut hold)?;
+                std::ptr::copy_nonoverlapping(from.cast::<u8>(), out.as_mut_ptr(), out.len());
+                open.ReleaseFileFragment(hold);
+                bytes = out;
+            }
             set.AddFontFile(&loader.CreateInMemoryFontFileReference(write, bytes.as_ptr().cast(), bytes.len() as u32, None::<&IUnknown>)?)?; // None: it keeps a copy
         }
         let all: IDWriteFontCollection = write.CreateFontCollectionFromFontSet(&set.CreateFontSet()?)?.cast()?;

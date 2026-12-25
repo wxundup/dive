@@ -8,7 +8,7 @@ use std::sync::Arc;
 use windows::core::Result;
 
 use crate::form::{mix, out, sine, span};
-use crate::notes::{Style, face, items};
+use crate::notes::{Style, items, line_face};
 use crate::sketch::Spot;
 use crate::surface::{Color, Face, Line, Paint, Tools};
 
@@ -54,7 +54,8 @@ pub struct Row {
     long: f64,
 }
 pub struct Script {
-    face: Option<Arc<Face>>,
+    /// of each item
+    faces: Vec<Arc<Face>>,
     pub rows: Vec<Row>,
     /// letters of each item
     pub long: Vec<usize>,
@@ -110,8 +111,8 @@ fn broken(steps: &[(usize, f64)], text: &[char], most: f64) -> Vec<(usize, usize
 impl Script {
     /// The words in this look, as large as px, and in rows no wider than `most`. The period at the end is left out, because the dot is it.
     pub fn new(tools: &Tools, text: &str, s: &Style, px: f64, most: f64, end: Option<End>) -> Result<Self> {
-        let face = face(tools, s, px)?;
         let mut all = items(text);
+        let faces = all.iter().map(|i| line_face(tools, s, &i.0, px)).collect::<Result<Vec<_>>>()?;
         let end = end.unwrap_or_else(|| match all.last_mut() {
             Some((t, _)) if t.ends_with(['?', '!']) => End::Mark,
             Some((t, _)) => { if t.ends_with('.') && !t.ends_with("..") && t.chars().count() > 1 { t.pop(); } End::Stop }
@@ -120,26 +121,26 @@ impl Script {
         let listed: Vec<bool> = all.iter().map(|i| i.1).collect();
         let gutter = if listed.contains(&true) { px * 1.35 } else { 0.0 };
         let most = (most - gutter).max(px * 4.0);
-        let (mut rows, mut long, mut y, high) = (vec![], vec![], 0.0, face.height() * if px > 60.0 { 0.96 } else { 1.04 });
+        let (mut rows, mut long, mut y, high) = (vec![], vec![], 0.0, if px > 60.0 { 0.96 } else { 1.04 });
         for (item, (text, _)) in all.iter().enumerate() {
-            let letters: Vec<char> = text.chars().collect();
+            let (letters, face): (Vec<char>, _) = (text.chars().collect(), &faces[item]);
             long.push(letters.len());
             if item > 0 { y += px * if gutter > 0.0 { 0.34 } else { 0.16 } }
-            let steps = tools.steps(&face, text)?;
+            let steps = tools.steps(face, text)?;
             for (a, b) in broken(&steps, &letters, most) {
                 let from = if a == 0 { 0 } else { steps[a - 1].0 };
                 let to = if b == 0 { 0 } else { steps[b - 1].0 };
                 let row: String = letters[from..to].iter().collect();
-                let steps = tools.steps(&face, &row)?;
+                let steps = tools.steps(face, &row)?;
                 let (wide, back) = (steps.last().map_or(0.0, |s| s.1), row.chars().filter(|c| c.is_alphabetic()).take(1).any(|c| ('\u{590}'..'\u{900}').contains(&c)));
                 let joined = row.chars().any(|c| ('\u{590}'..'\u{1100}').contains(&c));
                 rows.push(Row { item, text: row, from, steps, wide, x: if listed[item] { gutter } else { 0.0 }, y: y + face.ascent, joined, back, ..Default::default() });
-                y += high;
+                y += face.height() * high;
             }
         }
         let mut me = Self::of(rows, px, end);
-        (me.face, me.long, me.listed, me.gutter) = (Some(face.clone()), long, listed, gutter);
-        me.h = me.rows.last().map_or(0.0, |r| r.y + face.descent);
+        me.h = me.rows.last().map_or(0.0, |r| r.y + faces[r.item].descent);
+        (me.faces, me.long, me.listed, me.gutter) = (faces, long, listed, gutter);
         Ok(me)
     }
     /// Rows that are measured already.
@@ -156,7 +157,7 @@ impl Script {
             s += row.long + if i + 1 < n { px * 1.6 } else { 0.0 };
         }
         let w = rows.iter().map(|r| r.x + r.wide).fold(0.0, f64::max);
-        Self { face: None, w, h: rows.last().map_or(0.0, |r| r.y), long: vec![], listed: vec![], rows, px, end, r, total: s, gutter: 0.0, edges: Default::default() }
+        Self { faces: vec![], w, h: rows.last().map_or(0.0, |r| r.y), long: vec![], listed: vec![], rows, px, end, r, total: s, gutter: 0.0, edges: Default::default() }
     }
     /// How far along the rows reach, for the time it takes.
     pub fn wide(&self) -> f64 { self.rows.iter().map(|r| r.wide).sum() }
@@ -200,14 +201,14 @@ impl Script {
     /// Paints it with its top left corner at 0, 0. `alone`: the dot has gone on, so it has a period of its own.
     pub fn paint(&self, p: &Paint, t: f64, pace: &Pace, look: &Inks) -> Result<()> {
         if t < pace.a && pace.from <= 0.0 || look.gone >= 1.0 { return Ok(()) }
-        let Some(face) = &self.face else { return Ok(()) };
+        if self.faces.is_empty() { return Ok(()) }
         let whole = !self.moves(t, pace);
         for pass in [false, true] {
             // the edge of all letters lies under all letters
             let Some(edge) = (if pass { Some(look.ink) } else { look.edge }) else { continue };
             let color = |item: usize| if pass && look.ticked.contains_key(&item) { edge.solid(edge.3 as f64 / 255.0 * 0.62) } else { edge };
             for (i, r) in self.rows.iter().enumerate() {
-                let last = i + 1 == self.rows.len();
+                let (last, face) = (i + 1 == self.rows.len(), &self.faces[r.item]);
                 let letters = |p: &Paint, j: Option<usize>, x: f64, text: &str| -> Result<()> {
                     if pass { p.write(face, text, x, r.y, color(r.item))? }
                     if pass && !look.bold { return Ok(()) }
@@ -254,15 +255,15 @@ impl Script {
                 if far > 0.0 { p.within(0.0, 0.0, 1.0, 1.0 - look.gone, |p| p.stroke(&p.path(&[(x, y), (x + far, y)], false)?, look.ink, (self.px * 0.07).max(1.0)))? }
             }
         }
-        self.marks(p, face, t, pace, look)
+        self.marks(p, t, pace, look)
     }
     /// The rings and ticks before the points of a list.
-    fn marks(&self, p: &Paint, face: &Face, t: f64, pace: &Pace, look: &Inks) -> Result<()> {
+    fn marks(&self, p: &Paint, t: f64, pace: &Pace, look: &Inks) -> Result<()> {
         for (i, _) in self.listed.iter().enumerate().filter(|l| *l.1) {
             let Some(row) = self.rows.iter().find(|r| r.item == i) else { continue };
             let k = if row.s < pace.from { 1.0 } else { self.came(row, 0.0, t, pace) };
             if k <= 0.0 { continue }
-            let (at, px) = ((self.px * 0.42, row.y - face.ascent * 0.36), self.px);
+            let (at, px) = ((self.px * 0.42, row.y - self.faces[i].ascent * 0.36), self.px);
             p.within(0.0, -look.gone * px * 0.5, 1.0, k * (1.0 - look.gone), |p| match look.ticked.get(&i) {
                 Some(since) => {
                     let f = if look.calm { 1.0 } else { span(t, *since, 0.28, out) };

@@ -129,7 +129,9 @@ impl App {
         self.send(json!({"type": "state", "phase": "starting", "text": "Starting", "hint": "", "running": false}));
         let (mut options, problem) = with(&self, folder);
         let (mine, at) = (Arc::downgrade(&self), Arc::downgrade(&self));
-        options.send = Arc::new(move |m| if let Some(app) = mine.upgrade() { app.send(m) });
+        options.send = Arc::new(move |m| if let Some(app) = mine.upgrade() {
+            if m["type"] == "again" { thread::spawn(move || app.called("again", m)); } else { app.send(m) }
+        });
         options.on_cue = Arc::new(move |m| if let Some(app) = at.upgrade() { app.cue(m) });
         let core = Core::new(options);
         let _ = self.core.set(core.clone());
@@ -148,7 +150,7 @@ impl App {
         let last = std::sync::Mutex::new(String::new());
         get_models::get(&folder, &|step| {
             let text = match step {
-                Step::Getting { done, size, file, of, .. } if size > 0 => format!("Getting the speech models, {file} of {of}: {} %", done * 100 / size),
+                Step::Getting { done, size } => format!("Getting the speech models: {} %", done * 100 / size.max(1)),
                 Step::Preparing { .. } => "Getting the speech models ready for this PC".into(),
                 Step::Again { .. } => "The connection dropped. Trying again".into(),
                 _ => return Ok(()),
@@ -166,6 +168,10 @@ impl App {
     fn called(&self, name: &str, value: Value) {
         match name {
             "quit" => { self.close(); (self.quit)(None) }
+            "again" => {
+                let next = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).args(["--hidden", "--after", &std::process::id().to_string()]).spawn());
+                if next.is_ok() { self.close(); (self.quit)(None) }
+            }
             "broken" => { self.close(); (self.quit)(Some(value.as_str().unwrap_or("unknown reason"))) }
             _ => if let Some(core) = self.core.get() { core.call(name, value); }
         }

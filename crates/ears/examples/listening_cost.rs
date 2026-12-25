@@ -41,9 +41,12 @@ fn main() {
         a.truncate(a.iter().rposition(|v| v.abs() > 0.01).unwrap() + 800);
         let end = a.len() as f64 / 16000.0;
         a.resize(a.len() + 32000, 0.0);
+        let before = heard.lock().unwrap().len();
         let start = play(&ears, &a);
         std::thread::sleep(Duration::from_millis(300));
-        let last = heard.lock().unwrap().last().cloned().unwrap();
+        // a slow PC still works on it
+        for _ in 0..300 { if heard.lock().unwrap().len() > before { break } std::thread::sleep(Duration::from_millis(100)); }
+        let Some(last) = heard.lock().unwrap().get(before..).and_then(|h| h.last().cloned()) else { return println!("{n}: nothing was heard") };
         println!("{n}: last word to text {:.2} s  {}", (last.0 - start).as_secs_f64() - end, last.1);
     };
     ["fill", "long", "fix", "after"].into_iter().for_each(say);

@@ -5,6 +5,8 @@
 //! half as many mistakes, hear the whole sentence again. They slip up in different places, so together they do better than either: see settle().
 //! They are given the names on the screen as hints.
 //!
+//! A slow PC falls behind with that, by eight seconds on an old laptop. There a small Parakeet hears the sentence at its pauses, and the big models stay closed: see light.
+//!
 //! Three things tell when a sentence is over: the voice itself (turn.rs), the words so far (intent::silence_needed), and how loud their own words
 //! were. A video, a game or somebody across the room is quieter than that, so it neither keeps the sentence open nor gets into it.
 use std::collections::{HashSet, VecDeque};
@@ -61,6 +63,12 @@ const NO_WORDS: f64 = 1.4;
 const NOT_WORDS: f64 = 99.0;
 /// seconds without a voice after which the memory the models worked in goes back to Windows, and later their weights too
 const TIDY: f64 = 20.0;
+/// How much of a second the streaming model may take for a second of sound. The careful models need their share too, and the judge of the voice.
+const SLOW: f64 = 0.5;
+/// seconds between two looks whether a slow PC is faster by now: the first comes soon, because PCs are busy when they start
+const FASTER: (f64, f64) = (60.0, 600.0);
+/// seconds without a pause after which a slow PC reads out the words so far, so that no single hearing takes long
+const EVERY: usize = 10;
 const REST: f64 = 60.0;
 
 /// One block of sound with its loudness, nan without a voice.
@@ -226,12 +234,60 @@ impl Side {
     }
 }
 
+/// The streaming model and the two careful ones.
+struct Big {
+    rec: OnlineRecognizer,
+    careful: [OfflineRecognizer; 2],
+}
+impl Big {
+    fn there() -> bool {
+        folders().iter().all(|f| f.join(speech::PARTS[0]).exists())
+    }
+    /// Opens them side by side and lets each hear a second of nothing, so that the first word is not slower than the others.
+    fn open() -> Result<Self> {
+        let [stream, v3, v2] = folders();
+        for folder in [&stream, &v3, &v2] {
+            let _ = speech::prepare(folder); // one after the other, because each takes 1.2 GB of memory for 2 s. Only the first time
+        }
+        let cores = thread::available_parallelism().map_or(4, |n| n.get());
+        let threads = (cores / 4).clamp(2, 6) as i32;
+        let careful = |folder: &PathBuf| -> Result<OfflineRecognizer> {
+            let model = speech::careful(folder, threads, HINT)?;
+            hear(&model, &silence(RATE), "");
+            Ok(model)
+        };
+        let (rec, first, second) = thread::scope(|s| {
+            let rec = s.spawn(|| -> Result<OnlineRecognizer> {
+                let rec = speech::streaming(&stream, 4)?;
+                feed(&rec, &mut (Some(rec.create_stream()), String::new()), &silence(RATE));
+                Ok(rec)
+            });
+            let (first, second) = (s.spawn(|| careful(&v3)), s.spawn(|| careful(&v2)));
+            (rec.join(), first.join(), second.join())
+        });
+        Ok(Self { rec: rec.map_err(broke)??, careful: [first.map_err(broke)??, second.map_err(broke)??] })
+    }
+}
+fn broke<T>(_: T) -> Fault {
+    Fault::Failed("The speech models did not open".into())
+}
+
 /// The models and what the last words were: everything but the microphone. Recordings can be played to it.
 pub struct Listener {
     pub calls: Calls,
     shared: Arc<Shared>,
-    rec: OnlineRecognizer,
-    careful: [OfflineRecognizer; 2],
+    /// The PC is too slow for three models: the words come at the pauses, from the small one. `adapts`: found out again now and then, because other programs slow it down too.
+    light: bool,
+    adapts: bool,
+    /// seconds the streaming model worked on this sentence, and seconds of sound it got
+    worked: (f64, f64),
+    /// when to look next whether the PC is faster again
+    look: f64,
+    /// None on a slow PC, until it turns out to be fast
+    big: Option<Big>,
+    opening: Option<thread::JoinHandle<Result<Big>>>,
+    /// None when it is missing: then there are only the big ones
+    small: Option<OfflineRecognizer>,
     turn: Arc<Turn>,
     /// None when its models are missing: then nobody's voice is known
     voice: Option<Voice>,
@@ -241,7 +297,7 @@ pub struct Listener {
     pub known: Arc<HashSet<String>>,
 
     /// the sentence that is being heard, with the words the streaming model has for it
-    utt: Option<(OnlineStream, String)>,
+    utt: Option<(Option<OnlineStream>, String)>,
     text: String,
     forced: bool,
     /// seconds since their voice, and of the whole sentence
@@ -295,18 +351,23 @@ fn folder(name: &str) -> PathBuf {
 pub fn folders() -> [PathBuf; 3] {
     ["nemotron-speech-streaming-en-0.6b", "parakeet-tdt-0.6b-v3", "parakeet-tdt-0.6b-v2"].map(folder)
 }
+/// All that may be mapped.
+fn every() -> Vec<PathBuf> {
+    folders().into_iter().chain([folder(speech::SMALL)]).collect()
+}
 pub fn vad_model() -> PathBuf {
     folder("silero_vad.onnx")
 }
 
 /// Gives sound to the streaming model. Whether it had enough to work on: only then there can be new words.
-fn feed(rec: &OnlineRecognizer, utt: &mut (OnlineStream, String), sound: &[f32]) -> bool {
-    utt.0.accept_waveform(RATE as i32, sound);
-    let ready = rec.is_ready(&utt.0);
-    while rec.is_ready(&utt.0) {
-        rec.decode(&utt.0);
+fn feed(rec: &OnlineRecognizer, utt: &mut (Option<OnlineStream>, String), sound: &[f32]) -> bool {
+    let Some(stream) = &utt.0 else { return false };
+    stream.accept_waveform(RATE as i32, sound);
+    let ready = rec.is_ready(stream);
+    while rec.is_ready(stream) {
+        rec.decode(stream);
     }
-    if ready && let Some(r) = rec.get_result(&utt.0) {
+    if ready && let Some(r) = rec.get_result(stream) {
         utt.1 = r.text.trim().to_string();
     }
     ready
@@ -327,34 +388,24 @@ fn tell(voice: Option<&Voice>, sound: &[f32], shared: &Shared) {
 }
 
 impl Listener {
-    /// Opens all models side by side and lets each hear a second of nothing, so that the first word is not slower than the others.
     pub fn new(calls: Calls) -> Result<Self> {
-        let [stream, v3, v2] = folders();
-        if [&stream, &v3, &v2].iter().any(|f| !f.join(speech::PARTS[0]).exists()) || !vad_model().exists() || !turn::model().exists() {
+        Self::with(calls, None)
+    }
+    /// light: whether to listen like a slow PC. None: as fast as this one is.
+    pub fn with(calls: Calls, light: Option<bool>) -> Result<Self> {
+        let models = dive_types::home().join("models");
+        let only = light.unwrap_or_else(|| speech::marked(&models) || !Big::there());
+        if !vad_model().exists() || !turn::model().exists() || !only && !Big::there() || only && !folder(speech::SMALL).join(speech::PARTS[0]).exists() {
             return failed("The speech models are missing. Start Dive again to get them");
         }
         speech::runtime()?;
-        for folder in [&stream, &v3, &v2] {
-            let _ = speech::prepare(folder); // one after the other, because each takes 1.2 GB of memory for 2 s. Only the first time
-        }
-        let cores = thread::available_parallelism().map_or(4, |n| n.get());
-        let threads = (cores / 4).clamp(2, 6) as i32;
-        let careful = |folder: &PathBuf| -> Result<OfflineRecognizer> {
-            let model = speech::careful(folder, threads, HINT)?;
-            hear(&model, &silence(RATE), "");
-            Ok(model)
-        };
-        let (rec, first, second, turn) = thread::scope(|s| {
-            let rec = s.spawn(|| -> Result<OnlineRecognizer> {
-                let rec = speech::streaming(&stream, 4)?;
-                feed(&rec, &mut (rec.create_stream(), String::new()), &silence(RATE));
-                Ok(rec)
-            });
-            let (first, second, turn) = (s.spawn(|| careful(&v3)), s.spawn(|| careful(&v2)), s.spawn(|| Turn::new(&turn::model())));
-            (rec.join(), first.join(), second.join(), turn.join())
+        let (big, small, turn) = thread::scope(|s| {
+            let big = s.spawn(|| (!only).then(Big::open).transpose());
+            let small = s.spawn(|| speech::small(&models).ok().inspect(|m| { hear(m, &silence(RATE), ""); }));
+            let turn = s.spawn(|| Turn::new(&turn::model()));
+            (big.join(), small.join(), turn.join())
         });
-        let broke = |_| Fault::Failed("The speech models did not open".into());
-        let (rec, first, second, turn) = (rec.map_err(broke)??, first.map_err(broke)??, second.map_err(broke)??, turn.map_err(broke)??);
+        let (big, small, turn) = (big.map_err(broke)??, small.map_err(broke)?, turn.map_err(broke)??);
         let vad = VadModelConfig {
             silero_vad: SileroVadModelConfig {
                 model: Some(vad_model().to_string_lossy().into_owned()),
@@ -371,18 +422,19 @@ impl Listener {
         };
         let vad = VoiceActivityDetector::create(&vad, 60.0).ok_or(Fault::Failed("The voice detector does not open".into()))?;
         // words common enough to be a single piece
-        let known = speech::pieces(&v2)?.iter().filter_map(|p| p.strip_prefix('▁')).map(str::to_lowercase).collect();
+        let known = speech::pieces(&folder(speech::SMALL)).or_else(|_| speech::pieces(&folders()[2]))?.iter().filter_map(|p| p.strip_prefix('▁')).map(str::to_lowercase).collect();
         let (turn, voice) = (Arc::new(turn), Voice::new(&voice::models()).ok());
         let model = turn.clone();
         let mut new = Self {
             judge: Arc::new(move |sound| model.finished(sound).unwrap_or(0.0)),
-            calls, shared: Arc::default(), rec, careful: [first, second], turn, voice, vad, known: Arc::new(known),
+            calls, shared: Arc::default(), light: only, adapts: light.is_none(), worked: (0.0, 0.0), look: f64::INFINITY, big, opening: None, small, turn, voice, vad, known: Arc::new(known),
             utt: None, text: String::new(), forced: false, quiet: 0.0, long: 0.0, flushed: false, wait: None, looked: false,
             raw: String::new(), better: String::new(), settled: String::new(), since: vec![], replaced: 0,
             ring: VecDeque::new(), ring_size: 16, tail: VecDeque::new(), loud: vec![], after: vec![], paused: (0, 0),
             another: 0.0, fell: None, still: 0, stuck: 0.0, ended: 0.0, again: false, done: 0.0, now: 0.0, spoke: 0.0, rested: 0,
         };
         new.reset(vec![]);
+        if new.adapts && !only && new.small.as_ref().is_some_and(|m| speech::pace(m) > speech::PACE.0) { new.light = true }
         Ok(new)
     }
 
@@ -442,12 +494,43 @@ impl Listener {
         self.shared.done.store(done.to_bits(), Relaxed);
     }
     fn begin(&mut self) {
-        self.utt = Some((self.rec.create_stream(), String::new()));
+        self.utt = Some((self.big.as_ref().filter(|_| !self.light).map(|b| b.rec.create_stream()), String::new()));
+        self.worked = (0.0, 0.0);
     }
     fn feed(&mut self, sound: &[f32]) {
-        if let Some(utt) = &mut self.utt && feed(&self.rec, utt, sound) {
+        let from = Instant::now();
+        if let Some(utt) = &mut self.utt && let Some(big) = &self.big && feed(&big.rec, utt, sound) {
             self.raw.clone_from(&utt.1);
         }
+        self.worked = (self.worked.0 + from.elapsed().as_secs_f64(), self.worked.1 + sound.len() as f64 / RATE as f64);
+    }
+    /// Nobody speaks, on a PC that was too slow: whether it still is.
+    fn faster(&mut self) {
+        if let Some(open) = self.opening.take_if(|o| o.is_finished()) {
+            if let Ok(Ok(big)) = open.join() { (self.big, self.light) = (Some(big), false) }
+            return;
+        }
+        if self.look == f64::INFINITY { self.look = self.now + FASTER.0 }
+        if self.now < self.look || self.opening.is_some() { return }
+        self.look = self.now + FASTER.1;
+        let (models, Some(small)) = (dive_types::home().join("models"), &self.small) else { return };
+        let pace = speech::pace(small);
+        if pace > speech::PACE.0 { return speech::mark(&models, true) }
+        if pace > speech::PACE.1 { return }
+        if self.big.is_none() && crate::get_models::lacks(&models, speech::free(&models)).is_some() { return }
+        speech::mark(&models, false); // what is missing is downloaded at the next start
+        if self.big.is_some() { self.light = false } else if Big::there() { self.opening = Some(thread::spawn(Big::open)) }
+    }
+    /// The words of the sentence so far, from the small model alone.
+    fn at_once(&mut self) {
+        let (sound, Some(small)) = (self.since.concat(), &self.small) else { return };
+        if sound.is_empty() { return }
+        let names = spell(&(self.calls.hints)(), &self.known);
+        let mut got = hear(small, &sound, &names);
+        if !names.is_empty() && swamped(&got, "") {
+            got = hear(small, &sound, "");
+        }
+        self.raw = format!("{} {got}", self.settled).trim().to_string();
     }
     fn stretch(&mut self, blocks: &[Block]) {
         self.loud.extend(blocks.iter().map(|b| b.1));
@@ -466,6 +549,15 @@ impl Listener {
     fn improve(&mut self) -> String {
         self.shared.other.lock().clear();
         self.again = false;
+        if self.light {
+            self.paused = (words(&self.raw), self.loud.len());
+            (self.better, self.replaced, self.again) = (self.raw.clone(), self.paused.0, !self.raw.is_empty());
+            if self.since.len() * BLOCK > SEGMENT * RATE {
+                self.settled = self.better.trim_end_matches('.').to_string();
+                self.since.clear();
+            }
+            return self.words();
+        }
         let (count, blocks) = self.paused;
         self.paused = (words(&self.raw), self.loud.len());
         // one word after a pause, such as "Dive". The streaming model often has nothing for those
@@ -505,7 +597,7 @@ impl Listener {
         if !self.raw.is_empty() && like(&self.raw, &without.0) < like(&self.raw, &got.0) { got } else { without }
     }
     fn both(&self, sound: &[f32], names: &str) -> (String, String) {
-        let [first, second] = &self.careful;
+        let Some(Big { careful: [first, second], .. }) = &self.big else { return Default::default() };
         let (first, second) = thread::scope(|s| {
             let other = s.spawn(|| hear(second, sound, names));
             (hear(first, sound, names), other.join().unwrap_or_default())
@@ -521,8 +613,9 @@ impl Listener {
             let _ = self.turn.tidy();
         } else if self.rested == 1 && quiet > REST {
             self.rested = 2;
-            speech::rest(&folders());
+            speech::rest(&every());
         }
+        if self.light && self.adapts && quiet > TIDY { self.faster() }
     }
 
     fn finish(&mut self) {
@@ -534,6 +627,7 @@ impl Listener {
             keep = self.after.split_off(from);
         } else {
             self.feed(&silence(FLUSH));
+            if self.light { self.at_once() }
             text = self.improve();
         }
         // a short word that came after the pause, such as the "T" of "press control ... T", is over by now, and no voice would bring it back
@@ -541,6 +635,10 @@ impl Listener {
             let word: Vec<f64> = keep.iter().map(|b: &Block| b.1).collect();
             voiced(&word) >= 3 && word.last().is_some_and(|b| b.is_nan()) && level(last(&self.loud, 160)) - level(&word) < 16.0
         };
+        if self.adapts && !self.light && self.small.is_some() && self.worked.1 > 1.5 && self.worked.0 > SLOW * self.worked.1 {
+            (self.light, self.look) = (true, f64::INFINITY);
+            speech::rest(&folders()); // their room is worth more to the others than they are
+        }
         self.reset(keep);
         if short {
             self.begin();
@@ -752,7 +850,7 @@ impl Listener {
             if paused && self.raw.is_empty() { // a single short word such as "no" needs a longer push
                 self.feed(&nothing);
             }
-            self.still = if voice && words(&self.raw) == before { self.still + 1 } else { 0 };
+            self.still = if voice && !self.light && words(&self.raw) == before { self.still + 1 } else { 0 };
             if ago > 0 { // the end of the sentence was a moment ago. What came since is kept apart, in case it was them after all
                 ended = self.another == NOT_WORDS;
                 let from = self.tail.len().saturating_sub(ago);
@@ -761,8 +859,9 @@ impl Listener {
                 self.loud.truncate(self.loud.len().saturating_sub(ago));
                 self.quiet = ago as f64 * STEP;
             }
+            if self.light && (paused || self.since.len() * BLOCK > EVERY * RATE) { self.at_once() }
             let text = if !paused {
-                self.words()
+                if self.light && self.since.len() * BLOCK > EVERY * RATE { self.improve() } else { self.words() }
             } else if ago == 0 && !self.forced && (!self.raw.is_empty() || self.shared.expecting.load(Relaxed)) {
                 // the voice is judged while the words are heard again
                 let (judge, sound) = (self.judge.clone(), self.before(0));
@@ -939,7 +1038,7 @@ fn listen(mut l: Listener, door: &Door) {
             (l.calls.on_level)(0.0);
             if !want { // nobody listens now, so nothing is kept ready either
                 let _ = l.turn.tidy();
-                speech::rest(&folders());
+                speech::rest(&every());
             }
         }
         if want && stream.is_none() && Instant::now() >= retry {

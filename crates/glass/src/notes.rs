@@ -23,7 +23,7 @@ pub struct Style {
     pub color: Option<String>,
     /// behind the words: a color, or "none"
     pub paper: Option<String>,
-    /// "handwriting", "serif", "typewriter" or the name of a font on this PC
+    /// "handwriting", "serif", "typewriter", the name of a font on this PC or of one that was added, or "each": every line in the font that it names
     pub font: Option<String>,
     pub bold: bool,
     pub italic: bool,
@@ -89,6 +89,20 @@ pub fn has_font(name: &str) -> bool {
     let known = || -> Result<bool> { let t = surface::tools()?; for n in family(name) { if t.font(n, 20.0, REGULAR, false)?.is_some() { return Ok(true) } } Ok(false) };
     known().unwrap_or(false)
 }
+/// Makes a font known that is not installed, from the bytes of its file. False when it is none.
+pub fn add_font(name: &str, file: Vec<u8>) -> bool {
+    surface::tools().and_then(|t| t.add(name, file)).is_ok() && has_font(name)
+}
+/// The font that a line of a list of fonts names: "Lobster (a free look-alike)" and "Lobster: Hello" are about Lobster.
+pub fn named(line: &str) -> &str {
+    line.split([':', '(']).next().unwrap_or(line).trim()
+}
+pub const EACH: &str = "each";
+/// The look of one line.
+pub(crate) fn line_face(tools: &Tools, s: &Style, line: &str, px: f64) -> Result<Arc<Face>> {
+    if s.font.as_deref() != Some(EACH) { return face(tools, s, px) }
+    face(tools, &Style { font: Some(named(line).into()), ..s.clone() }, px)
+}
 pub(crate) fn face(tools: &Tools, s: &Style, px: f64) -> Result<Arc<Face>> {
     for name in s.font.iter().flat_map(|f| family(f)) {
         let weight = if s.bold || name == "Ink Free" { BOLD } else { REGULAR }; // it is thin as a hair otherwise
@@ -118,11 +132,11 @@ pub(crate) fn readable(c: Color, ground: Color) -> Option<Color> {
 }
 
 /// The items of a text, and which of them belong to a list.
-pub(crate) fn items(text: &str) -> Vec<(String, bool)> {
+pub fn items(text: &str) -> Vec<(String, bool)> {
     let all: Vec<(String, bool)> = text.lines().map(|l| {
         let l = l.trim();
         ["- ", "• ", "* "].iter().find_map(|m| l.strip_prefix(m)).map_or_else(|| (l.to_string(), false), |rest| (rest.trim().to_string(), true))
-    }).filter(|l| !l.0.is_empty()).take(24).collect();
+    }).filter(|l| !l.0.is_empty()).take(40).collect();
     if all.is_empty() { vec![(" ".into(), false)] } else { all }
 }
 /// Which lines are points of a list, counted as `ticks` are.

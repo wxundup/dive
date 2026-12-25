@@ -111,7 +111,9 @@ impl Agent {
         let brain: Arc<dyn Brain> = match kind {
             "nemotron" => Arc::new(Nemotron::new(Default::default())),
             "chatgpt" => {
-                let (account, gpt) = self.st(|s| (s.account.clone(), s.gpt.clone()));
+                let (account, gpt, model) = self.st(|s| (s.account.clone(), s.gpt.clone(), s.model.clone()));
+                // the last resort, and what is chosen for somebody who has connected nothing yet
+                if (model != "chatgpt" || !(self.pc.has_claude)()) && !account.as_ref().is_some_and(|a| a.on()) { return failed("Connect a model first: click the dot, then Settings") }
                 let Some(account) = account else { return failed("Sign in to ChatGPT in Settings first") };
                 let b = ChatGPT::new(account, system, &gpt);
                 Arc::new(if alone { b.alone() } else { b })

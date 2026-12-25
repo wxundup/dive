@@ -385,6 +385,7 @@ impl Agent {
         let note = &if note.contains(command) { format!("{note}{}{}", crate::pure::who(command, &view), crate::pure::place(command, &view)) } else { note.to_string() };
         if t.brain.broad() && self.st(|s| is(&s.small, t)) {
             let (text, _) = self.message(note, &mut view, 0, true);
+            self.trace("ask", &text);
             t.brain.ask(&text, &[], nemotron::hard(command, self.talking()), &check)?;
             return Ok(view);
         }
@@ -414,6 +415,7 @@ impl Agent {
             }
             pictures.push(film);
         }
+        self.trace(if pictures.is_empty() { "ask" } else { "ask with a picture" }, &text);
         t.brain.ask(&text, &pictures, false, &check)?;
         Ok(view)
     }
@@ -547,6 +549,10 @@ impl Agent {
             let own = self.st(|s| { let own: Vec<_> = s.own.iter().filter(|o| *o != command).cloned().collect(); last(&own, 2).to_vec() });
             if !own.is_empty() { note.push(format!("What they said before this, word for word: {}. \"That\" is one of these, without false starts, and never words of your own", rows(&own))) }
             if let Some(meant) = own.iter().rev().find(|o| !instructs(o)) { note.push(format!("Most likely it is {}", py::repr(&dive_words::dictate::fluent(meant)))) }
+        }
+        if kind == "new" && REOPENS.is_match(command) {
+            let papers = self.papers.all();
+            if !papers.is_empty() { note.push(format!("Documents you wrote in with them lately, newest first: {}. If they mean one of these, open it with {{\"a\":\"open\",\"file\":\"its name\"}}", rows(&papers))) }
         }
         if kind == "new" && PINGS.is_match(command) {
             note.push("To ping, tag or mention somebody is done with @ and their name in the message field of the chat that is open now. Do not open another chat for it, unless they name one".into());
@@ -828,7 +834,9 @@ impl Agent {
                 Box::new(lines_to_actions(reply, "a"))
             };
             for action in actions { // leaving early is fine: the next ask drops the rest
-                match self.line(t, action?, &mut acted, &mut problem, &mut prose)? {
+                let action = action?;
+                self.trace("line", &dumps(&action));
+                match self.line(t, action, &mut acted, &mut problem, &mut prose)? {
                     Next::Go => {}
                     Next::Finished => {
                         finished = true;
@@ -839,6 +847,7 @@ impl Agent {
                 }
             }
         }
+        self.trace("end", problem.as_deref().unwrap_or(""));
         if t.tidy && finished && acted.is_empty() { // that was all they asked for
             self.act(&mut json!({"a": "unmark"}), 0)?;
             acted.push(json!({"a": "unmark"}));
@@ -1307,7 +1316,7 @@ fn takes_back(command: &str, before: &str) -> bool {
 }
 /// It works in the app in front.
 fn touches(a: &Value) -> bool {
-    match word(a, "a").as_str() { "click" | "type" | "drag" | "set" | "repeat" | "each" | "use" | "board" => true, "key" => !GLOBAL_KEY.is_match(&word(a, "k")), "draw" => a["on"] != "screen", _ => false }
+    match word(a, "a").as_str() { "click" | "type" | "swap" | "drag" | "set" | "repeat" | "each" | "use" | "board" => true, "key" => !GLOBAL_KEY.is_match(&word(a, "k")), "draw" => a["on"] != "screen", _ => false }
 }
 /// A step after which many apps ask "Are you sure?" themselves.
 fn could_ask_back(a: &Value) -> bool {

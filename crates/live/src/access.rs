@@ -114,7 +114,7 @@ impl Heard {
         let early = streamed.clone();
         let timed = move |begun: Instant, new: bool| { let mut m = m.lock(); m.0 = begun.elapsed().as_secs_f64() + if new { 0.0 } else { m.0 } };
         let pause = timed.clone();
-        let l = Listener::new(Calls {
+        let l = Listener::with(Calls {
             on_partial: back!(|c, text, forced| c.on_partial(text, forced), ()),
             on_heard: back!(|c, text, forced| { n.lock().1.push(text.into()); let begun = Instant::now(); c.on_heard(text, forced); timed(begun, false) }, ()),
             on_pause: back!(|c, text, forced| { let begun = Instant::now(); let wait = c.on_pause(text, forced); pause(begun, true); wait }, None),
@@ -122,7 +122,7 @@ impl Heard {
             hints: back!(|c| c.names(), vec![]),
             worth: back!(|c, text, forced| c.worth(text, forced), false),
             ..Default::default()
-        }).unwrap();
+        }, Some(false)).unwrap();
         let side = Arc::new(Ear(l.side(), l.known.clone()));
         Self { l, core, side, mine, streamed }
     }

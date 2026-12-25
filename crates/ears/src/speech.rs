@@ -28,12 +28,16 @@ pub(crate) fn fault(e: impl std::fmt::Display) -> Fault {
 
 unsafe extern "C" {
     fn OrtGetApiBase() -> *const ort::sys::OrtApiBase;
+    fn setlocale(category: i32, locale: *const std::ffi::c_char) -> *mut std::ffi::c_char;
 }
 /// `ort` uses the onnxruntime that is linked into sherpa-onnx, so that there is only one of it in the exe. All models work in the same piece of memory:
 /// with one each, three times 270 MB stayed taken after the first long sentence.
 pub fn runtime() -> Result<&'static Environment> {
     static READY: OnceLock<Option<Environment>> = OnceLock::new();
     let start = || {
+        // sherpa-onnx opens some files with plain C++ streams. Without this a path with ë or 田 in it, as in many user names, is not found, and then it ends the whole program
+        const LC_CTYPE: i32 = 2;
+        unsafe { setlocale(LC_CTYPE, c".UTF8".as_ptr()) };
         let api = unsafe { ((*OrtGetApiBase()).GetApi)(ort::sys::ORT_API_VERSION) };
         if api.is_null() {
             return None;
@@ -76,7 +80,7 @@ fn made_for(folder: &Path) -> Result<String> {
 }
 
 /// Free space on the disk of a folder, in bytes.
-fn free(folder: &Path) -> u64 {
+pub(crate) fn free(folder: &Path) -> u64 {
     let mut left = 0;
     unsafe { GetDiskFreeSpaceExW(&HSTRING::from(folder), Some(&mut left), None, None) }.map_or(0, |_| left)
 }
@@ -190,6 +194,35 @@ pub fn careful(folder: &Path, threads: i32, hint: f32) -> Result<OfflineRecogniz
     c.hotwords_score = hint;
     OfflineRecognizer::create(&c).ok_or(Fault::Failed("A speech model does not open".into()))
 }
+
+pub const SMALL: &str = "parakeet-tdt-110m";
+/// Seconds the small model takes for a second of sound: above the first a PC is too slow for the big ones, below the second it is not. The slowest
+/// laptops sold need 0.7 and more, a fast PC 0.04. The big ones together take about three times as long as the sound lasts at 0.7.
+pub const PACE: (f64, f64) = (0.2, 0.12);
+/// The small model, which every PC has. It leaves a core to the others.
+pub fn small(folder: &Path) -> Result<OfflineRecognizer> {
+    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+    careful(&folder.join(SMALL), (cores / 2).clamp(1, 4) as i32, crate::ears::HINT)
+}
+/// How long it takes at best, so that a moment in which something else was busy does not count.
+pub fn pace(small: &OfflineRecognizer) -> f64 {
+    let second = vec![0.0; crate::ears::RATE];
+    (0..4).map(|_| {
+        let (s, from) = (small.create_stream(), std::time::Instant::now());
+        s.accept_waveform(crate::ears::RATE as i32, &second);
+        small.decode(&s);
+        from.elapsed().as_secs_f64()
+    }).fold(f64::INFINITY, f64::min)
+}
+/// Whether this PC is too slow for the big models. models: the folder with all of them.
+pub fn slow(models: &Path) -> bool {
+    small(models).is_ok_and(|m| pace(&m) > PACE.0)
+}
+/// A note that this PC is slow, so that it neither opens nor downloads the big ones.
+pub fn mark(models: &Path, slow: bool) {
+    let _ = if slow { fs::write(models.join("light"), "This PC is too slow for the big speech models, so Dive hears with the small one. Without this file it looks again.\n") } else { fs::remove_file(models.join("light")) };
+}
+pub fn marked(models: &Path) -> bool { models.join("light").exists() }
 
 /// The word pieces a model knows, in the form hints are spelled with.
 pub fn pieces(folder: &Path) -> Result<Vec<String>> {

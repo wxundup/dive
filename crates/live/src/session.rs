@@ -154,7 +154,7 @@ impl Setting {
             ears: None,
             work: None,
             browser: Arc::new(dive_desk::hands::browser),
-            pc: dive_core::Pc { has_claude: Arc::new(|| true), ..dive_core::Pc::default() },
+            pc: dive_core::Pc { has_claude: Arc::new(|| true), fonts: Arc::new(|all| all.iter().map(|n| if n.eq_ignore_ascii_case("futura") { dive_core::fonts::Came::Like("Jost".into()) } else { dive_core::fonts::Came::There }).collect()), ..dive_core::Pc::default() },
             brains: None,
             any_size: false,
             sides: None,
@@ -175,6 +175,11 @@ impl Scene {
     pub fn new(world: Arc<dyn Pretend>, prefix: &str, set: Setting) -> Scene {
         let browser = set.browser.clone();
         Self::over(Body { hands: Arc::new(FakeHands::new(world.clone())), eyes: Arc::new(FakeEyes(world)), agent_pc: dive_agent::Pc { browser, ..dive_agent::Pc::default() }, on_cue: Arc::new(|_| ()), own: None }, prefix, set)
+    }
+    /// The documents it is to remember having written in, the last one newest.
+    pub fn wrote_in(&self, titles: &[&str]) {
+        let papers = dive_desk::papers::Papers::new(&self.folder);
+        for t in titles { let _ = papers.wrote_in(t); }
     }
     pub fn over(body: Body, prefix: &str, set: Setting) -> Scene {
         let folder = temp(prefix);
@@ -211,6 +216,8 @@ impl Scene {
             ..Options::default()
         });
         let agent = core.dive.clone().expect("the core has an agent");
+        // never the real files: their names would go to the model
+        agent.set_on_find(|a| if a.get("name").and_then(|n| n.as_str()).is_some_and(|n| n.to_lowercase().contains("harbor")) { "1 found, newest first:\nD:\\Notes\\harbor game.txt  2 KB  2026-12-20 10:00".into() } else { "Nothing found with such a name".into() });
         let _ = agent_slot.set(Arc::downgrade(&agent));
         Scene { core, agent, events, trace, folder, jobs }
     }

@@ -815,6 +815,7 @@ dependencies = [
  "rand 0.9.5",
  "serde",
  "serde_json",
+ "ureq 3.6.0",
  "windows 0.101.0",
 ]
 
@@ -837,7 +838,6 @@ dependencies = [
 name = "dive-ears"
 version = "1.0.0"
 dependencies = [
- "bzip2 0.6.1",
  "cpal",
  "dive-models",
  "dive-types",
@@ -848,7 +848,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sherpa-onnx",
- "tar",
  "ureq 3.6.0",
  "windows 0.101.0",
 ]

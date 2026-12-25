@@ -351,6 +351,10 @@ fn one(part: &str, hands: &dyn Hands, view: Option<&View>, before: &[Value]) -> 
         if opens && hands.find_app(&name, true).is_some_and(|a| !a.is_empty()) && !low.contains(" in a") {
             return Some(vec![json!({"a": "open", "app": name})]);
         }
+        // "open a notepad"
+        if opens && let Some(one) = name.strip_prefix("a ").or_else(|| name.strip_prefix("an ")) && hands.find_app(one, true).is_some_and(|a| !a.is_empty()) {
+            return Some(vec![json!({"a": "open", "app": one})]);
+        }
         let wanted = plain(&name);
         let windows = hands.windows();
         let there: Vec<isize> = windows.iter().filter(|(_, t)| p!(r"\s[-|–—:•·]\s").split(t).iter().any(|p| plain(p) == wanted)).map(|w| w.0).collect();

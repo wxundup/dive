@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
+use dive_desk::everything::{self, SKIP};
 use dive_types::{Map, Value};
 use parking_lot::Mutex;
 
@@ -14,8 +15,6 @@ use crate::place::HOME;
 /// How long it looks, and how many it names.
 const MOST: Duration = Duration::from_secs(6);
 const NAMED: usize = 25;
-/// Nothing in these is a file somebody would ask for.
-const SKIP: [&str; 12] = ["appdata", "node_modules", "windows", "program files", "program files (x86)", "programdata", "$recycle.bin", "system volume information", "site-packages", "__pycache__", "recovery", "windows.old"];
 const PICTURES: &str = "png jpg jpeg gif webp bmp heic tif tiff svg";
 const KINDS: [(&str, &str); 7] = [
     ("picture image photo screenshot", PICTURES), ("video film movie recording", "mp4 mov mkv avi webm m4v wmv"), ("sound audio music song", "mp3 wav flac m4a ogg aac wma opus"),
@@ -55,9 +54,11 @@ pub fn find(args: &Map<String, Value>) -> String {
     let since = days.map(|d| ((dive_types::now() - d * 86400.0 + 11_644_473_600.0) * 1e7) as u64);
     let own = if folder.is_empty() { PathBuf::from(&*HOME) } else { PathBuf::from(&folder) };
     if !own.is_dir() { return format!("There is no folder {folder}") }
-    let (mut hits, mut left) = walk(vec![own], &want, &kinds, since);
+    let known = everywhere(&want, &kinds, (!folder.is_empty()).then_some(&*own), since, largest);
+    let quick = known.is_some();
+    let (mut hits, mut left) = known.map_or_else(|| walk(vec![own], &want, &kinds, since), |k| (k, 0));
     // what lies among their own files is what they mean. Only without it all drives are looked through
-    let far = folder.is_empty() && !hits.iter().any(|h| h.fits == want.len());
+    let far = !quick && folder.is_empty() && !hits.iter().any(|h| h.fits == want.len());
     if far {
         let (more, rest) = walk(('A'..='Z').map(|c| PathBuf::from(format!("{c}:\\"))).filter(|d| fixed(d)).collect(), &want, &kinds, since);
         hits.extend(more);
@@ -73,13 +74,39 @@ pub fn find(args: &Map<String, Value>) -> String {
         (n, _) => format!("{n} found, {} first:", if largest { "largest" } else { "newest" }),
     }];
     out.extend(hits.iter().take(NAMED).map(|h| if h.folder { format!("{}\\  folder  {}", h.path.display(), date(h.changed)) } else { format!("{}  {}  {}", h.path.display(), size(h.size), date(h.changed)) }));
-    if folder.is_empty() && !far { out.push(format!("Only {} was looked through. For another drive name it as folder", *HOME)) }
+    if folder.is_empty() && !far && !quick { out.push(format!("Only {} was looked through. For another drive name it as folder", *HOME)) }
     if left > 0 { out.push(format!("Not everything was looked at in {} seconds. Name a folder to look deeper there", MOST.as_secs())) }
     out.join("\n")
 }
 fn fixed(drive: &Path) -> bool {
     use windows::{Win32::Storage::FileSystem::GetDriveTypeW, core::HSTRING};
     unsafe { GetDriveTypeW(&HSTRING::from(drive.as_os_str())) == 3 }
+}
+
+/// The same from the program Everything, where it runs, in hundredths of a second. None: nobody to ask, and then the folders are looked through.
+fn everywhere(want: &[String], kinds: &[String], folder: Option<&Path>, since: Option<u64>, largest: bool) -> Option<Vec<Hit>> {
+    if want.is_empty() && kinds.is_empty() && since.is_some() { return None } // what came lately can be old by its date of change, and that is all it knows
+    if folder.is_some_and(|f| f.components().any(|c| { let c = c.as_os_str().to_string_lossy().to_lowercase(); c.starts_with('.') || SKIP.contains(&&*c) })) { return None }
+    let most = if since.is_some() { 20_000 } else { 3000 };
+    let known = [false, true].into_iter().take(if want.len() > 1 { 2 } else { 1 }).find_map(|any| {
+        let found = everything::search(&everything::wording(want, kinds, folder, any), largest, most)?;
+        let hits: Vec<Hit> = found.into_iter().filter_map(|f| {
+            let fits = fits(want, &f.path.file_name()?.to_string_lossy(), &words(&f.path.parent()?.file_name().unwrap_or_default().to_string_lossy()))?;
+            if f.folder && !(kinds.is_empty() && !want.is_empty()) || closed_place(&f.path.to_string_lossy()) { return None }
+            if let Some(s) = since { let about = f.path.metadata().ok()?; if about.last_write_time().max(about.creation_time()) < s { return None } }
+            Some(Hit { path: f.path, folder: f.folder, size: f.size, changed: f.changed, fits })
+        }).collect();
+        (hits.iter().any(|h| any || h.fits == want.len())).then_some(hits)
+    });
+    // it may leave out a drive. Where it knows the folder, nothing found means that there is nothing
+    known.or_else(|| everything::search(&everything::wording(&[], &[], Some(folder.unwrap_or(Path::new(&*HOME))), false), false, 1).filter(|f| !f.is_empty()).map(|_| vec![]))
+}
+/// How many of the words a name has. One of them has to stand in the name itself, the others may stand in the name of its folder: "Priya" in "From Priya\invoice.pdf"
+fn fits(want: &[String], name: &str, near: &[String]) -> Option<usize> {
+    let low = name.to_lowercase();
+    if want.is_empty() { return Some(0) }
+    if !want.iter().any(|w| low.contains(w.as_str())) { return None }
+    Some(want.iter().filter(|w| low.contains(w.as_str()) || near.iter().any(|o| o.contains(w.as_str()))).count())
 }
 
 /// Folder by folder, the near ones first, on several threads. Says how many folders it did not get to.
@@ -100,11 +127,7 @@ fn walk(roots: Vec<PathBuf>, want: &[String], kinds: &[String], since: Option<u6
             }
             if kind.is_dir() && !(kinds.is_empty() && !want.is_empty()) { continue }
             if !kinds.is_empty() && !path.extension().is_some_and(|x| kinds.iter().any(|k| x.eq_ignore_ascii_case(k))) { continue }
-            let own = words(&name);
-            // a word may stand in the name of its folder too: "Priya" in "From Priya\invoice.pdf"
-            let has = |w: &String, all: &[String]| all.iter().any(|o| o.contains(w.as_str()));
-            let fits = want.iter().filter(|w| has(w, &own) || low.contains(w.as_str()) || has(w, &near)).count();
-            if !want.is_empty() && (fits == 0 || !want.iter().any(|w| low.contains(w.as_str()))) { continue }
+            let Some(fits) = fits(want, &name, &near) else { continue };
             let Ok(about) = e.metadata() else { continue };
             let changed = about.last_write_time();
             if since.is_some_and(|s| changed.max(about.creation_time()) < s) || closed_place(&path.to_string_lossy()) { continue }

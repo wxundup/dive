@@ -180,7 +180,7 @@ fn listener() -> Option<Listener> {
         println!("NOT TESTED: there are no speech models in {}", ears::vad_model().display());
         return None;
     }
-    Some(Listener::new(Calls::default()).unwrap())
+    Some(Listener::with(Calls::default(), Some(false)).unwrap()) // however busy this PC is
 }
 
 /// All recordings, and those of a folder that `tests/golden/ears.py wide` filled, when $DIVE_WIDE names one.

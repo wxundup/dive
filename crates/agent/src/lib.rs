@@ -22,10 +22,11 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use dive_desk::commands::Commands;
+use dive_desk::papers::Papers;
 use dive_glass::cues::Cue;
 use dive_glass::notes::Place;
 use dive_models::signin::Account;
-use dive_types::{Area, Brain, Eyes, Hands, Result, Value, View};
+use dive_types::{Area, Brain, Eyes, Hands, Map, Result, Value, View};
 use parking_lot::{Condvar, Mutex};
 
 pub use act::messaging;
@@ -36,6 +37,7 @@ use talks::Talk;
 
 type Board = dive_desk::canvas::Board<draw::Lent, draw::Ours>;
 type Brief = Arc<dyn Fn() -> String + Send + Sync>;
+type OnFind = Arc<dyn Fn(&Map<String, Value>) -> String + Send + Sync>;
 type Harmful = Arc<dyn Fn(&Value, &View, &str) -> bool + Send + Sync>;
 /// How to tell without a model that a condition has come true. Either may be empty.
 #[derive(Clone, Copy, Debug, Default)]
@@ -272,6 +274,7 @@ struct State {
     on_when: Option<OnWhen>,
     on_inbox: Option<OnInbox>,
     on_research: Option<OnResearch>,
+    on_find: Option<OnFind>,
     on_wake: Option<OnWake>,
     on_write: Option<OnWrite>,
     written: Option<Written>,
@@ -289,6 +292,9 @@ pub struct Agent {
     pub hands: Arc<dyn Hands>,
     pub eyes: Arc<dyn Eyes>,
     pub commands: Arc<Commands>,
+    papers: Papers,
+    /// what was asked and answered, and when. Only for whoever makes this file to look for a fault: data/trace.jsonl
+    trace: Option<std::path::PathBuf>,
     me: Weak<Agent>,
     st: Mutex<State>,
     /// for everything that starts, parks or ends a conversation
@@ -310,7 +316,10 @@ impl Agent {
         let Setup { on_step, confirm, on_cue, on_limits, folder, model, account, fast, hands, eyes, brains, pc, single, first, commands } = setup;
         let spares = first.into_iter().map(|b| (b.kind().to_string(), Talk::new(b, ""))).collect();
         let st = State { spares, model, account, fast, gpt: "gpt-6-luna".into(), level: "quick".into(), by_name: true, named: true, ..Default::default() };
+        let papers = Papers::new(&folder);
         let agent = Arc::new_cyclic(|me| Agent {
+            papers,
+            trace: Some(folder.join("data").join("trace.jsonl")).filter(|f| f.is_file()),
             commands: commands.unwrap_or_else(|| Arc::new(Commands::new(&folder))), hands, eyes, me: me.clone(), st: Mutex::new(st), refilling: Mutex::default(), guessing: Mutex::default(), bell: Bell::default(),
             on_step, confirm, on_cue, on_limits, brains, pc, single,
         });
@@ -321,6 +330,12 @@ impl Agent {
     /// The state for one moment. Nothing that waits belongs inside.
     fn st<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
         f(&mut self.st.lock())
+    }
+    fn trace(&self, what: &str, text: &str) {
+        let Some(file) = &self.trace else { return };
+        if file.metadata().is_ok_and(|m| m.len() > 20_000_000) { let _ = std::fs::write(file, ""); }
+        let line = dive_types::json!({"at": self.now(), "what": what, "text": dive_types::py::head(text, 6000)});
+        if let Ok(mut f) = std::fs::File::options().append(true).open(file) { let _ = std::io::Write::write_all(&mut f, format!("{line}\n").as_bytes()); }
     }
     fn now(&self) -> f64 {
         self.pc.clock.as_ref().map_or_else(dive_types::now, |c| (c.now)())
@@ -417,6 +432,10 @@ impl Agent {
         self.st(|s| s.on_inbox = Some(Arc::new(f)));
     }
     /// (question, then, instead)
+    /// Finds files anywhere on the PC by name, kind, age or size, and says in words what is there.
+    pub fn set_on_find(&self, f: impl Fn(&Map<String, Value>) -> String + Send + Sync + 'static) {
+        self.st(|s| s.on_find = Some(Arc::new(f)));
+    }
     pub fn set_on_research(&self, f: impl Fn(&str, &str, bool) + Send + Sync + 'static) {
         self.st(|s| s.on_research = Some(Arc::new(f)));
     }

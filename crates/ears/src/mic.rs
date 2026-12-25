@@ -1,8 +1,12 @@
 //! The microphone, through WASAPI. It hands over 16 kHz mono in blocks of 32 ms, whatever the device itself records.
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig};
-use dive_types::{Result, failed};
+use dive_types::{MIC_ALLOWED, MIC_BLOCKED, Result, failed};
 use sherpa_onnx::LinearResampler;
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+use windows::core::{HSTRING, w};
 
 use crate::ears::{BLOCK, RATE};
 use crate::speech::fault;
@@ -73,8 +77,28 @@ where T: SizedSample + Send + 'static, f32: FromSample<T> {
     d.build_input_stream(c, move |data: &[T], _: &_| blocks.add(data, &mut give), trouble, None).map_err(fault)
 }
 
+/// The two switches of that page in the settings, for the whole PC and for this user, and the one for desktop apps.
+fn blocked() -> bool {
+    const KEEPS: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
+    [(HKEY_LOCAL_MACHINE, ""), (HKEY_CURRENT_USER, ""), (HKEY_CURRENT_USER, r"\NonPackaged")].into_iter().any(|(root, more)| {
+        let (mut said, mut n) = ([0u16; 16], 32u32);
+        unsafe { RegGetValueW(root, &HSTRING::from(format!("{KEEPS}{more}")), w!("Value"), RRF_RT_REG_SZ, None, Some(said.as_mut_ptr().cast()), Some(&mut n)) }.is_ok()
+            && String::from_utf16_lossy(&said).trim_end_matches('\0') == "Deny"
+    })
+}
 /// Opens the microphone with that name, or the one Windows uses. `give` gets each block, `lost` hears once when it was unplugged or taken away.
 pub fn open(mic: Option<&str>, give: impl FnMut(Vec<f32>) + Send + 'static, lost: impl Fn(String) + Send + 'static) -> Result<Stream> {
+    static REFUSED: AtomicBool = AtomicBool::new(false);
+    begin(mic, give, lost).or_else(|e| {
+        if blocked() {
+            REFUSED.store(true, Relaxed);
+            return failed(MIC_BLOCKED);
+        }
+        // once refused, Windows goes on refusing this program until it ends
+        if REFUSED.load(Relaxed) { failed(MIC_ALLOWED) } else { Err(e) }
+    })
+}
+fn begin(mic: Option<&str>, give: impl FnMut(Vec<f32>) + Send + 'static, lost: impl Fn(String) + Send + 'static) -> Result<Stream> {
     let host = cpal::default_host();
     let device = match mic {
         Some(kept) => host.input_devices().map_err(fault)?.find(|d| name(d).is_some_and(|n| same(kept, &n))),

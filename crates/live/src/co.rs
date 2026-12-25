@@ -10,14 +10,20 @@ use crate::util::unquote_plus;
 
 pub const SIZE: (usize, usize) = (1568, 882);
 pub const INSTALLED: [&str; 5] = ["notepad", "calculator", "discord", "tube playlist saver", "firefox"];
+/// Longer than what the list of controls shows of it, with two lines at odds with each other
+pub const NOTES: &str = "Rowing club game\n\nGoal\nTwo crews race on a river, and every rower is a player.\nThe cox steers and sets the rhythm.\n\nControls\nEach stroke is a slow pull and a quick return. Pulling early makes the boat check.\nThe start signal comes 8 seconds after both crews are ready.\n\nStamina\nLong hard pulls tire a rower out, and a tired rower catches crabs more often.\nA crew can agree on a push, which costs everybody.\n\nLook\nMorning fog, low sun, wooden boats and simple water with large waves.\n\nRaces\nThe course is 500 metres, with a bend after the bridge.\nThe start signal comes 15 seconds after both crews are ready.\nThe crew that touches the buoys twice is out.";
 pub const RECIPES: &str = "Pancakes\n2 eggs\n200 g flour";
 
 #[derive(Clone)]
 pub struct World {
     pub log: Vec<Entry>,
     pub docs: Vec<(String, String)>,
+    /// documents that are closed now
+    pub closed: Vec<(String, String)>,
     pub fields: std::collections::HashMap<String, String>,
     sel: bool,
+    /// the part of the document that is selected
+    part: Option<(usize, usize)>,
     pub open: Vec<String>,
     pub front: String,
     pub doc: usize,
@@ -44,7 +50,7 @@ pub struct World {
 impl Default for World {
     fn default() -> Self {
         Self {
-            log: vec![], docs: vec![("recipes.txt".into(), RECIPES.into())], fields: Default::default(), sel: false,
+            log: vec![], docs: vec![("recipes.txt".into(), RECIPES.into())], closed: vec![("harbor game.txt".into(), "Harbor game\nBoats race around the pier\n".into()), ("rent 2025.txt".into(), "Rent\n".into())], fields: Default::default(), sel: false, part: None,
             open: vec!["firefox".into(), "notepad".into()], front: "firefox".into(), doc: 0, at: String::new(), url: "about:home".into(), chat: String::new(), sent: vec![], pasted: 0, undo: vec![], slow: 0.0,
             queue: vec!["The export button does nothing on the second page. Please fix it.".into()], lines: 0, halted: false, up_at: None, deaf: ["Rename", "New thread"].map(String::from).to_vec(),
         }
@@ -73,6 +79,7 @@ impl World {
             "form" => "Address book".into(),
             "t3 code" => format!("{} - T3 Code", if self.chat.is_empty() { "Fix the export" } else { &self.chat }),
             "files" => "Reports - File Explorer".into(),
+            "captions" => "Caption style - Clip Desk".into(),
             "cut studio" => "Cut Studio 2026".into(),
             "sheet" => "budget.xlsx - Sheets".into(),
             _ => format!("{} - Firefox", self.page()),
@@ -139,6 +146,7 @@ impl World {
                 _ => bare("button", &["New project", "Open project", "Learn"]),
             },
             "files" => [bare("item", &["report-draft.docx", "report-final.docx", "budget.xlsx", "team.jpg"]), bare("button", &["New folder", "Rename", "Delete"]), vec![one("edit", "Search Reports", f("find"))], if self.at == "rename" { vec![one("edit", "New name", f("rename"))] } else { vec![] }].concat(),
+            "captions" => [vec![one("edit", "Font", "value='futura'".into())], bare("option", &["futura", "inter", "ubuntu", "komika axis", "lobster", "bebas neue", "impact", "oswald", "georgia"]), bare("button", &["Export", "Undo"]), vec![one("edit", "Caption", "value='see you at the harbor'".into())]].concat(),
             _ => [vec![one("edit", "Search or enter address", if self.at == "url" { f("url") } else { format!("value={}", py::repr(&self.url)) }), one("tab", &self.page(), "selected".into())],
                 bare("button", &["New tab", "Back", "Reload"]), bare("link", &["Help", "Community"]), bare("text", &["An invented page"])].concat(),
         };
@@ -197,7 +205,7 @@ impl World {
             if self.sel {
                 text.clear();
             }
-            text.push_str(t);
+            match self.part.take() { Some((from, to)) => text.replace_range(from..to, t), None => text.push_str(t) }
             self.sel = false;
         } else if !self.at.is_empty() {
             let field = self.fields.entry(self.at.clone()).or_default();
@@ -254,6 +262,7 @@ impl World {
                 self.url = if u.contains('.') && !u.contains(' ') { u.into() } else { format!("https://www.google.com/search?q={u}") };
                 self.log.push(Entry::new("url", self.url.clone()));
             }
+            [0x08 | 0x2E, ..] if note && self.part.is_some() => if let Some((from, to)) = self.part.take() { self.docs[self.doc].1.replace_range(from..to, "") },
             [0x08 | 0x2E, ..] => {
                 if note && self.sel {
                     self.docs[self.doc].1.clear();
@@ -311,6 +320,22 @@ impl Desk {
 }
 /// Python paced, then looked whether to stop. The hands themselves do not look here, so each action does.
 impl Pretend for Desk {
+    fn copy_all(&self) -> Result<String> {
+        let mut w = self.0.lock();
+        w.log.push(Entry::new("read", ""));
+        Ok(if w.front == "notepad" { w.docs[w.doc].1.clone() } else { String::new() })
+    }
+    fn select_text(&self, words: &str) -> Result {
+        let mut w = self.0.lock();
+        w.log.push(Entry::new("select", words));
+        if w.front != "notepad" { return failed("no text came from there. Click into the text first") }
+        let at: Vec<usize> = w.docs[w.doc].1.match_indices(words).map(|m| m.0).collect();
+        match at[..] {
+            [at] => { w.part = Some((at, at + words.len())); Ok(()) }
+            [] => failed("those words are not in the text like that, so nothing was changed. Read it and take them letter for letter"),
+            _ => failed(format!("those words are there {} times, so nothing was changed. Give more of what stands around the ones you mean", at.len())),
+        }
+    }
     fn paste_picture(&self, p: &Picture) -> Result {
         let mut w = self.0.lock();
         w.log.push(Entry::new("picture", format!("{}x{}", p.w, p.h)));
@@ -347,6 +372,18 @@ impl Pretend for Desk {
             }
             None => failed(format!("no installed app called {said}. If a website by that name exists, open it with url")),
         }
+    }
+    fn open_file(&self, name: &str) -> Result<bool> {
+        let mut w = self.0.lock();
+        w.log.push(Entry::new("open file", name));
+        let names: Vec<String> = w.closed.iter().map(|d| d.0.clone()).collect();
+        let Some(i) = dive_desk::papers::meant(name, &names).first().copied() else { return failed(format!("no document called {name} was opened lately")) };
+        let doc = w.closed.remove(i);
+        w.show("notepad");
+        w.docs.push(doc);
+        w.doc = w.docs.len() - 1;
+        *self.1.lock() = Some(std::thread::current().id());
+        Ok(false)
     }
     fn open_url(&self, u: &str) -> Result {
         let mut w = self.0.lock();

@@ -621,6 +621,7 @@ impl Core {
         agent.set_harmful(back!(|c, a, view, title| c.harmful(a, view, title), false));
         agent.set_on_when(back!(|c, condition, then, hwnd, title, sign| c.quiet.when_sign(condition, then, hwnd, title, sign), Err(Fault::Stopped)));
         agent.set_on_inbox(back!(|c, wish, hwnd, title| c.post.begins(wish, hwnd, title), Err(Fault::Stopped)));
+        agent.set_on_find(dive_background::finder::find);
         agent.set_on_research(back!(|c, question, then, instead| c.research(question, then, instead), ()));
         agent.set_on_wake(back!(|c, say, add| c.call_me(say, add), None));
         agent.set_on_write(back!(|c, w| c.write(w), Err(Fault::Stopped)));
@@ -801,6 +802,7 @@ impl Core {
         let (mut settings, notes, gpts) = self.get(|s| (s.cfg.clone(), s.notes.clone(), s.gpts.clone()));
         let fast = settings["fast"] == true;
         settings.insert("behind".into(), json!(self.quiet.on()));
+        if (self.pc.starts)() { settings.insert("startup".into(), json!(true)); }
         let commands: Vec<Value> = self.agent.commands().values().map(|c| json!({"name": c["name"], "about": c["about"], "script": truthy(&c["ps"]), "inputs": c["inputs"]})).collect();
         json!({
             "type": "settings", "settings": settings, "fast_problem": if fast { claude::fast_problem() } else { None }, "decider_problem": if self.decider.instead.is_some() { None } else { self.decider.get().problem() },
@@ -884,6 +886,7 @@ impl Core {
             "new_wake" => self.new_wake(&text(&value)),
             "drop_wake" => self.drop_wake(&text(&value)),
             "teach" => self.teach(&text(&value)),
+            "allow_mic" => (self.pc.open_page)("ms-settings:privacy-microphone"),
             "open_report" => self.open_report(&text(&value)),
             "background" => self.background(&text(&value)),
             "stop_job" => self.quiet.stop(&text(&value)),
@@ -899,6 +902,11 @@ impl Core {
 
     /// Python: set(). Settings by name. Something that does not exist changes nothing.
     pub fn change(&self, changes: Map<String, Value>) {
+        if let Some(on) = changes.get("startup").and_then(Value::as_bool) { // Windows keeps this one
+            (self.pc.start)(on);
+            self.send(self.settings_event());
+            if changes.len() == 1 { return }
+        }
         // phrases and the place have their own checks, see add_wake and stands
         let changes: Map<String, Value> = changes.into_iter().filter(|(k, _)| k != "wake" && k != "spot" && k != "writing" && DEFAULTS.contains_key(k)).collect();
         let fits = |k: &str, fine: &dyn Fn(&Value) -> bool| changes.get(k).is_none_or(fine);
@@ -1361,6 +1369,7 @@ impl Core {
     pub fn clear_history(&self) {
         self.set(|s| s.history.clear());
         self.write_history();
+        let _ = std::fs::remove_file(self.history_path.with_file_name("papers.json")); // the documents Dive wrote in are part of what happened
         self.send(json!({"type": "history", "tasks": []}));
     }
 

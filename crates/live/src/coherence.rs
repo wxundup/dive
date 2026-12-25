@@ -22,6 +22,7 @@ pub fn open(front: &str, ears: Arc<FakeEars>, model: &str, prefix: &str) -> (Arc
     let desk = Desk::new();
     {
         let mut w = desk.0.lock();
+        let front = if front == "notes" { w.docs[0] = ("notes.txt".into(), crate::co::NOTES.into()); "notepad" } else if front == "stray" { let half = crate::co::NOTES.len() / 2; let at = crate::co::NOTES[half..].find('\n').map_or(half, |i| half + i); w.docs[0] = ("notes.txt".into(), format!("{}\nM{}", &crate::co::NOTES[..at], &crate::co::NOTES[at..])); "notepad" } else { front };
         if !w.open.iter().any(|a| a == front) {
             w.open.push(front.into());
         }
@@ -31,6 +32,7 @@ pub fn open(front: &str, ears: Arc<FakeEars>, model: &str, prefix: &str) -> (Arc
     let mut set = Setting::new(model);
     set.ears = Some(ears);
     let scene = Scene::new(desk.clone(), prefix, set);
+    scene.wrote_in(&["rent 2025.txt - Notepad", "harbor game.txt - Notepad"]);
     scene.warm_to_listen(30.0);
     (desk, scene)
 }

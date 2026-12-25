@@ -6,15 +6,12 @@ Say "Hey Dive" and what you want done. Dive clicks, types, drags and draws on yo
 
 All you see of it is one small orange shape. It rests as a dot in a corner, and turns into whatever it does or wants to show you.
 
-## Install it with one line
+## Install it
 
-Open PowerShell and paste:
+1. Unpack `dive.zip`: right-click it, **Extract All**.
+2. Double-click `Install.cmd` in the new folder. Windows may warn about a file from the internet: choose **More info**, **Run anyway**.
 
-```powershell
-irm https://raw.githubusercontent.com/wxundup/dive/main/install.ps1 | iex
-```
-
-You need 64-bit Windows 10 or 11 and 8 GB of free space, of which Dive keeps 5.4 GB. The installer needs no administrator. It downloads Dive (18 MB) and, once, 1.5 GB of speech models. When it is done, an orange dot appears in the lower right corner of your screen.
+You need 64-bit Windows 10 (version 1809 or newer) or 11 and 8 GB of free space, of which Dive keeps 5.8 GB, or half a GB on a slow PC or one with little room. The installer needs no administrator. Once, it downloads 2 GB of speech models, or 280 MB on a slow PC. When it is done, an orange dot appears in the lower right corner of your screen.
 
 Then click the dot, open Settings and connect one of these:
 
@@ -24,17 +21,17 @@ Then click the dot, open Settings and connect one of these:
 | **ChatGPT** | Your ChatGPT account | Counts against your ChatGPT plan |
 | **OpenRouter** | An [API key](https://openrouter.ai/settings/keys) | $0.08 to $0.31 for 1,000 replies, or free with Nemotron |
 
-To update, run the same line again. Your settings stay.
+To update, do the same with a newer `dive.zip`. Your settings stay.
 
 <details>
 <summary>Other ways to install, and how to remove it</summary>
 
-- **From a download:** get `dive.zip` from the [newest release](https://github.com/wxundup/dive/releases/latest), unpack it, and double-click `Install.cmd`. Windows may warn about a file from the internet: choose **More info**, **Run anyway**.
 - **From the source:** see [Working on Dive](docs/development.md#build-and-run-it).
-- **To another place:** `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/wxundup/dive/main/install.ps1))) -Folder D:\Dive`
+- **To another place:** open PowerShell in the unpacked folder and run `powershell -ExecutionPolicy Bypass -File install.ps1 -Folder D:\Dive`
+- **On many PCs:** run `install.ps1 -From https://your.server/dive` as the user who will talk to it. That folder holds `dive.zip` and `dive.zip.sha256`. PCs without internet work too: copy the `models` folder of an installed Dive into `%LOCALAPPDATA%\Programs\Dive` first.
 - **Remove it:** double-click `Uninstall.cmd` in `%LOCALAPPDATA%\Programs\Dive`. It shows what goes and asks first.
 
-Read [install.ps1](install.ps1) before you run it, as with any script from the internet. Everything it installs is in that one folder, plus a Start menu entry.
+Everything [install.ps1](install.ps1) installs is in that one folder, plus a Start menu entry and the entry that starts it with Windows. `-NoStartup` leaves that one out.
 
 </details>
 
@@ -151,8 +148,10 @@ The 400 MB are Dive's own while it is in use, and about 230 MB 45 seconds later.
 ## What leaves your PC
 
 - **Your voice does not.** Speech becomes text on your machine, and talk that is not for Dive is dropped there. To know you from other people, Dive keeps rows of numbers about how your voice sounds in `data/voice.json`, and no recording.
+- **The names of documents Dive wrote in with you** stay in `data/papers.json`, the last eight, so that "reopen that document" works. The model you chose sees them when you ask for one. Clearing the history deletes them.
 - **A command does.** Your words, the names of the controls in the active window, open window titles and, when needed, a screenshot go to the model you chose. With an OpenRouter key, a small decision model also gets the sentence and window titles, unless you switch it off.
 - **A background task sends what it reads to Claude:** the web pages, files and windows it opens for that task. When Dive looks after your messages, that is the text of the window it watches.
+- **The names of fonts** you ask to see and don't have go to Google Fonts, which sends the font back.
 - **Keys stay with Windows.** The OpenRouter key is in Credential Manager. The ChatGPT sign-in is encrypted for your user.
 
 [Models, prices and what each one receives](docs/models.md).
@@ -161,12 +160,13 @@ The 400 MB are Dive's own while it is in use, and about 230 MB 45 seconds later.
 
 - Dive controls your PC as you. Scripts run with your rights, not in a sandbox. Read a script before you allow it.
 - The Claude part runs your own Claude Code. Anthropic has [rules](https://code.claude.com/docs/en/legal-and-compliance) about using Claude plans through other software, so read them before you build on it.
-- The ChatGPT sign-in has been tested against a stand-in for OpenAI, not yet widely with real accounts. If it fails, please [open an issue](https://github.com/wxundup/dive/issues).
+- The ChatGPT sign-in has been tested against a stand-in for OpenAI, not yet widely with real accounts. If it fails, connect Claude or OpenRouter instead.
 - Answering messages has been tried on made-up chat apps only. Some services, Discord among them, forbid programs that use a personal account.
+- On a slow PC, such as a laptop with two cores and 4 GB, Dive notices that and hears with a smaller speech model. It then begins at your first pause instead of while you talk.
 - Dive understands English. Windows blocks it from controlling apps that run as administrator.
 
 ## Work on it
 
 [How Dive works](docs/how-it-works.md) explains the design, and [Working on Dive](docs/development.md) covers building and testing.
 
-The code is under the [MIT license](LICENSE). Parts from others keep their own: see [LICENSES.txt](LICENSES.txt). Dive is an independent project and is not affiliated with OpenAI, Anthropic, NVIDIA or OpenRouter.
+Dive is not open source: see [LICENSE](LICENSE). Parts from others keep their own licenses: see [LICENSES.txt](LICENSES.txt). Dive is an independent project and is not affiliated with OpenAI, Anthropic, NVIDIA or OpenRouter.

@@ -127,6 +127,99 @@ pub fn pictured(p: &Picture) -> Result<Vec<(u32, Vec<u8>)>> {
     for row in p.rgb.chunks_exact((p.w * 3).max(1)).rev() { dib.extend(row.as_chunks::<3>().0.iter().flat_map(|c| [c[2], c[1], c[0], 255])) }
     Ok(vec![(unsafe { RegisterClipboardFormatW(&HSTRING::from("PNG")) }, png.into_inner()), (CF_DIB.0 as u32, dib)])
 }
+/// The cursor in a text, moved with nothing but keys. Tests bring their own.
+pub trait Caret {
+    fn press(&mut self, combo: &str, times: usize) -> Result;
+    /// What is selected, or "" for nothing.
+    fn copy(&mut self) -> Result<String>;
+}
+/// The real keyboard, with their clipboard, which is only lent.
+struct Keys<'a> { hands: &'a Hands, clip: Option<Clipboard>, took: bool }
+impl<'a> Keys<'a> {
+    fn new(hands: &'a Hands) -> Result<Self> { Ok(Self { hands, clip: Some(Clipboard::lend()?), took: false }) }
+}
+impl Caret for Keys<'_> {
+    fn press(&mut self, combo: &str, times: usize) -> Result {
+        for i in 1..=times {
+            self.hands.keys(combo)?;
+            if i % 10 == 0 { self.hands.pause(0.012)? }
+        }
+        Ok(())
+    }
+    fn copy(&mut self) -> Result<String> {
+        use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
+        let before = unsafe { GetClipboardSequenceNumber() };
+        self.hands.keys("ctrl+c")?;
+        let begun = Instant::now();
+        while unsafe { GetClipboardSequenceNumber() } == before {
+            if begun.elapsed() > Duration::from_millis(900) { return Ok(String::new()) }
+            self.hands.pause(0.015)?;
+        }
+        self.took = true;
+        self.clip.as_ref().map_or(Ok(String::new()), Clipboard::text)
+    }
+}
+impl Drop for Keys<'_> {
+    fn drop(&mut self) {
+        if !self.took && let Some(c) = self.clip.take() { let _ = c.into_kept(); } // nothing was taken, so there is nothing to give back
+    }
+}
+/// Everything where the keyboard writes. Nothing stays selected, so that the next key replaces nothing.
+pub fn copy_all(hands: &Hands) -> Result<String> {
+    let mut c = Keys::new(hands)?;
+    c.press("ctrl+a", 1)?;
+    let text = c.copy();
+    c.press("right", 1)?;
+    text
+}
+/// Selects these words in the text where the keyboard writes, wherever they are. An error leaves nothing selected.
+pub fn select_text(hands: &Hands, words: &str) -> Result {
+    select(&mut Keys::new(hands)?, words)
+}
+/// Goes there with the arrow keys and looks after each stretch how far it came, by copying what is before the cursor. So long lines that wrap and signs of a list that no key stops at do no harm.
+pub fn select(c: &mut impl Caret, words: &str) -> Result {
+    let plain = |t: &str| t.replace("\r\n", "\n").replace('\r', "\n");
+    let words = plain(words);
+    if words.is_empty() { return failed("say which words to change") }
+    c.press("ctrl+a", 1)?;
+    let all = plain(&c.copy()?);
+    let found: Vec<usize> = all.match_indices(&words).map(|m| m.0).take(9).collect();
+    if found.len() != 1 {
+        c.press("right", 1)?;
+        return failed(if all.is_empty() { "no text came from there. Click into the text first".to_string() } else if found.is_empty() { "those words are not in the text like that, so nothing was changed. Read it and take them letter for letter".into() } else { format!("those words are there {} times, so nothing was changed. Give more of what stands around the ones you mean", found.len()) });
+    }
+    let signs: Vec<char> = all.chars().collect();
+    let target = all[..found[0]].chars().count();
+    c.press("ctrl+home", 1)?;
+    let (mut here, mut rate) = (0usize, 1.0f64);
+    for _ in 0..16 {
+        if here == target {
+            c.press("shift+right", words.chars().count())?;
+            if plain(&c.copy()?) == words { return Ok(()) }
+            c.press("right", 1)?;
+            break;
+        }
+        let on = here < target;
+        let gap = &signs[here.min(target)..here.max(target)];
+        let lines = gap.iter().filter(|s| **s == '\n').count();
+        let (key, times) = match (lines, gap.len()) {
+            (1.., _) => (if on { "down" } else { "up" }, ((lines as f64 * rate * 0.9) as usize).max(lines)),
+            (0, 60..) => (if on { "ctrl+right" } else { "ctrl+left" }, gap.len() / 8),
+            (0, n) => (if on { "right" } else { "left" }, n),
+        };
+        c.press(key, times)?;
+        c.press("ctrl+shift+home", 1)?;
+        let before = plain(&c.copy()?);
+        if !before.is_empty() { c.press("right", 1)? }
+        if !all.starts_with(&before) { break }
+        let was = std::mem::replace(&mut here, before.chars().count());
+        if lines > 0 {
+            let passed = signs[was.min(here)..was.max(here)].iter().filter(|s| **s == '\n').count();
+            rate = (times as f64 / passed.max(1) as f64).max(1.0); // a paragraph takes several lines on the screen
+        }
+    }
+    failed("the cursor could not be brought there, and nothing was changed. Click beside those words and change them with the keyboard")
+}
 /// Pastes it where the keyboard writes. The clipboard is lent for that, and what was on it comes back.
 pub fn paste_picture(hands: &Hands, p: &Picture) -> Result {
     let what = pictured(p)?;

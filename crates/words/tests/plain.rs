@@ -60,6 +60,8 @@ fn numbers() {
 fn all_of_it_or_nothing() {
     assert_eq!(run("open calculator and calculate thirty seven times forty three point four"), Some(vec![json!({"a": "open", "app": "calculator"}), json!({"a": "type", "text": "37*43.4\n"})]));
     assert_eq!(run("open notepad and then open spotify").unwrap().iter().map(|a| a["a"].as_str().unwrap().to_string()).collect::<Vec<_>>(), ["open", "open"]);
+    assert_eq!(run("open a notepad"), Some(vec![json!({"a": "open", "app": "notepad"})]));
+    assert_eq!(run("open a new tab"), None);
     assert_eq!(run("what's twelve times twelve"), Some(vec![json!({"a": "say", "text": "12 × 12 = 144"})]));
     assert_eq!(run("search google for red pandas"), Some(vec![json!({"a": "url", "u": "https://www.google.com/search?q=red+pandas"})]));
     assert_eq!(run("look up red pandas on Wikipedia").unwrap()[0]["u"], "https://en.wikipedia.org/w/index.php?search=red+pandas");

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use dive_ears::voice::Speaker;
 use dive_models::decide::{self as deciding, Reading};
 use dive_types::difflib::Matcher;
-use dive_types::{Value, View, json, py, re};
+use dive_types::{MIC_ALLOWED, MIC_BLOCKED, Value, View, json, py, re};
 use dive_words::intent::{self, ADDS, COMMAND, FIX, FIX_COMING, PLAINLY, STOP, approval, hailed, instructs, interrupts, requests, silence_needed, someone_else, step_end, strip_wake, unfinished};
 use dive_words::judge::{self, Context, For};
 use dive_words::lanes::{asks_model, wants_mouse};
@@ -200,11 +200,17 @@ impl Core {
     }
 
     pub fn on_mic(&self, problem: Option<&str>) {
-        let problem = problem.filter(|p| !p.is_empty()).map(str::to_string);
+        // it starts anew once nothing is under way. Until then the microphone counts as blocked, and the ears ask again in three seconds
+        let allowed = problem == Some(MIC_ALLOWED);
+        if allowed && !self.get(|s| s.running) && self.quiet.work.live().is_empty() {
+            return self.send(json!({"type": "again"}));
+        }
+        let problem = if allowed { Some(MIC_BLOCKED) } else { problem }.filter(|p| !p.is_empty()).map(str::to_string);
         if self.set(|s| std::mem::replace(&mut s.mic_problem, problem.clone()) != problem) {
             self.send(self.listening_event());
             if problem.is_some() {
-                self.show("error", "Can't open the microphone", "Pick another one in Settings, or check that it is plugged in", 8.0, &[]);
+                let (text, hint) = if problem.as_deref() == Some(MIC_BLOCKED) { (MIC_BLOCKED, "Click me to allow it") } else { ("Can't open the microphone", "Pick another one in Settings, or check that it is plugged in") };
+                self.show("error", text, hint, 8.0, &[]);
             }
         }
     }

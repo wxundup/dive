@@ -2626,6 +2626,10 @@
     "say I?ı": true,
     "say\\\r\n　|.*(oslo|weather)́": true
   },
+  "silence_needed": {
+    "Sure! Here is the summary you asked for.": 0.65,
+    "Sure! Hereा is the summary you asked for.\n": 0.65
+  },
   "split": {
     "Put 25 kg of soy wax in the Brambleworks basket. Say yes to buy.": [
       "Put 25 kg of soy wax in the Brambleworks basket",
@@ -2665,5 +2669,9 @@
     "um send _İt... what does İt say about cats": 6,
     "um send it... what does it say about cats": 6,
     "… can you change it to Saturday and say that I will bring the": 7
+  },
+  "unfinished": {
+    "Sure! Here is the summary you asked for.": false,
+    "Sure! Hereा is the summary you asked for.\n": false
   }
 }

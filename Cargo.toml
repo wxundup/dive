@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 version = "1.0.0"
 edition = "2024"
-license = "MIT"
+license = "LicenseRef-Proprietary"
 
 [workspace.dependencies]
 dive-types = { path = "crates/types" }

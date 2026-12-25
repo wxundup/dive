@@ -96,6 +96,44 @@ pub fn sounds() -> bool {
     };
     peak().is_ok_and(|p| p > 0.0005)
 }
+/// The file a link of Windows leads to.
+pub fn link_target(link: &std::path::Path) -> Option<String> {
+    use windows::Win32::Storage::EnhancedStorage::PKEY_Link_TargetParsingPath;
+    use windows::Win32::UI::Shell::{IShellItem2, SHCreateItemFromParsingName};
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        let item: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(link), None).ok()?;
+        let p = item.GetString(&PKEY_Link_TargetParsingPath).ok()?;
+        let to = p.to_string().ok();
+        windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as _));
+        to
+    }
+}
+/// An entry for this program in the start menu. The scripting host that installers use for that fails when the name of the user has letters outside the old code page of the PC.
+pub fn in_start_menu() -> dive_types::Result {
+    use windows::Win32::UI::Shell::{FOLDERID_Programs, KF_FLAG_CREATE, SHGetKnownFolderPath};
+    let fault = |e: String| dive_types::Fault::Failed(e);
+    let exe = std::env::current_exe().map_err(|e| fault(e.to_string()))?;
+    let menu = unsafe {
+        let p = SHGetKnownFolderPath(&FOLDERID_Programs, KF_FLAG_CREATE, None).map_err(|e| fault(e.message()))?;
+        let at = std::path::PathBuf::from(p.to_hstring().to_os_string());
+        windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as _));
+        at
+    };
+    make_link(&menu.join("Dive.lnk"), &exe).map_err(|e| fault(e.message()))
+}
+pub fn make_link(link: &std::path::Path, to: &std::path::Path) -> windows::core::Result<()> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile};
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+    use windows::core::Interface;
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        let new: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        new.SetPath(&HSTRING::from(to))?;
+        if let Some(folder) = to.parent() { new.SetWorkingDirectory(&HSTRING::from(folder))? }
+        new.cast::<IPersistFile>()?.Save(&HSTRING::from(link), true)
+    }
+}
 /// What a double click on it would do.
 pub fn start(what: &str) -> windows::core::Result<()> {
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); } // some of the programs that open things need it. A thread that has it already keeps its own kind

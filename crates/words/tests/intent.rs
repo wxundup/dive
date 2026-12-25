@@ -41,10 +41,10 @@ fn talk_after_a_task_is_not_a_command() {
 
 #[test]
 fn a_loose_end_is_not_a_command_yet() {
-    for t in ["And", "And then", "I have", "Open the", "go to", "So I", "okay", "type in", "Hey Dive, put", "can you open a new thread and see", "open the chat and click on", "can you tell Paula", "say in the group chat", "tell my sister that", "ask him"] {
+    for t in ["And", "And then", "I have", "Open the", "go to", "So I", "okay", "type in", "Hey Dive, put", "can you open a new thread and see", "open the chat and click on", "can you tell Paula", "say in the group chat", "tell my sister that", "ask him", "we were looking at", "put the notes I wrote in"] {
         assert!(unfinished(t), "{t}");
     }
-    for t in ["turn it on", "zoom in", "scroll down", "undo", "open Notepad", "turn that on", "the blue one", "close it", "tell me more", "tell Ana I am late", "say that in the chat", "tell him hello", "ping Omar", "let me see"] {
+    for t in ["turn it on", "zoom in", "scroll down", "undo", "open Notepad", "turn that on", "the blue one", "close it", "tell me more", "tell Ana I am late", "say that in the chat", "tell him hello", "ping Omar", "let me see", "reopen that document we were brainstorming in", "go back to the game I was working on", "open the file I told you about"] {
         assert!(!unfinished(t), "{t}");
     }
 }

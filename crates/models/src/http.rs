@@ -53,6 +53,35 @@ impl Write for Stream {
 /// Making one loads Windows' certificates, so it is made once.
 static TLS: LazyLock<Option<native_tls::TlsConnector>> = LazyLock::new(|| native_tls::TlsConnector::new().ok());
 
+/// (host, port) of the proxy in the environment, and the hosts that are reached without it.
+type Proxy = ((String, u16), Vec<String>);
+static PROXY: LazyLock<Option<Proxy>> = LazyLock::new(|| {
+    let set = |names: [&str; 2]| names.iter().find_map(|n| std::env::var(n).ok()).filter(|v| !v.trim().is_empty());
+    let proxy = Url::parse(set(["HTTPS_PROXY", "ALL_PROXY"])?.trim().trim_end_matches('/')).ok()?;
+    let around = set(["NO_PROXY", "no_proxy"]).unwrap_or_default();
+    Some(((proxy.host, proxy.port), around.split(',').map(|h| h.trim().to_lowercase()).filter(|h| !h.is_empty()).collect()))
+});
+/// Whether that host is on such a list: itself, "*", or what ends in ".corp.local" or "*.corp.local".
+fn listed(around: &[String], host: &str) -> bool {
+    let host = host.to_lowercase();
+    around.iter().any(|a| *a == host || a == "*" || a.trim_start_matches('*').strip_prefix('.').is_some_and(|end| host.strip_suffix(end).is_some_and(|h| h.ends_with('.'))))
+}
+/// Has the proxy connect to that server. From then on it only passes the bytes on.
+fn tunnel(tcp: &mut TcpStream, url: &Url) -> io::Result<()> {
+    write!(tcp, "CONNECT {0}:{1} HTTP/1.1\r\nHost: {0}:{1}\r\nUser-Agent: Dive\r\n\r\n", url.host, url.port)?;
+    let (mut head, mut one) = (vec![], [0u8]);
+    while !head.ends_with(b"\r\n\r\n") {
+        if head.len() > 16_384 || tcp.read(&mut one)? == 0 { return Err(io::Error::new(io::ErrorKind::ConnectionAborted, "the proxy closed the connection")) }
+        head.push(one[0]);
+    }
+    let first = String::from_utf8_lossy(&head).lines().next().unwrap_or("").to_string();
+    match first.split_whitespace().nth(1) {
+        Some("200") => Ok(()),
+        Some("407") => Err(io::Error::new(io::ErrorKind::PermissionDenied, "the proxy of this network asks for a sign-in, which Dive cannot give")),
+        _ => Err(io::Error::new(io::ErrorKind::ConnectionRefused, format!("the proxy of this network said no: {first}"))),
+    }
+}
+
 pub struct Conn {
     stream: BufReader<Stream>,
     socket: TcpStream,
@@ -65,12 +94,14 @@ impl Conn {
     /// `timeout` counts for connecting and for each read and write after it.
     pub fn open(url: &Url, timeout: Duration) -> io::Result<Conn> {
         let mut last = io::Error::new(io::ErrorKind::NotFound, "no address for this name");
-        for address in (url.host.as_str(), url.port).to_socket_addrs().map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))? {
+        let via = PROXY.as_ref().filter(|p| url.https && !listed(&p.1, &url.host)).map(|p| &p.0);
+        for address in via.map_or((url.host.as_str(), url.port), |p| (p.0.as_str(), p.1)).to_socket_addrs().map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))? {
             match TcpStream::connect_timeout(&address, timeout) {
-                Ok(tcp) => {
+                Ok(mut tcp) => {
                     tcp.set_read_timeout(Some(timeout))?;
                     tcp.set_write_timeout(Some(timeout))?;
                     tcp.set_nodelay(true)?;
+                    if via.is_some() { tunnel(&mut tcp, url)? }
                     let socket = tcp.try_clone()?;
                     let stream = if url.https {
                         let tls = TLS.as_ref().ok_or_else(|| io::Error::other("TLS is not available"))?;
@@ -311,4 +342,33 @@ pub fn parse_qsl(query: &str) -> Vec<(String, String)> {
         String::from_utf8_lossy(&out).into_owned()
     }
     query.split('&').filter_map(|p| p.split_once('=')).filter(|p| !p.1.is_empty()).map(|(k, v)| (unquote(k), unquote(v))).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn some_places_are_reached_without_the_proxy() {
+        let around: Vec<String> = ["localhost", "*.corp.local", ".inside.net", "one.example"].map(String::from).to_vec();
+        for (host, want) in [("localhost", true), ("A.corp.local", true), ("corp.local", false), ("b.inside.net", true), ("notinside.net", false), ("one.example", true), ("two.one.example", false), ("openrouter.ai", false)] {
+            assert_eq!(listed(&around, host), want, "{host}");
+        }
+        assert!(listed(&["*".into()], "openrouter.ai"));
+    }
+    #[test]
+    fn a_proxy_opens_the_way_or_says_why_not() {
+        let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (at, url) = (door.local_addr().unwrap(), Url::parse("https://openrouter.ai/api").unwrap());
+        std::thread::spawn(move || for answer in ["200 Connection established", "407 Proxy Authentication Required", "403 Forbidden"] {
+            let (mut c, _) = door.accept().unwrap();
+            let mut asked = vec![];
+            while !asked.ends_with(b"\r\n\r\n") { let mut b = [0]; c.read_exact(&mut b).unwrap(); asked.push(b[0]) }
+            assert!(asked.starts_with(b"CONNECT openrouter.ai:443 HTTP/1.1\r\n"));
+            let _ = write!(c, "HTTP/1.1 {answer}\r\nX: y\r\n\r\nrest");
+        });
+        let ask = || { let mut c = TcpStream::connect(at).unwrap(); tunnel(&mut c, &url).map(|_| { let mut b = [0; 4]; c.read_exact(&mut b).unwrap(); b }).map_err(|e| e.to_string()) };
+        assert_eq!(ask(), Ok(*b"rest"));
+        assert!(ask().unwrap_err().contains("asks for a sign-in"));
+        assert!(ask().unwrap_err().ends_with("403 Forbidden"));
+    }
 }

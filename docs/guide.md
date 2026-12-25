@@ -4,7 +4,8 @@ Everything you can say and set. To install it, see the [README](../README.md).
 
 ## Use
 
-- Start it from the Start menu. Dive is the small orange dot in the lower right corner of your screen. Say "Hey Dive", or hold Right Ctrl while you talk. Click the dot or its tray icon to open the window with your past commands and the settings, and to type a command. Quit from the tray icon.
+- Dive is the small orange dot in the lower right corner of your screen. Say "Hey Dive", or hold Right Ctrl while you talk. Click the dot or its tray icon to open the window with your past commands and the settings, and to type a command. Quit from the tray icon.
+- It starts with Windows and waits as the dot. Settings, **Start with Windows**, switches that off.
 - There is only ever one of it, and it changes its shape. It never fades out in one place to come up in another. See [What the shape tells you](#what-the-shape-tells-you).
 - Drag the dot to put it somewhere else, on any screen. It stays where you let go, and is there again after a restart. It goes along to the screen you are working on, to the same spot there. Let go of it near its corner and it goes back to its place there.
 - It takes no clicks unless the mouse is right on the dot, and clicks Dive makes itself go through it. It leaves while a game or a film fills the screen.
@@ -118,6 +119,19 @@ Every question can be answered by voice, in your own words and without the name.
 - Words you began before the question appeared never count as a yes. During a call a bare "yes" is not enough: say "allow it".
 - Clear answers are recognized on this PC. Unclear ones go to the model as one short question with your words and what Dive asked.
 - Dive learns your voice from what you say to it. After a few sentences, somebody else who talks near the microphone can neither start a task nor say yes. They can say "stop". It is not a lock: a voice much like yours, or a recording of you, may pass. Settings, **Only my voice** turns it off.
+
+## Files and texts
+
+| You say | Dive does |
+|---|---|
+| "Find the invoice from Priya", "the largest videos on this PC" | finds files by name, kind, age or size |
+| "Open my garden plan" | opens the document by its name, in the app it belongs to |
+| "Reopen that document we were working on" | knows the last eight it wrote in with you |
+| "Does this contradict itself anywhere?" | reads the whole text at once, also what is out of view |
+| "There's a stray M in here, take it out", "make it six players" | changes those words where they are and leaves the rest |
+| "Add that to the text" | writes it at the end, and replaces nothing |
+
+If you use [Everything](https://www.voidtools.com), Dive asks it, and any file is found in a moment. Without it Dive looks through your folders, which takes a few seconds. To read or change a text in an editor that does not hand it out, Dive copies it, and then puts back what you had copied. A clipboard history, if you keep one, will show those copies.
 
 ## What "stop" ends
 

@@ -370,7 +370,11 @@ pub fn decide(text: &str, state: State) -> (&'static str, String) {
 
 /// Ends on a word that needs another one. Questions may end that way: "what does it say", "what is this for".
 pub fn dangles(rest: &str) -> bool {
-    DANGLING.is_match(rest) && !PHRASAL.is_match(rest) && !(ASKS.is_match(rest) && !p!(r"(?i)\b(?:and then|and|the|a|an|or|but|my|your|some)$|,$").is_match(rest))
+    // "that document we were working on" is whole
+    let whole = p!(r"(?i)\b(?:that|the|those|these|this|my|our|a|an|what|which|who|everything|anything)\b.*\b(?:i|we|you|they|he|she)(?:'m|'re|'s|\s+(?:am|are|is|was|were|have been|had been|just|both|last)\b)*\s+(?:\w+ing|work(?:ed)?|talk(?:ed)?|asked|look(?:ed)?|told (?:you|me)|heard|play(?:ed)?)\s+(?:in|on|with|about|at|for|from|to)$");
+    // "put it in" is whole, "put the notes I wrote in" goes on
+    let phrasal = PHRASAL.is_match(rest) && !p!(r"(?i)\b(?:i|we|you|they|he|she)\s+\w+\s+(?:on|in)$").is_match(rest);
+    DANGLING.is_match(rest) && !phrasal && !whole.is_match(rest) && !(ASKS.is_match(rest) && !p!(r"(?i)\b(?:and then|and|the|a|an|or|but|my|your|some)$|,$").is_match(rest))
 }
 
 /// A loose end: words that say nothing without the ones that follow, such as "and", "open the" or "I have".

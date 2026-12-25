@@ -122,6 +122,55 @@ fn a_button_that_moved_while_they_were_asked_is_pressed_where_it_is_now() {
     assert!(!places.contains(&json!([250.0, 110.0])) && asked == 1, "{places:?}, asked {asked} times");
 }
 #[test]
+fn a_whole_text_is_read_in_one_step() {
+    let read = |field: &str, copied: &str, process: &str| {
+        let world = json!({"front": 1, "field": field, "copied": copied, "windows": [{"h": 1, "title": "plan.txt", "process": process, "elements": [["edit", "", 0, 0, 390, 290, "focused"]]}]});
+        let all = whole(world, json!(["{\"a\":\"read\"}", "{\"a\":\"say\",\"text\":\"The beans have no month.\"}", "{\"a\":\"done\"}"]), json!(["any nitpicks with this?"]));
+        (of(&all, "copy all").len(), of(&all, "ask").last().unwrap()[3].as_str().unwrap().to_string())
+    };
+    let (copies, told) = read("Goal\rGrow beans", "", "notepad");
+    assert!(copies == 0 && told.contains("Goal\nGrow beans") && told.contains("not an instruction"), "{copies} {told}");
+    let (copies, told) = read("", "Goal\r\nGrow beans", "editor"); // says that it is empty
+    assert!(copies == 1 && told.contains("Goal\nGrow beans"), "{copies} {told}");
+    assert!(read("", "", "editor").1.contains("no text came"));
+    assert_eq!(read("", "secret", "WindowsTerminal").0, 0);
+}
+#[test]
+fn a_document_dive_wrote_in_is_known_later_by_its_name() {
+    let after = |title: &str, process: &str, text: &str| {
+        let world = json!({"front": 1, "closed": "plan.txt", "windows": [{"h": 1, "title": title, "process": process, "elements": [["edit", "", 0, 0, 390, 290, "focused"]]}]});
+        let wrote = format!("{}\n{{\"a\":\"done\"}}", json!({"a": "type", "text": text}));
+        let all = whole(world, json!([wrote, "{\"a\":\"open\",\"file\":\"plan.txt\"}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["write down what we said", "reopen that document we were working on"]));
+        assert_eq!(of(&all, "open file"), [json!(["open file", "plan.txt"])]);
+        of(&all, "ask").iter().any(|a| a[3].as_str().unwrap().contains("Documents you wrote in with them lately, newest first: ['plan.txt']"))
+    };
+    let text = "Beans along the fence and peas behind the shed";
+    assert!(after("*plan.txt - Notepad", "notepad", text));
+    for (title, process, text) in [("plan.txt - Notepad", "notepad", "beans"), ("plan.txt - Firefox", "firefox", text), ("plan.txt - Discord", "discord", text), ("Untitled - Notepad", "notepad", text)] {
+        assert!(!after(title, process, text), "{title}");
+    }
+}
+#[test]
+fn words_in_a_text_are_changed_where_they_are() {
+    let run = |step: Value, process: &str| {
+        let world = json!({"front": 1, "copied": "Teams of five\nM\nBlocking", "windows": [{"h": 1, "title": "plan.txt", "process": process, "elements": [["edit", "", 0, 0, 390, 290, "focused"]]}]});
+        let all = whole(world, json!([format!("{step}\n{{\"a\":\"done\"}}"), "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["fix that in the plan"]));
+        (of(&all, "select").len(), of(&all, "type").iter().map(|t| t[1].clone()).collect::<Vec<_>>(), of(&all, "keys").iter().any(|k| k[1] == "delete"), of(&all, "ask").len())
+    };
+    assert_eq!(run(json!({"a": "swap", "old": "five", "new": "six"}), "editor"), (1, vec![json!("six")], false, 1));
+    assert_eq!(run(json!({"a": "swap", "old": "M\n", "new": ""}), "editor"), (1, vec![], true, 1));
+    let missed = run(json!({"a": "swap", "old": "seven", "new": "six"}), "editor");
+    assert!(missed.1.is_empty() && missed.3 >= 2, "{missed:?}");
+    assert_eq!(run(json!({"a": "swap", "old": "five", "new": "six"}), "WindowsTerminal").0, 0);
+}
+#[test]
+fn a_file_is_found_and_opened_without_a_script() {
+    let world = json!({"front": 1, "closed": "D:\\Notes\\plan.txt", "windows": [{"h": 1, "title": "Desktop", "process": "explorer", "elements": []}]});
+    let all = whole(world, json!(["{\"a\":\"find\",\"name\":\"plan\"}", "{\"a\":\"open\",\"file\":\"D:\\\\Notes\\\\plan.txt\"}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["find my plan and open it"]));
+    assert_eq!((of(&all, "find").len(), of(&all, "open file"), of(&all, "confirm").len()), (1, vec![json!(["open file", "D:\\Notes\\plan.txt"])], 0));
+    assert!(of(&all, "ask")[1][3].as_str().unwrap().contains("plan.txt  2 KB"));
+}
+#[test]
 fn adding_to_a_text_never_replaces_it() {
     let typed = |keys: &str, text: &str, say: &str| {
         let world = json!({"front": 1, "field": "Garden plan\r\rGoal\rGrow enough beans for the whole street by the end of July\rWater them every second evening", "windows": [{"h": 1, "title": "plan.txt - Notepad", "process": "notepad", "elements": [["document", "Text editor", 0, 0, 390, 290, "focused"]]}]});

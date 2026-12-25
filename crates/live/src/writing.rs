@@ -38,6 +38,9 @@ fn ticks(o: &One) -> (usize, String) {
 fn wrong(bad: bool, why: impl Into<String>) -> Option<String> {
     bad.then(|| why.into())
 }
+fn shows_fonts(all: &[One], w: &World, names: &[&str]) -> Option<String> {
+    one(all, names).err().or_else(|| wrong(wanted(all)[0].note.style.font.as_deref() != Some("each"), "not each in its own letters")).or_else(|| wrong(w.log.iter().any(|e| e.what == "click"), "clicked in the app"))
+}
 fn nothing(all: &[One], _: &World) -> Option<String> {
     wrong(!wanted(all).is_empty(), "wrote on the screen")
 }
@@ -77,6 +80,14 @@ fn talks() -> Vec<Talk> {
         talk("a look before anything else", "files", vec![
             ("hey dive how many reports are in here", |a, _| wrong(!said(a).contains("two") && !said(a).contains('2'), said(a))),
             ("on a yellow background please", |a, _| wrong(!a.iter().any(|o| o.note.style.paper.is_some()), format!("{:?}", a.iter().map(|o| &o.note.style).collect::<Vec<_>>())))]),
+        // each name in its own letters, in one list, whatever the names mean elsewhere
+        talk("fonts in a list on screen", "captions", vec![
+            ("hey dive show me all of these fonts in real time like display them to me", |a, w| shows_fonts(a, w, &["futura", "inter", "ubuntu", "komika axis", "lobster", "bebas neue", "impact", "oswald", "georgia"])),
+            ("okay clear all of the text you made on the screen", nothing)]),
+        talk("fonts, the second way to ask", "captions", vec![
+            ("hey dive take all of the fonts and change the name of the font to the actual font and display them", |a, w| shows_fonts(a, w, &["ubuntu", "komika axis", "georgia"]))]),
+        talk("fonts by name", "firefox", vec![
+            ("hey dive what do Ubuntu, Lobster and Papyrus look like", |a, w| shows_fonts(a, w, &["ubuntu", "lobster", "papyrus"]))]),
         talk("no list for a form", "form", vec![
             ("hey dive put Dana Brook in the name, Oslo in the home city and Turin in the work city", |a, w| nothing(a, w).or_else(|| wrong(w.field("Name") != "Dana Brook" || w.field("Home city") != "Oslo" || w.field("Work city") != "Turin", "the form is not right")))]),
         talk("nothing is announced", "firefox", vec![

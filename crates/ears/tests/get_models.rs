@@ -1,43 +1,37 @@
-//! The download, with a small server on this PC in the place of GitHub.
+//! The download, with a small server on this PC in the place of the real one.
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
-use dive_ears::get_models::{Item, NEEDED, Step, fonts, models};
+use dive_ears::get_models::{Item, MODELS, Step, fonts, lacks, models};
 use dive_types::Fault;
 use sha2::{Digest, Sha256};
 
-/// Serves this, and leaves out the end for the first `short` requests. Returns the address and how often it was asked.
-fn serve(body: Vec<u8>, short: usize) -> (&'static str, &'static AtomicUsize) {
+/// Serves this, and stops after `most` bytes for the first `short` requests. `ranges`: it can go on in the middle. Returns the address and how often it was asked.
+fn serve(body: Vec<u8>, short: usize, most: usize, ranges: bool) -> (&'static str, &'static AtomicUsize) {
     let (door, asked): (_, &'static AtomicUsize) = (TcpListener::bind("127.0.0.1:0").unwrap(), Box::leak(Box::default()));
     let at = door.local_addr().unwrap();
     std::thread::spawn(move || {
         for c in door.incoming() {
             let (mut c, mut head) = (c.unwrap(), [0; 4096]);
-            let _ = c.read(&mut head);
-            let n = if asked.fetch_add(1, SeqCst) < short { body.len() / 2 } else { body.len() };
-            let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
-            let _ = c.write_all(&body[..n]);
+            let n = c.read(&mut head).unwrap_or(0);
+            let head = String::from_utf8_lossy(&head[..n]).to_lowercase();
+            let from = head.split("range: bytes=").nth(1).and_then(|r| r.split('-').next()?.parse().ok()).filter(|_| ranges).unwrap_or(0usize);
+            let rest = &body[from..];
+            let n = if asked.fetch_add(1, SeqCst) < short { most.min(rest.len()) } else { rest.len() };
+            let _ = write!(c, "HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", if from > 0 { "206 Partial Content" } else { "200 OK" }, rest.len());
+            let _ = c.write_all(&rest[..n]);
         }
     });
-    (Box::leak(format!("http://{at}/model.tar.bz2").into_boxed_str()), asked)
+    (Box::leak(format!("http://{at}/a.onnx").into_boxed_str()), asked)
 }
 fn sum(b: &[u8]) -> &'static str {
     Box::leak(Sha256::digest(b).iter().map(|b| format!("{b:02x}")).collect::<String>().into_boxed_str())
 }
-fn archive(names: &[&str]) -> Vec<u8> {
-    let mut t = tar::Builder::new(bzip2::write::BzEncoder::new(vec![], bzip2::Compression::best()));
-    for n in names {
-        let text = format!("this is {n}");
-        let mut h = tar::Header::new_gnu();
-        h.set_size(text.len() as u64);
-        h.set_mode(0o644);
-        t.append_data(&mut h, format!("some-model/{n}"), text.as_bytes()).unwrap();
-    }
-    t.into_inner().unwrap().finish().unwrap()
-}
+fn item(name: &'static str, address: &'static str, body: &[u8]) -> Item { (name, address, sum(body), body.len() as u64) }
+fn body() -> Vec<u8> { (0..3 << 20).map(|i: u32| (i % 251) as u8).collect() }
 struct Folder(PathBuf);
 impl Folder {
     fn new(name: &str) -> Self {
@@ -62,59 +56,90 @@ fn said(f: impl FnOnce(&(dyn Fn(Step) -> dive_types::Result + Sync)) -> dive_typ
     let r = f(&|s| { steps.lock().unwrap().push(s); Ok(()) });
     (r, steps.into_inner().unwrap())
 }
+fn agains(steps: &[Step]) -> usize { steps.iter().filter(|s| matches!(s, Step::Again { .. })).count() }
 
 #[test]
-fn gets_unpacks_and_skips() {
-    let (dir, body) = (Folder::new("whole"), archive(&["README.md", "encoder.int8.onnx", "decoder.int8.onnx", "test_wavs/0.wav", "joiner.int8.onnx", "tokens.txt"]));
-    let one = b"a single file".to_vec();
-    let items: [Item; 2] = [("one.onnx", Box::leak(serve(one.clone(), 0).0.replace(".tar.bz2", ".onnx").into_boxed_str()), sum(&one)), ("speech", serve(body.clone(), 0).0, sum(&body))];
+fn gets_what_is_missing_and_skips_the_rest() {
+    let (dir, big, one) = (Folder::new("whole"), body(), b"a small file".to_vec());
+    let items = [item("one.onnx", serve(one.clone(), 0, 0, true).0, &one), item("speech/encoder.onnx", serve(big.clone(), 0, 0, true).0, &big)];
     let (r, steps) = said(|s| models(&items, &dir.0, s));
     r.unwrap();
-    assert_eq!(dir.names(), ["one.onnx", "speech"]);
-    assert_eq!(std::fs::read(dir.0.join("one.onnx")).unwrap(), one);
-    for n in NEEDED {
-        assert_eq!(std::fs::read_to_string(dir.0.join("speech").join(n)).unwrap(), format!("this is {n}"));
-    }
-    assert!(!dir.0.join("speech/README.md").exists());
-    assert!(steps.contains(&Step::Getting { name: "speech".into(), done: body.len() as u64, size: body.len() as u64, file: 2, of: 2 }));
-    let (r, steps) = said(|s| models(&items, &dir.0, s));
-    r.unwrap();
-    assert_eq!(steps, [Step::There { name: "one.onnx".into() }, Step::There { name: "speech".into() }]);
+    assert_eq!((dir.names(), std::fs::read(dir.0.join("one.onnx")).unwrap() == one, std::fs::read(dir.0.join("speech/encoder.onnx")).unwrap() == big), (vec!["one.onnx".into(), "speech".to_string()], true, true));
+    let size = (one.len() + big.len()) as u64;
+    assert_eq!(steps.last(), Some(&Step::Getting { done: size, size }), "one count for all files");
+    assert_eq!(said(|s| models(&items, &dir.0, s)), (Ok(()), vec![]));
 }
 #[test]
-fn tries_again_when_the_connection_drops() {
-    let (dir, body) = (Folder::new("drops"), archive(&NEEDED));
-    let (address, asked) = serve(body.clone(), 2);
-    let (r, steps) = said(|s| models(&[("speech", address, sum(&body))], &dir.0, s));
+fn goes_on_where_the_connection_dropped() {
+    let (dir, big) = (Folder::new("drops"), body());
+    // four breaks, but each time something came
+    let (address, asked) = serve(big.clone(), 4, 700_000, true);
+    let (r, steps) = said(|s| models(&[item("a.onnx", address, &big)], &dir.0, s));
     r.unwrap();
-    assert_eq!((asked.load(SeqCst), steps.iter().filter(|s| matches!(s, Step::Again { .. })).count(), dir.names()), (3, 2, vec!["speech".to_string()]));
+    assert_eq!((asked.load(SeqCst), agains(&steps), std::fs::read(dir.0.join("a.onnx")).unwrap() == big), (5, 4, true));
+    // a server that cannot do that sends all of it again
+    let (dir, (address, _)) = (Folder::new("again"), serve(big.clone(), 1, 700_000, false));
+    said(|s| models(&[item("a.onnx", address, &big)], &dir.0, s)).0.unwrap();
+    assert!(std::fs::read(dir.0.join("a.onnx")).unwrap() == big);
 }
 #[test]
-fn gives_up_after_three_tries() {
-    let (dir, (address, asked)) = (Folder::new("never"), serve(archive(&NEEDED), 9));
-    let (r, _) = said(|s| models(&[("speech", address, "")], &dir.0, s));
+fn gives_up_when_nothing_comes_and_goes_on_the_next_time() {
+    let (dir, big) = (Folder::new("never"), body());
+    std::fs::write(dir.0.join("a.onnx.part"), &big[..2_000_000]).unwrap();
+    let (address, asked) = serve(big.clone(), 3, 0, true);
+    let (r, _) = said(|s| models(&[item("a.onnx", address, &big)], &dir.0, s));
     let Err(Fault::Failed(e)) = r else { panic!("{r:?}") };
-    assert!(e.starts_with("Could not download speech: ") && e.ends_with(". Check the connection and try again"), "{e}");
-    assert_eq!((asked.load(SeqCst), dir.names().len()), (3, 0));
+    assert!(e.starts_with("Could not download a.onnx: ") && e.ends_with(". Check the connection and try again"), "{e}");
+    assert_eq!((asked.load(SeqCst), dir.names()), (3, vec!["a.onnx.part".to_string()]));
+    said(|s| models(&[item("a.onnx", address, &big)], &dir.0, s)).0.unwrap();
+    assert_eq!((asked.load(SeqCst), dir.names(), std::fs::read(dir.0.join("a.onnx")).unwrap() == big), (4, vec!["a.onnx".to_string()], true));
 }
 #[test]
-fn refuses_what_was_changed() {
-    let (dir, (address, asked)) = (Folder::new("changed"), serve(archive(&NEEDED), 0));
-    let (r, _) = said(|s| models(&[("speech", address, sum(b"something else"))], &dir.0, s));
-    assert_eq!(r, Err(Fault::Failed("speech is damaged or was changed. Nothing was installed from it. Try again".into())));
-    assert_eq!((asked.load(SeqCst), dir.names().len()), (1, 0));
-    let body = archive(&NEEDED[1..]);
-    let (r, _) = said(|s| models(&[("speech", serve(body.clone(), 0).0, sum(&body))], &dir.0, s));
-    assert!(matches!(r, Err(Fault::Failed(e)) if e.ends_with("does not hold the expected files")));
-    assert_eq!(dir.names().len(), 0);
+fn refuses_what_was_changed_and_gets_over_what_was_damaged() {
+    let (dir, big) = (Folder::new("changed"), body());
+    let (address, asked) = serve(big.clone(), 0, 0, true);
+    let (r, _) = said(|s| models(&[("a.onnx", address, sum(b"something else"), big.len() as u64)], &dir.0, s));
+    assert_eq!(r, Err(Fault::Failed("a.onnx is damaged or was changed. Nothing was installed from it. Try again".into())));
+    assert_eq!((asked.load(SeqCst), dir.names().len()), (2, 0));
+    // what was left of an earlier try is not what it should be
+    std::fs::write(dir.0.join("a.onnx.part"), vec![7; 1_000_000]).unwrap();
+    said(|s| models(&[item("a.onnx", address, &big)], &dir.0, s)).0.unwrap();
+    assert!(std::fs::read(dir.0.join("a.onnx")).unwrap() == big);
 }
 #[test]
 fn a_font_stops_nothing_and_the_user_stops_everything() {
     let dir = Folder::new("font");
-    let (r, steps) = said(|s| fonts(&[("a.woff2", serve(b"font".to_vec(), 0).0, "no")], &dir.0, s));
+    let (r, steps) = said(|s| fonts(&[("a.woff2", serve(b"font".to_vec(), 0, 0, true).0, "no", 4)], &dir.0, s));
     r.unwrap();
     assert!(matches!(steps.last(), Some(Step::Note { text }) if text.ends_with(". Dive uses the font of Windows instead")));
-    let r = models(&[("speech", serve(archive(&NEEDED), 0).0, "")], &dir.0, &|_| Err(Fault::Stopped));
-    assert_eq!(r, Err(Fault::Stopped));
-    assert!(!dir.0.join("speech").exists() && !dir.names().iter().any(|n| n.starts_with("tmp")));
+    let big = body();
+    assert_eq!(models(&[item("a.onnx", serve(big.clone(), 0, 0, true).0, &big)], &dir.0, &|_| Err(Fault::Stopped)), Err(Fault::Stopped));
+    assert!(!dir.0.join("a.onnx").exists());
+}
+#[test]
+fn a_full_disk_gets_the_small_model() {
+    let dir = Folder::new("full");
+    let big: u64 = MODELS[7..].iter().map(|m| m.3).sum();
+    assert!(MODELS[6].0.starts_with("parakeet-tdt-110m") && !MODELS[7].0.starts_with("parakeet-tdt-110m"));
+    let gb = |n: u64| n << 30;
+    assert_eq!([gb(1), big, big + gb(1), 0].map(|free| lacks(&dir.0, free)), [Some(big.div_ceil(gb(1))), Some(1), None, None]);
+}
+/// An address without a fixed version is one that somebody else can change under us.
+#[test]
+fn every_address_names_one_version() {
+    for (name, address, digest, bytes) in MODELS {
+        let version = address.split("/resolve/").nth(1).and_then(|r| r.split('/').next()).unwrap_or_default();
+        assert!(address.starts_with("https://huggingface.co/") && version.len() == 40 && version.chars().all(|c| c.is_ascii_hexdigit()) && digest.len() == 64 && bytes > 0, "{name}: {address}");
+    }
+}
+/// Asks the real servers whether every file is there in its size. Needs the net.
+#[test]
+#[ignore]
+fn all_of_them_are_there() {
+    for (name, address, _, bytes) in MODELS.iter().chain(&dive_ears::get_models::FONTS) {
+        let safe = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
+        let agent: ureq::Agent = ureq::Agent::config_builder().tls_config(safe).build().into();
+        let r = agent.get(*address).header("accept-encoding", "identity").call().unwrap();
+        assert_eq!(r.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse().ok()), Some(*bytes), "{name}");
+    }
 }

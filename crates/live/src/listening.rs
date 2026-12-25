@@ -225,7 +225,7 @@ fn endings(args: &Args) {
     let heard = Arc::new(Mutex::new(Vec::<(f64, String)>::new()));
     let into = heard.clone();
     let calls = Calls { on_heard: Box::new(move |text, _| into.lock().push((now(), text.into()))), ..Calls::default() };
-    let mut ears = match Listener::new(calls) {
+    let mut ears = match Listener::with(calls, Some(args.value("light") == "yes")) { // light=yes: as a slow PC listens
         Ok(e) => e,
         Err(e) => return println!("the speech models did not open: {e}"),
     };

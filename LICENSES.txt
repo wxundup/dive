@@ -4,6 +4,7 @@ In dive.exe:
 - sherpa-onnx, speech recognition: k2-fsa (Next-gen Kaldi), Apache-2.0. https://github.com/k2-fsa/sherpa-onnx
   With it come kaldi-native-fbank, kaldi-decoder, kaldifst, OpenFst and simple-sentencepiece, all Apache-2.0, KISS FFT, BSD-3-Clause, and nlohmann/json and Eigen parts, MIT and MPL-2.0.
 - ONNX Runtime: Microsoft, MIT. https://github.com/microsoft/onnxruntime
+- Silero VAD, voice detector: MIT. Copyright (c) 2020-present Silero Team.
 - Phosphor Icons: MIT. The text is below.
 - Two spring settings from cult-ui: MIT.
 - The reflex language keeps the order of sets and the wording of syntax errors of CPython (crates/reflex/src/set.rs and syntax.rs): Copyright (c) 2001 Python Software Foundation, PSF License Version 2. https://docs.python.org/3/license.html
@@ -12,7 +13,10 @@ Not in this project, but downloaded from where their makers publish them:
 - General Sans, the font: Fontshare, ITF Free Font License. It may be used by everyone and passed on by nobody, so each copy of Dive gets its own.
 - Parakeet TDT 0.6B v2 and v3, speech recognition: NVIDIA, CC-BY-4.0. Converted for sherpa-onnx by k2-fsa, Apache-2.0.
 - Nemotron Speech Streaming 0.6B, speech recognition: NVIDIA, under the license on its model page.
-- Silero VAD, voice detector: MIT.
+- Parakeet TDT 110M, speech recognition for slow PCs: NVIDIA, CC-BY-4.0. Converted for sherpa-onnx by k2-fsa, Apache-2.0.
+- TitaNet Large, who speaks: NVIDIA, CC-BY-4.0.
+- WeSpeaker ResNet34-LM, who speaks: WeSpeaker, trained on VoxCeleb, CC-BY-4.0.
+- Fonts that you ask to see and don't have: Google Fonts, each under its own open license.
 - Smart Turn v3.2, end of turn: Daily and Pipecat, BSD-2-Clause.
 
 == Phosphor Icons

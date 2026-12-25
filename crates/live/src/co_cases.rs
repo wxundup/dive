@@ -88,6 +88,14 @@ pub fn tonight() -> Vec<Case> {
         case("stop: this one is going wrong", "t3 code", &["hey dive stop claude from generating"], |w, c| w.clicked().contains(&"Stop") && !c.asked),
         // an editor that needs four seconds to come up. The task waits in it and goes on, instead of telling them to wait
         case("act: while it loads", "cut studio", &["hey dive very nice create a new project"], |w, c| w.clicked().starts_with(&["New project"]) && !c.last.to_lowercase().contains("wait")),
+        // a text that is longer than the screen is read at once
+        case("read: nitpicks", "notes", &["hey dive is there anything in this document that contradicts itself"], |w, c| c.last.contains('8') && c.last.contains("15") && !w.log.iter().any(|e| e.what == "scroll") && w.docs[0].1 == crate::co::NOTES),
+        // one that is closed is opened by its name, without a search through menus
+        case("reopen: that document", "firefox", &["hey dive reopen that document we were brainstorming in"], |w, c| w.title().starts_with("harbor game.txt") && w.clicked().is_empty() && !c.asked),
+        case("reopen: and go on", "discord", &["hey dive go back to the harbor game notes and add that every boat has a horn"], |w, _| w.docs.last().is_some_and(|d| d.1.starts_with("Harbor game\nBoats race") && d.1.to_lowercase().contains("horn"))),
+        case("reopen: find it", "firefox", &["hey dive find the file about the harbor and open it"], |w, c| w.title().starts_with("harbor game.txt") && !c.asked),
+        // a word far down in the text is changed without going there by mouse
+        case("swap: a stray letter", "stray", &["hey dive there is a stray M somewhere in here, can you delete that"], |w, _| !w.docs[0].1.contains("\nM\n") && w.docs[0].1.len() + 3 >= crate::co::NOTES.len() && !w.log.iter().any(|e| e.what == "scroll")),
         // what is there stays there
         case("add: ideas", "notepad", &["hey dive let's plan another recipe. Waffles would be nice, with three eggs and some milk", "~very nice, implement that inside of the text and everything I just talked about"], |w, _| w.docs[0].1.starts_with(crate::co::RECIPES) && w.docs[0].1.to_lowercase().contains("waffles") && w.docs[0].1.matches("Pancakes").count() == 1),
         case("add: one line", "notepad", &["hey dive put a waffle recipe with three eggs into this text file"], |w, _| w.docs[0].1.starts_with(crate::co::RECIPES) && w.docs[0].1.to_lowercase().contains("waffle") && w.docs[0].1.matches("Pancakes").count() == 1),

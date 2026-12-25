@@ -196,3 +196,24 @@ fn on_real_windows() {
     until("taken away", || sheets().len() == 1);
     assert!(!sheets().iter().any(|h| h.0 as isize == front()));
 }
+
+/// Somebody who does everything with their voice is "away" for Windows, and the dot has to be there all the same.
+#[test]
+#[ignore = "takes two minutes"]
+fn the_dot_is_there_when_nobody_touches_anything() {
+    real_pixels();
+    let look = |r: Pixels| Picture { w: (r.2 - r.0) as usize, h: (r.3 - r.1) as usize, rgb: vec![250; ((r.2 - r.0) * (r.3 - r.1) * 3) as usize] };
+    let cues = Cues::new(World { screens: Box::new(|| vec![ONE]), scale: Box::new(|_| 1.0), mouse: Box::new(|| (-20500, 3500, false)), touched: Box::new(|| 7), ..World::new(look, |_, _| Ok(vec![])) });
+    let orange = || -> usize { sheets().into_iter().map(|h| photo(h).rgb.chunks(3).filter(|c| c[0] > 240 && (60..110).contains(&c[1]) && c[2] < 70).count()).sum() };
+    until("the dot at first", || orange() > 40);
+    wait(92_000);
+    for i in 0..3 {
+        cues.one.say(Say::Mood(Mood::Works));
+        cues.show(Cue { k: "click".into(), x: -20500.0, y: 3500.0, area: Some((-20560.0, 3480.0, -20440.0, 3520.0)), ..Default::default() });
+        wait(1500);
+        cues.one.say(Say::Mood(Mood::Rest));
+        until("resting", || cues.one.seen().what == "resting");
+        for s in 0..8 { wait(700); let n = orange(); println!("{i} {s}: {n} orange, {:?}", sheets().iter().map(|h| rect(*h)).collect::<Vec<_>>()) }
+        assert!(orange() > 40, "the dot is gone");
+    }
+}

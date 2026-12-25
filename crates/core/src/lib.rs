@@ -9,6 +9,7 @@ pub mod clock;
 pub mod core;
 pub mod field;
 pub mod files;
+pub mod fonts;
 pub mod hear;
 pub mod keys;
 pub mod meter;

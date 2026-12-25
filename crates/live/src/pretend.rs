@@ -58,6 +58,7 @@ pub trait Pretend: Send + Sync + 'static {
     fn scroll(&self, _amount: i32) {}
     /// `app` is what find_app made of the name they said.
     fn open_app(&self, said: &str, app: Option<String>) -> Result<bool>;
+    fn open_file(&self, name: &str) -> Result<bool> { failed(format!("no document called {name} was opened lately")) }
     fn open_url(&self, url: &str) -> Result;
     fn windows(&self) -> Vec<(isize, String)>;
     fn focus(&self, hwnd: isize);
@@ -66,6 +67,8 @@ pub trait Pretend: Send + Sync + 'static {
         Picture::new((a.2 - a.0).max(1) as usize, (a.3 - a.1).max(1) as usize)
     }
     fn paste_picture(&self, _: &Picture) -> Result { failed("nothing takes a picture here") }
+    fn copy_all(&self) -> Result<String> { failed("nothing can be copied here") }
+    fn select_text(&self, _: &str) -> Result { failed("nothing can be selected here") }
     fn front(&self) -> isize;
     fn title(&self, hwnd: isize) -> String;
     fn process(&self, _hwnd: isize) -> String {
@@ -112,6 +115,8 @@ pub fn nap(seconds: f64) {
 
 impl Hands for FakeHands {
     fn paste_picture(&self, p: &Picture) -> Result { self.world.paste_picture(p) }
+    fn copy_all(&self) -> Result<String> { self.world.copy_all() }
+    fn select_text(&self, words: &str) -> Result { self.world.select_text(words) }
     fn begin(&self) { self.inner.begin() }
     fn check(&self) -> Result { self.inner.check() }
     fn stop(&self) { self.inner.stop() }
@@ -133,6 +138,7 @@ impl Hands for FakeHands {
     fn find_app(&self, name: &str, strict: bool) -> Option<String> { self.inner.find_app(name, strict) }
     fn near(&self, name: &str) -> Vec<String> { self.inner.near(name) }
     fn open_app(&self, name: &str) -> Result<bool> { self.world.open_app(name, self.find_app(name, false)) }
+    fn open_file(&self, name: &str) -> Result<bool> { self.world.open_file(name) }
     fn open_url(&self, url: &str) -> Result { self.world.open_url(url) }
     fn show_file(&self, _: &str) -> Result { failed("no files here") }
     fn windows(&self) -> Vec<(isize, String)> { self.world.windows() }

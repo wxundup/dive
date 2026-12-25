@@ -474,6 +474,23 @@ fn without_animations_all_is_there_at_once() {
 
 /// Nothing goes on: a few small steps a second for its breath, one a second when nobody is there, and none of it in a game.
 #[test]
+fn it_goes_home_when_nobody_touches_the_mouse_or_the_keyboard() {
+    // somebody who does everything with their voice: Windows counts them as away
+    let mut s = Stage::new("page");
+    let was = s.actor.shape(s.now).bounds();
+    s.there.store(false, Relaxed);
+    s.run(120.0);
+    s.mood(Mood::Thinks);
+    s.run(1.0);
+    s.cue("click", (100.0, 300.0, 180.0, 330.0), None);
+    s.mood(Mood::Works);
+    s.run(1.0);
+    s.mood(Mood::Rest);
+    s.run(6.0);
+    let b = s.actor.shape(s.now).bounds();
+    assert!([b.0 - was.0, b.1 - was.1, b.2 - was.2, b.3 - was.3].iter().all(|d| d.abs() < 6.0), "it is drawn at {b:?} instead of {was:?}");
+}
+#[test]
 fn at_rest_it_hardly_does_anything() {
     let mut s = Stage::new("white");
     s.run(1.0);
@@ -588,5 +605,74 @@ fn it_never_reaches_over_the_edge() {
         edge(&s, &format!("{a:?}"));
         let (b, mid) = (s.actor.shape(s.now).bounds(), ((a.0 + a.2) / 2.0, (a.1 + a.3) / 2.0));
         assert!(b.0 - 12.0 <= mid.0 && mid.0 <= b.2 + 12.0 && b.1 - 12.0 <= mid.1 && mid.1 <= b.3 + 12.0, "it points at {mid:?} from {b:?}");
+    }
+}
+
+/// A list of fonts shows how each of them looks, nine at a time, and all of it is on the screen.
+#[test]
+fn a_list_of_fonts_is_written_in_those_fonts() {
+    let names = "Futura (Jost, a look-alike)\nGeorgia\nImpact\nComic Sans MS\nConsolas\nSegoe Print\nTimes New Roman\nArial\nWobbly Bobbly";
+    let mut areas = vec![];
+    for font in [None, Some("each".to_string())] {
+        let mut s = Stage::new("dark");
+        s.note(Note { style: Style { font: font.clone(), ..Default::default() }, ..note(1, names) });
+        s.run(6.0);
+        s.keep();
+        let a = s.area(1);
+        assert!(a.0 >= 0.0 && a.1 >= 0.0 && a.2 <= W as f64 && a.3 <= H as f64, "{a:?}");
+        areas.push(a);
+        s.save(if font.is_some() { "fonts, each its own" } else { "fonts, plain" });
+    }
+    assert!((areas[0].2 - areas[0].0 - (areas[1].2 - areas[1].0)).abs() > 3.0 || (areas[0].3 - areas[1].3).abs() > 3.0, "both look the same: {areas:?}");
+}
+
+/// Whatever happened before, and however late the frames come: a few seconds later the dot is at home and as large as it was.
+#[test]
+fn it_always_finds_its_way_home() {
+    let mut seed = 7u64;
+    let mut dice = move |n: u64| { seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (seed >> 33) % n };
+    for round in 0..120 {
+        let mut s = Stage::new("white");
+        let was = s.actor.shape(s.now).bounds();
+        let away = round % 2 == 0;
+        s.there.store(!away, Relaxed);
+        let slow = [1.0 / 60.0, 0.05, 0.4][(round % 3) as usize];
+        let go = |s: &mut Stage, seconds: f64| {
+            let end = s.now + seconds;
+            while s.now < end {
+                // as the thread does it: the next step when it was asked for, or whenever the PC gets to it
+                s.now = match s.next { Next::At(t) => t.max(s.now + slow), _ => s.now + slow }.min(end.max(s.now + slow));
+                s.next = s.actor.step(s.now).unwrap();
+            }
+        };
+        go(&mut s, if away { 100.0 } else { 1.0 });
+        let mut said = vec![];
+        for _ in 0..6 {
+            let what = dice(11);
+            said.push(what);
+            match what {
+                0 => s.mood(Mood::Listens),
+                1 => { s.one.say(Say::Voice(0.6)); s.one.say(Say::Heard("Hey Dive.".into(), false)) }
+                2 => { s.one.say(Say::Voice(0.0)); s.one.say(Say::Heard("Hey Dive.".into(), true)) }
+                3 => s.mood(Mood::Thinks),
+                4 => { s.mood(Mood::Works); s.cue("click", (100.0, 300.0, 180.0, 330.0), None) }
+                5 => s.mood(Mood::Wrong),
+                6 => s.mood(Mood::Done),
+                7 => s.mood(Mood::Overhears),
+                8 => { s.one.say(Say::Tuck(true)); s.next = Next::Frame; go(&mut s, 0.6); s.one.say(Say::Tuck(false)) }
+                9 => s.one.say(Say::Moons(vec![("a".into(), Moon::Runs)])),
+                _ => s.mood(Mood::Rest),
+            }
+            s.next = Next::Frame;
+            go(&mut s, [0.0, 0.1, 0.5, 2.0][dice(4) as usize]);
+        }
+        s.one.say(Say::Voice(0.0));
+        s.one.say(Say::Heard(String::new(), true));
+        s.one.say(Say::Moons(vec![]));
+        s.mood(Mood::Rest);
+        s.next = Next::Frame;
+        go(&mut s, 12.0);
+        let b = s.actor.shape(s.now).bounds();
+        assert!([b.0 - was.0, b.1 - was.1, b.2 - was.2, b.3 - was.3].iter().all(|d| d.abs() < 7.0), "round {round}, {said:?}: it is drawn at {b:?} instead of {was:?}, {}", s.what());
     }
 }

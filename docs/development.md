@@ -7,7 +7,7 @@ How to build it, run it from a copy, test it and release it.
 You need [Rust](https://rustup.rs) 1.98 or newer with the MSVC build tools, on 64-bit Windows.
 
 ```powershell
-git clone https://github.com/wxundup/dive
+gh repo clone wxundup/dive
 cd dive
 cargo run --release -p dive
 ```
@@ -35,7 +35,7 @@ These tests need no model, microphone or account, and run on GitHub for every ch
 
 ### Compare with the Python version
 
-The files in `crates/*/tests/golden` hold what the Python version answered to thousands of inputs, and the Rust version has to answer the same. The scripts that wrote them are in `tests/golden` at the tag [`python-and-rust`](https://github.com/wxundup/dive/tree/python-and-rust), where both versions lie side by side. Comments that name a `.py` file mean that tag. The times of day in these files are those of New York, so in another time zone the `golden` tests of `core` and `memory` fail. GitHub sets that zone before it runs them.
+The files in `crates/*/tests/golden` hold what the Python version answered to thousands of inputs, and the Rust version has to answer the same. The scripts that wrote them are in `tests/golden` at the tag `python-and-rust`, where both versions lie side by side. Comments that name a `.py` file mean that tag. The times of day in these files are those of New York, so in another time zone the `golden` tests of `core` and `memory` fail. GitHub sets that zone before it runs them.
 
 If you change what Dive answers on purpose, change the golden file with it.
 
@@ -93,6 +93,6 @@ The head of [`docs/media/make.py`](media/make.py) says how the clips of the READ
 	git push origin v1.0.0
 	```
 
-GitHub then builds `dive.zip`, installs it on a clean Windows with the real speech models, updates it, removes it, and publishes the release only if all of that worked. The line in the README always installs the newest release.
+GitHub then builds `dive.zip`, installs it on a clean Windows with the real speech models, updates it, removes it, and publishes the release only if all of that worked. The repository is private, so customers cannot download from it: give them `dive.zip`, or put it with `dive.zip.sha256` on your own server for `install.ps1 -From`.
 
 `package.ps1` builds the same `dive.zip` on your PC.

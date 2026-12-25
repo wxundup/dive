@@ -5,20 +5,23 @@ use std::sync::Arc;
 use common::{DEFAULTS, START, Stage, Virtual, stage_with};
 use dive_agent::Writing;
 use dive_core::Clock;
-use dive_glass::notes::{Do, Note, Place, Style};
+use dive_core::fonts::Came;
+use dive_glass::notes::{Do, Note, Place, Style, has_font};
 use dive_types::{Value, json};
 use parking_lot::Mutex;
 
 /// The names Dive listens to are shared by the whole program, so one core at a time.
 static ONE: Mutex<()> = Mutex::new(());
 type Screen = Mutex<Vec<Note>>;
-fn with(talk: Value, linger: f64, f: impl FnOnce(&Stage, &Screen)) {
+fn with(talk: Value, linger: f64, f: impl FnOnce(&Stage, &Screen)) { with_fonts(talk, linger, |n| if has_font(n) { Came::There } else { Came::No }, f) }
+fn with_fonts(talk: Value, linger: f64, fonts: fn(&str) -> Came, f: impl FnOnce(&Stage, &Screen)) {
     let _one = ONE.lock();
     let screen = Arc::new(Screen::default());
     let pen = screen.clone();
     let s = stage_with(Virtual::new(START), &DEFAULTS, &talk, Arc::new(Value::Null), Arc::new(|_, _| ()), |_, o| {
         let was = o.on_cue.clone();
         o.linger = linger;
+        o.pc.as_mut().expect("a made-up PC").fonts = Arc::new(move |all| all.iter().map(|n| fonts(n)).collect());
         o.on_cue = Arc::new(move |m| {
             let mut all = pen.lock();
             match &m.note {
@@ -248,8 +251,21 @@ fn a_font_that_is_not_there() {
         wait(s, 1.0);
         s.say("put it in the wobbly bobbly font", false);
         wait(s, 0.3);
-        assert_eq!(texts(screen), ["Lima", "There’s no font called Wobbly Bobbly on this PC"]);
+        assert_eq!(texts(screen), ["Lima", "I can’t find a font called Wobbly Bobbly"]);
         assert_eq!(runs(s), 1);
+    });
+}
+#[test]
+fn each_font_in_its_own_letters() {
+    let fonts = |n: &str| match n { "Futura" => Came::Like("Jost".into()), "Wobbly" => Came::No, _ => Came::There };
+    with_fonts(talk(), 0.0, fonts, |s, screen| {
+        let told = s.core.write(Writing { text: Some("Caption fonts\n- Futura\n- Ubuntu\n- Wobbly".into()), font: Some("each".into()), ..Default::default() }).unwrap_err().to_string();
+        assert!(told.contains("no font called Wobbly") && !told.contains("Caption") && !told.contains("Ubuntu"), "{told}");
+        let n = only(screen);
+        assert_eq!((n.text.as_str(), n.style.font.as_deref()), ("Caption fonts\n- Futura (Jost, a look-alike)\n- Ubuntu\n- Wobbly", Some("each")));
+        // one more, and what was explained is not explained twice
+        s.core.write(Writing { n: Some(n.id), text: Some("- Futura (Jost, a look-alike)\n- Lobster".into()), ..Default::default() }).unwrap();
+        assert_eq!(only(screen).text, "- Futura (Jost, a look-alike)\n- Lobster");
     });
 }
 #[test]
@@ -274,7 +290,7 @@ fn a_list_stays_and_is_ticked_off() {
         assert!(screen.lock().is_empty(), "and then it goes");
         assert!(s.core.write(Writing { n: Some(id), color: Some("red".into()), ..Default::default() }).unwrap_err().to_string().contains("nothing with n"));
         let told = s.core.write(Writing { text: Some("x".into()), font: Some("wobbly bobbly".into()), color: Some("hot pink".into()), paper: Some("plaid".into()), ..Default::default() }).unwrap_err().to_string();
-        assert!(told.contains("no font called wobbly bobbly") && told.contains("plaid is no color"), "{told}");
+        assert!(told.contains("no font called wobbly bobbly is to be had") && told.contains("plaid is no color"), "{told}");
         assert_eq!(only(screen).style, Style { color: Some("#ff2c84".into()), ..Default::default() }, "the rest of it is there");
     });
 }

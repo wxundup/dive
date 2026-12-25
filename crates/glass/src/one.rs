@@ -988,10 +988,10 @@ impl Actor {
             _ => soon(if self.words.iter().any(|w| w.over.is_some()) { 0.02 } else { 0.1 }),
         }
     }
-    /// The time as the shape sees it: it holds still when nothing may move by itself, or when nobody is there.
+    /// The time as the shape sees it: it holds still when nothing may move by itself, or when nobody is there. Somebody who only talks to it counts as nobody, so what it did last goes to its end first.
     fn time(&self, now: f64) -> f64 {
         let rests = self.morph.over(now) && matches!(self.is, Is::Rests | Is::Sleeps | Is::Shows | Is::Marks | Is::Writes(_));
-        if self.still && rests { self.morph.s + self.morph.d + 60.0 } else if rests && matches!(self.is, Is::Rests | Is::Sleeps) && self.away(now) { self.touched.1 + NOBODY } else { now }
+        if self.still && rests { self.morph.s + self.morph.d + 60.0 } else if rests && matches!(self.is, Is::Rests | Is::Sleeps) && self.away(now) { (self.touched.1 + NOBODY).max(self.since + 2.0).min(now) } else { now }
     }
     fn form(&self, now: f64) -> Form { self.within(self.morph.form(self.time(now), self.voice)) }
     /// Moved back onto its screen where it would reach over an edge that has nothing behind it. What stands around something, such as a ring or a picture, stays where that is.

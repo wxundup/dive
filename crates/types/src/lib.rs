@@ -102,6 +102,11 @@ impl Element {
 
 pub const WIDTH: usize = 1568;
 
+/// Why there is no microphone: the privacy settings of Windows keep it from every app.
+pub const MIC_BLOCKED: &str = "Windows blocks the microphone";
+/// It is allowed since, which Windows only grants to a program that starts anew.
+pub const MIC_ALLOWED: &str = "The microphone is allowed now";
+
 /// What the screen showed at one moment.
 #[derive(Clone, Debug)]
 pub struct View {
@@ -270,6 +275,8 @@ pub trait Hands: Send + Sync {
     fn near(&self, name: &str) -> Vec<String>;
     /// Whether it was open already and was only brought to the front.
     fn open_app(&self, name: &str) -> Result<bool>;
+    /// The same for a document, by its name.
+    fn open_file(&self, name: &str) -> Result<bool> { failed(format!("no document called {name}")) }
     fn open_url(&self, url: &str) -> Result;
     fn show_file(&self, path: &str) -> Result;
     fn windows(&self) -> Vec<(isize, String)>;
@@ -281,6 +288,10 @@ pub trait Hands: Send + Sync {
     fn raw_click(&self, x: i32, y: i32);
     fn raw_move(&self, x: i32, y: i32);
     fn cursor(&self) -> (i32, i32);
+    /// All the text where the keyboard writes, taken with select all and copy.
+    fn copy_all(&self) -> Result<String> { failed("nothing can be copied here") }
+    /// Selects these words in that text, wherever they are. They have to be there exactly once.
+    fn select_text(&self, _words: &str) -> Result { failed("nothing can be selected here") }
     /// Pastes a picture where the keyboard writes. Their clipboard stays as it was.
     fn paste_picture(&self, _picture: &Picture) -> Result { failed("no picture can be pasted here") }
 }

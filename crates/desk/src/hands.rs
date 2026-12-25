@@ -1,6 +1,7 @@
 //! Mouse, keyboard, windows and app launching. Nothing here decides anything.
 use crate::beside::{self, Beside};
 use crate::light;
+use crate::papers;
 use crate::screen::{self, Eyes, front};
 use crate::text::{self, split};
 use crate::win::{self, Held, h};
@@ -576,6 +577,26 @@ impl Hands {
         start(&app)?;
         Ok(false)
     }
+    /// Opens a document by its name: the window that has it, or else the file of that name they had open last. True when it was open already.
+    pub fn open_file(&self, name: &str) -> Result<bool> {
+        self.check()?;
+        if crate::apart::here() { return failed("their documents can only be opened on their own desktop") }
+        let called = name.rsplit(['\\', '/']).next().unwrap_or(name);
+        if let Some((hwnd, _)) = windows().into_iter().find(|w| papers::shows(&w.1, called)) {
+            self.focus(hwnd)?;
+            return Ok(true);
+        }
+        let whole = std::path::Path::new(name);
+        let file = if whole.is_absolute() && !name.starts_with(r"\\") && whole.exists() {
+            if whole.is_file() && papers::runs(whole) { return failed(format!("{name} is a program or a script, so opening it would run it")) }
+            whole.to_path_buf()
+        } else {
+            papers::find(name, &papers::recent(), papers::anywhere)?
+        };
+        if let Some(b) = self.mode() { b.others_aside(); b.stays(); b.opening() }
+        start(&file.to_string_lossy())?;
+        Ok(false)
+    }
     pub fn open_url(&self, url: &str) -> Result {
         self.check()?;
         let url = web_address(url)?;
@@ -799,6 +820,8 @@ impl dive_types::Hands for Hands {
     fn begin_in(&self, hwnd: isize) -> bool { self.mode().is_some_and(|b| b.begin_in(hwnd)) }
     fn left(&self) -> isize { self.mode().map_or(0, |b| b.left()) }
     fn together(&self, on: bool) -> bool { self.mode().is_some_and(|b| b.together(on)) }
+    fn copy_all(&self) -> Result<String> { crate::canvas::copy_all(self) }
+    fn select_text(&self, words: &str) -> Result { crate::canvas::select_text(self, words) }
     fn paste_picture(&self, picture: &dive_types::Picture) -> Result { crate::canvas::paste_picture(self, picture) }
     fn step_aside(&self) -> bool { self.mode().is_some_and(|b| { b.keeps_off(); b.step_aside() }) }
     fn meddled(&self, since: f64) -> Result<Option<bool>> { self.meddled(since) }
@@ -823,6 +846,7 @@ impl dive_types::Hands for Hands {
     fn find_app(&self, name: &str, strict: bool) -> Option<String> { self.find_app(name, strict) }
     fn near(&self, name: &str) -> Vec<String> { self.near(name) }
     fn open_app(&self, name: &str) -> Result<bool> { self.open_app(name) }
+    fn open_file(&self, name: &str) -> Result<bool> { self.open_file(name) }
     fn open_url(&self, url: &str) -> Result { self.open_url(url) }
     fn show_file(&self, path: &str) -> Result { self.show_file(path) }
     fn windows(&self) -> Vec<(isize, String)> { self.windows() }

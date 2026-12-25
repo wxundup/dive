@@ -5,7 +5,7 @@ use crate::field::Field;
 use crate::paint::{ALL, Color, EASE_OUT, Face, ONE, PRETTY, Rect, SETTLE, Type};
 use crate::state::{Job, State, Task, Used, title};
 use accesskit::Role;
-use dive_types::{Value, json};
+use dive_types::{MIC_BLOCKED, Value, json};
 use std::collections::HashMap;
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
 use windows::Win32::Globalization::{GetDateFormatEx, GetTimeFormatEx, TIME_NOSECONDS};
@@ -625,6 +625,7 @@ impl App {
         let keys = self.s.keys.iter().map(|k| two(k, title(k))).collect();
         rows.push(self.choice("key", "Talk key", set(&self.s, "talk_key", ""), keys, "", "", "talk_key"));
         rows.push(self.switched("hands_free", "Hands-free", self.s.is_on("hands_free"), "Say “what can I say” to see the commands"));
+        rows.push(self.switched("startup", "Start with Windows", self.s.is_on("startup"), ""));
         rows.push(self.switched("my_voice", "Only my voice", self.s.settings.get("my_voice") != Some(&json!(false)), "Learns it when you say the name. Kept on this PC as numbers, never as sound."));
         let pauses = vec![two("quick", "Go ahead quickly".into()), two("normal", "Normal".into()), two("more", "Give me more time".into())];
         rows.push(self.choice("patience", "When I pause", set(&self.s, "patience", "normal"), pauses, "", "", "patience"));
@@ -826,8 +827,17 @@ impl App {
         if k > 0.0 {
             kids.push(fold.margin(8.0, 0.0, 0.0, 0.0));
         }
-        if self.s.problem {
-            kids.extend(self.alert("Can't open the microphone. Pick another one in settings.".into()).map(|n| n.margin(12.0, 0.0, 0.0, 0.0)));
+        if !self.s.problem.is_empty() {
+            let blocked = self.s.problem == MIC_BLOCKED;
+            let why = if blocked { "Windows keeps the microphone from every app. Switch it on for apps and for desktop apps." } else { "Dive can't open a microphone. Plug one in, or pick another in Settings." };
+            kids.extend(self.alert(why.into()).map(|n| n.margin(12.0, 0.0, 0.0, 0.0)));
+            if blocked {
+                let n = self.big_button(nth("form", "allow"), Some("microphone-fill"), "Allow the microphone", true, |a| {
+                    a.call("allow_mic", Value::Null);
+                    a.set_open(false); // it would lie over the switches
+                });
+                kids.push(Node::row(vec![n]).margin(12.0, 0.0, 0.0, 0.0));
+            }
         }
         if self.s.ink {
             let n = self.big_button(nth("form", "wipe"), Some("eraser-bold"), "Clear drawing", false, |a| a.call("wipe", Value::Null));
@@ -853,6 +863,14 @@ impl App {
             kids.push(n);
         }
         let mut rows = vec![];
+        let lost = self.ready().is_empty();
+        if lost {
+            let n = self.big_button(nth("form", "start"), None, "Pick a model to start", true, |a| {
+                a.panel.open = "chatgpt".into();
+                a.go_to(Page::Settings);
+            });
+            rows.push(Node::row(vec![n]));
+        }
         if !self.s.tasks.is_empty() {
             let all: Vec<Task> = self.s.tasks.iter().take(40).cloned().collect();
             let mut day = String::new();
@@ -864,13 +882,7 @@ impl App {
                 }
                 rows.push(self.task(t));
             }
-        } else if self.ready().is_empty() {
-            let n = self.big_button(nth("form", "start"), None, "Pick a model to start", true, |a| {
-                a.panel.open = "chatgpt".into();
-                a.go_to(Page::Settings);
-            });
-            rows.push(Node::row(vec![n]));
-        } else if jobs.is_empty() {
+        } else if !lost && jobs.is_empty() {
             rows.push(Node::text(format!("Nothing done yet. Say “{}, open Notepad”.", self.s.first_wake()), NAME, ALL, l.ink));
         }
         let n = Node::column(rows).margin(14.0, 0.0, 24.0, 0.0).named(nth("form", "tasks"), Role::List, "History");
@@ -901,7 +913,8 @@ impl App {
             "listening" => "Listening".into(),
             "starting" | "" => "Starting".into(),
             _ if s.running => if s.text.is_empty() { "Working on it".into() } else { s.text.clone() },
-            _ if s.problem => "No microphone".into(),
+            _ if s.problem == MIC_BLOCKED => "Microphone blocked".into(),
+            _ if !s.problem.is_empty() => "No microphone".into(),
             _ if jobs == 1 => "1 task in the background".into(),
             _ if jobs > 1 => format!("{jobs} tasks in the background"),
             _ if s.set("mode") == "key" => format!("Hold {} and talk", s.set("talk_key")),

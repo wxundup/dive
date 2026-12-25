@@ -204,6 +204,11 @@ impl FakeHands {
     }
 }
 impl Hands for FakeHands {
+    fn copy_all(&self) -> Result<String> { self.act(json!(["copy all"]), "copy")?; Ok(self.g.get("copied").as_str().unwrap_or("").into()) }
+    fn select_text(&self, words: &str) -> Result {
+        self.act(json!(["select", words]), "select")?;
+        if self.g.get("copied").as_str().is_some_and(|t| t.contains(words)) { Ok(()) } else { failed("those words are not in the text like that") }
+    }
     fn paste_picture(&self, p: &dive_types::Picture) -> Result {
         let orange = p.rgb.as_chunks::<3>().0.iter().filter(|c| **c == [255, 84, 38]).count();
         // LOOK=folder keeps it, to look at
@@ -258,6 +263,10 @@ impl Hands for FakeHands {
         Ok(false)
     }
     fn open_url(&self, url: &str) -> Result { self.act(json!(["url", url]), "url") }
+    fn open_file(&self, name: &str) -> Result<bool> {
+        self.act(json!(["open file", name]), "open file")?;
+        if texts(&self.g.get("closed")) == name { Ok(false) } else { failed(format!("no document called {name} was opened lately")) }
+    }
     fn show_file(&self, _: &str) -> Result { Ok(()) }
     fn windows(&self) -> Vec<(isize, String)> { array(&self.g.get("windows")).iter().map(|w| (n(&w["h"]) as isize, texts(&w["title"]))).collect() }
     fn find_window(&self, title: &str) -> Option<(isize, String)> { self.windows().into_iter().find(|w| w.1.to_lowercase().starts_with(&title.to_lowercase())) }
@@ -488,6 +497,8 @@ pub fn played(case: &Value, folder: &std::path::Path) -> Arc<Game> {
     let _ = g.agent.set(Arc::downgrade(&a));
     if o["core"] != false {
         let (g1, g2, g3) = (g.clone(), g.clone(), g.clone());
+        let g6 = g.clone();
+        a.set_on_find(move |m| { g6.note(json!(["find", m])); r"1 found, newest first:\nD:\Notes\plan.txt  2 KB  2026-12-20 10:00".replace("\\n", "\n") });
         a.set_on_research(move |q, then, instead| g1.note(json!(["research", q, then, instead])));
         a.set_on_when(move |what, then, h, title, _sign| { g2.note(json!(["when", what, then, h, title])); Ok(()) });
         let g5 = g.clone();

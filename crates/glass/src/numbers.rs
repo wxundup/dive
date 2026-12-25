@@ -4,13 +4,12 @@
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use windows::core::Result;
 
 use crate::cues::{Cue, Spread};
 use crate::glass::World;
 use crate::notes::{INK, WHITE};
 use crate::sketch::{Area, Spot};
-use crate::surface::{Act, Canvas, Color, Next, Paint, SEMIBOLD};
+use crate::surface::{Act, Canvas, Color, Next, Paint, Result, SEMIBOLD};
 use crate::words::whole;
 
 const PAPER: Color = Color(INK.0, INK.1, INK.2, 245);

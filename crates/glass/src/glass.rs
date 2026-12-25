@@ -9,15 +9,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use dive_types::{Area as Pixels, Picture};
 use parking_lot::Mutex;
-use windows::Win32::Foundation::{HWND, POINT, RECT};
-use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetWindowRect, IsWindow, WindowFromPoint};
-use windows::core::Result;
 
 use crate::dice::{Random, random};
 use crate::notes::{INK, WHITE, contrast};
 use crate::follow::Follower;
 use crate::sketch::{Area, Spot};
-use crate::surface::{self, Act, BOLD, Bell, Canvas, Color, FRAME, Layer, Line, Next, Paint, Plate, SEMIBOLD, Sheet, Tools, clock};
+use crate::surface::{self, Act, BOLD, Bell, Canvas, Color, FRAME, Layer, Line, Next, Paint, Plate, Result, SEMIBOLD, Sheet, Tools, clock};
+pub use crate::surface::{frame, owner};
 
 pub const COLORS: [(&str, &str); 10] = [("red", "#ff5a4d"), ("orange", "#ff9a3d"), ("yellow", "#ffd23f"), ("green", "#4fcf7f"), ("blue", "#4da3ff"), ("purple", "#b07cff"), ("pink", "#ff7fb4"), ("white", "#ffffff"), ("black", "#1b1816"), ("gray", "#9aa3ad")];
 pub const MOST: usize = 80;
@@ -355,16 +353,6 @@ pub fn without(picture: &Picture, area: Pixels, marks: &[Live]) -> Result<Pictur
         Ok(())
     })?;
     Ok(plate.picture())
-}
-
-/// The window at a place on the screen. The glass itself lets everything through, so it does not count.
-pub fn owner(x: f64, y: f64) -> isize {
-    unsafe { GetAncestor(WindowFromPoint(POINT { x: x as i32, y: y as i32 }), GA_ROOT).0 as isize }
-}
-
-pub fn frame(hwnd: isize) -> Option<Pixels> {
-    let (h, mut r) = (HWND(hwnd as _), RECT::default());
-    unsafe { (IsWindow(Some(h)).as_bool() && GetWindowRect(h, &mut r).is_ok()).then_some((r.left, r.top, r.right, r.bottom)) }
 }
 
 // --- all marks --------------------------------------------------------------------

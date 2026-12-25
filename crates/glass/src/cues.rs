@@ -5,14 +5,13 @@ use std::sync::Arc;
 
 use dive_types::Area as Pixels;
 use parking_lot::Mutex;
-use windows::core::Result;
 
 use crate::glass::{Glass, Mark, Show, World, plain};
 use crate::notes::Do;
 use crate::numbers::{Labels, Tag};
 use crate::one::{One, Say};
 use crate::sketch::{Area, Spot};
-use crate::surface::{self, Bell, Canvas, Layer, Paint, Sheet};
+use crate::surface::{self, Bell, Canvas, Layer, Paint, Result, Sheet};
 
 /// What to show. k: aim, click, type, scroll, drag, hover, ask or clear, and mark or unmark for drawings that stay (glass). "numbers" shows labels, "grid" the grid
 /// over an area, with a ring at `came` where a drag begins, and "hide" takes both away. "note" writes words, see notes.

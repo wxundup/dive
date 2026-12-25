@@ -1,3 +1,4 @@
+#![cfg(windows)]
 //! tests/glass_real.py: the real windows, far off every screen, on a window of this test. Nothing on the real screen is touched or looked at.
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering::Relaxed};

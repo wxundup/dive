@@ -8,10 +8,9 @@ use dive_glass::form::{out, span};
 use dive_glass::glass::{Glass, Mark, Show, World};
 use dive_glass::notes::{Do, Note, Place, Style};
 use dive_glass::one::{Mood, Moon, One, Say};
-use dive_glass::surface::{Color, Paint, Plate, REGULAR, SEMIBOLD};
+use dive_glass::surface::{Color, Paint, Plate, REGULAR, Result, SEMIBOLD};
 use dive_types::{Area, Picture, json};
 use parking_lot::Mutex;
-use windows::core::Result;
 
 const W: usize = 1920;
 const H: usize = 1080;

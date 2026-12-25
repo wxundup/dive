@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use windows::core::Result;
 
 use crate::form::At;
 use crate::glass::{COLORS, World, ink};
@@ -11,7 +10,7 @@ use crate::ground::{Ground, Map, NEVER, Taken, against, aside, taken, wide};
 use crate::notes::{INK, Note, Place, Style, WHITE, contrast, items, readable};
 use crate::script::{End, Inks, Pace, Script};
 use crate::sketch::{Area, Spot};
-use crate::surface::{Color, Paint, Tools};
+use crate::surface::{Color, Error, Paint, Result, Tools};
 
 /// Something on its way from one value to another.
 #[derive(Clone, Copy, Debug)]
@@ -173,7 +172,7 @@ impl Words {
             // a thin line behind them is no harm, but a little smaller beside it looks better
             if busy <= EMPTY || busy <= CLEAR && i > 1 || matches!(note.place, Place::At(..)) { break }
         }
-        let Some((script, at, _)) = found else { return Err(windows::core::Error::empty()) };
+        let Some((script, at, _)) = found else { return Err(Error::empty()) };
         let at = inside(at, (script.w, script.h), screen, k);
         let ground = map.ground((at.0, at.1, at.0 + script.w, at.1 + script.h)).1;
         let d = script.takes(u, 0.0);

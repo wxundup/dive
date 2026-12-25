@@ -77,7 +77,7 @@ fn words_fit_their_boxes() {
                 // how far the longest line sticks out, in the font Python used and in ours
                 let out = [true, false].map(|plain| {
                     let face = tools.face(16.0, SEMIBOLD, plain).unwrap();
-                    let (rows, high) = (text.split('\n').count() as f64, face.height());
+                    let (rows, high) = (text.split('\n').count() as f64, if plain { 21.3 } else { face.height() }); // that of Segoe
                     text.split('\n').enumerate().map(|(i, row)| {
                         let y = ((i as f64 - (rows - 1.0) / 2.0).abs() + 0.4) * high; // the corner of the line that is farthest out
                         let half = (a.3 - a.1) / 2.0;

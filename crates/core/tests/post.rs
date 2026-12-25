@@ -355,9 +355,11 @@ fn order(t: &Test) {
 fn something_small_is_made_for_somebody() {
     with(|t| {
         order(t);
-        t.model("tracks", &[json!({"answers": {"1": "euros"}, "more": [], "reply": "", "github": "", "hello": "Thanks! Still open:", "stop": false}), json!({"answers": {"2": "dark", "3": "samk"}, "more": [], "reply": "", "github": "samk", "hello": "", "stop": false})]);
+        // a reply that is something else is asked for again at once
+        t.model("tracks", &[json!("Here is the page you wanted"), json!({"answers": {"1": "euros"}, "more": [], "reply": "", "github": "", "hello": "Thanks! Still open:", "stop": false}), json!({"answers": {"2": "dark", "3": "samk"}, "more": [], "reply": "", "github": "samk", "hello": "", "stop": false})]);
+        t.model("briefs", &[json!("<!doctype html>"), json!({"ok": true, "why": "a small page"})]);
         t.writes(0, "Sam", "euros");
-        t.wait(40.0);
+        t.wait(28.0);
         assert_eq!(t.sent(0)[2], "Thanks! Still open:\n2. How should it look?\n3. What is your user name on GitHub? No account is fine too.");
         assert!(t.app.lock().built.is_empty(), "not before everything is answered");
         // ten minutes without a word: the open ones again, easier

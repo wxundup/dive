@@ -63,7 +63,7 @@ pub fn band(view: &View, row: &str) -> String {
 }
 /// Whether a row with these words still stands in the list, or the list cannot be seen.
 pub fn stands(view: &View, band: &str) -> bool {
-    way_back(view).is_some() || view.elements.iter().any(|e| e.role != "edit" && e.role != "document" && band.contains(&plain(&e.name)) && band_of(view, e) == band)
+    way_back(view).is_some() || view.elements.iter().any(|e| e.role != "edit" && e.role != "document" && band.contains(&lasting(&e.name)) && band_of(view, e) == band)
 }
 fn band_of(view: &View, e: &Element) -> String {
     if news(&e.name) { return lasting(&e.name) }
@@ -72,11 +72,18 @@ fn band_of(view: &View, e: &Element) -> String {
     all.sort_by_key(|o| (o.t, o.l));
     lasting(&all.iter().map(|o| o.name.as_str()).collect::<Vec<_>>().join(" "))
 }
+/// The open conversation as it stands above the box for a new message, from top to bottom: where each row is in the view. Empty without such a box.
+pub fn room(view: &View) -> Vec<usize> {
+    let Some(f) = message_box(view) else { return vec![] };
+    let mut all: Vec<usize> = view.elements.iter().enumerate().filter(|(_, e)| !matches!(e.role.as_str(), "edit" | "document") && !e.name.trim().is_empty() && e.r > f.l && e.l < f.r && e.b <= f.t + 6).map(|(i, _)| i).collect();
+    all.sort_by_key(|i| view.elements[*i].t);
+    all
+}
 /// Where the open conversation begins, to the right of the list.
 fn list_until(view: &View) -> i32 { message_box(view).map_or(i32::MAX, |f| f.l + 20) }
 /// Without how long ago it was.
 fn lasting(text: &str) -> String {
-    plain(&re!(r"(?i)\b(?:(?:\d+|an?|a few) ?(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|weeks?|mo|months?)(?: ago)?|(?:just )?now|is typing|typing)\b").replace_all(text, ""))
+    plain(&re!(r"(?i)\b(?:\d+ ?(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|weeks?|mo|months?)(?: ago)?|(?:an?|a few) (?:seconds?|minutes?|hours?|days?|weeks?|months?) ago|(?:just )?now|is typing|typing)\b").replace_all(text, ""))
 }
 /// Rows of the list with a number of new messages, or the word for it: how each can be known again, and what to click.
 pub fn marked(view: &View) -> Vec<(String, String)> {
@@ -253,6 +260,15 @@ mod tests {
     fn a_number_beside_a_name_is_news() {
         let v = view("Den", &[("link", "general", 0, 0), ("link", "help 4", 0, 40), ("item", "Ana", 0, 80), ("text", "2", 280, 82), ("item", "unread, Sam (direct message)", 0, 120), ("button", "12", 0, 160), ("edit", "Message #general", 400, 600), ("link", "Meet at 8", 500, 300)]);
         assert_eq!(marked(&v).into_iter().map(|m| m.1).collect::<Vec<_>>(), ["help 4", "Ana", "unread, Sam (direct message)"]);
+    }
+    #[test]
+    fn only_how_long_ago_it_was_is_left_out() {
+        for (a, b) in [("Ana 5 min ago hey", "Ana hey"), ("Ana 3d hey", "Ana hey"), ("Ana an hour ago hey", "Ana hey"), ("Sam is typing", "Sam")] { assert_eq!(lasting(a), plain(b), "{a}") }
+        for t in ["Mum And can you bring the dish back? 2", "Sam a day at the sea", "Ana a minute please", "Bob us and them"] { assert_eq!(lasting(t), plain(t)) }
+        // rows whose words hold all of that are still known as standing there
+        let v = view("Pip", &[("button", "Mum Wed 08:15 And can you bring the dish back? 2", 0, 40), ("button", "Sam 5 min ago Are you in? 1", 0, 120), ("edit", "Message", 400, 600)]);
+        let all = marked(&v);
+        assert!(all.len() == 2 && all.iter().all(|m| stands(&v, &m.0)), "{all:?}");
     }
     #[test]
     fn the_way_back_to_the_list() {

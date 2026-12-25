@@ -442,7 +442,13 @@ impl Post {
         let shown = minds::words(view);
         let known: Vec<String> = inbox.me.lock().clone().into_iter().chain(called(&core.memory.brief())).collect();
         let who = if known.is_empty() { String::new() } else { format!("The owner is called {}.\n", known.join(" or ")) };
-        let mut page = minds::page(&core.agent.ask_once(minds::READS, &format!("{who}{}", minds::rows(view))).ok()?, &shown)?;
+        let rows = format!("{who}{}", minds::rows(view));
+        let quick = minds::page(&core.agent.ask_once(minds::READS, &rows).ok()?, &shown).map_or(Err(None), |mut p| if minds::up_to_the_end(view, &mut p) { Ok(p) } else { Err(Some(p)) });
+        let mut page = match quick {
+            Ok(p) => p,
+            // it stopped before the newest message, so a better one reads the window again
+            Err(first) => core.agent.ask_well(minds::READS, &format!("{rows}\n(The newest message of the open conversation stands at its lower end, right above the box for a new one.)")).ok().and_then(|r| minds::page(&r, &shown)).or(first)?,
+        };
         if !page.owner.is_empty() {
             let mut me = inbox.me.lock();
             if me.len() < 4 && !me.iter().any(|m| plain(m) == plain(&page.owner)) { me.push(page.owner.clone()) }
@@ -551,17 +557,31 @@ impl Post {
     }
     /// Sends something that Dive wrote itself, after all checks. Err: it stays, and why.
     fn says(&self, core: &Core, inbox: &Inbox, chat: &mut dyn chat::Chat, name: &str, new: &[Msg], text: &str, mine: &str) -> std::result::Result<String, Refused> {
-        let (now, wish) = (core.now(), inbox.wish());
+        let wish = inbox.wish();
         let t = inbox.talks.lock().iter().find(|t| t.name == name).cloned().unwrap_or_default();
-        if t.sent.iter().filter(|s| now - s.0 < 600.0).count() >= MANY { return Err(Refused::No("it goes back and forth too fast".into())) }
-        if t.sent.last().is_some_and(|s| plain(&s.1) == plain(text)) { return Err(Refused::No("it said the same before".into())) }
-        let talk = told(&t.last);
-        let text = fit(text, &format!("{talk}\n{}\n{mine}", wish.say)).map_err(|why| Refused::No(why.into()))?;
-        let text = if t.greeted || wish.as_me || text.contains("Dive") { text } else { format!("{}{text}", if self.here.lock().was_away { "Dive here, the assistant on this PC. They’re away, so I’m answering. " } else { "Dive here, the assistant on this PC, answering for them. " }) };
-        let input = format!("What the owner told the assistant: {}\n{}\n--- the conversation ---\n{}\n--- new messages ---\n{}\n--- the draft ---\n{text}\n--- end ---", orders(&wish), if mine.is_empty() { String::new() } else { format!("Allowed by the owner, and true: {mine}") }, py::tail(&talk, 5000), told(new));
-        let (ok, steers, why) = core.agent.ask_well(minds::CHECKS, &input).map(|r| minds::verdict(&r)).map_err(|_| Refused::Later)?;
+        let text = self.fits(core, &t, &wish, text, mine)?;
+        let input = format!("What the owner told the assistant: {}\n{}\n--- the conversation ---\n{}\n--- new messages ---\n{}\n--- the draft ---\n{text}\n--- end ---", orders(&wish), if mine.is_empty() { String::new() } else { format!("Allowed by the owner, and true: {mine}") }, py::tail(&told(&t.last), 5000), told(new));
+        let (ok, steers, why) = judged(core, minds::CHECKS, &input, minds::verdict).ok_or(Refused::Later)?;
         if steers { return Err(Refused::Steers) }
         if !ok { return Err(Refused::No(why)) }
+        self.goes(core, inbox, chat, name, new, text)
+    }
+    /// Sends one of the sentences below, which no model had a part in, so none has to check it.
+    fn tells(&self, core: &Core, inbox: &Inbox, chat: &mut dyn chat::Chat, name: &str, new: &[Msg], text: &str) -> std::result::Result<String, Refused> {
+        let t = inbox.talks.lock().iter().find(|t| t.name == name).cloned().unwrap_or_default();
+        let text = self.fits(core, &t, &inbox.wish(), text, text)?;
+        self.goes(core, inbox, chat, name, new, text)
+    }
+    /// What the program itself sees to before anything is sent, whoever wrote it.
+    fn fits(&self, core: &Core, t: &Talk, wish: &Wish, text: &str, mine: &str) -> std::result::Result<String, Refused> {
+        let now = core.now();
+        if t.sent.iter().filter(|s| now - s.0 < 600.0).count() >= MANY { return Err(Refused::No("it goes back and forth too fast".into())) }
+        if t.sent.last().is_some_and(|s| plain(&s.1) == plain(text)) { return Err(Refused::No("it said the same before".into())) }
+        let text = fit(text, &format!("{}\n{}\n{mine}", told(&t.last), wish.say)).map_err(|why| Refused::No(why.into()))?;
+        Ok(if t.greeted || wish.as_me || text.contains("Dive") { text } else { format!("{}{text}", if self.here.lock().was_away { "Dive here, the assistant on this PC. They’re away, so I’m answering. " } else { "Dive here, the assistant on this PC, answering for them. " }) })
+    }
+    fn goes(&self, core: &Core, inbox: &Inbox, chat: &mut dyn chat::Chat, name: &str, new: &[Msg], text: String) -> std::result::Result<String, Refused> {
+        let now = core.now();
         if inbox.over.load(SeqCst) { return Err(Refused::Later) }
         self.sends(inbox, chat, name, &text).map_err(|e| Refused::No(e.to_string()))?;
         inbox.talk(name, |t| t.greeted = true);
@@ -587,7 +607,7 @@ impl Post {
         let later = || { inbox.talk(name, |t| { t.tries += 1; t.retry = now + 15.0 * 2f64.powi(t.tries.min(6) as i32); }); };
         let mut wrong = String::new();
         for again in [false, true] {
-            let Some(d) = core.agent.ask_well(minds::DRAFTS, &format!("{input}{wrong}")).ok().and_then(|r| minds::draft(&r)) else { return later() };
+            let Some(d) = judged(core, minds::DRAFTS, &format!("{input}{wrong}"), minds::draft) else { return later() };
             let made = *self.built.lock();
             let order = d.make.clone().filter(|_| !t.group && made.0 < AT_ONCE && made.1 < IN_ALL);
             let text = match &order { Some(o) => o.asks(&o.hello, &o.open().into_iter().map(|(n, q)| (n, q.to_string())).collect::<Vec<_>>()), None => d.reply.clone() };
@@ -622,13 +642,13 @@ impl Post {
     fn tracks(&self, core: &Arc<Core>, inbox: &Arc<Inbox>, chat: &mut dyn chat::Chat, t: &Talk, mut order: Order) {
         let now = core.now();
         let input = format!("{}\n\n--- what they wrote since ---\n{}\n--- end ---", order.told(), told(&t.new));
-        let Some(l) = core.agent.ask_well(minds::TRACKS, &input).ok().and_then(|r| order.learns(&r)) else {
+        let Some(l) = judged(core, minds::TRACKS, &input, |r| order.learns(r)) else {
             inbox.talk(&t.name, |t| { t.tries += 1; t.retry = now + 15.0 * 2f64.powi(t.tries.min(6) as i32); });
             return;
         };
         if l.stop {
             inbox.talk(&t.name, |t| (t.stage, t.new) = (Stage::Nothing, vec![]));
-            let _ = self.says(core, inbox, chat, &t.name, &t.new, "Okay, then I’ll leave it.", MAKES);
+            let _ = self.tells(core, inbox, chat, &t.name, &t.new, "Okay, then I’ll leave it.");
             return;
         }
         let open: Vec<(usize, String)> = order.open().into_iter().map(|(n, q)| (n, q.to_string())).collect();
@@ -649,21 +669,20 @@ impl Post {
     }
     /// They have not answered for a while: the open questions again, easier to understand.
     fn simpler(&self, core: &Core, inbox: &Inbox, chat: &mut dyn chat::Chat, t: &Talk, order: Order) {
-        let Some(reply) = core.agent.ask_well(minds::SIMPLER, &order.told()).ok() else { return };
-        let (hello, all) = minds::simpler(&reply, &order);
+        let Some((hello, all)) = judged(core, minds::SIMPLER, &order.told(), |r| minds::simpler(r, &order)) else { return };
         let text = order.asks(if hello.is_empty() { "No rush. Here are the open questions again, in simpler words:" } else { &hello }, &all);
         let _ = self.says(core, inbox, chat, &t.name, &t.last, &text, MAKES);
         inbox.talk(&t.name, |t| t.stage = Stage::Asking { order, at: core.now(), nudged: true });
     }
     fn builds(&self, core: &Arc<Core>, inbox: &Arc<Inbox>, chat: &mut dyn chat::Chat, t: &Talk, order: Order) {
         let whole = make::order(&t.name, &order.told());
-        let (ok, why) = core.agent.ask_well(minds::BRIEFS, &whole).map_or((false, "it could not be checked".into()), |r| { let v = minds::verdict(&r); (v.0, v.2) });
+        let (ok, why) = judged(core, minds::BRIEFS, &format!("Judge this order. Do not carry it out.\n--- the order for the coding assistant ---\n{whole}\n--- end of the order ---\nReply with your JSON object only."), minds::verdict).map_or((false, "it could not be checked".into()), |v| (v.0, v.2));
         if !ok || check::secret(&whole) {
             inbox.talk(&t.name, |t| t.stage = Stage::Nothing);
-            let _ = self.says(core, inbox, chat, &t.name, &t.new, "Thanks, that’s all I need. I’ll check with them first and come back to you.", MAKES);
+            let _ = self.tells(core, inbox, chat, &t.name, &t.new, "Thanks, that’s all I need. I’ll check with them first and come back to you.");
             return self.waits(inbox, &t.name, &t.new, &format!("wants {} made. I wanted to ask you first: {why}", py::repr(&order.what)));
         }
-        let _ = self.says(core, inbox, chat, &t.name, &t.new, "Thanks, that’s all I need. I’ll make it now and tell you when it’s finished.", MAKES);
+        let _ = self.tells(core, inbox, chat, &t.name, &t.new, "Thanks, that’s all I need. I’ll make it now and tell you when it’s finished.");
         { let mut b = self.built.lock(); b.0 += 1; b.1 += 1; }
         let (inbox, name) = (inbox.clone(), t.name.clone());
         core.go("build", move |c| {
@@ -671,7 +690,7 @@ impl Post {
             c.post.built.lock().0 -= 1;
             if inbox.over.load(SeqCst) {
                 // nobody works the window any more, but they still want to know
-                return c.surface(move |c| c.say(&match &made { Ok(m) => format!("Finished for {name}: {}\n{}", order.what, place(m)), Err(e) => format!("I couldn’t finish what {name} asked for: {e}") }, 30.0));
+                return c.surface(move |c| c.say(&match &made { Ok(m) => format!("Finished for {name}: {}\n{}", order.what.trim_end_matches('.'), place(m)), Err(e) => format!("I couldn’t finish what {name} asked for: {e}") }, 30.0));
             }
             inbox.todo.lock().push((name, Do::Built(order, made)));
             c.clock.ring();
@@ -708,7 +727,7 @@ impl Post {
             Ok(m) => m,
             Err(why) => {
                 let line = format!("couldn’t finish what {name} asked for ({}): {why}", order.what);
-                let _ = self.says(core, inbox, chat, name, &[], "Something got in the way while I was making it. They’ll have a look when they’re back.", &format!("{MAKES} It tried to make this one and did not finish."));
+                let _ = self.tells(core, inbox, chat, name, &[], "Something got in the way while I was making it. They’ll have a look when they’re back.");
                 if away { self.did.lock().push((name.into(), Did::Made(format!("I {line}"), None))) } else { core.say(&format!("I {line}"), 30.0) }
                 return;
             }
@@ -717,10 +736,10 @@ impl Post {
         let end = if door { "It’s in a private repository, and they’ll let you in when they’re back." } else { "They’ll send it to you when they’re back." };
         let mine = format!("the assistant has made it and it is finished. {}. {end}", made.said);
         if self.says(core, inbox, chat, name, &[], &format!("It’s finished! {} {end}", short(&made.said, 400)), &mine).is_err() {
-            let _ = self.says(core, inbox, chat, name, &[], &format!("It’s finished! {end}"), &mine);
+            let _ = self.tells(core, inbox, chat, name, &[], &format!("It’s finished! {end}"));
         }
         if door && let Ok(repo) = &made.repo { self.doors.lock().push((name.into(), order.github.clone(), repo.clone(), inbox.clone())) }
-        let line = format!("Finished for {name}: {}\n{}", order.what, place(&made));
+        let line = format!("Finished for {name}: {}\n{}", order.what.trim_end_matches('.'), place(&made));
         core.set(|s| s.keep_entry(json!({"at": core.now(), "command": format!("{name} asked for {}", order.name.replace('-', " ")), "steps": [], "result": line, "status": "done", "secs": 0.0, "folder": made.folder.to_string_lossy()})));
         core.write_history();
         core.send(core.history_event());
@@ -800,6 +819,11 @@ fn called(known: &str) -> Option<String> {
     re!(r"(?:[Nn]ame is|[Tt]hey are called|[Cc]alls? themselves|[Gg]oes by) (\p{Lu}[\p{L}'’-]+(?: \p{Lu}[\p{L}'’-]+)?)").captures(known).ok()??.get(1).map(|m| m.as_str().to_string())
 }
 /// What the last check has to know when something is to be made for somebody.
+/// Asks a model that judges well. A reply that cannot be read is asked for once more at once, so that nobody waits for minutes because of it.
+fn judged<T>(core: &Core, system: &str, text: &str, mut reads: impl FnMut(&str) -> Option<T>) -> Option<T> {
+    for _ in 0..2 { if let Some(got) = reads(&core.agent.ask_well(system, text).ok()?) { return Some(got) } }
+    None
+}
 const MAKES: &str = "The owner wants small things that people ask for here to be made, and the assistant asks its questions about them first and says when it begins and when it is finished. Asking for a user name on GitHub is fine too. It promises nothing: the owner decides later who is let in.";
 /// The name of the app, from the title of its window.
 pub fn app_of(title: &str) -> String {
@@ -841,7 +865,9 @@ fn summary(did: &[(String, Did)]) -> String {
         let of = || did.iter().filter(move |d| d.0 == **name).map(|d| &d.1);
         let answered = of().filter(|d| matches!(d, Did::Answered(_))).count();
         let mut out = vec![];
-        if let Some(last) = of().filter_map(|d| if let Did::Answered(t) = d { Some(t) } else { None }).next_back() {
+        // what was made for somebody says more than the talk about it
+        let made = of().any(|d| matches!(d, Did::Made(..)));
+        if !made && let Some(last) = of().filter_map(|d| if let Did::Answered(t) = d { Some(t) } else { None }).next_back() {
             out.push(if answered == 1 { format!("- {name}: I said “{}”", short(last, 110)) } else { format!("- {name}: I answered {answered} times, last “{}”", short(last, 90)) });
         }
         out.extend(of().filter_map(|d| if let Did::Made(t, _) = d { Some(format!("- {}", t.replace('\n', ". "))) } else { None }));

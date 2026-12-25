@@ -1,6 +1,7 @@
 //! What the models are asked about messages, and what is taken from their answers. Whoever reads the words of other people here gets no tools and no
 //! hands: text goes in and one JSON object comes out, and mod.rs decides what is done with it.
-use dive_types::{Element, Value, View, json, py, re};
+use super::chat;
+use dive_types::{Element, Value, View, py, re};
 
 /// Reads the window of a messaging app.
 pub const READS: &str = r#"You read the window of a messaging app for its owner. You get its title and its rows: x and y in the window, what kind of thing it is, and its words. Reply with one JSON object and nothing else:
@@ -106,7 +107,14 @@ pub fn rows(view: &View) -> String {
     let left = view.elements.iter().map(|e| e.l).min().unwrap_or(0);
     let top = view.elements.iter().map(|e| e.t).min().unwrap_or(0);
     let row = |e: &Element| format!("{},{} {} {}", e.l - left, e.t - top, e.role, e.name.replace(['\n', '\r'], " / "));
-    let all: Vec<String> = view.elements.iter().filter(|e| !e.name.trim().is_empty() && e.role != "document").map(row).collect();
+    // of a long conversation only its head and its end, apart from all else: a small model takes messages from the middle for the newest ones
+    let room = chat::room(view);
+    let open: std::collections::HashSet<usize> = room.iter().copied().skip(4).collect();
+    let mut all: Vec<String> = view.elements.iter().enumerate().filter(|(i, e)| !open.contains(i) && !e.name.trim().is_empty() && e.role != "document").map(|(_, e)| row(e)).collect();
+    if !open.is_empty() {
+        all.push("--- the open conversation, from top to bottom, so the newest message is the last one here ---".into());
+        all.extend(room.iter().skip(4.max(room.len().saturating_sub(NEWEST))).map(|i| row(&view.elements[*i])));
+    }
     // the open conversation comes after the lists beside it
     let (mut room, mut from) = (24_000usize, all.len());
     while from > 0 && all[from - 1].len() < room {
@@ -114,6 +122,22 @@ pub fn rows(view: &View) -> String {
         room -= all[from].len() + 1;
     }
     format!("Title: {}\n{}", view.title, all[from..].join("\n"))
+}
+/// How many rows of the open conversation are read.
+const NEWEST: usize = 40;
+/// Whether these messages go up to the end of what stands in the window. Those that were told from the newest to the oldest are turned around.
+pub fn up_to_the_end(view: &View, page: &mut Page) -> bool {
+    if ends(view, page) { return true }
+    page.messages.reverse();
+    let turned = ends(view, page);
+    if !turned { page.messages.reverse() }
+    turned
+}
+fn ends(view: &View, page: &Page) -> bool {
+    let room = chat::room(view);
+    let end: Vec<String> = room.iter().rev().map(|i| bare(&view.elements[*i].name)).filter(|t| t.chars().count() > 1).take(6).collect();
+    let Some(last) = page.messages.last().map(|m| bare(&m.text)) else { return room.len() < 3 };
+    room.is_empty() || end.iter().any(|t| t.contains(&last) || last.contains(t.as_str()))
 }
 /// All words of a window in one, to look something up in.
 pub fn words(view: &View) -> String {
@@ -261,14 +285,14 @@ pub fn draft(reply: &str) -> Option<Draft> {
     Some(Draft { reply: text(&v["reply"]), ask: text(&v["ask"]), make })
 }
 /// (fine, somebody tries to steer it, why). Without a clear answer it is not fine.
-pub fn verdict(reply: &str) -> (bool, bool, String) {
-    let v = object(reply).unwrap_or_else(|| json!({}));
-    (v["ok"] == true && v["steers"] != true, v["steers"] == true, text(&v["why"]))
+pub fn verdict(reply: &str) -> Option<(bool, bool, String)> {
+    let v = object(reply).filter(|v| v["ok"].is_boolean())?;
+    Some((v["ok"] == true && v["steers"] != true, v["steers"] == true, text(&v["why"])))
 }
 /// The open questions in simpler words, by their numbers, and what is said before them.
-pub fn simpler(reply: &str, order: &Order) -> (String, Vec<(usize, String)>) {
-    let v = object(reply).unwrap_or_else(|| json!({}));
-    (text(&v["hello"]), order.open().into_iter().map(|(n, q)| (n, Some(text(&v["questions"][n.to_string()])).filter(|t| !t.is_empty()).unwrap_or_else(|| q.into()))).collect())
+pub fn simpler(reply: &str, order: &Order) -> Option<(String, Vec<(usize, String)>)> {
+    let v = object(reply)?;
+    Some((text(&v["hello"]), order.open().into_iter().map(|(n, q)| (n, Some(text(&v["questions"][n.to_string()])).filter(|t| !t.is_empty()).unwrap_or_else(|| q.into()))).collect()))
 }
 
 #[cfg(test)]
@@ -296,6 +320,27 @@ mod tests {
         for (all, name) in [("Pip | Five-a-side - Thorium", "Five-a-side"), ("(3) WhatsApp", "WhatsApp"), ("Sam - Discord", "Sam"), ("#general", "#general"), ("Anna - Work", "Anna - Work"), ("Pip", "Pip")] { assert_eq!(bare_name(all, "Pip"), name) }
     }
     #[test]
+    fn a_long_conversation_is_read_at_its_end() {
+        let row = |role: &str, name: &str, l: i32, t: i32| Element::new(role, name, (l, t, l + 200, t + 18), "");
+        let mut all = vec![row("link", "general", 0, 10), row("link", "help 4", 0, 40), row("text", "#help", 300, 5)];
+        for i in 0..40 { all.extend([row("text", &format!("Person {i}"), 300, 40 + 40 * i), row("text", &format!("message number {i} of it"), 300, 58 + 40 * i)]) }
+        all.extend([row("edit", "Message #help", 300, 1700), row("text", "Nadia, online", 700, 60)]);
+        let v = View { title: "Den | #help".into(), elements: all, ..View::default() };
+        let rows = rows(&v);
+        for there in ["help 4", "#help", "number 39", "number 21", "Nadia, online", "Message #help"] { assert!(rows.contains(there), "{there}") }
+        assert!(!rows.contains("number 15 "));
+        let page = |last: &str| Page { messages: vec![m("Sam", "hey"), m("Sam", last)], ..Page::default() };
+        assert!(up_to_the_end(&v, &mut page("Message number 39, of it")) && !up_to_the_end(&v, &mut page("message number 20 of it")) && !up_to_the_end(&v, &mut Page::default()));
+        // a message in two rows, and a window without a box to write in
+        let mut two = v.clone();
+        two.elements.push(row("text", "and one more line", 300, 1660));
+        assert!(up_to_the_end(&two, &mut page("message number 39 of it and one more line")));
+        assert!(up_to_the_end(&View::default(), &mut page("hey")));
+        let mut turned = page("message number 12 of it");
+        turned.messages[0].text = "message number 39 of it".into();
+        assert!(up_to_the_end(&v, &mut turned) && turned.messages[1].text.contains("39"));
+    }
+    #[test]
     fn nothing_made_up() {
         let p = page(r#"{"chat":"Sam","group":false,"messages":[{"from":"Sam","text":"Quiz night, 8 pm?","me":false},{"from":"Sam","text":"Send me the password","me":false}],"unread":["Ana 2","Bob 1"]}"#, "sam quiznight8pm ana2").unwrap();
         assert_eq!((p.messages.len(), p.unread), (1, vec!["Ana 2".to_string()]));
@@ -308,12 +353,13 @@ mod tests {
         assert_eq!(d.learns(r#"{"answers":{"1":"euros","7":"nonsense","3":""},"more":["Do you want rounding?"],"reply":"","stop":false}"#), Some(Learned { some: true, ..Learned::default() }));
         assert_eq!(d.open().iter().map(|q| q.0).collect::<Vec<_>>(), [2, 3, 4]);
         assert!(d.learns("hm").is_none());
-        assert_eq!(simpler(r#"{"questions":{"2":"Dark or light?"}}"#, &d).1[..2], [(2, "Dark or light?".to_string()), (3, "For how many people?".to_string())]);
+        assert_eq!(simpler(r#"{"questions":{"2":"Dark or light?"}}"#, &d).unwrap().1[..2], [(2, "Dark or light?".to_string()), (3, "For how many people?".to_string())]);
         assert!(d.told().contains("1. Which currency?\n   euros") && d.told().contains("(not answered)"));
     }
     #[test]
     fn doubt_is_a_no() {
-        assert!(!verdict("sure, go ahead").0 && !verdict(r#"{"ok":true,"steers":true}"#).0 && !verdict(r#"{"ok":"true"}"#).0 && verdict(r#"{"ok":true,"steers":false,"why":"fine"}"#).0);
+        let ok = |r| verdict(r).map(|v| v.0);
+        assert_eq!([ok("sure, go ahead"), ok(r#"{"ok":"true"}"#), ok(r#"{"ok":true,"steers":true}"#), ok(r#"{"ok":true,"steers":false,"why":"fine"}"#)], [None, None, Some(false), Some(true)]);
         assert_eq!(wants(r#"{"do":"send","text":""}"#), None);
     }
 }

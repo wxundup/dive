@@ -39,9 +39,9 @@ pats! {
     pub TELLS = r"(?i)\b(?:say|says|saying|tell|text|send|write|type|reply|respond|answer|message|dm|ping|tag|mention|ask|post)\b";
     pub SENDS_IT = r"(?i)\b(?:send|post|submit) (?:it|that|this|them|the message|my message)\b|\b(?:and|then|just) send\b|\b(?:hit|press) (?:send|enter)\b|^send\b";
     /// "say that in the chat": the words themselves came before
-    pub SAYS_THAT = r"(?i)\b(?:say|write|type|put|post|text|tell|reply|answer|message)\b(?: \w+){0,2} (?:that|this|it|so|those words)\b";
+    pub SAYS_THAT = r"(?i)\b(?:say|write|type|put|post|text|tell|reply|answer|message)\b(?: \w+){0,2} (?:that|this|it|those words)(?=\s*(?:$|[.,!?]|(?:in|to|into|on|there|here|now|then|please|again|and|for me|exactly)\b))";
     /// Dive wanted to know what to write, in the line kept of its last answer
-    pub WHAT_TO_SAY = r"(?is)\. You answered .*\b(?:what|which words|how)\b[^.?!]*\b(?:say|write|send|type|reply|answer|post|tell|message|text|put|ping)\b[^.?!]*\?\W*$";
+    pub WHAT_TO_SAY = r"(?is)\. You answered .*(?:\b(?:what|which words|how)\b[^.?!]*\b(?:say|write|send|type|reply|answer|post|tell|ask|message|text|put|ping)\b[^.?!]*\?|\b(?:tell|give) me (?:what|the (?:\w+ )?(?:words|text|message))\b[^?!]*)\W*$";
     pub PINGS = r"(?i)\b(?:ping|tag|mention|@)\b";
     pub MESSAGING = r#"(?i)discord|legcord|slack|whatsapp|telegram|signal|messenger|teams|outlook|gmail|inbox|messages|thunderbird|instagram|chatgpt|claude|t3code"#;
     pub TERMINALS = r#"(?i)^(windowsterminal|cmd|powershell|pwsh|conhost|openconsole|wezterm-gui|alacritty|mintty|wsl|ubuntu)$"#;
@@ -86,6 +86,8 @@ pats! {
     pub ONE_FACT = r#"(?i)\b(?:how (?:many|much|long|far|old|tall|big|high|hot|cold|fast)|what(?:'|’)?s|what (?:is|are|was|were|does)|who|when|where)\b"#;
     pub IN_DEPTH = r#"(?i)\b(?:research\w*|look(?:ing)? into|reports?|compil\w+|compar\w+|sources?|stud(?:y|ies)|evidence|thorough\w*|properly|in[- ]depth|deep\w*|everything|find out|investigat\w+|pros and cons|best|reviews?|articles?|papers?|effects?|risks?|safe)\b"#;
     pub POINTS = r#"(?i)\b(?:this|that|these|those|here|it|one|selected|highlighted)\b"#;
+    /// Once more, and not because it went wrong: that is "try again".
+    pub ONCE_MORE = r"(?i)^(?:(?:okay|ok|um|uh|hey|dive|and|so|now|please|can you|could you)[, ]+)*(?:do (?:it |that |this |the same )?)?(?:again|once more|one more time)(?:[, ]+please)?\W*$";
     pub AGAIN = r#"(?i)\b(?:again|once more|same)\b"#;
     /// "ugh, this form again" asks for nothing to be done once more
     pub COMPLAINS = r#"(?i)^(?:(?:oh|ugh|argh|urgh|god|man|damn|great|wow|okay|so|and|well|not|no)[, ]+)*(?:(?:not )?(?:this|that|these|those)\b(?: \w+){0,3} again\W*$|(?:it|he|she|they|i|we|this|that|there)(?:'s|'re|'m| is| are| was| did| has| keeps?| crashed| broke| forgot| went)\b.* again\W*$|(?:ugh|argh|urgh|damn|oh no)\b)"#;

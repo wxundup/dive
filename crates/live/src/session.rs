@@ -252,7 +252,7 @@ impl Scene {
     /// Running, being decided, or still waiting for the rest of a sentence.
     pub fn busy(&self) -> bool {
         let at = now();
-        self.core.get(|s| s.at_work() || s.deciding > 0 || s.carry.is_some() && at < s.carry_until + 0.1)
+        self.core.get(|s| s.at_work() || s.deciding > 0 || s.carry.is_some() && at < s.carry_until + 1.0)
     }
     /// Until it rests. A question about a risky step is answered no, as the pretend confirm of the Python suites did; the reasons are returned.
     pub fn rest(&self, limit: f64) -> Vec<String> {

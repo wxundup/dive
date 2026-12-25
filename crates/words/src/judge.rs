@@ -45,6 +45,11 @@ Nothing may happen that they did not clearly allow: when you are between yes and
 /// seconds; after that the local rules decide
 pub const LONGEST: f64 = 1.6;
 
+/// Whether Dive waits for the text of a message: "What should I write?", "Tell me what to post".
+pub fn wants_words(asked: &str) -> bool {
+    dive_types::re!(r"(?i)\b(?:what|which words)\b[^.?!]*\b(?:say|write|send|type|reply|answer|post|tell|ask|text|put)\b[^.?!]*\?\W*$|\b(?:tell|give) me (?:what|the (?:\w+ )?(?:words|text|message))\b[^?!]*$").is_match(asked).unwrap_or(false)
+}
+
 /// Everything question() may say besides the words. told: the last things they said to Dive, oldest first.
 #[derive(Debug, Clone, Default)]
 pub struct Context<'a> {
@@ -86,6 +91,7 @@ pub fn question(words: &str, c: Context) -> String {
     }
     if !c.asked.is_empty() {
         out.push(format!("{}: {}", if c.asked.trim_end().ends_with('?') { "Dive then asked them" } else { "Dive then said to them" }, repr(c.asked)));
+        if wants_words(c.asked) { out.push("So Dive waits for the text of a message. Whatever could be that text is for Dive, also a remark about themselves or somebody else, and with false starts in it.".into()) }
     }
     if !c.window.is_empty() {
         out.push(format!("Window in front: {}", repr(py::head(c.window, 80))));

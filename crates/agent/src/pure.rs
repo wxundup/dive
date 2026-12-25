@@ -98,6 +98,10 @@ pub fn fast_actions(command: &str, hands: &dyn Hands, view: Option<&View>) -> Op
     if let Some((_, keys)) = FAST.iter().find(|(p, _)| p.is_match(&low)) {
         return Some(keys.iter().map(|k| json!({"a": "key", "k": k})).collect());
     }
+    if dive_words::intent::NO_WORDS_YET.is_match(&c) { // whom or where, and not what
+        let whom = pat!(r"(?i)\b(tell|ask) ((?:(?:my|the|our) )?\w+)").captures(&c).map(|m| format!("What should I {} {}?", m[1].to_lowercase(), &m[2]));
+        return Some(vec![json!({"a": "say", "text": whom.unwrap_or("What should I write?".into())})]);
+    }
     if let Some(m) = pat!(r"^scroll (up|down)(?: (a little|a bit|a lot))?$").captures(&low) {
         let size = match m.get(2).map(|m| m.as_str()) { Some("a lot") => 20, Some(_) => 3, None => 7 };
         return Some(vec![json!({"a": "scroll", "dy": if &m[1] == "up" { size } else { -size }})]);
@@ -174,6 +178,7 @@ pub fn describe(a: &Value, view: Option<&View>) -> String {
         "unmark" => "Clear the drawings".into(),
         "overlay" => if has("off") { "Take the words away" } else if has("n") && has("done") { "Tick it off" } else if has("n") { "Change the words" } else { "Write it down" }.into(),
         "draw" => if has("flow") { "Draw a diagram" } else { "Draw" }.into(),
+        "picture" => "Put a picture in".into(),
         "board" => if has("edit") || has("add") { "Change the board" } else { "Read the board" }.into(),
         "show" => format!("Show {}", full(a, "title").map_or("the answer".into(), str_)),
         "research" => "Research it".into(),

@@ -95,7 +95,7 @@ pub fn run(args: &Args) -> bool {
         return false;
     }
     let (verbose, times, only) = (args.has("-v"), args.number().unwrap_or(1), args.value("only"));
-    let set = if args.has("talk2") { co_cases::talk2() } else if args.has("talk") { co_cases::talk() } else if args.has("fresh") { co_cases::fresh() } else { co_cases::cases() };
+    let set = if args.has("tonight") { co_cases::tonight() } else if args.has("talk2") { co_cases::talk2() } else if args.has("talk") { co_cases::talk() } else if args.has("fresh") { co_cases::fresh() } else { co_cases::cases() };
     let chosen: Vec<&Case> = set.iter().filter(|c| c.title.contains(&only)).collect();
     let all: Vec<&Case> = (0..times).flat_map(|_| chosen.iter().copied()).collect();
     let began = now();

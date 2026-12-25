@@ -9,7 +9,7 @@ use crate::{repair, wake};
 const THING: &str = r"(?: (?:it|that|this|them|those|all of (?:it|them)|the (?:message|script|file|files|email|mail|order|command|thing)))?";
 const DO: &str = r"(?:do|send|run|delete|remove|submit|post|publish|buy|order|install|uninstall|pay|press|click|open|save|execute|launch|start|erase|empty|allow|approve|accept|confirm|authori[sz]e|permit|grant)";
 pub const VERB: &str = concat!(
-    r"(?:open|close|play|pause|skip|search|find|look up|google|go to|go back|click|double click|right click|type|write|scroll|press|hit|",
+    r"(?:open|close|play|pause|skip|say(?![,-]| (?:hi|hello|goodbye|good ?night) to)|ping|post|react|tag|mention|point (?:at|to|out)|(?:leave|join|accept|decline) (?:the|this|that|my|his|her|their) (?:call|channel|server|voice|group|meeting|request|invite|stream)|search|find|look up|google|go to|go back|click|double click|right click|type|write|scroll|press|hit|",
     r"select|copy|paste|undo|redo|save|switch|show|hide|minimi[sz]e|maximi[sz]e|mute|unmute|turn|start|launch|stop|send|reply|tell(?! me)|delete|",
     r"move|drag|rename|create|make|add|set|check|read|tell me|what's on|what is on|next|previous|refresh|reload|new tab|zoom|",
     r"fill|put|enter|clear|download|answer|summari[sz]e|explain this|draw|sketch|circle|highlight|underline|annotate|calculate|compute|work out|translate|visuali[sz]e|research|look into|investigate|compare|compile|text|message|email|remind me|schedule|resize|rewrite|install|uninstall|lock|restart|take a screenshot)\b"
@@ -64,6 +64,9 @@ pats! {
         r"rename|create|make|add|set|check|read|tell me|fill|put|enter|download|answer)$");
     /// "open Notepad and write"
     pub AND_VERB = r"(?i)\b(?:and|then) (?:put|open|search|find|look up|go to|type|write|select|switch|set|send|move|rename|create|make|add|enter|draw|tell|text|see|check|look|look at|look for|ask|say|click|click on|press|get|use|start|remove|delete)$";
+    /// "can you tell Catarina", "say in the group chat": whom or where, and not yet what
+    pub NO_WORDS_YET = concat!(r"(?i)^(?:(?:please|now|okay|ok|so|and|then|just|also|um|uh|(?:can|could|would|will) you)[, ]+)*(?:(?:tell|ask|let|say to|reply to|write to|respond to)(?: (?:my|the|our))? (?!me\b|us\b|it\b|this\b|that\b)\w+(?: (?:that|to|if|about|know))?",
+        r"|(?:say|write|type|post|send)(?: a message)? (?:in|to|into)(?: (?:the|my|our|this|that))?(?: \w+)? (?:chat|group|channel|dms?|server|call)(?: chat)?)$");
     pub PHRASAL = r"(?i)\b(?:turn|switch|log|sign|zoom|carry|keep|move|put|hold|hang|get|come|bring|hop|plug)\b.*\b(?:on|in)$";
     pub SUBJECT = r"(?i)^(?:(?:and|so|but|then|oh|okay|well)[, ]+)*(?:i|you|he|she|it|we|they|there|this|that)(?:'\w+| have| am| is| was| want| need| will| can| think| just)?$";
     /// the right words come next
@@ -360,7 +363,7 @@ pub fn unfinished(text: &str) -> bool {
 }
 
 pub fn loose(rest: &str) -> bool {
-    OPENER.is_match(rest) || LONE_VERB.is_match(rest) || AND_VERB.is_match(rest) || SUBJECT.is_match(rest) || lead(&rest.to_lowercase()) || dangles(rest)
+    OPENER.is_match(rest) || LONE_VERB.is_match(rest) || AND_VERB.is_match(rest) || SUBJECT.is_match(rest) || lead(&rest.to_lowercase()) || dangles(rest) || NO_WORDS_YET.is_match(rest)
 }
 
 /// Seconds of quiet that end a sentence. Longer when it clearly is not finished, as in "No, ... the other one".

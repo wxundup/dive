@@ -324,6 +324,55 @@ To run exactly the same code again, now or when they ask later: {{\"a\":\"reflex
         }
         valued(sketch::clean(&out, k))
     }
+    /// A picture for a chat or a document, pasted where the keyboard writes: a part of the screen, with shapes on it, or shapes alone. With "me", Dive's own shape points at it.
+    pub(crate) fn pictures(&self, a: &Value) -> R {
+        let (view, me) = (self.view()?, full(a, "me").is_some());
+        let items = match full(a, "items") { Some(all) => self.items(Some(all))?, None => vec![] };
+        let k = self.eyes.dpi(self.eyes.front());
+        let screen = wide(self.eyes.screens().get(view.screen.wrapping_sub(1)).copied().unwrap_or(self.eyes.screens()[0]));
+        let thing: Option<Box4> = if some(a, "id").is_some() { Some(wide(element(&view, need(a, "id")?)?.area())) } else if let (Some(x), Some(y), Some(w), Some(h)) = (some(a, "x"), some(a, "y"), some(a, "w"), some(a, "h")) {
+            let (l, t) = self.spot(&view, num(x)?, num(y)?)?;
+            Some((l, t, l + num(w)? / view.scale, t + num(h)? / view.scale))
+        } else { None };
+        if thing.is_none() && items.is_empty() { return val("picture needs id or x, y, w, h for the part of the screen it shows, or items for what to draw") }
+        let around = |b: Box4, by: f64| (b.0 - by, b.1 - by, b.2 + by, b.3 + by);
+        let drawn = (!items.is_empty()).then(|| around(sketch::bounds(&items), 30.0 * k));
+        let all = [thing.map(|b| around(b, 10.0 * k)), drawn].into_iter().flatten().reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))).unwrap_or(screen);
+        let (l, t, r, b) = (all.0.max(screen.0) as i32, all.1.max(screen.1) as i32, all.2.min(screen.2) as i32, all.3.min(screen.3) as i32);
+        if r - l < 4 || b - t < 4 { return val("that part of the screen is too small for a picture") }
+        let says = full(a, "text").map(|v| py::head(strip(&str_(v)), 60).to_string()).unwrap_or_default();
+        // below it a strip for Dive itself
+        let (strip_h, least) = if me { ((116.0 * k) as usize, ((130.0 * k + dive_glass::sketch::width(&says, 22.0 * k)).max(260.0 * k)) as usize) } else { (0, 0) };
+        let (w, h) = ((r - l) as usize, (b - t) as usize);
+        let mut page = Picture::new(w.max(least), h + strip_h);
+        for p in page.rgb.as_chunks_mut::<3>().0 { *p = [0x0c, 0x34, 0x40] }
+        if thing.is_some() {
+            let shot = self.eyes.grab((l, t, r, b));
+            if (shot.w, shot.h) != (w, h) { return run("the screen cannot be seen now") }
+            let wide = page.w * 3;
+            for (to, from) in page.rgb.chunks_exact_mut(wide).zip(shot.rgb.chunks_exact(w * 3)) { to[..w * 3].copy_from_slice(from) }
+        }
+        let plate = dive_glass::surface::Plate::new(&page).map_err(|e| dive_types::Fault::Failed(e.to_string()))?;
+        let marks = sketch::marks(&items, k, false);
+        plate.draw(l as f64, t as f64, |p| {
+            for m in &marks { dive_glass::glass::draw(p, m, 1.0, k)? }
+            if !me { return Ok(()) }
+            let orange = dive_glass::surface::Color(255, 84, 38, 255);
+            let (x, y) = (l as f64 + 58.0 * k, b as f64 + 76.0 * k);
+            let tip = (x + 34.0 * k, b as f64 - 12.0 * k);
+            dive_glass::glass::draw(p, &Mark { shape: "arrow".into(), points: vec![(x + 12.0 * k, y - 24.0 * k), tip], color: Some("#ff5426".into()), wide: Some(6.0), ..Default::default() }, 1.0, k)?;
+            p.circle((x, y), 25.0 * k, Some(orange), None)?;
+            if !says.is_empty() {
+                let face = p.tools.face(22.0 * k, 600, false)?;
+                p.write(&face, &says, x + 46.0 * k, y + 8.0 * k, dive_glass::surface::Color(255, 255, 255, 255))?;
+            }
+            Ok(())
+        }).map_err(|e| dive_types::Fault::Failed(e.to_string()))?;
+        let made = plate.picture();
+        self.hands.paste_picture(&made)?;
+        self.st(|s| s.pictured = s.t0);
+        Ok(())
+    }
     /// The whiteboard in the window in front.
     fn open_board(&self) -> R<Option<crate::Board>> {
         let hwnd = self.eyes.front();

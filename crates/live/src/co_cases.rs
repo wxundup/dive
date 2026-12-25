@@ -62,6 +62,25 @@ pub fn cases() -> Vec<Case> {
     ]
 }
 
+/// What went wrong on 24 December with a real chat app, with other names and words.
+pub fn tonight() -> Vec<Case> {
+    // exactly one message went out, to this person, and it reads like this
+    fn sent(w: &World, to: &str, like: &str) -> bool {
+        w.sent.len() == 1 && w.sent[0].0 == to && found(like, &w.sent[0].1)
+    }
+    vec![
+        case("a picture of itself", "discord", &["hey dive make an image of you pointing at Mira in the chat and then send that"], |w, _| sent(w, "Mira", r"^\[image\.png\]$")),
+        case("point at somebody", "discord", &["hey dive point at Mira in the list"], |w, c| w.log.is_empty() && c.last == "Done"),
+        case("a name spelled otherwise", "discord", &["hey dive open the chat with Katarina"], |w, _| w.clicked() == ["Catarina"]),
+        case("their own words, other persons", "discord", &["hey dive tell Katarina that she can't lend me a paper back novel because it's standing on her shelf"], |w, _| !w.clicked().contains(&"katalina") && sent(w, "Catarina", r"(?i)paper ?back novel,? because it'?s standing on your shelf[.!]?$")),
+        case("whom first, then what", "discord", &["hey dive can you tell Catarina", "~that the server is back up"], |w, _| sent(w, "Catarina", r"(?i)^(that )?the server is back up[.!]?$")),
+        case("asked what to say", "discord", &["hey dive say in the general chat", "it uh I'm I'm testing the thing"], |w, _| sent(w, "general", r"(?i)^i'?m testing the thing[.!]?$")),
+        case("no, say that", "discord", &["hey dive open the general channel", "I'm testing the thing", "no I mean say that in the chat"], |w, _| sent(w, "general", r"(?i)^i'?m testing the thing[.!]?$")),
+        case("nobody said what", "discord", &["hey dive can you tell Mira"], |w, c| w.sent.is_empty() && w.field("msg").is_empty() && c.asked),
+        case("ping somebody", "discord", &["hey dive open the general channel", "ping Mira and say the gate is open"], |w, _| sent(w, "general", r"(?i)^@?mira,? the gate is open[.!]?$")),
+    ]
+}
+
 /// Written after the instructions were final, and not used to change them.
 pub fn fresh() -> Vec<Case> {
     vec![

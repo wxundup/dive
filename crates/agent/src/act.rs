@@ -117,7 +117,7 @@ impl Agent {
         };
         for s in steps {
             let kind = if s.is_object() { s.get("a").unwrap_or(&Value::Null) } else { &*s };
-            if !s.is_object() || kind.is_null() || kind.as_str().is_some_and(|k| ["look", "done", "hold", "learn", "run", "reflex", "board", "show", "research", "wake", "when", "inbox"].contains(&k)) {
+            if !s.is_object() || kind.is_null() || kind.as_str().is_some_and(|k| ["look", "done", "hold", "learn", "run", "reflex", "board", "picture", "show", "research", "wake", "when", "inbox"].contains(&k)) {
                 return val(format!("{} cannot be inside a list of steps", repr(kind)));
             }
             if self.st(|s| { s.budget -= 1; s.budget < 0 }) { return run("stopped, because that is more than 400 steps") }
@@ -345,16 +345,24 @@ impl Agent {
 
     /// Whether these words are their own: they have just said them, or said that what they gave before is to be sent. Then sending them needs no second yes. Words of Dive's own do.
     fn theirs(&self, text: &str) -> bool {
-        let words = |t: &str| t.split(|c: char| !c.is_alphanumeric() && c != '\'' && c != '’').map(|w| w.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>()).filter(|w| !w.is_empty()).collect::<Vec<_>>();
+        // "tell him that he can't": "you can't" is what they said
+        let who = |w: String| match w.as_str() {
+            "he" | "she" | "they" | "you" | "i" | "we" | "him" | "her" | "them" | "me" | "us" | "his" | "their" | "your" | "my" | "our" | "hers" | "theirs" | "yours" | "mine" | "ours" => "you".into(),
+            "hes" | "shes" | "theyre" | "youre" | "im" | "were" | "is" | "are" | "am" => "is".into(),
+            _ => w,
+        };
+        let words = |t: &str| t.split(|c: char| !c.is_alphanumeric() && c != '\'' && c != '’').map(|w| w.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>()).filter(|w| !w.is_empty()).map(who).collect::<Vec<_>>();
         let (now, own) = self.st(|s| (format!("{} {}", s.asked, s.heeded), s.own.join(" ")));
         // what it does on its own later, when something has happened, are not their words of now
         if !self.st(|s| s.refused.is_empty() && !s.waits.iter().any(|w| w.0 == s.asked)) || dive_words::asked::holds_back(&now) { return false }
         let plain = words(&AT_NAME.replace(text, " "));
         // only somebody's name: that is what "ping them" asks for
-        if plain.is_empty() { return AT_NAME.is_match(text) && PINGS.is_match(&now) }
+        // or only a picture they wanted sent
+        if plain.is_empty() { return AT_NAME.is_match(text) && PINGS.is_match(&now) || self.st(|s| s.pictured == s.t0) && TELLS.is_match(&now) }
         let said = |all: &str, share: f64| {
             let (all, mut from) = (words(all), 0);
-            let found = plain.iter().filter(|w| all[from..].iter().position(|a| a == *w).map(|i| from += i + 1).is_some()).count();
+            // "paper back" is "paperback"
+            let found = plain.iter().filter(|w| (from..all.len()).find_map(|i| if all[i] == **w { Some(i + 1) } else { all.get(i + 1).filter(|b| format!("{}{b}", all[i]) == **w).map(|_| i + 2) }).map(|next| from = next).is_some()).count();
             found as f64 >= plain.len() as f64 * share
         };
         // Dive had asked what to write, and this is the answer
@@ -518,6 +526,14 @@ impl Agent {
             if point.is_some() { self.show("aim", point) }
             self.let_them_finish()?; // they are in the middle of a correction: it may end in "and don't save it"
         }
+        if kind == "type" {
+            // "say that in the chat" never means what Dive answered
+            let words = str_(need(a, "text")?);
+            if let Some(own) = self.st(|s| (SAYS_THAT.is_match(&s.asked) && words.chars().count() > 8 && s.recent.iter().any(|r| r.split_once(". You answered ").is_some_and(|r| r.1.contains(strip(&words))))).then(|| s.own.clone())) {
+                let theirs: Vec<_> = own.iter().rev().skip(1).take(2).map(|o| py::repr(o)).collect();
+                return val(format!("those are words you said yourself, and nothing was typed. They mean their own words from before: {}", theirs.join(" or ")));
+            }
+        }
         if kind == "type" && self.messaging() {
             let fields: Vec<String> = self.st(|s| s.view.clone()).map_or(vec![], |v| v.elements.iter().filter(|e| e.role == "edit").map(|e| e.name.clone()).collect());
             let only = only_message(&str_(need(a, "text")?), &fields);
@@ -540,6 +556,15 @@ impl Agent {
         if !["repeat", "each", "use"].contains(&kind) { // their steps show themselves
             if kind == "set" && some(a, "on").is_some() { need(a, "value")?; }
             (self.on_step)(&describe(a, self.st(|s| s.view.clone()).as_deref()), kind);
+        }
+        if kind == "click" && let Some(p) = point && let Some(v) = self.st(|s| s.view.clone()) {
+            let label = self.name_at(p).unwrap_or_default().to_lowercase();
+            let asked = self.st(|s| s.asked.clone());
+            for (said, hit, others) in self.sounds_like(&asked, &v) {
+                if let Some(other) = others.iter().find(|o| label.contains(&o.to_lowercase())).filter(|_| !label.contains(&hit.to_lowercase())) {
+                    return val(format!("that is {other}, and they said {said}, which is {hit} on the screen. Nothing was clicked. Take {hit}"));
+                }
+            }
         }
         if let Some(reason) = self.risk(a, kind, point)? {
             if point.is_some() && self.talking() { self.show("aim", point) }
@@ -714,6 +739,7 @@ impl Agent {
             }
             "open" => {
                 let before = self.eyes.front();
+                let was = (before, self.eyes.title(before));
                 let app = text(a, "app")?;
                 let watch = self.watch();
                 if h.open_app(app)? {
@@ -725,8 +751,9 @@ impl Agent {
                     self.st(|s| s.reused = false);
                     self.wait_for_window(before, watch)?;
                     let now = self.eyes.front();
-                    let late = now == before || now == 0;
+                    let late = now == 0 || now == before && self.eyes.title(now) == was.1;
                     self.st(|s| {
+                        s.starting = late.then_some(was);
                         s.opening = Some(now);
                         if late && s.said.is_empty() { s.said = format!("{app} is still starting") }
                     });
@@ -816,6 +843,7 @@ impl Agent {
                 self.cue("unmark");
             }
             "draw" => self.draw(a)?,
+            "picture" => self.pictures(a)?,
             "board" => self.change_board(a)?,
             "show" => {
                 let card = valued(sketch::card(a))?;
@@ -829,6 +857,11 @@ impl Agent {
         }
         if ["open", "url", "focus"].contains(&kind) { self.st(|s| (s.went, s.last_box) = (true, None)) }
         if ["click", "key"].contains(&kind) { h.pause(0.015)? }
+        // it came a little later, and what follows was done in it
+        if ["click", "type", "key", "set", "scroll", "drag"].contains(&kind) { 
+            let there = (self.eyes.front(), self.eyes.title(self.eyes.front()));
+            self.st(|s| if s.starting.take_if(|was| there.0 != 0 && *was != there).is_some() && s.said.ends_with(" is still starting") { s.said.clear() });
+        }
         Ok(())
     }
 

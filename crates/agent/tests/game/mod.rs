@@ -203,6 +203,12 @@ impl FakeHands {
     }
 }
 impl Hands for FakeHands {
+    fn paste_picture(&self, p: &dive_types::Picture) -> Result {
+        let orange = p.rgb.as_chunks::<3>().0.iter().filter(|c| **c == [255, 84, 38]).count();
+        // LOOK=folder keeps it, to look at
+        if let Some(to) = std::env::var_os("LOOK") { std::fs::write(std::path::Path::new(&to).join(if orange > 0 { "pasted_me.ppm" } else { "pasted.ppm" }), [format!("P6 {} {} 255\n", p.w, p.h).into_bytes(), p.rgb.clone()].concat()).unwrap() }
+        self.act(json!(["paste picture", p.w, p.h, orange]), "paste")
+    }
     fn aside(&self) -> isize { self.g.get("aside").as_i64().unwrap_or(0) as isize }
     fn taken(&self) -> isize { self.g.get("taken").as_i64().unwrap_or(0) as isize }
     fn meddled(&self, _: f64) -> Result<Option<bool>> { // once: after that it has looked again

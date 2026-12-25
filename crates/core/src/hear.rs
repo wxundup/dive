@@ -158,12 +158,14 @@ impl Core {
             running: s.at_work(), asking: s.asking, question: s.question || s.just_spoke(), mode: s.cfg("mode").into(),
         });
         let writing = self.about_writing(&rest).is_some();
-        let sure = writing || self.answers(&rest) || k.invited || k.same && then(&rest) && instructs(&rest) || k.sure || named == 2 || (k.running || k.window) && self.names_a_thing(&rest) || self.sides.is_some() && (k.running && wants_mouse(&rest) || named > 0 && asks_model(&rest));
+        // "What should I write?" What comes right after that is the text. On a call it may be for the others, so there the judge is asked
+        let dictates = k.window && !k.running && rest.split_whitespace().nth(1).is_some() && !someone_else(text) && self.get(|s| now - s.ended_at < AFTER_QUESTION && judge::wants_words(&s.asked(now))) && !self.calls();
+        let sure = writing || dictates || self.answers(&rest) || k.invited || k.same && then(&rest) && instructs(&rest) || k.sure || named == 2 || (k.running || k.window) && self.names_a_thing(&rest) || self.sides.is_some() && (k.running && wants_mouse(&rest) || named > 0 && asks_model(&rest));
         self.set(|s| {
             s.everyday = if named == 1 { text.into() } else { String::new() }; // begins with the name, but it may be just the ordinary word
             s.sure = sure;
         });
-        let forced = writing || k.invited || (k.same || k.before) && !someone_else(text);
+        let forced = writing || dictates || k.invited || (k.same || k.before) && !someone_else(text);
         let (kind, rest) = intent::decide(text, intent::State { mode: &k.mode, forced, running: k.running, asking: k.asking, window: k.window, question: k.question });
         // long after the question, a "no" may be for anybody
         if kind == "no" && !sure && !k.asking && self.get(|s| s.linger > 0.0 && now >= s.window_until - s.linger) { ("command", rest) } else { (kind, rest) }
@@ -228,13 +230,20 @@ impl Core {
         })
     }
 
-    /// Ask, once for the same words. Nothing waits here.
-    fn who_for(&self, rest: &str) {
+    /// Whether they are on a call, as it was at most two seconds ago.
+    fn calls(&self) -> bool {
         let now = self.now();
         if self.get(|s| now - s.called_at > 2.0) {
             let call = (self.pc.on_a_call)();
             self.set(|s| (s.call, s.called_at) = (call, now));
         }
+        self.get(|s| s.call)
+    }
+
+    /// Ask, once for the same words. Nothing waits here.
+    fn who_for(&self, rest: &str) {
+        let now = self.now();
+        self.calls();
         let a = self.around(now);
         let names = judge::telling(rest, a.view.iter().flat_map(|v| &v.elements).map(|e| e.name.as_str()));
         let (called, notes) = (wake::called(), self.kept_there());
@@ -359,6 +368,7 @@ impl Core {
                     (s.strikes, s.window_until, s.question) = (0, 0.0, false);
                 }
             });
+            if !yes { c.agent.overhear(&rest) }
             if yes {
                 c.agent.set_named(by_model);
                 c.agent.set_by_name(false);
@@ -666,6 +676,7 @@ impl Core {
         if self.for_a_message(text, kind, &join(&words), forced) { return }
         let upto = self.get(|s| s.upto);
         let (along, mut rest, now) = (upto > 0, join(from(&words, upto)), self.now());
+        if kind == "ignore" && !rest.is_empty() { self.agent.overhear(&rest) }
         if kind == "ignore" && requests(&rest) {
             self.set(|s| s.unnamed = (rest.clone(), now));
         } else if kind == "wake" && let Some(late) = self.set(|s| {
@@ -870,7 +881,7 @@ impl Core {
     /// Nothing followed a loose end. Enough of a command is carried out as it is; the rest is dropped.
     pub(crate) fn let_go(&self) {
         let Some((rest, sure)) = self.set(|s| s.carry.take()) else { return };
-        if rest.split_whitespace().count() > 2 && instructs(&rest) {
+        if rest.split_whitespace().count() > 2 && instructs(&rest) || intent::NO_WORDS_YET.is_match(&rest) {
             if !sure {
                 return self.settle(rest, String::new(), false);
             }

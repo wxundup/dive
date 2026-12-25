@@ -24,6 +24,10 @@ pub struct World {
     pub at: String,
     pub url: String,
     pub chat: String,
+    /// messages that went out: to whom, and what
+    pub sent: Vec<(String, String)>,
+    /// pictures waiting in the message field
+    pub pasted: usize,
     undo: Vec<(usize, String)>,
     /// seconds each action takes, so that something can be said while a task runs
     pub slow: f64,
@@ -32,7 +36,7 @@ impl Default for World {
     fn default() -> Self {
         Self {
             log: vec![], docs: vec![("recipes.txt".into(), RECIPES.into())], fields: Default::default(), sel: false,
-            open: vec!["firefox".into(), "notepad".into()], front: "firefox".into(), doc: 0, at: String::new(), url: "about:home".into(), chat: String::new(), undo: vec![], slow: 0.0,
+            open: vec!["firefox".into(), "notepad".into()], front: "firefox".into(), doc: 0, at: String::new(), url: "about:home".into(), chat: String::new(), sent: vec![], pasted: 0, undo: vec![], slow: 0.0,
         }
     }
 }
@@ -64,6 +68,13 @@ impl World {
     pub fn title(&self) -> String {
         self.title_of(&self.front)
     }
+    /// The people a list offers while a name is being written after an @
+    fn mentions(&self) -> Vec<String> {
+        let Some((_, name)) = self.field("msg").rsplit_once('@') else { return vec![] };
+        if name.contains(' ') || self.at != "msg" { return vec![] }
+        ["kingfisher_", "tall0ak", "Mira", "katalina", "Catarina"].iter().filter(|p| p.to_lowercase().starts_with(&name.to_lowercase())).map(|p| format!("{p}, member")).collect()
+    }
+    fn with(&self) -> &str { if self.chat.is_empty() { "Mira" } else { &self.chat } }
     pub fn page(&self) -> String {
         let u = unquote_plus(&self.url);
         let out = match re!(r"[?&](?:q|search|search_query)=([^&]+)").captures(u.as_str()).ok().flatten().and_then(|c| c.get(1).map(|m| m.as_str().to_string())) {
@@ -84,8 +95,10 @@ impl World {
                 self.docs.iter().enumerate().map(|(i, d)| one("tab", &d.0, if i == self.doc { "selected".into() } else { String::new() })).collect(),
                 bare("button", &["Add New Tab"]), bare("menuitem", &["File", "Edit", "View"]), bare("button", &["Settings"])].concat(),
             "calculator" => [bare("text", &["Display is 0"]), bare("button", &["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Zero", "Plus", "Minus", "Equals", "Clear"])].concat(),
-            "discord" => [bare("item", &["kingfisher_", "tall0ak", "Mira", "general", "build-log"]),
-                vec![one("edit", &format!("Message {}", if self.chat.is_empty() { "Mira" } else { &self.chat }), f("msg"))], bare("button", &["Start voice call", "User settings"])].concat(),
+            "discord" => [bare("item", &["kingfisher_", "tall0ak", "Mira", "katalina", "Catarina", "general", "build-log"]),
+                self.sent.iter().map(|m| one("text", &format!("You: {}", m.1), String::new())).collect(), (0..self.pasted).map(|_| one("button", "Remove attachment image.png", String::new())).collect(),
+                self.mentions().iter().map(|m| one("listitem", m, String::new())).collect(),
+                vec![one("edit", &format!("Message {}", self.with()), f("msg"))], bare("button", &["Start voice call", "User settings"])].concat(),
             "form" => [["Name", "Home city", "Home street", "Work city", "Work street"].iter().map(|n| one("edit", n, f(n))).collect(),
                 vec![one("checkbox", "Newsletter", "off".into())], bare("button", &["Save", "Delete entry"])].concat(),
             "files" => [bare("item", &["report-draft.docx", "report-final.docx", "budget.xlsx", "team.jpg"]), bare("button", &["New folder", "Rename", "Delete"]), vec![one("edit", "Search Reports", f("find"))]].concat(),
@@ -136,7 +149,7 @@ impl World {
             field.push_str(t);
             self.sel = false;
         }
-        if t.ends_with('\n') && self.at == "url" {
+        if t.ends_with('\n') && ["url", "msg"].contains(&self.at.as_str()) {
             self.key("enter")?;
         }
         Ok(())
@@ -159,6 +172,18 @@ impl World {
                 }
             }
             [0x0D] if note => self.docs[self.doc].1.push('\n'),
+            [0x09] if !self.mentions().is_empty() => {
+                let who = self.mentions()[0].trim_end_matches(", member").to_string();
+                let text = self.fields.entry("msg".into()).or_default();
+                text.truncate(text.rfind('@').unwrap_or(0));
+                text.push_str(&format!("@{who} "));
+            }
+            [0x0D] if self.front == "discord" && self.at == "msg" => {
+                let text = self.fields.remove("msg").unwrap_or_default();
+                let text = [text.trim(), if self.pasted > 0 { "[image.png]" } else { "" }].join(" ").trim().to_string();
+                self.pasted = 0;
+                if !text.is_empty() { self.sent.push((self.with().to_string(), text)) }
+            }
             [0x0D] if self.at == "url" && !self.field("url").is_empty() => {
                 let u = self.fields.remove("url").unwrap_or_default();
                 let u = u.trim();
@@ -171,6 +196,8 @@ impl World {
                 }
                 if !note && self.sel {
                     self.fields.insert(self.at.clone(), String::new());
+                } else if !note && let Some(text) = self.fields.get_mut(&self.at) {
+                    text.pop();
                 }
                 self.sel = false;
             }
@@ -220,6 +247,12 @@ impl Desk {
 }
 /// Python paced, then looked whether to stop. The hands themselves do not look here, so each action does.
 impl Pretend for Desk {
+    fn paste_picture(&self, p: &Picture) -> Result {
+        let mut w = self.0.lock();
+        w.log.push(Entry::new("picture", format!("{}x{}", p.w, p.h)));
+        w.pasted += usize::from(w.front == "discord");
+        Ok(())
+    }
     fn apps(&self) -> Vec<String> { INSTALLED.map(String::from).to_vec() }
     fn click(&self, x: f64, y: f64, _: &str, count: u32) -> Result {
         self.pace();

@@ -103,7 +103,7 @@ fn step_icon(kind: &str) -> &'static str {
         "research" | "search" => "magnifying-glass-bold",
         "read" => "book-open-text-bold",
         "wake" => "microphone-fill",
-        "mark" | "draw" | "board" | "overlay" => "pencil-simple-line-bold",
+        "mark" | "draw" | "picture" | "board" | "overlay" => "pencil-simple-line-bold",
         "unmark" => "eraser-bold",
         "show" => "chart-bar-bold",
         "reflex" => "lightning-bold",

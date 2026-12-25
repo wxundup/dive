@@ -151,3 +151,19 @@ fn finding_and_changing() {
     assert_eq!(alternatives("weather", "I know weather it rains")[0], "whether", "the other hearing has the same word");
     assert!(alternatives("their", "").starts_with(&["there".into(), "they're".into()]));
 }
+
+#[test]
+fn dictated_words_lose_what_only_speaking_brings() {
+    for (said, text) in [
+        ("it uh I'm I'm trying the thing", "I'm trying the thing"),
+        ("that the gate is open", "The gate is open"),
+        ("yes um I'll be there at the the door", "Yes I'll be there at the door"),
+        ("it uh the gate the gate is open", "The gate is open"),
+        ("that was fun", "That was fun"),
+        ("no no it's fine", "No no it's fine"),
+        ("I think it, uh, works", "I think it works"),
+        ("Drums at six", "Drums at six"),
+    ] {
+        assert_eq!(dive_words::dictate::fluent(said), text, "{said}");
+    }
+}

@@ -281,6 +281,8 @@ pub trait Hands: Send + Sync {
     fn raw_click(&self, x: i32, y: i32);
     fn raw_move(&self, x: i32, y: i32);
     fn cursor(&self) -> (i32, i32);
+    /// Pastes a picture where the keyboard writes. Their clipboard stays as it was.
+    fn paste_picture(&self, _picture: &Picture) -> Result { failed("no picture can be pasted here") }
 }
 /// Steps that belong together, for as long as this lives. See Hands::together.
 pub struct Together<'a>(&'a dyn Hands, pub bool);

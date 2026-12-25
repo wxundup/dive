@@ -1284,6 +1284,10 @@
       "command",
       "ce½ll F14ı"
     ],
+    "ch_eap? say ’amazon, not? In. cancel. my pandas yes? / state 4": [
+      "command",
+      "ch_eap? say ’amazon, not? In. cancel. my pandas yes"
+    ],
     "change the background picture to the mountain one / state 4": [
       "command",
       "change the background picture to the mountain one"
@@ -2124,6 +2128,26 @@
       "command",
       "saved commands"
     ],
+    "say I? / state 1": [
+      "command",
+      "say I"
+    ],
+    "say I? / state 4": [
+      "command",
+      "say I"
+    ],
+    "say I?ı / state 4": [
+      "command",
+      "say I?ı"
+    ],
+    "say, / state 4": [
+      "command",
+      "say"
+    ],
+    "say\\|.*(oslo|weather) / state 9": [
+      "command",
+      "say\\|.*(oslo|weather)"
+    ],
     "scratch. forty. / state 6": [
       "command",
       "scratch. forty"
@@ -2235,6 +2259,10 @@
     "thousand the find I'm sorry -, off home / state 6": [
       "command",
       "thousand the find I'm sorry -, off home"
+    ],
+    "time. that as find, hold? if, was. say put app. / state 9": [
+      "command",
+      "time. that as find, hold? if, was. say put app"
     ],
     "time? that / state 6": [
       "command",
@@ -2536,5 +2564,94 @@
       "command",
       "KTask number"
     ]
+  },
+  "fits": {
+    "Say twenty down over. wait pandas": true,
+    "post on instagram about the winter candles": true,
+    "say I?": true,
+    "say I?ı": true,
+    "say.ps1": true,
+    "say\\\r\n　|.*(oslo|weather)́": true,
+    "say\\|.*(oslo|weather)": true,
+    "say\\|.*bob": true,
+    "say\\|.*dana": true
+  },
+  "follows": {
+    "rather, it, hey, say. untick. me, new. a. time look? actually? know? | Actually google maps open the reddit website...ı": [
+      "rather, it, hey, say. untick. me, new. a. time look? actually? know?, Actually google maps open the reddit website...ı",
+      "",
+      "fix"
+    ]
+  },
+  "instructs": {
+    "Say twenty down over. wait pandas": true,
+    "post on instagram about the winter candles": true,
+    "say I?": true,
+    "say I?ı": true,
+    "say,": true,
+    "say, not": true,
+    "say.ps1": true,
+    "say\\\r\n　|.*(oslo|weather)́": true,
+    "say\\|.*(oslo|weather)": true,
+    "say\\|.*bob": true,
+    "say\\|.*dana": true
+  },
+  "marks": {
+    "Say twenty down over. wait pandas": "000010000000000010000100000000000",
+    "post on instagram about the winter candles": "000010000000000000000000000000000",
+    "say I?": "000010000000000000000100000010000",
+    "say I?ı": "000010000000000000000100000000000",
+    "say.ps1": "000010000000000000000100000000000",
+    "say\\\r\n　|.*(oslo|weather)́": "000010000000000000000100000000000",
+    "say\\|.*(oslo|weather)": "000010000000000000000100000000000",
+    "say\\|.*bob": "000010000000000000000100000000000",
+    "say\\|.*dana": "000010000000000000000100000000000"
+  },
+  "requests": {
+    "Say twenty down over. wait pandas": true,
+    "post on instagram about the winter candles": true,
+    "say I?": true,
+    "say I?ı": true,
+    "say\\\r\n　|.*(oslo|weather)́": true
+  },
+  "split": {
+    "Put 25 kg of soy wax in the Brambleworks basket. Say yes to buy.": [
+      "Put 25 kg of soy wax in the Brambleworks basket",
+      "Say yes to buy."
+    ],
+    "cancel, maps actually how ,. what, hey. say": [
+      "cancel, maps actually how ,. what, hey",
+      "say"
+    ],
+    "rains, do hello million, calculate in? is twenty? two, say into? million, no.": [
+      "rains, do hello million",
+      "calculate in? is twenty? two",
+      "say into? million, no."
+    ],
+    "rather, it, hey, say. untick. me, new. a. time look? actually? know?": [
+      "rather, it, hey",
+      "say. untick. me, new. a. time look? actually? know?"
+    ],
+    "time. that as find, hold? if, was. say put app.": [
+      "time. that as find, hold? if, was",
+      "say put app."
+    ],
+    "… can you change it to Saturday and say that I will bring the": [
+      "… can you change it to Saturday",
+      "say that I will bring the"
+    ]
+  },
+  "step_end": {
+    "Put 25 kg of soy wax in the Brambleworks basket. Say yes to buy.": 10,
+    "You’re on a call, so say “allow it”": 4,
+    "You’re on a call, so say “allow it”ıſ": 4,
+    "rains, do hello million, calculate in? is twenty? two, say into? million, no.": 9,
+    "show. name? say over search into point forget seven, otters is. do? twelve": 2,
+    "show. name? say over search into poin　t forget seven, otters is. do? twelve‿": 4,
+    "thirty forget, you say. as. launch, Bergen? notepad? for i'm,": 5,
+    "time. that as find, hold? if, was. say put app.": 7,
+    "um send _İt... what does İt say about cats": 6,
+    "um send it... what does it say about cats": 6,
+    "… can you change it to Saturday and say that I will bring the": 7
   }
 }

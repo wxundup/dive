@@ -371,16 +371,39 @@ fn only_their_own_words_go_out_without_a_question() {
     assert_eq!(asks("Sorry, the bus broke down and I cannot make it today", json!(["tell them something nice"])), 1, "Dive made these words up");
     assert_eq!(asks("I am ten minutes late", json!(["write i am ten minutes late but don't send it yet"])), 1);
     assert_eq!(asks("I am ten minutes late", json!(["is it raining"])), 1);
+    assert_eq!(asks("You can't lend me a paperback novel, because it's standing on your shelf.", json!(["First delete the text in this second tell Katarina that she can't lend me a paper back novel because it's standing on her shelf"])), 0, "only the persons changed");
+    assert_eq!(asks("You can send me money because it's standing on your shelf.", json!(["tell Katarina that she can't lend me a paper back novel because it's standing on her shelf"])), 1);
     // the words came first, and then where they go
     assert_eq!(asks("I am ten minutes late", json!(["i'm i am ten minutes late", "no that's not what i mean i mean say that in chat"])), 1, "only the first one has to ask");
 }
 #[test]
 fn an_answer_goes_on_with_what_was_asked() {
-    let replies = json!(["{\"a\":\"say\",\"text\":\"What should I say in the group chat?\"}\n{\"a\":\"done\"}", "{\"a\":\"type\",\"text\":\"The gate is open\"}\n{\"a\":\"key\",\"k\":\"enter\"}\n{\"a\":\"done\"}"]);
-    let all = whole(den(json!([])), replies, json!(["say in the group chat", "it the gate the gate is open"]));
+    let replies = json!(["{\"a\":\"type\",\"text\":\"The gate is open\"}\n{\"a\":\"key\",\"k\":\"enter\"}\n{\"a\":\"done\"}"]);
+    let all = whole(den(json!([])), replies, json!(["say in the group chat", "it uh the gate the gate is open"]));
     let asks: Vec<&str> = all.iter().filter(|t| t[0] == "ask").filter_map(|t| t[3].as_str()).collect();
-    assert!(asks[1].contains("You had just asked them something") && !asks[1].contains("they are no text to type"), "{}", asks[1]);
+    assert!(all.iter().any(|t| t.to_string().contains("What should I write?")), "asked at once, without the model: {all:?}");
+    assert!(asks[0].contains("these new words are that text: 'The gate is open'") && !asks[0].contains("they are no text to type"), "{asks:?}");
     assert_eq!(all.iter().filter(|t| t[0] == "confirm").count(), 0, "they said these words for exactly this");
+}
+#[test]
+fn a_picture_of_dive_pointing_at_somebody_goes_into_the_chat() {
+    let made = |action: &str, said: &str| whole(den(json!([])), json!([format!("{action}\n{{\"a\":\"key\",\"k\":\"enter\"}}\n{{\"a\":\"done\"}}"), "{\"a\":\"done\"}"]), json!([said]));
+    let all = made(r#"{"a":"picture","x":10,"y":10,"w":300,"h":60,"me":true,"text":"this guy"}"#, "make an image of you pointing at that message and send it");
+    let pasted = all.iter().find(|t| t[0] == "paste picture").unwrap_or_else(|| panic!("{all:?}"));
+    assert!(pasted[1].as_i64() >= Some(260) && pasted[2].as_i64() > Some(150) && pasted[3].as_i64() > Some(1000), "with Dive's shape in it: {pasted}");
+    assert!(all.iter().any(|t| *t == json!(["keys", "enter"])) && !all.iter().any(|t| t[0] == "confirm"), "they said to send it: {all:?}");
+    let all = made(r#"{"a":"picture","items":[{"t":"circle","cx":200,"cy":120,"r":60,"color":"yellow"}]}"#, "make a picture of a sun");
+    assert_eq!(all.iter().filter(|t| t[0] == "confirm").count(), 1, "nobody said to send this one");
+}
+#[test]
+fn the_name_that_sounds_the_same_is_meant() {
+    let desk = json!({"front": 1, "screens": [[0, 0, 400, 300]], "windows": [{"h": 1, "title": "Friends - Discord", "process": "discord", "elements": [
+        ["link", "katalina (kit) (direct message), Offline", 10, 10, 160, 30, ""], ["link", "unread, Catarina (direct message), Online", 10, 40, 160, 60, ""]]}]});
+    let all = whole(desk, json!(["{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}", "{\"a\":\"click\",\"id\":1}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["open the chat with Katarina"]));
+    let asks: Vec<&str> = all.iter().filter(|t| t[0] == "ask").filter_map(|t| t[3].as_str()).collect();
+    assert!(asks[0].contains("'Katarina' is spelled 'Catarina' on the screen. Not 'katalina'"), "{}", asks[0]);
+    let clicks: Vec<_> = all.iter().filter(|t| t[0] == "click").map(|t| t[2].as_f64().unwrap()).collect();
+    assert_eq!(clicks, [50.0], "never the other person");
 }
 /// Two screens: what they do is on the first, a call is on the second.
 fn call(on: Value) -> Value {
@@ -420,4 +443,14 @@ fn what_it_just_opened_is_what_they_mean() {
     let all = whole(world, json!([go, go, "{\"a\":\"done\"}"]), json!(["bring me to the orchard", "start the watering script"]));
     let said = all.iter().filter(|t| t[0] == "ask").filter_map(|t| t[3].as_str()).find(|t| t.contains("Command: start the watering")).unwrap().to_string();
     assert!(said.contains("they had you go to 'Orchard'"), "{said}");
+}
+#[test]
+fn do_that_again_is_no_complaint() {
+    let turn = "{\"a\":\"click\",\"x\":10,\"y\":10}\n{\"a\":\"done\"}";
+    let second = |said: &str| {
+        let all = whole(den(json!([])), json!([turn, "{\"a\":\"done\"}", turn, "{\"a\":\"done\"}"]), json!(["add a row", said]));
+        all.iter().filter(|t| t[0] == "ask").filter_map(|t| t[3].as_str().map(String::from)).find(|t| t.contains(&format!("Command: {said}"))).unwrap_or_else(|| panic!("{all:?}"))
+    };
+    assert!(second("do that again").contains("want it done once more"));
+    assert!(second("try again").contains("did not do what they wanted"));
 }

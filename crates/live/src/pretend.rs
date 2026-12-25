@@ -65,6 +65,7 @@ pub trait Pretend: Send + Sync + 'static {
     fn grab(&self, a: Area) -> Picture {
         Picture::new((a.2 - a.0).max(1) as usize, (a.3 - a.1).max(1) as usize)
     }
+    fn paste_picture(&self, _: &Picture) -> Result { failed("nothing takes a picture here") }
     fn front(&self) -> isize;
     fn title(&self, hwnd: isize) -> String;
     fn process(&self, _hwnd: isize) -> String {
@@ -110,6 +111,7 @@ pub fn nap(seconds: f64) {
 }
 
 impl Hands for FakeHands {
+    fn paste_picture(&self, p: &Picture) -> Result { self.world.paste_picture(p) }
     fn begin(&self) { self.inner.begin() }
     fn check(&self) -> Result { self.inner.check() }
     fn stop(&self) { self.inner.stop() }

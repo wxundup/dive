@@ -275,3 +275,13 @@ impl hands::Device for Nothing {
     fn desktop(&self) -> (i32, i32, i32, i32) { (0, 0, 1, 1) }
     fn send(&self, _: &[windows::Win32::UI::Input::KeyboardAndMouse::INPUT]) -> bool { true }
 }
+#[test]
+fn a_picture_in_both_forms() {
+    let mut p = dive_types::Picture::new(3, 2);
+    p.rgb[..3].copy_from_slice(&[255, 84, 38]); // top left
+    let both = dive_desk::canvas::pictured(&p).unwrap();
+    let png = image::load_from_memory(&both[0].1).unwrap().to_rgb8();
+    assert_eq!((png.dimensions(), png.get_pixel(0, 0).0), ((3, 2), [255, 84, 38]));
+    let dib = &both[1].1;
+    assert_eq!((dib.len(), &dib[40 + 12..40 + 16]), (40 + 24, &[38, 84, 255, 255][..]), "the rows begin at the bottom");
+}

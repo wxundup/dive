@@ -276,7 +276,7 @@ const LINES: &[Line] = &[
     (0, false, "(move|nudge|push|shift) [my] (mouse|pointer|cursor) [to] <way> [by] [<by>]", |g| Some(Do::Move(g.way(), g.by()))),
     (0, false, "(move|nudge|push|shift) [my] (mouse|pointer|cursor) <by> [to] <way>", |g| Some(Do::Move(g.way(), g.by()))),
     (0, false, "(mouse|pointer) <way> [by] [<by>]", |g| Some(Do::Move(g.way(), g.by()))),
-    (0, false, "(hover over|hover on|hover|point at|point to|(move|put|bring|take) [my] (mouse|pointer|cursor) (to|on|over|onto)) <name>", |g| Some(Do::Hover(g.at(0)))),
+    (0, false, "(hover over|hover on|hover|(move|put|bring|take) [my] (mouse|pointer|cursor) (to|on|over|onto)) <name>", |g| Some(Do::Hover(g.at(0)))),
     (0, false, "(start|keep|keep on|begin) moving [my] [mouse|pointer|cursor] [to] <way> [slowly]", |g| Some(Do::Moving(g.way()))),
     (0, false, "(keep|keep on) moving [my] mouse", |_| Some(Do::KeepGoing)),
     (0, false, "move [my] (mouse|pointer|cursor) [to] <way> (until i say stop|until i stop you|slowly|and keep going)", |g| Some(Do::Moving(g.way()))),

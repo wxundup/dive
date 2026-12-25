@@ -294,6 +294,20 @@ fn addresses(text: &str) -> String {
 }
 
 /// Words without signs between them: numbers, times, dates and money as they are written.
+/// Words somebody dictated, without the sounds, the false starts and the word said twice that speaking brings along.
+pub fn fluent(text: &str) -> String {
+    static STEPS: LazyLock<[Pat; 5]> = LazyLock::new(|| [
+        r"(?i)^(?:(?:it|it's|the|a|that|so|and|i|i'm|we|like)[, ]+){0,2}(?:uh|uhm|um|er|erm)\b[,. ]*",
+        r"(?i),? *\b(?:uh|uhm|um|er|erm)\b,?",
+        r"(?i)\b(i|i'm|it|it's|the|a|an|we|you|he|she|they|to|and|is|my|your|in|on|of)[, ]+(?=\1\b(?!'))",
+        r"(?i)\b([\w']+ [\w']+(?: [\w']+)?)[, ]+(?=\1\b)",
+        r"(?i)^that (?=(?:the|my|our|his|her|their|i|i'm|we|we're|he|he's|she|she's|they|they're|you|you're|it's)\b)",
+    ].map(Pat::new));
+    let said = STEPS.iter().fold(text.trim().to_string(), |t, p| p.replace(&t, "").trim().to_string());
+    let mut letters = said.chars();
+    letters.next().map_or(String::new(), |c| c.to_uppercase().chain(letters).collect())
+}
+
 fn tidy(text: &str) -> String {
     // "may first" can be the verb. A month is written with a capital
     let small = |m: &str| matches!(m, "march" | "may");

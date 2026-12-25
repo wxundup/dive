@@ -799,6 +799,7 @@ impl dive_types::Hands for Hands {
     fn begin_in(&self, hwnd: isize) -> bool { self.mode().is_some_and(|b| b.begin_in(hwnd)) }
     fn left(&self) -> isize { self.mode().map_or(0, |b| b.left()) }
     fn together(&self, on: bool) -> bool { self.mode().is_some_and(|b| b.together(on)) }
+    fn paste_picture(&self, picture: &dive_types::Picture) -> Result { crate::canvas::paste_picture(self, picture) }
     fn step_aside(&self) -> bool { self.mode().is_some_and(|b| { b.keeps_off(); b.step_aside() }) }
     fn meddled(&self, since: f64) -> Result<Option<bool>> { self.meddled(since) }
     fn aside(&self) -> isize { self.aside().map_or(0, |b| b.window()) }

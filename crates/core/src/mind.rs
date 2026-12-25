@@ -69,6 +69,8 @@ pub trait Mind: Send + Sync {
     fn set_mended(&self, line: &str);
     fn set_tentative(&self, text: &str);
     fn push_aside(&self, line: &str);
+    /// Words that were not meant for Dive. Only "say that in the chat" ever uses them.
+    fn overhear(&self, _words: &str) {}
     fn push_later(&self, text: &str);
     fn recent(&self) -> Vec<String>;
     fn set_ink(&self, lines: Vec<String>);
@@ -133,6 +135,7 @@ impl Mind for Agent {
     fn set_mended(&self, line: &str) { self.set_mended(line) }
     fn set_tentative(&self, text: &str) { self.set_tentative(text) }
     fn push_aside(&self, line: &str) { self.push_aside(line) }
+    fn overhear(&self, words: &str) { self.overhear(words) }
     fn push_later(&self, text: &str) { self.push_later(text) }
     fn recent(&self) -> Vec<String> { self.recent() }
     fn set_ink(&self, lines: Vec<String>) { self.set_ink(lines) }

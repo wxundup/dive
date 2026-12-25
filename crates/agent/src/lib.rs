@@ -183,6 +183,8 @@ struct State {
     fronted: isize,
     /// what they said last, in their own words: only these can stand in for a yes to send something
     own: Vec<String>,
+    /// what they said last that was not meant for Dive, and when
+    overheard: Option<(f64, String)>,
     /// the window that they last had brought to the front, by which name, and when
     brought: Option<(isize, String, f64)>,
     /// the view in which the last step of the command was taken
@@ -233,6 +235,10 @@ struct State {
     last_box: Option<Area>,
     /// what Dive typed last, and in which command
     typed: (String, f64),
+    /// what was in front when they had it open an app that has not come yet
+    starting: Option<(isize, String)>,
+    /// t0 of the command that made a picture
+    pictured: f64,
     /// the field that went into, by its name
     typed_in: String,
     /// a message that went out in this command, and the field it was written in, as long as nothing else was opened since
@@ -436,6 +442,11 @@ impl Agent {
         self.ring();
     }
     pub fn aside(&self) -> Vec<String> { self.st(|s| s.aside.clone()) }
+    /// The last words that were not meant for Dive. Only "say that in the chat" looks at them.
+    pub fn overhear(&self, words: &str) {
+        let now = self.now();
+        self.st(|s| s.overheard = Some((now, words.into())));
+    }
     pub fn push_aside(&self, line: &str) { self.st(|s| s.aside.push(line.into())) }
     pub fn later(&self) -> Vec<String> { self.st(|s| s.later.clone()) }
     /// "" opens it: from here on a model that thinks more does it.

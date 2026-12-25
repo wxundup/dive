@@ -116,6 +116,26 @@ impl Drop for Clipboard {
     }
 }
 
+/// A picture in the two forms apps take: as PNG, and as Windows keeps it, from the lowest row up.
+pub fn pictured(p: &Picture) -> Result<Vec<(u32, Vec<u8>)>> {
+    let mut png = std::io::Cursor::new(vec![]);
+    image::write_buffer_with_format(&mut png, &p.rgb, p.w as u32, p.h as u32, image::ExtendedColorType::Rgb8, image::ImageFormat::Png).map_err(|e| Fault::Failed(e.to_string()))?;
+    let mut dib = vec![];
+    for n in [40, p.w as i32, p.h as i32] { dib.extend(n.to_le_bytes()) }
+    for n in [1u16, 32] { dib.extend(n.to_le_bytes()) }
+    for n in [0i32, (p.w * p.h * 4) as i32, 0, 0, 0, 0] { dib.extend(n.to_le_bytes()) }
+    for row in p.rgb.chunks_exact((p.w * 3).max(1)).rev() { dib.extend(row.as_chunks::<3>().0.iter().flat_map(|c| [c[2], c[1], c[0], 255])) }
+    Ok(vec![(unsafe { RegisterClipboardFormatW(&HSTRING::from("PNG")) }, png.into_inner()), (CF_DIB.0 as u32, dib)])
+}
+/// Pastes it where the keyboard writes. The clipboard is lent for that, and what was on it comes back.
+pub fn paste_picture(hands: &Hands, p: &Picture) -> Result {
+    let what = pictured(p)?;
+    let clip = Clipboard::lend()?;
+    clip.fill(&what, true)?;
+    hands.keys("ctrl+v")?;
+    hands.pause(0.6) // a chat app reads it a moment after the keys
+}
+
 // --- working on the page ----------------------------------------------------------------
 /// The mouse, keyboard, clipboard and picture of the page. Tests bring their own.
 pub trait Desk {

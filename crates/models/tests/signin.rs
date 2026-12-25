@@ -15,36 +15,16 @@ use dive_models::signin::{self, Account};
 use dive_models::{http, keystore};
 use dive_types::{Brain, Fault, Result, Value, json};
 use sha2::{Digest, Sha256};
-use windows::Win32::Security::Cryptography::*;
 
-/// An RSA key of Windows' own making, to sign the pretend ID tokens with.
-struct Key(BCRYPT_KEY_HANDLE);
-unsafe impl Send for Key {}
-unsafe impl Sync for Key {}
+/// An RSA key of the system's own making, to sign the pretend ID tokens with.
+#[cfg_attr(windows, path = "common/key_win.rs")]
+#[cfg_attr(target_os = "macos", path = "common/key_mac.rs")]
+mod key;
+use key::Key;
 impl Key {
-    fn new() -> Key {
-        let mut k = BCRYPT_KEY_HANDLE::default();
-        unsafe {
-            BCryptGenerateKeyPair(BCRYPT_RSA_ALG_HANDLE, &mut k, 2048, 0).ok().unwrap();
-            BCryptFinalizeKeyPair(k, 0).ok().unwrap();
-        }
-        Key(k)
-    }
-    /// (exponent, modulus)
-    fn public(&self) -> (Vec<u8>, Vec<u8>) {
-        let (mut blob, mut len) = (vec![0u8; 1024], 0);
-        unsafe { BCryptExportKey(self.0, None, BCRYPT_RSAPUBLIC_BLOB, Some(&mut blob), &mut len, 0).ok().unwrap() };
-        let at = |i: usize| u32::from_le_bytes(blob[i..i + 4].try_into().unwrap()) as usize;
-        let (e, n) = (at(8), at(12));
-        (blob[24..24 + e].to_vec(), blob[24 + e..24 + e + n].to_vec())
-    }
     fn token(&self, claims: &Value) -> String {
         let signed = format!("{}.{}", B64.encode(json!({"alg": "RS256", "typ": "JWT", "kid": "1"}).to_string()), B64.encode(claims.to_string()));
-        let hash = Sha256::digest(signed.as_bytes());
-        let padding = BCRYPT_PKCS1_PADDING_INFO { pszAlgId: BCRYPT_SHA256_ALGORITHM };
-        let (mut out, mut len) = (vec![0u8; 512], 0);
-        unsafe { BCryptSignHash(self.0, Some(&padding as *const _ as *const _), &hash, Some(&mut out), &mut len, BCRYPT_PAD_PKCS1).ok().unwrap() };
-        format!("{signed}.{}", B64.encode(&out[..len as usize]))
+        format!("{signed}.{}", B64.encode(self.sign(signed.as_bytes())))
     }
 }
 
@@ -91,6 +71,8 @@ fn challenge(verifier: &str) -> String {
 }
 
 fn world() -> World {
+    #[cfg(target_os = "macos")]
+    keystore::pretend();
     static N: AtomicUsize = AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!("dive-models-signin-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
     let o = Arc::new(Mutex::new(O { seen: Default::default(), tokens: vec![], revoked: vec![], bodies: vec![], refresh: 0, live: String::new(), claims: json!({}), other_key: false,
@@ -379,7 +361,9 @@ fn not_signed_in() {
 }
 
 #[test]
-fn the_key_in_the_credential_manager() {
+fn the_key_the_system_keeps() {
+    #[cfg(target_os = "macos")]
+    keystore::pretend(); // the Keychain of the person at this Mac is theirs
     // a name of its own: the real key is never read or changed
     let name = format!("Dive test key {}", std::process::id());
     assert_eq!(keystore::load_as(&name), "");

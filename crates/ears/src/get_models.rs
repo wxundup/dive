@@ -10,6 +10,7 @@ use dive_types::{Fault, Result, failed, home};
 use sha2::{Digest, Sha256};
 
 use crate::speech::{self, Speed, fault};
+use dive_types::here::PC;
 
 pub const NEEDED: [&str; 4] = ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"];
 /// file, address, SHA-256, bytes
@@ -169,8 +170,8 @@ pub fn get(folder: &Path, say: Say) -> Result {
     if speed != Speed::Fast {
         let gets = if speed == Speed::Fair { "two of the four speech models" } else { "the small speech model" };
         say(Step::Note { text: match room {
-            Some(gb) => format!("This PC gets {gets}. For the others, which hear better, free {gb} GB more on the disk and run the installer again"),
-            _ => format!("This PC gets {gets}. With the others it would answer seconds late"),
+            Some(gb) => format!("This {PC} gets {gets}. For the others, which hear better, free {gb} GB more on the disk and run the installer again"),
+            _ => format!("This {PC} gets {gets}. With the others it would answer seconds late"),
         } })?;
     }
     let more = rest(speed);
@@ -205,7 +206,7 @@ pub fn complete(folder: &Path) -> bool {
 /// Without them Dive shows its text in the font of Windows, so a failure here stops nothing.
 pub fn fonts(items: &[Item], folder: &Path, say: Say) -> Result {
     match models(items, folder, say) {
-        Err(Fault::Failed(e)) => say(Step::Note { text: format!("{e}. Dive uses the font of Windows instead") }),
+        Err(Fault::Failed(e)) => say(Step::Note { text: format!("{e}. Dive uses the font of {} instead", dive_types::here::SYSTEM) }),
         r => r,
     }
 }
@@ -222,7 +223,7 @@ pub fn print(step: Step) -> Result {
             if done >= size && size > 1 << 20 { println!("\r  {} MB downloaded     ", size.div_ceil(1 << 20)) }
         }
         Step::Again { why } => println!("\n  The connection dropped ({why}). Trying again"),
-        Step::Preparing { name } => println!("  Making {name} ready for this PC"),
+        Step::Preparing { name } => println!("  Making {name} ready for this {PC}"),
         Step::Ready => println!("  The speech models are ready"),
         Step::Note { text } => println!("  {text}"),
     }

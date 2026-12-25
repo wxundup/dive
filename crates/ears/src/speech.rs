@@ -2,7 +2,7 @@
 //!
 //! As they are downloaded, each of the three big ones takes 1.2 s of work and 700 MB of memory of its own before it hears anything: onnxruntime reads the
 //! file, improves the network and packs every weight again for this processor. So that is done once, and the result is kept next to the model, in `fast`.
-//! From then on Windows maps the packed weights straight from the disk. They are memory it can take back at any time, and they load only when they are used.
+//! From then on the system maps the packed weights straight from the disk. They are memory it can take back at any time, and they load only when they are used.
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -12,9 +12,9 @@ use ort::{AsPointer, environment::Environment, logging::LogLevel, session::Sessi
 use sherpa_onnx::{
     OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig, OnlineRecognizer, OnlineRecognizerConfig, OnlineTransducerModelConfig,
 };
-use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-use windows::Win32::System::{Memory::*, ProcessStatus::GetMappedFileNameW, Threading::GetCurrentProcess};
-use windows::core::HSTRING;
+
+pub(crate) use crate::sys::free;
+pub use crate::sys::memory;
 
 /// The parts of one model, as they are downloaded.
 pub const PARTS: [&str; 3] = ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx"];
@@ -28,16 +28,13 @@ pub(crate) fn fault(e: impl std::fmt::Display) -> Fault {
 
 unsafe extern "C" {
     fn OrtGetApiBase() -> *const ort::sys::OrtApiBase;
-    fn setlocale(category: i32, locale: *const std::ffi::c_char) -> *mut std::ffi::c_char;
 }
 /// `ort` uses the onnxruntime that is linked into sherpa-onnx, so that there is only one of it in the exe. All models work in the same piece of memory:
 /// with one each, three times 270 MB stayed taken after the first long sentence.
 pub fn runtime() -> Result<&'static Environment> {
     static READY: OnceLock<Option<Environment>> = OnceLock::new();
     let start = || {
-        // sherpa-onnx opens some files with plain C++ streams. Without this a path with ë or 田 in it, as in many user names, is not found, and then it ends the whole program
-        const LC_CTYPE: i32 = 2;
-        unsafe { setlocale(LC_CTYPE, c".UTF8".as_ptr()) };
+        crate::sys::any_path();
         let api = unsafe { ((*OrtGetApiBase()).GetApi)(ort::sys::ORT_API_VERSION) };
         if api.is_null() {
             return None;
@@ -66,26 +63,12 @@ fn own(folder: &Path) -> impl Iterator<Item = &'static str> { PARTS.into_iter().
 
 /// What the prepared weights fit: this processor, this onnxruntime and this download.
 fn made_for(folder: &Path) -> Result<String> {
-    use std::arch::x86_64::__cpuid;
-    let mut cpu = Vec::new();
-    for leaf in [0u32, 1, 7, 0x8000_0002, 0x8000_0003, 0x8000_0004] {
-        #[allow(unused_unsafe)]
-        let r = unsafe { __cpuid(leaf) };
-        // leaf 1 also says which core was asked, in ebx
-        cpu.push(format!("{:x}.{:x}.{:x}.{:x}", r.eax, if leaf == 1 { 0 } else { r.ebx }, r.ecx, r.edx));
-    }
     let version = unsafe { std::ffi::CStr::from_ptr(((*OrtGetApiBase()).GetVersionString)()) }.to_string_lossy().into_owned();
     let mut sizes = Vec::new();
     for part in own(folder) {
         sizes.push(fs::metadata(folder.join(part)).map_err(fault)?.len().to_string());
     }
-    Ok(format!("1 onnxruntime {version}, processor {}, sizes {}", cpu.join(" "), sizes.join(" ")))
-}
-
-/// Free space on the disk of a folder, in bytes.
-pub(crate) fn free(folder: &Path) -> u64 {
-    let mut left = 0;
-    unsafe { GetDiskFreeSpaceExW(&HSTRING::from(folder), Some(&mut left), None, None) }.map_or(0, |_| left)
+    Ok(format!("1 onnxruntime {version}, processor {}, sizes {}", crate::sys::processor(), sizes.join(" ")))
 }
 
 /// Whether that is done and still fits.
@@ -212,12 +195,6 @@ pub enum Speed { Fast, Fair, Slow }
 pub fn speed(pace: f64) -> Speed {
     if pace <= PACE.0 { Speed::Fast } else if pace <= WORTH && memory() > 5.5 { Speed::Fair } else { Speed::Slow }
 }
-/// The memory of this PC in GB.
-pub fn memory() -> f64 {
-    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-    let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-    if unsafe { GlobalMemoryStatusEx(&mut m) }.is_ok() { m.ullTotalPhys as f64 / 1_073_741_824.0 } else { 0.0 }
-}
 /// The small model, which every PC has. It leaves a core to the others.
 pub fn small(folder: &Path) -> Result<OfflineRecognizer> {
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
@@ -240,7 +217,7 @@ pub fn look(models: &Path) -> Speed {
 /// A note that this PC is slow, so that it neither opens nor downloads what it cannot carry.
 pub fn mark(models: &Path, speed: Speed) {
     let (file, which) = (models.join("light"), if speed == Speed::Fair { FAIR } else { "the small one" });
-    let _ = if speed == Speed::Fast { fs::remove_file(file) } else { fs::write(file, format!("This PC is too slow for all of the speech models, so Dive hears with {which}. Without this file it looks again.\n")) };
+    let _ = if speed == Speed::Fast { fs::remove_file(file) } else { fs::write(file, format!("This computer is too slow for all of the speech models, so Dive hears with {which}. Without this file it looks again.\n")) };
 }
 const FAIR: &str = "the small one and the one of Cohere";
 pub fn marked(models: &Path) -> Speed {
@@ -254,21 +231,8 @@ pub fn pieces(folder: &Path) -> Result<Vec<String>> {
     Ok(all.lines().filter(|l| !l.trim().is_empty()).map(|l| l.rsplit_once(' ').map_or(l, |x| x.0).to_string()).collect())
 }
 
-/// Hands the mapped weights back to Windows. They stay cached while nobody else needs the space, so the next word finds them within milliseconds.
+/// Gives the room of the mapped weights back. They stay cached while nobody else needs the space, so the next word finds them within milliseconds.
 pub fn rest(folders: &[PathBuf]) {
     let names: Vec<String> = folders.iter().filter_map(|f| Some(format!("\\{}\\{FAST}\\{WEIGHTS}", f.file_name()?.to_string_lossy()).to_lowercase())).collect();
-    let (mut at, mut info) = (std::ptr::null::<std::ffi::c_void>(), MEMORY_BASIC_INFORMATION::default());
-    let mut name = [0u16; 1024];
-    unsafe {
-        while VirtualQuery(Some(at), &mut info, size_of_val(&info)) != 0 {
-            if info.State == MEM_COMMIT && info.Type == MEM_MAPPED {
-                let n = GetMappedFileNameW(GetCurrentProcess(), info.BaseAddress, &mut name) as usize;
-                let file = String::from_utf16_lossy(&name[..n]).to_lowercase();
-                if names.iter().any(|x| file.ends_with(x)) {
-                    let _ = VirtualUnlock(info.BaseAddress, info.RegionSize); // it was never locked: that takes it out of the working set
-                }
-            }
-            at = info.BaseAddress.byte_add(info.RegionSize).cast_const();
-        }
-    }
+    crate::sys::give_back(&names);
 }

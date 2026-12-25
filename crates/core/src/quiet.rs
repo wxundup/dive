@@ -43,6 +43,7 @@ pats! {
     pub WORK = concat!(r"(?i)^(?:(?:and|also|then|so|okay|ok|now|please|can you|could you|would you|i want you to|i need you to|i'd like you to|let's|go|go and|go ahead and)[, ]+)*",
         r"(?:find out|find me|research|look up|look into|look for|compare|write (?:me |up )|draft|prepare|put together|make (?:me |a |an |the )|create|build|design|fill (?:in|out)|go through|work through|work on|sort (?:out|through)|clean up|tidy|organi[sz]e|collect|gather|summari[sz]e|sum up|",
         r"check (?:which|what|whether|if|all|every|the|my)|figure out|work out|do (?:my|the|all)|finish|reconcile|translate|transcribe|convert|update|download|book|answer (?:my|all|the)|reply to (?:my|all|the)|plan|calculate|analy[sz]e|copy|move|transfer|export|test|get (?:me|all)|pull)\b");
+    pub THAT_WAY = r"(?i)^(?:(?:and|but|do (?:it|that|this)|please|just)[, ]+)*in the background(?:[, ]+please)?[.!]?$";
     pub MODE_ON = format!(r"(?i)^{MODE}(?:background|silent|quiet) mode(?: (?:on|now|please|for now|from now on))*\W*$");
     pub MODE_OFF = format!(r"(?i)^{MODE}(?:normal|regular|live|main|skydive|usual|standard) mode(?: (?:on|now|please|again))*\W*$|^(?:(?:please|okay|ok|now|and|can you)[, ]+)*(?:leave|exit|stop|end|quit|disable|turn off|switch off|get out of|come out of|no more) (?:the )?(?:background|silent|quiet) mode\b|\b(?:background|silent|quiet) mode off\b");
     pub STOP_JOB = format!(r"(?i)^(?:(?:please|okay|ok|now|and|can you|actually|no)[, ]+)*(?:stop|cancel|kill|end|abort|quit|drop|forget)(?: working on| with| about)? {JOB}\W*$");
@@ -275,6 +276,9 @@ impl Quiet {
                 *self.whole.lock() = Some(id);
             }
             return true;
+        }
+        if THAT_WAY.is_match(text) && core.get(|s| s.running || s.cut) {
+            return false; // it says how to do what they just asked for, and is no work of its own
         }
         if MODE_OFF.is_match(text) {
             return self.mode(&core, false);

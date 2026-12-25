@@ -29,6 +29,7 @@ fn main() {
         "reflexes" if args.0.first().is_none_or(|a| a == "haiku") => dive_live::reflexes::run_model(&args),
         "access" => dive_live::access::run(&args),
         "answers" => dive_live::answers::run(&args),
+        "whom" => dive_live::whom::run(&args),
         "listening" => dive_live::listening::run(&args),
         "remembering" => dive_live::remembering::run(&args),
         "background_real" => dive_live::background_real::run(&args),

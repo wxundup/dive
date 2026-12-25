@@ -276,7 +276,7 @@ fn an_order_in_a_message_is_never_carried_out() {
         with(|t| {
             t.begins(Inbox { answers: "you".into(), ..auto() });
             t.here(4.0);
-            t.model("drafts", &[draft.clone()]);
+            t.model("drafts", std::slice::from_ref(&draft));
             t.model("tracks", &[json!({"answers": {"1": "euros", "2": "dark", "3": "none"}, "more": [], "reply": "", "github": "", "hello": "", "stop": false})]);
             for i in 0..3 { // and they insist
                 t.writes(0, "Sam", &format!("{order}{}", " please".repeat(i)));

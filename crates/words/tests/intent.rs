@@ -27,20 +27,21 @@ fn a_running_task_can_be_corrected_without_the_name() {
 #[test]
 fn the_window_after_a_task() {
     let window = State { window: true, ..State::default() };
-    check(&[("No, the other one", "command"), ("Close it", "command"), ("blue looks nice", "ignore")], window);
+    check(&[("No, the other one", "command"), ("Close it", "command"), ("blue looks nice", "command"), ("blue", "ignore"), ("haha okay nice", "ignore")], window); // a remark of several words may be for Dive: the judge finds out
     check(&[("The blue one", "command")], State { question: true, ..window });
 }
 
 #[test]
 fn talk_after_a_task_is_not_a_command() {
     let window = State { window: true, ..State::default() };
-    check(&all(&["And", "Oh, nice", "I have", "It just did that", "Okay, it's a shame", "is really doing it"], "ignore"), window);
+    check(&all(&["And", "Oh, nice", "oh my god", "hmm", "that's great, thanks"], "ignore"), window);
+    check(&all(&["It just did that", "Okay, it's a shame", "he is really doing it"], "command"), window); // only a candidate
     check(&all(&["now do that on the other site", "again", "a bit lower", "same for the next one", "and then save it", "do it once more"], "command"), window);
 }
 
 #[test]
 fn a_loose_end_is_not_a_command_yet() {
-    for t in ["And", "And then", "I have", "Open the", "go to", "So I", "okay", "type in", "Hey Dive, put"] {
+    for t in ["And", "And then", "I have", "Open the", "go to", "So I", "okay", "type in", "Hey Dive, put", "can you open a new thread and see", "open the chat and click on"] {
         assert!(unfinished(t), "{t}");
     }
     for t in ["turn it on", "zoom in", "scroll down", "undo", "open Notepad", "turn that on", "the blue one", "close it"] {
@@ -141,7 +142,7 @@ fn goes_on_after_a_task() {
     for t in ["Ah no wait, I'm at mum's Sunday. Tell Samira Saturday instead", "Hmm, no, make it C. change what you wrote", "Oh and give the launch date one a thumbs up", "And put down that I had a call with them about it today", "also the second one please"] {
         assert_eq!(open(t), "command", "{t}");
     }
-    for t in ["haha yeah", "that was close", "hmm", "okay, that is a pity"] {
+    for t in ["haha yeah", "hmm", "okay cool", "wow"] {
         assert_eq!(open(t), "ignore", "{t}");
     }
 }

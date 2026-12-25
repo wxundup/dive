@@ -38,6 +38,10 @@ pats! {
     /// they told it to say something to somebody, or to send what is written
     pub TELLS = r"(?i)\b(?:say|says|saying|tell|text|send|write|type|reply|respond|answer|message|dm|ping|tag|mention|ask|post)\b";
     pub SENDS_IT = r"(?i)\b(?:send|post|submit) (?:it|that|this|them|the message|my message)\b|\b(?:and|then|just) send\b|\b(?:hit|press) (?:send|enter)\b|^send\b";
+    /// "say that in the chat": the words themselves came before
+    pub SAYS_THAT = r"(?i)\b(?:say|write|type|put|post|text|tell|reply|answer|message)\b(?: \w+){0,2} (?:that|this|it|so|those words)\b";
+    /// Dive wanted to know what to write, in the line kept of its last answer
+    pub WHAT_TO_SAY = r"(?is)\. You answered .*\b(?:what|which words|how)\b[^.?!]*\b(?:say|write|send|type|reply|answer|post|tell|message|text|put|ping)\b[^.?!]*\?\W*$";
     pub PINGS = r"(?i)\b(?:ping|tag|mention|@)\b";
     pub MESSAGING = r#"(?i)discord|legcord|slack|whatsapp|telegram|signal|messenger|teams|outlook|gmail|inbox|messages|thunderbird|instagram|chatgpt|claude|t3code"#;
     pub TERMINALS = r#"(?i)^(windowsterminal|cmd|powershell|pwsh|conhost|openconsole|wezterm-gui|alacritty|mintty|wsl|ubuntu)$"#;

@@ -371,6 +371,16 @@ fn only_their_own_words_go_out_without_a_question() {
     assert_eq!(asks("Sorry, the bus broke down and I cannot make it today", json!(["tell them something nice"])), 1, "Dive made these words up");
     assert_eq!(asks("I am ten minutes late", json!(["write i am ten minutes late but don't send it yet"])), 1);
     assert_eq!(asks("I am ten minutes late", json!(["is it raining"])), 1);
+    // the words came first, and then where they go
+    assert_eq!(asks("I am ten minutes late", json!(["i'm i am ten minutes late", "no that's not what i mean i mean say that in chat"])), 1, "only the first one has to ask");
+}
+#[test]
+fn an_answer_goes_on_with_what_was_asked() {
+    let replies = json!(["{\"a\":\"say\",\"text\":\"What should I say in the group chat?\"}\n{\"a\":\"done\"}", "{\"a\":\"type\",\"text\":\"The gate is open\"}\n{\"a\":\"key\",\"k\":\"enter\"}\n{\"a\":\"done\"}"]);
+    let all = whole(den(json!([])), replies, json!(["say in the group chat", "it the gate the gate is open"]));
+    let asks: Vec<&str> = all.iter().filter(|t| t[0] == "ask").filter_map(|t| t[3].as_str()).collect();
+    assert!(asks[1].contains("You had just asked them something") && !asks[1].contains("they are no text to type"), "{}", asks[1]);
+    assert_eq!(all.iter().filter(|t| t[0] == "confirm").count(), 0, "they said these words for exactly this");
 }
 /// Two screens: what they do is on the first, a call is on the second.
 fn call(on: Value) -> Value {

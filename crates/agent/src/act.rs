@@ -357,7 +357,9 @@ impl Agent {
             let found = plain.iter().filter(|w| all[from..].iter().position(|a| a == *w).map(|i| from += i + 1).is_some()).count();
             found as f64 >= plain.len() as f64 * share
         };
-        TELLS.is_match(&now) && said(&now, 0.85) || SENDS_IT.is_match(&now) && said(&own, 0.7)
+        // Dive had asked what to write, and this is the answer
+        let answers = self.st(|s| s.recent.last().is_some_and(|r| WHAT_TO_SAY.is_match(r)));
+        (TELLS.is_match(&now) || answers) && said(&now, 0.85) || (SENDS_IT.is_match(&now) || SAYS_THAT.is_match(&now)) && said(&own, 0.7)
     }
     /// Types a message that names somebody with @. An app only makes a real mention of it when that person is picked from the list it opens, so the list has to be there first.
     fn names(&self, text: &str) -> R {

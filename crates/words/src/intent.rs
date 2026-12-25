@@ -63,13 +63,15 @@ pats! {
     pub LONE_VERB = concat!(r"(?i)^(?:please )?(?:put|open|close|search|find|look up|go|click|type|write|press|hit|select|switch|show|turn|start|launch|send|reply|delete|move|",
         r"rename|create|make|add|set|check|read|tell me|fill|put|enter|download|answer)$");
     /// "open Notepad and write"
-    pub AND_VERB = r"(?i)\b(?:and|then) (?:put|open|search|find|look up|go to|type|write|select|switch|set|send|move|rename|create|make|add|enter|draw|tell|text)$";
+    pub AND_VERB = r"(?i)\b(?:and|then) (?:put|open|search|find|look up|go to|type|write|select|switch|set|send|move|rename|create|make|add|enter|draw|tell|text|see|check|look|look at|look for|ask|say|click|click on|press|get|use|start|remove|delete)$";
     pub PHRASAL = r"(?i)\b(?:turn|switch|log|sign|zoom|carry|keep|move|put|hold|hang|get|come|bring|hop|plug)\b.*\b(?:on|in)$";
     pub SUBJECT = r"(?i)^(?:(?:and|so|but|then|oh|okay|well)[, ]+)*(?:i|you|he|she|it|we|they|there|this|that)(?:'\w+| have| am| is| was| want| need| will| can| think| just)?$";
     /// the right words come next
     pub CORRECTING = r"(?i)\w\W+(?:actually|no|wait|hold on|hang on|i mean|i meant|(?:or|but) rather|or actually|on second thoughts?|oops|whoops|my bad|let me start (?:over|again)|make that)[\s,.…]*$";
     pub OVER = r"[.?!]\W*$";
     /// looking for the next word
+    /// a laugh or a "nice" alone, which asks for nothing
+    pub REACTS = r"(?i)^(?:(?:ha(?:ha)*h?|he(?:he)+|lol|lmao|oh|ooh|ah|aw+|wow|whoa|damn|nice|cool|great|sweet|perfect|awesome|yay|yeah|yep|yup|okay|ok|right|sure|thanks|thank you|(?:oh )?my (?:god|gosh)|bro|dude|man|very|so|that is|that's|it's)[\s,.!]*)+$";
     pub HUMMING = r"(?i)(?:^|[\s,])(?:um+|uh+|uhm|er+|erm|hmm*|mm+|like|you know)[\s,.]*$";
     STARTS = format!(r"\A(?:{})", *STEP);
     HAS_STEP = format!(r"(?i)\b{}", *STEP);
@@ -322,6 +324,9 @@ pub fn decide(text: &str, state: State) -> (&'static str, String) {
     }
     if running || asking || window {
         let one = |s: &str| CHANGE.is_match(s) || COMMAND.is_match(s) || ADDS.is_match(s) || ASKS.is_match(s) || instructs(s);
+        if !question && REACTS.is_match(&rest) {
+            return ("ignore", rest);
+        }
         // "hmm, no, make it C" and "oh, and the launch one a thumbs up" go on from what was just done. Who they are for is decided after this
         if p!(r"(?i)^(?:(?:okay|ok|well)\b[,. ]*)?(?:(?:h+m+|no|nope|oh|ah|uh|um|wait|hold on|actually|sorry|and|also|but)\b[,. ]*)+\w+\W+\w").is_match(&rest) {
             return ("command", rest);
@@ -331,6 +336,10 @@ pub fn decide(text: &str, state: State) -> (&'static str, String) {
             return ("command", rest);
         }
         if window && question && split_space(&rest).count() <= 25 {
+            return ("command", rest);
+        }
+        // they are in the middle of using it. Whether it goes on or is for somebody else is asked after this, and not settled by how it is put
+        if window && split_space(&rest).count() > 1 && !HUMMING.is_match(&rest) && !loose(&rest) {
             return ("command", rest);
         }
     }

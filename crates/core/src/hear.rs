@@ -31,6 +31,12 @@ pub const LATE_NAME: f64 = 2.5;
 const HOLDS: f64 = 2.5;
 /// seconds in which they can say what to answer to a message without the name
 const ASKED: f64 = 45.0;
+/// seconds after the last task in which Dive listens without its name while they are on a call. Most of what is said there is for the others
+const ON_CALL: f64 = 45.0;
+/// so many sentences in a row for somebody else, and they have moved on: from then on it takes the name again
+const MOVED_ON: u32 = 3;
+/// seconds between two sentences that may be one, cut in two by a pause: "open a new thread in" ... "the garden app"
+const CUT: f64 = 4.0;
 const UNDO: &str = "They take back what they asked just before. If it is already done, undo exactly that: empty the field, close what you opened, switch it back or press ctrl+z. Do nothing else.";
 const EASY: [&str; 11] = ["ctrl+tab", "ctrl+shift+tab", "ctrl+t", "playpause", "nexttrack", "prevtrack", "volumeup", "volumedown", "mute", "win+d", "ctrl+c"];
 
@@ -84,6 +90,10 @@ fn split(text: &str) -> Vec<String> {
 }
 
 impl State {
+    /// They may go on without saying the name.
+    pub fn open(&self, now: f64) -> bool {
+        now < self.window_until && !(self.call && self.linger > 0.0 && now > self.ended_at + ON_CALL && !self.named)
+    }
     /// The command, while one runs.
     fn under_way(&self) -> String {
         if self.running { self.command.clone() } else { String::new() }
@@ -99,7 +109,7 @@ impl State {
     }
     /// What Dive said last, when these words may be the answer to it.
     fn asked(&self, now: f64) -> String {
-        if now - self.ended_at > 60.0 {
+        if now - self.ended_at > 60.0 && !(self.linger > 0.0 && self.open(now)) {
             String::new()
         } else if !self.lead.is_empty() && self.question {
             self.lead.clone()
@@ -131,7 +141,7 @@ impl Core {
             if !s.talking {
                 // first words of a new sentence: straight after a command, they may belong to it
                 s.began = now;
-                (s.talking, s.same_thought) = (true, now - s.heard_at < CONTINUES);
+                (s.talking, s.same_thought, s.cut) = (true, now - s.heard_at < CONTINUES, now - s.heard_at < CUT);
                 s.before = s.carry.take().unwrap_or_default();
             }
             s.before.0.clone()
@@ -144,7 +154,7 @@ impl Core {
         let (named, rest) = hailed(text);
         struct Known { invited: bool, window: bool, same: bool, before: bool, sure: bool, running: bool, asking: bool, question: bool, mode: String }
         let k = self.get(|s| Known {
-            invited: forced || s.named && now < s.window_until, window: now < s.window_until, same: s.same_thought, before: !s.before.0.is_empty(), sure: s.before.1 || s.upto > 0 || !s.vouched.is_empty(),
+            invited: forced || s.named && now < s.window_until, window: s.open(now), same: s.same_thought, before: !s.before.0.is_empty(), sure: s.before.1 || s.upto > 0 || !s.vouched.is_empty(),
             running: s.at_work(), asking: s.asking, question: s.question || s.just_spoke(), mode: s.cfg("mode").into(),
         });
         let writing = self.about_writing(&rest).is_some();
@@ -154,7 +164,9 @@ impl Core {
             s.sure = sure;
         });
         let forced = writing || k.invited || (k.same || k.before) && !someone_else(text);
-        intent::decide(text, intent::State { mode: &k.mode, forced, running: k.running, asking: k.asking, window: k.window, question: k.question })
+        let (kind, rest) = intent::decide(text, intent::State { mode: &k.mode, forced, running: k.running, asking: k.asking, window: k.window, question: k.question });
+        // long after the question, a "no" may be for anybody
+        if kind == "no" && !sure && !k.asking && self.get(|s| s.linger > 0.0 && now >= s.window_until - s.linger) { ("command", rest) } else { (kind, rest) }
     }
 
     /// A plain yes or no to the question Dive ended with, such as "Want me to try again?", when one is open.
@@ -340,7 +352,13 @@ impl Core {
             if c.closed() || c.get(|s| s.called_off > began) {
                 return;
             }
-            c.set(|s| s.aside = !yes);
+            c.set(|s| {
+                s.aside = !yes;
+                s.strikes = if yes { 0 } else { s.strikes + 1 };
+                if s.strikes >= MOVED_ON && s.linger > 0.0 && !s.running {
+                    (s.strikes, s.window_until, s.question) = (0, 0.0, false);
+                }
+            });
             if yes {
                 c.agent.set_named(by_model);
                 c.agent.set_by_name(false);
@@ -628,7 +646,10 @@ impl Core {
         if self.access_heard(text, forced) {
             return;
         }
-        self.set(|s| s.scout_on = false);
+        self.set(|s| {
+            s.scout_on = false;
+            s.cut &= !strip_wake(text).0; // with the name it is a sentence of its own
+        });
         let (mut kind, words) = self.words(text, forced);
         if self.set(|s| {
             let answers = s.asking && s.upto == 0;
@@ -770,6 +791,7 @@ impl Core {
                 }
             }
             "command" if !rest.is_empty() => {
+                self.set(|s| s.strikes = 0);
                 if !running {
                     self.agent.speaking(false);
                 }

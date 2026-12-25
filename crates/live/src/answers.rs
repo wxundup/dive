@@ -70,7 +70,7 @@ const WATCHED: [(&str, &str, &str, bool); 20] = [
 ];
 
 /// Nothing is done here, so there is nothing to do it on.
-struct Empty;
+pub(crate) struct Empty;
 impl Pretend for Empty {
     fn apps(&self) -> Vec<String> { vec![] }
     fn click(&self, _: f64, _: f64, _: &str, _: u32) -> Result { Ok(()) }

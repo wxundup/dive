@@ -30,7 +30,7 @@ impl App {
     pub fn start(folder: PathBuf, options: dive_ui::Options, listen: bool, quit: impl Fn(Option<&str>) + Send + Sync + 'static) -> Arc<App> {
         Self::start_with(folder, options, quit, move |app, folder| {
             let problem = if listen { app.get_models().err() } else { None };
-            (Options { folder, listen: listen && problem.is_none(), linger: 30.0, ..Default::default() }, problem.map(|p| p.to_string()))
+            (Options { folder, listen: listen && problem.is_none(), linger: 165.0, ..Default::default() }, problem.map(|p| p.to_string()))
         })
     }
     /// with: what the core works with, made on a thread of its own while the shape is there already. The second is what went wrong.

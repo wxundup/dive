@@ -124,10 +124,19 @@ impl Core {
             tier => format!("I’m running on {}", label(tier)),
         }
     }
+    /// A pause cut their sentence in two, and the first half was carried out already: whoever takes the second half has to know.
+    fn joins(&self, text: &str) {
+        if text.split_whitespace().count() > 4 || dive_words::intent::instructs(text) || dive_words::repair::takes_back(text) || approval(text).is_some() { return }
+        let first = self.set(|s| if std::mem::take(&mut s.cut) && !s.running && !s.question { s.history.first().filter(|h| h["status"] == "done" && h["result"] == "Done").and_then(|h| h["command"].as_str()).map(String::from) } else { None });
+        if let Some(first) = first.filter(|f| f.split_whitespace().count() > 2) {
+            self.agent.push_aside(&format!("only the first half of what they said, {}, because they paused. If {} makes no sense alone, it is the end of that sentence: put the two together, read them as one instruction (names may be misheard), and do what is still missing or put right what went to the wrong place", py::repr(&first), py::repr(text)));
+        }
+    }
     /// Words for the task that runs, or a new one. at_once: it has to change course.
     pub(crate) fn to_task(&self, text: &str, along: bool, last: bool, at_once: bool) {
         let text = text.to_string();
         let now = self.now();
+        self.joins(&text);
         let mut running = false;
         // a command that is just looking whether anything was said to it is over in a moment, or takes this too
         self.until(EVER, || self.set(|s| {

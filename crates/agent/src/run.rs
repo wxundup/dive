@@ -446,7 +446,9 @@ impl Agent {
         });
         if !self.commands.all().is_empty() { note.push(format!("Your saved commands: {}", self.commands.listing())) }
         note.extend(match view { Some(v) => self.pointing(command, Some(v)), None => self.pointing(command, self.st(|s| s.view.clone()).as_deref()) });
-        if in_talk {
+        if in_talk && self.st(|s| s.recent.last().is_some_and(|r| r.trim_end_matches(['\'', '"', '.', ' ']).ends_with('?') && !r.contains("answered 'Yes?'"))) {
+            note.push("You had just asked them something, so these words are most likely the answer to that, also without your name. With it you know what was missing: carry on with what they asked for before, and do all of it now. If you had asked what to say, write or send, their words are that text: leave out false starts and repeated words, type it there and send it, and do not answer it. If your question was only part of a chat between you two, reply with one say. A no, or words clearly for someone else, get ignore".into());
+        } else if in_talk {
             note.push("You two are talking, so these words are most likely for you, also without your name. If they tell you to do something, do it. If they answer you or go on about it, reply with one say and no other action: they are no text to type. A no, or words clearly for someone else, get ignore".into());
         }
         if kind == "new"

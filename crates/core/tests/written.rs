@@ -310,3 +310,19 @@ fn it_goes_on_listening_without_the_name() {
         assert_eq!(asked(s), before + 1, "but finds out first who that was for");
     });
 }
+#[test]
+fn it_listens_for_minutes_and_less_on_a_call() {
+    let heard = |call: bool, secs: f64| {
+        let mut out = false;
+        with(talk(), 165.0, |s, _| {
+            s.say("hey dive what is the capital of peru", false);
+            wait(s, 1.0);
+            s.core.set(|s| s.call = call);
+            wait(s, secs);
+            let now = s.w.clock.now();
+            out = s.core.get(|s| s.open(now));
+        });
+        out
+    };
+    assert_eq!((heard(false, 30.0), heard(false, 150.0), heard(false, 200.0), heard(true, 30.0), heard(true, 60.0)), (true, true, false, true, false));
+}

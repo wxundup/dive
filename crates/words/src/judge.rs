@@ -15,15 +15,17 @@ pub const PROMPT: &str = r#"You overhear one person at their Windows PC. They ha
 
 Dive works on this PC, in every app and site: it opens, clicks, types, fills in, writes and sends messages, reacts, mutes, accepts and declines, logs calls, edits, draws, plays media, changes settings, searches, and answers questions about what is on the screen.
 
-Reply "dive" if the words tell Dive to do something on this PC, change, repeat, correct or add to what it was just asked, answer its question, give a day, number, name or choice that fits what the two were just working out, argue with what it just said, tell it how to behave, or ask it something about the screen or the PC.
+Reply "dive" if the words tell Dive to do something on this PC, change, repeat, correct or add to what it was just asked, answer its question, give a day, number, name or choice that fits what the two were just working out, argue with what it just said, tell it how to behave, or ask it something about the screen or the PC. Also reply "dive" if they go on with a talk that Dive and they are in.
 Reply "other" if they are for a person, or only a remark, a reaction, a laugh, thanks, or thinking out loud. In particular:
 - requests only a person can carry out: doors, food, driving, calling back, coming over, bringing or passing things, "send me that later"
 - talk about people, plans, feelings, games, or what somebody said, and questions about those
 - names, "bro", "dude", "babe", "mom", "guys", "you" as a person with a life
-- praise, and comments about Dive or about what just happened on the screen, such as "it just opened by itself" or "this thing is fast"
+- comments about Dive to others, which call it "it", "he" or "this thing": "it just opened by itself", "it takes your commands and does them"
 - answers to somebody else's question, such as "maybe around seven"
 
-Picture the scene and ask one thing: could this be done in the window in front, or in another app? An instruction that fits there is for Dive. Names in it are usually things in that window: "the kitchen" can be a channel in a chat app, "Friday's one" a message or a file, "the double booking" an entry in a calendar, "the wide shot" a clip in a video editor. Straight after a task, "and ...", "oh and ...", "now ..." and "no wait, ..." followed by such an instruction go on with it, also with "would you", a reason or a complaint around it: "hang on, I'm away then, write Monday", "and hide that panel would you, it's always in the way". Passing on a message, as in "tell him I'm running late", is for Dive when a chat or mail is open. Keeping a record, as in "note that she rang", "log it" or "put down that we met", is for Dive too: only the first words count then, whatever people or plans the rest is about.
+When you are told what Dive just said, first read that and the newest words as two lines of one talk. If the second is what somebody would say back to the first, it is for Dive, also when it is short and no instruction: an opinion, a doubt, a reason, a detail, a memory that belongs to it, "that makes sense", "why though", "a friend of mine said that too". A word that both share, such as "the letters" after Dive spoke of letters, or "is that a lot" after a number, settles it. Complaints that say "you" and are about a task, "you didn't do it", "that's not what I asked", "it didn't work", are for Dive too.
+After a task, words that name a thing in the window or in an app and leave out the verb go on with it: "the second page", "his picture", "the one from Tuesday", "I need to see the other one".
+Otherwise picture the scene and ask one thing: could this be done in the window in front, or in another app? An instruction that fits there is for Dive. Names in it are usually things in that window: "the kitchen" can be a channel in a chat app, "Friday's one" a message or a file, "the double booking" an entry in a calendar, "the wide shot" a clip in a video editor. Straight after a task, "and ...", "oh and ...", "now ..." and "no wait, ..." followed by such an instruction go on with it, also with "would you", a reason or a complaint around it: "hang on, I'm away then, write Monday", "and hide that panel would you, it's always in the way". Passing on a message, as in "tell him I'm running late", is for Dive when a chat or mail is open. Keeping a record, as in "note that she rang", "log it" or "put down that we met", is for Dive too: only the first words count then, whatever people or plans the rest is about.
 If instead it is about a body, a room, the weather, an object or a person's life, a verb like open, close, play, turn, move or save means the real thing, as in "open the door", "shut the window I'm cold", "play nice", "check this out", "tell me about it" or "go on then".
 Short words that only make sense as a change to Dive's last task are for Dive: "the other one", "a bit lower", "no, Friday", "again", "now the second one".
 The words come from a speech recogniser and may be slightly wrong.
@@ -83,7 +85,7 @@ pub fn question(words: &str, c: Context) -> String {
         out.push(format!("Dive finished it {} s ago.", py::fixed0(if since > 0.0 { since } else { 0.0 })));
     }
     if !c.asked.is_empty() {
-        out.push(format!("Dive then asked them: {}", repr(c.asked)));
+        out.push(format!("{}: {}", if c.asked.trim_end().ends_with('?') { "Dive then asked them" } else { "Dive then said to them" }, repr(c.asked)));
     }
     if !c.window.is_empty() {
         out.push(format!("Window in front: {}", repr(py::head(c.window, 80))));

@@ -23,10 +23,9 @@ use crate::words::{Asked, CLEAR, EMPTY, LEAVES, Way, Words, colors, cross, room,
 /// What Dive is doing, as far as the shape has a way of moving for it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mood {
-    /// nothing. `rolls`: something goes on out of sight
+    /// nothing
     #[default]
     Rest,
-    Rolls,
     /// it hears them
     Listens,
     Thinks,
@@ -42,11 +41,23 @@ pub enum Mood {
     /// it only takes notes of what others say
     Overhears,
 }
+/// Something that goes on out of sight, as a small moon of the dot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Moon {
+    /// a task, which goes round and round
+    Runs,
+    /// one that waits for their answer: yellow, and in its place
+    Asks,
+    /// it only keeps an eye on something, for as long as they want
+    Keeps,
+}
 /// What the shape is told. A few of these come in a second, so their size does not matter.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug)]
 pub enum Say {
     Mood(Mood),
+    /// what goes on out of sight, by names. One that is missing has come to its end
+    Moons(Vec<(String, Moon)>),
     /// how loud they speak, 0 to 1
     Voice(f64),
     /// what they said so far, and whether that is all
@@ -61,6 +72,8 @@ pub enum Say {
     Home(Option<Spot>, Option<Spot>),
     /// they hold it with the mouse, or have let it go
     Drag(Option<Spot>),
+    /// the window that it has become is there, or it comes back out of that
+    Tuck(bool),
     /// nothing moves by itself, whatever Windows says
     Still(bool),
     /// whether what they say is written at the foot of the screen
@@ -167,6 +180,9 @@ pub struct Actor {
     looked: f64,
     touched: (u32, f64),
     filled: (bool, f64),
+    tucked: bool,
+    /// its moons, since when they are there and since when they are over
+    moons: Vec<(String, Moon, f64, Option<f64>)>,
     held: Option<Spot>,
     told: Seen,
     /// where the last thing was that it did
@@ -179,6 +195,10 @@ pub struct Actor {
 }
 /// How large the dot is when nothing goes on, compared with the film: there the screen is empty, here people work on it.
 const SMALL: f64 = 0.38;
+/// How far its moons are from its middle, in units of the film.
+const ORBIT: f64 = 32.0;
+/// The radius of the dot at rest, in units of its screen.
+pub const RESTS: f64 = 17.0 * SMALL;
 /// How large it is while it hears somebody: as in the film, whose camera is close to it then.
 const HEARS: f64 = 0.95;
 const ASK: u64 = u64::MAX;
@@ -190,7 +210,7 @@ impl Actor {
     pub(crate) fn new(world: Arc<World>, shared: Arc<Shared>, inbox: Arc<Mutex<Vec<Say>>>, seen: Arc<Mutex<Seen>>) -> Result<Self> {
         let mut me = Self {
             world, shared, inbox, seen, tools: surface::tools()?, morph: Morph { from: Look::Line { at: (0.0, 0.0), half: 0.0, k: 0.0 }, to: Look::Line { at: (0.0, 0.0), half: 0.0, k: 0.0 }, s: 0.0, d: 0.0 }, is: Is::Rests, since: 0.0, busy: 0.0, mood: Mood::Rest, mooded: 0.0, voice: 0.0, level: 0.0, last: 0.0,
-            scenes: VecDeque::new(), acts: VecDeque::new(), words: vec![], shown: None, marks: vec![], said: None, mine: vec![], spoken: false, heard: None, captions: true, home: (0.0, 0.0), wish: (None, None), screen: (0.0, 0.0, 1.0, 1.0), k: 1.0, u: 1.0, still: false, forced: false, edge: Way::still(0.0), rim: INK, looked: 0.0, touched: (0, 0.0), filled: (false, 0.0), held: None, told: Seen::default(), ask: None, answers: None, unheard: false, begun: false, work: (0.0, 0),
+            scenes: VecDeque::new(), acts: VecDeque::new(), words: vec![], shown: None, marks: vec![], said: None, mine: vec![], spoken: false, heard: None, captions: true, home: (0.0, 0.0), wish: (None, None), screen: (0.0, 0.0, 1.0, 1.0), k: 1.0, u: 1.0, still: false, forced: false, edge: Way::still(0.0), rim: INK, looked: 0.0, touched: (0, 0.0), tucked: false, moons: vec![], filled: (false, 0.0), held: None, told: Seen::default(), ask: None, answers: None, unheard: false, begun: false, work: (0.0, 0),
         };
         me.settle();
         Ok(me)
@@ -284,6 +304,23 @@ impl Actor {
                 }
                 if was == Mood::Asks { self.answered(now) }
             }
+            Say::Moons(all) => {
+                let rests = matches!(self.is, Is::Rests);
+                for m in self.moons.iter_mut().filter(|m| m.3.is_none()) {
+                    match all.iter().find(|a| a.0 == m.0) {
+                        Some(a) => m.1 = a.1,
+                        None => {
+                            m.3 = Some(now);
+                            // it falls into the dot, which swells a little
+                            if let (true, Look::Dot(d)) = (rests && !self.still, &mut self.morph.to) {
+                                let r = 17.0 * SMALL * self.u;
+                                d.r.then.extend([(now + 0.34, 0.1, r * 1.4), (now + 0.46, 0.3, r)]);
+                            }
+                        }
+                    }
+                }
+                for (name, kind) in all { if !self.moons.iter().any(|m| m.0 == name && m.3.is_none()) { self.moons.push((name, kind, now, None)) } }
+            }
             Say::Voice(v) => self.level = v.clamp(0.0, 1.0),
             Say::Heard(text, over) => self.hears(&text, over, now),
             Say::Cue(c) => self.cue(c, now)?,
@@ -306,6 +343,15 @@ impl Actor {
                 if matches!(self.is, Is::Rests | Is::Sleeps) && self.begun { let is = self.is; self.go(Is::Held, now); self.rest(is, now) }
             }
             Say::Drag(to) => self.drag(to, now),
+            Say::Tuck(on) => {
+                self.tucked = on;
+                // the window draws it in the same place, so it goes and comes from one picture to the next
+                if on && matches!(self.is, Is::Rests | Is::Sleeps) { self.hides(now, 0.0) }
+                if !on && self.is == Is::Hid && !self.filled.0 {
+                    self.rest(Is::Rests, now);
+                    if let Look::Dot(d) = &mut self.morph.to { (d.at, d.r.first) = (At::Rest(self.home, SMALL * self.u), 17.0 * SMALL * self.u); d.r.then.clear() }
+                }
+            }
             Say::Still(on) => (self.forced, self.still) = (on, on || surface::calm()),
             Say::Captions(on) => { self.captions = on; if !on { self.heard = None } }
             Say::Answers(on) => self.unheard = on,
@@ -713,7 +759,6 @@ impl Actor {
             return;
         }
         let at = At::Rest(home, SMALL * u);
-        let at = if self.mood == Mood::Rolls { At::Rolls(Arc::new(at), now + 0.5, u) } else { at };
         let r = 17.0 * SMALL * u * if self.mood == Mood::Overhears { 0.7 } else { 1.0 };
         let d = if self.morph.to.kind() == Kind::Dot { self.far(self.middle(now), home) } else { 0.75 };
         self.dot(at, r, if self.mood == Mood::Overhears { 0.0 } else { 1.4 * SMALL * u }, 1.0, ORANGE, d, now);
@@ -844,20 +889,20 @@ impl Actor {
                 self.dot(At::Hops(Arc::new(At::Still(at)), now + 0.6, u), 8.0 * u, 0.0, 0.0, YELLOW, 0.4, now);
             },
             _ if stays => {}
-            Mood::Sleeps => if self.is != Is::Sleeps { self.rest(Is::Sleeps, now) },
+            Mood::Sleeps if !self.tucked => if self.is != Is::Sleeps { self.rest(Is::Sleeps, now) },
             _ if matches!(self.is, Is::Acts | Is::Works | Is::Types) && now - self.since < 0.6 => {}
             _ => {
-                if self.filled.0 { if self.is != Is::Hid { self.hides(now) } }
+                if self.filled.0 || self.tucked { if self.is != Is::Hid { self.hides(now, if self.tucked { 0.0 } else { 0.45 }) } }
                 else if self.is != Is::Rests { self.rest(Is::Rests, now) }
             }
         }
         Ok(())
     }
     /// A game or a film fills the screen: it goes home and becomes smaller and smaller until nothing is there.
-    fn hides(&mut self, now: f64) {
+    fn hides(&mut self, now: f64, d: f64) {
         self.go(Is::Hid, now);
         let home = self.home;
-        self.dot(At::Still(home), 0.0, 0.0, 0.0, ORANGE, 0.45, now);
+        self.dot(At::Still(home), 0.0, 0.0, 0.0, ORANGE, d, now);
     }
     /// Whether its color can be seen there, and the edge it gets where it cannot.
     fn rims(&mut self, at: Spot, now: f64) {
@@ -902,10 +947,11 @@ impl Actor {
             self.filled = ((self.world.filled)(), now);
             let t = (self.world.touched)();
             if t != self.touched.0 { self.touched = (t, now) }
-            if self.is == Is::Hid && !self.filled.0 || self.is == Is::Rests && self.filled.0 { self.busy = self.busy.min(now) }
+            if self.is == Is::Hid && !self.filled.0 && !self.tucked || self.is == Is::Rests && self.filled.0 { self.busy = self.busy.min(now) }
         }
         self.decides(now)?;
         self.words.retain(|w| !w.over_at(now));
+        self.moons.retain(|m| m.3.is_none_or(|t| now < t + 0.5));
         if self.shown.as_ref().is_some_and(|s| s.gone.is_some_and(|t| now > t + 0.35)) && !matches!(self.is, Is::Shows | Is::Line) { self.shown = None }
         if self.heard.as_ref().is_some_and(|h| h.over.is_some_and(|t| now > t + 0.8)) { self.heard = None }
         self.hovers(now);
@@ -918,12 +964,12 @@ impl Actor {
     /// While it rests and does nothing but breathe: where its middle is, and how deep the breath is from 0 to 1.
     fn breathes(&self, now: f64) -> Option<(Spot, f64)> {
         let Look::Dot(d) = &self.morph.to else { return None };
-        if self.is != Is::Rests || self.mood == Mood::Rolls || self.edge.moves(now) || self.voice > 0.0 || !self.morph.over(now) || d.r.breath <= 0.0 || d.r.then.iter().any(|s| now < s.0 + s.1) { return None }
+        if self.is != Is::Rests || self.moons.iter().any(|m| m.1 != Moon::Keeps || m.3.is_some() || now < m.2 + 0.4) || !self.moons.is_empty() && now < self.since + 0.9 || self.edge.moves(now) || self.voice > 0.0 || !self.morph.over(now) || d.r.breath <= 0.0 || d.r.then.iter().any(|s| now < s.0 + s.1) { return None }
         let (t, r) = (self.time(now), d.r.first + d.r.then.last().map_or(0.0, |s| s.2 - d.r.first));
         Some((self.middle(t), ((d.r.at(t) - r) / d.r.breath / 2.0 + 0.5).clamp(0.0, 1.0)))
     }
     fn wants(&self, now: f64) -> Next {
-        let quick = !self.morph.over(now) || self.voice > 0.0 || self.level > 0.0 || now < self.busy || !self.scenes.is_empty() || !self.acts.is_empty() || self.edge.moves(now) || self.held.is_some()
+        let quick = !self.morph.over(now) || self.moons.iter().any(|m| m.3.is_some() || now < m.2 + 0.4) || self.is == Is::Rests && now < self.since + 0.9 && !self.moons.is_empty() || self.voice > 0.0 || self.level > 0.0 || now < self.busy || !self.scenes.is_empty() || !self.acts.is_empty() || self.edge.moves(now) || self.held.is_some()
             || self.words.iter().any(|w| w.lives(now) || w.sliding(now)) || self.shown.as_ref().is_some_and(|s| self.picture_moves(s, now)) || self.heard.as_ref().is_some_and(|h| self.heard_moves(h, now))
             || matches!(self.is, Is::Thinks | Is::Acts | Is::Works | Is::Drags | Is::Pens | Is::Hears | Is::Checks | Is::Fails) || matches!(&self.morph.to, Look::Dot(d) if d.r.then.iter().any(|s| now < s.0 + s.1) || matches!(&d.at, At::Blend(_, _, s, d) if now < s + d));
         if quick { return Next::Frame }
@@ -932,7 +978,7 @@ impl Actor {
             Is::Hid => soon(1.0),
             // a breath takes three seconds and is a pixel or two deep: a dozen steps a second are smooth
             Is::Rests if self.still || self.away(now) => soon(1.0),
-            Is::Rests if self.mood == Mood::Rolls => soon(1.0 / 30.0),
+            Is::Rests if self.moons.iter().any(|m| m.1 != Moon::Keeps) => soon(1.0 / 30.0),
             Is::Rests => soon(1.0 / 12.0),
             Is::Sleeps => soon(if self.still || self.away(now) { 1.0 } else { 1.0 / 8.0 }),
             Is::Asks => Next::Frame,
@@ -1099,6 +1145,7 @@ impl Actor {
         out.extend(self.answers.is_some().then_some(Part::Answers));
         out.extend(self.shown.is_some().then_some(Part::Picture));
         out.extend(self.heard.is_some().then_some(Part::Heard));
+        out.extend((!self.moons.is_empty()).then_some(Part::Moons));
         out.push(Part::Shape);
         out.extend(self.shown.as_ref().and_then(|s| s.now.as_ref()).filter(|p| p.0.over()).map(|_| Part::Stops));
         out
@@ -1110,6 +1157,12 @@ impl Actor {
             Part::Answers => self.answers.as_ref().zip(self.words.iter().find(|w| w.note.id == ASK)).map(|(a, w)| { let (r, q, e) = (a.area(0), a.area(1), a.px * 0.5); ((r.0 - e, r.1 - e, q.2 + e, q.3 + e), w.place(now)) }),
             Part::Picture | Part::Stops => self.shown.as_ref().filter(|s| s.now.is_some()).map(|s| { let e = 24.0 * s.u; ((s.room.0 - e, s.room.1 - e, s.room.2 + e, s.room.3 + e), (0.0, 0.0)) }),
             Part::Heard => self.heard.as_ref().map(|h| (h.room, (0.0, 0.0))),
+            Part::Moons => {
+                let e = (ORBIT + 12.0) * SMALL * self.u;
+                // around its middle, wherever it wanders and hops
+                let mid = if self.is == Is::Rests { self.middle(now) } else { self.home };
+                self.moon_there(now).then_some(((-e, -e, e, e), mid))
+            }
             Part::Shape => { let b = self.form(now).bounds(); let e = 5.0 * self.u; (self.is != Is::Hid || !self.morph.over(now) || now < self.since + 0.5).then_some(((b.0 - e, b.1 - e, b.2 + e, b.3 + e), (0.0, 0.0))) }
         }
     }
@@ -1123,7 +1176,7 @@ impl Actor {
             Part::Picture | Part::Stops => { let Some(s) = &self.shown else { return false }; let lives = self.picture_moves(s, now); if part == Part::Picture && let Some(s) = &mut self.shown { s.drawn = true } lives }
             Part::Answers => { let lives = self.answers_move(now); if let Some(a) = &mut self.answers { a.drawn = true } lives }
             Part::Heard => { let lives = self.heard.as_ref().is_some_and(|h| self.heard_moves(h, now)); if let Some(h) = &mut self.heard { h.drawn = true } lives }
-            Part::Shape => true,
+            Part::Shape | Part::Moons => true,
         }
     }
     fn paint_part(&self, part: Part, p: &Paint, now: f64) -> Result<()> {
@@ -1134,7 +1187,36 @@ impl Actor {
             Part::Answers => self.answers.as_ref().map_or(Ok(()), |a| self.paint_answers(a, p, now)),
             Part::Heard => self.heard.as_ref().map_or(Ok(()), |h| self.paint_heard(h, p, now)),
             Part::Shape => self.paint_shape(p, now),
+            Part::Moons => self.paint_moons(p, now),
         }
+    }
+    /// They are where the dot rests, and only then.
+    fn moon_there(&self, now: f64) -> bool { !self.moons.is_empty() && (self.is == Is::Rests || self.is != Is::Hid && now < self.since + 0.25) }
+    /// Around the middle of the dot.
+    fn paint_moons(&self, p: &Paint, now: f64) -> Result<()> {
+        let (u, t) = (SMALL * self.u, self.time(now));
+        // they come out when the dot is back, and are gone before it goes
+        let here = if self.still { (self.is == Is::Rests) as u8 as f64 } else if self.is == Is::Rests { span(now, self.since + 0.45, 0.35, out) } else { 1.0 - span(now, self.since, 0.2, sine) };
+        let (mut runs, mut stands, mut keeps) = (0, 0, false);
+        for (_, kind, since, gone) in &self.moons {
+            let turn = match kind {
+                // one behind the other, so that none of them jumps when one comes or goes
+                Moon::Runs => { runs += 1; if runs > 4 { continue } t * 1.7 - (runs - 1) as f64 * 0.8 }
+                Moon::Asks => { stands += 1; if stands > 3 { continue } -0.25 * std::f64::consts::PI - (stands - 1) as f64 * 0.8 }
+                Moon::Keeps => { if std::mem::replace(&mut keeps, true) { continue } 0.75 * std::f64::consts::PI }
+            };
+            let come = if self.still { 1.0 } else { span(now, *since, 0.4, out) } * here;
+            let fall = gone.map_or(0.0, |g| if self.still { 1.0 } else { span(now, g, 0.4, |k| k * k) });
+            let beat = if *kind == Moon::Asks && !self.still { 1.0 + 0.22 * (t * 5.0).sin() } else { 1.0 };
+            let (far, r) = (ORBIT * u * come * (1.0 - fall), if *kind == Moon::Keeps { 4.0 } else { 6.0 } * u * come * beat);
+            if r < 0.3 || fall >= 1.0 { continue }
+            let at = (turn.cos() * far, turn.sin() * far);
+            let rim = self.edge.at(now) * 0.8;
+            let (c, edge) = if *kind == Moon::Asks { (YELLOW, Some((INK, 1.0))) } else { (ORANGE, (rim > 0.02).then_some((self.rim, rim))) };
+            if let Some((e, k)) = edge { p.circle(at, r + 1.6 * self.u * 0.6, Some(e.solid(k)), None)? }
+            p.circle(at, r, Some(color(c)), None)?;
+        }
+        Ok(())
     }
     /// All of it on one picture. For tests and films.
     pub fn paint(&self, p: &Paint, now: f64) -> Result<()> {
@@ -1273,12 +1355,12 @@ fn caption(screen: Area, k: f64) -> (f64, f64) {
 /// The part of its strip that nearly every sentence needs: two lines.
 fn usual((room, foot): (Area, f64), screen: Area, k: f64) -> Area { let px = caption(screen, k).0; (room.0, foot - px * 2.4, room.2, foot + px * 0.6) }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Part { Words(u64), Answers, Picture, Heard, Shape, Stops }
+enum Part { Words(u64), Answers, Picture, Heard, Moons, Shape, Stops }
 /// The window it is on, which is small while it rests, and a layer for each part.
 struct Pane { sheet: Sheet, layers: HashMap<Part, Layer>, breath: Breath }
 /// The dot at rest in each depth of its breath, drawn once, with where its middle was then. After that a breath only moves them and shows one after the other.
 #[derive(Default)]
-struct Breath { of: Option<(bool, Color)>, deep: Vec<Option<(Layer, Spot)>>, shows: Option<usize> }
+struct Breath { of: Option<(bool, Color, bool)>, deep: Vec<Option<(Layer, Spot)>>, shows: Option<usize> }
 impl Breath {
     const DEPTHS: usize = 12;
     fn hide(&mut self, sheet: &Sheet) -> Result<()> {
@@ -1309,7 +1391,7 @@ impl Act for Panes {
         let dev = on.device()?;
         // at rest a window as small as the dot, else all the screens it is on: a large one would keep films and games from the fast way to the screen
         let all = parts.iter().map(|(_, a, at)| (a.0 + at.0, a.1 + at.1, a.2 + at.0, a.3 + at.1)).reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))).unwrap_or_default();
-        let small = parts.len() == 1 && matches!(self.actor.is, Is::Rests | Is::Sleeps) && self.actor.morph.over(now) && now > self.actor.since + 1.0;
+        let small = parts.iter().all(|p| matches!(p.0, Part::Shape | Part::Moons)) && matches!(self.actor.is, Is::Rests | Is::Sleeps) && self.actor.morph.over(now) && now > self.actor.since + 1.0;
         let want = if small {
             let (h, e) = (self.actor.home, 36.0 * self.actor.u);
             whole((h.0 - e, h.1 - e, h.0 + e, h.1 + e))
@@ -1323,7 +1405,7 @@ impl Act for Panes {
         let Some(pane) = &mut self.pane else { return Ok(next) };
         if let Some((mid, depth)) = self.actor.breathes(now).filter(|_| small) {
             for (_, l) in pane.layers.drain() { l.remove(&pane.sheet) }
-            let look = Some((self.actor.edge.to > 0.0, self.actor.rim));
+            let look = Some((self.actor.edge.to > 0.0, self.actor.rim, !self.actor.moons.is_empty()));
             if pane.breath.of != look || pane.breath.deep.is_empty() {
                 for (l, _) in pane.breath.deep.drain(..).flatten() { l.remove(&pane.sheet) }
                 pane.breath = Breath { of: look, deep: (0..Breath::DEPTHS).map(|_| None).collect(), shows: None };
@@ -1333,7 +1415,10 @@ impl Act for Panes {
             if pane.breath.deep[i].is_none() {
                 let e = 18.0 * self.actor.u;
                 let layer = Layer::new(&dev, &pane.sheet, whole((mid.0 - e, mid.1 - e, mid.0 + e, mid.1 + e)), None)?;
-                layer.draw(|p| self.actor.paint_part(Part::Shape, p, now))?;
+                layer.draw(|p| {
+                    if self.actor.moon_there(now) { p.within(mid.0, mid.1, 1.0, 1.0, |p| self.actor.paint_moons(p, now))? }
+                    self.actor.paint_part(Part::Shape, p, now)
+                })?;
                 pane.breath.deep[i] = Some((layer, mid));
             }
             if let Some((l, drawn)) = &mut pane.breath.deep[i] { l.glide(&pane.sheet, mid.0 - drawn.0, mid.1 - drawn.1, 1.0)?; }

@@ -7,7 +7,7 @@ use dive_glass::cues::{Cue, marks};
 use dive_glass::form::{out, span};
 use dive_glass::glass::{Glass, Mark, Show, World};
 use dive_glass::notes::{Do, Note, Place, Style};
-use dive_glass::one::{Mood, One, Say};
+use dive_glass::one::{Mood, Moon, One, Say};
 use dive_glass::surface::{Color, Paint, Plate, REGULAR, SEMIBOLD};
 use dive_types::{Area, Picture, json};
 use parking_lot::Mutex;
@@ -160,7 +160,7 @@ fn story(scene: &str) -> (Vec<(f64, What)>, f64) {
             s.push((21.0, say(2, "The printer is switched off.")));
             s.push((26.0, What::Say(Say::Note(Do::Off(2)))));
             s.push((27.0, mood(Mood::Sleeps)));
-            s.push((31.0, mood(Mood::Rolls)));
+            s.push((31.0, What::Say(Say::Moons(vec![("a".into(), Moon::Runs), ("b".into(), Moon::Runs)]))));
             (s, 34.0)
         }
         "states" => {

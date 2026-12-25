@@ -302,3 +302,46 @@ fn keys_go_everywhere() {
     assert!(all_words(&s).contains("The small one."));
     assert!(s.app.focus_seen);
 }
+
+/// The dot becomes the window and the window the dot, also when that is turned around half way.
+#[test]
+fn it_grows_out_of_the_dot_and_goes_back() {
+    let mut s = stage();
+    s.app.dot = (590.0, 1070.0, 8.0);
+    s.app.set_open(false);
+    s.go(500.0);
+    assert!(s.app.gone());
+    let (r, round) = s.app.shape();
+    assert_eq!((r.x, r.y, r.w, r.h, round), (582.0, 1062.0, 16.0, 16.0, 8.0));
+    s.app.set_open(true);
+    s.go(100.0);
+    let half = s.app.shape().0;
+    assert!(half.w > 100.0 && half.w < 600.0 && half.x > 0.0, "{half:?}");
+    s.app.set_open(false);
+    let turned = s.app.shape().0;
+    assert!((turned.w - half.w).abs() < 1.0, "it turns around where it is");
+    s.go(500.0);
+    assert!(s.app.gone());
+    opened(&mut s);
+    assert_eq!(s.app.shape().0, s.app.everything());
+    // the small circle
+    let c = s.named("Back to the dot").unwrap();
+    assert!(c.x > 540.0 && c.y < 30.0, "{c:?}");
+    s.click(c.x + c.w / 2.0, c.y + c.h / 2.0);
+    assert_eq!(s.calls(), [("panel", json!(false))]);
+    s.go(500.0);
+    assert!(s.app.gone());
+    // with no movement wanted it is there and away at once
+    s.app.calm = true;
+    s.app.set_open(true);
+    assert_eq!(s.app.unfolded(), 1.0);
+    s.app.set_open(false);
+    assert!(s.app.gone());
+}
+#[test]
+fn another_model_is_one_click_away() {
+    let mut s = panel();
+    assert!(s.press("Model: "), "{:?}", names(&s));
+    s.go(600.0);
+    assert!(s.app.page == dive_ui::app::Page::Settings && names(&s).iter().any(|n| n.starts_with("Claude Opus")), "{:?}", names(&s));
+}

@@ -444,7 +444,7 @@ impl Quiet {
             "id": j.id, "title": j.title, "status": j.status, "step": j.steps.last().map_or("", |s| &s.text), "steps": j.steps.len(), "began": j.began, "secs": tenth(if j.ended == 0.0 { now } else { j.ended } - j.began), "result": j.result, "model": j.model,
         })).collect();
         rows.extend(self.watches().iter().map(|w| json!({
-            "id": w.id, "title": w.title, "status": "working", "step": if w.then.is_empty() { "Then I tell you".into() } else { format!("Then: {}", w.then) }, "steps": 0, "began": w.began, "secs": tenth(now - w.began), "result": "", "model": "",
+            "id": w.id, "title": w.title, "status": "working", "waits": true, "step": if w.then.is_empty() { "Then I tell you".into() } else { format!("Then: {}", w.then) }, "steps": 0, "began": w.began, "secs": tenth(now - w.began), "result": "", "model": "",
         })));
         if let Some(core) = self.core.upgrade() { rows.extend(core.post.rows(now)) }
         json!({"type": "jobs", "jobs": rows})

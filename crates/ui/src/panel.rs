@@ -1,5 +1,5 @@
 //! What is in the window: a question that is open, a line for commands, what goes on in the background, what was done, and the settings.
-use crate::app::{App, BODY, Held, Page, nth};
+use crate::app::{App, BODY, Held, ON_ORANGE, ORANGE, Page, nth};
 use crate::boxes::{Id, Kind, Node, Use, id};
 use crate::field::Field;
 use crate::paint::{ALL, Color, EASE_OUT, Face, ONE, PRETTY, Rect, SETTLE, Type};
@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
 use windows::Win32::Globalization::{GetDateFormatEx, GetTimeFormatEx, TIME_NOSECONDS};
 use windows::Win32::System::SystemInformation::GetLocalTime;
-use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime};
 use windows::core::{PCWSTR, w};
 
 // Seconds until the answer starts, and what 1,000 replies cost on OpenRouter. Measured in December 2026, see docs/models.md.
@@ -27,7 +27,11 @@ const KINDS: [(&str, &str); 3] = [("about", "About you"), ("habits", "Habits"), 
 /// The room at both sides, and how wide lines get at most.
 const SIDE: f32 = 26.0;
 const WIDEST: f32 = 640.0;
-const HEAD: f32 = 54.0;
+/// How high the orange head is, and the line with the two pages below it.
+pub const TOP: f32 = 128.0;
+const HEAD: f32 = 52.0;
+const STATUS: Type = Type::new(Face::Strong, 22.0);
+const DAY: Type = Type::new(Face::Strong, 14.0);
 /// The corners of everything that has some, as on the page of the film.
 const ROUND: f32 = 9.0;
 pub const INSET: f32 = 13.0;
@@ -119,6 +123,30 @@ fn step_icon(kind: &str) -> &'static str {
 }
 fn text(s: impl Into<String>, t: Type, c: Color) -> Node {
     Node::text(s, t, ONE, c)
+}
+/// The time of day alone, and the day it is on: "Today", "Yesterday", "Tuesday", "3 December".
+fn when(secs: f64) -> (String, String) {
+    let whole = clock(secs);
+    unsafe {
+        let ticks = ((secs + 11_644_473_600.0) * 1e7).max(0.0) as u64;
+        let (mut utc, mut here, today) = (SYSTEMTIME::default(), SYSTEMTIME::default(), GetLocalTime());
+        if FileTimeToSystemTime(&FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 }, &mut utc).is_err() || SystemTimeToTzSpecificLocalTime(None, &utc, &mut here).is_err() {
+            return (whole, String::new());
+        }
+        let number = |s: &SYSTEMTIME| {
+            let mut f = FILETIME::default();
+            let _ = SystemTimeToFileTime(s, &mut f);
+            ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) / 864_000_000_000
+        };
+        let gone = number(&today).saturating_sub(number(&here));
+        let written = |format: PCWSTR| {
+            let mut out = [0u16; 80];
+            let n = GetDateFormatEx(PCWSTR::null(), Default::default(), Some(&here), format, Some(&mut out), PCWSTR::null());
+            String::from_utf16_lossy(&out[..(n - 1).max(0) as usize])
+        };
+        let day = match gone { 0 => "Today".into(), 1 => "Yesterday".into(), 2..=6 => written(w!("dddd")), _ => written(w!("d MMMM")) };
+        (if gone == 0 { whole } else { whole.split_once(' ').map_or(whole.clone(), |w| w.1.into()) }, day)
+    }
 }
 /// A time as this PC writes it, "3:45 PM", with the day in front when it is not today.
 pub fn clock(secs: f64) -> String {
@@ -285,7 +313,9 @@ impl App {
         let mut kids = vec![n];
         kids.extend(send);
         let on = self.focus == id && self.active;
-        Node::row(kids).high(44.0).fill(l.ground, ROUND).line(if on { l.ink } else { l.edge }, if on { 2.5 } else { 1.5 })
+        let n = Node::row(kids).high(44.0).fill(l.ground, ROUND);
+        if id == LINE { return if on && self.focus_seen { n.line(ON_ORANGE, 2.5) } else { n } }
+        n.line(if on { l.ink } else { l.edge }, if on { 2.5 } else { 1.5 })
     }
     /// What opens under a row, and folds away again.
     fn fold(&mut self, id: Id, on: bool, make: impl FnOnce(&mut App) -> Vec<Node>) -> (Node, f32) {
@@ -645,14 +675,24 @@ impl App {
     fn task(&mut self, t: &Task) -> Node {
         let (key, l) = (t.at.to_string(), self.l);
         let (on, id) = (self.panel.open == key, nth("task", &key));
+        // what it was, by the last thing that was done for it. What went wrong stands out
         let (icon, color) = match t.status.as_str() {
-            "done" => ("check-bold", l.accent),
+            "done" => (t.steps.iter().rev().find(|s| !matches!(s.kind.as_str(), "key" | "wait" | "look" | "you")).map_or("check-bold", |s| step_icon(&s.kind)), l.soft),
             "error" => ("x-bold", l.accent),
             _ => ("stop-fill", l.soft),
         };
         let secs = format!("{:.1} s", t.secs);
-        let when = clock(t.at);
-        let head = self.plain_row(vec![Node::icon(icon, 15.0, color), Node::text(t.command.clone(), NAME, if on { ALL } else { ONE }, l.ink).rest(), text(when.clone(), SMALL.tabular(), l.soft)]).fill(self.shade(id), ROUND);
+        let when = when(t.at).0;
+        // under the mouse the time makes room for doing it again
+        let end = if self.is_hot(id) && !self.s.running {
+            let line = t.command.clone();
+            let mut n = self.small_button(nth("redo", &key), "arrow-clockwise-bold", &format!("Again: {}", t.command), "Do it again", move |a| a.run(&line));
+            n.margin = [-6.0, -6.0, -6.0, 0.0];
+            n
+        } else {
+            text(when.clone(), SMALL.tabular(), l.soft)
+        };
+        let head = self.plain_row(vec![Node::icon(icon, 16.0, color), Node::text(t.command.clone(), NAME, if on { ALL } else { ONE }, l.ink).rest(), end]).fill(self.shade(id), ROUND);
         let mut head = self.button(head, id, format!("{} {when}", t.command), move |a| a.toggle(&key));
         head.expanded = Some(on);
         let (fold, _) = self.fold(id, on, |a| {
@@ -754,14 +794,7 @@ impl App {
     fn history_page(&mut self) -> Vec<Node> {
         let l = self.l;
         let filled = !self.panel.line.text.trim().is_empty();
-        let send = if self.s.running {
-            Some(self.send(nth("send", 0), "stop-fill", "Stop", |a| a.call("stop", Value::Null)))
-        } else if filled {
-            Some(self.send(nth("send", 0), "arrow-up-bold", "Run", |a| a.enter_in(LINE, Default::default())))
-        } else {
-            None
-        };
-        let mut kids = vec![self.field_box(LINE, "Type a command", "Command", send).margin(20.0, 0.0, 0.0, 0.0)];
+        let mut kids = vec![];
         // in the background
         let behind = self.s.claude && filled;
         let (fold, k) = self.fold(nth("later", 0), behind, |a| {
@@ -770,7 +803,7 @@ impl App {
             vec![a.button(n, id, "Do this in the background", |a| a.later())]
         });
         if k > 0.0 {
-            kids.push(fold.margin(4.0, 0.0, 0.0, 0.0));
+            kids.push(fold.margin(8.0, 0.0, 0.0, 0.0));
         }
         if self.s.problem {
             kids.extend(self.alert("Can't open the microphone. Pick another one in settings.".into()).map(|n| n.margin(12.0, 0.0, 0.0, 0.0)));
@@ -793,11 +826,15 @@ impl App {
         let mut rows = vec![];
         if !self.s.tasks.is_empty() {
             let all: Vec<Task> = self.s.tasks.iter().take(40).cloned().collect();
+            let mut day = String::new();
             for t in &all {
-                rows.push(self.rule());
+                let of = when(t.at).1;
+                if of != day {
+                    rows.push(text(of.clone(), DAY, l.soft).margin(if day.is_empty() { 4.0 } else { 18.0 }, 0.0, 4.0, 0.0));
+                    day = of;
+                }
                 rows.push(self.task(t));
             }
-            rows.remove(0);
         } else if self.ready().is_empty() {
             let n = self.big_button(nth("form", "start"), None, "Pick a model to start", true, |a| {
                 a.panel.open = "chatgpt".into();
@@ -827,11 +864,65 @@ impl App {
         kids.push(Node::column(rows).margin(6.0, 0.0, 24.0, 0.0).named(nth("form", "settings"), Role::List, "Settings"));
         kids
     }
+    /// What Dive does now, in a few words.
+    fn status(&self) -> String {
+        let (s, jobs) = (&self.s, self.s.jobs.iter().filter(|j| j.runs()).count());
+        match s.phase.as_str() {
+            "asking" => "Waiting for your answer".into(),
+            "listening" => "Listening".into(),
+            "starting" | "" => "Starting".into(),
+            _ if s.running => if s.text.is_empty() { "Working on it".into() } else { s.text.clone() },
+            _ if s.problem => "No microphone".into(),
+            _ if jobs == 1 => "1 task in the background".into(),
+            _ if jobs > 1 => format!("{jobs} tasks in the background"),
+            _ if s.set("mode") == "key" => format!("Hold {} and talk", s.set("talk_key")),
+            _ if !s.listening => "Not listening".into(),
+            _ => format!("Say “{}”", s.first_wake()),
+        }
+    }
+    /// The orange part, which the shape has become: what it does, the line for commands, and the small circle that it goes back into.
+    fn head(&mut self, left: f32) -> Node {
+        let status = self.status();
+        let mut says = text(status.clone(), STATUS, ON_ORANGE).rest().named(nth("form", "status"), Role::Status, status);
+        says.hint = self.s.text.clone();
+        let mut top = vec![says];
+        if self.s.set("mode") != "key" {
+            let on = self.s.listening;
+            let name = if on { "Stop listening" } else { "Start listening" };
+            let mut n = self.small_button(nth("form", "mic"), if on { "microphone-fill" } else { "microphone-slash-fill" }, name, name, move |a| a.call("listen", json!(!on)));
+            let lit = self.ease(nth("form", "mic"), "lit", if self.is_hot(nth("form", "mic")) { 0.14 } else { 0.0 }, 120.0, EASE_OUT);
+            (n.fill, n.focus) = (ON_ORANGE.alpha(lit), self.ring(nth("form", "mic"), ON_ORANGE));
+            for k in &mut n.kids { if let Kind::Icon { color, size, .. } = &mut k.kind { (*color, *size) = (ON_ORANGE, 19.0) } }
+            top.push(n);
+        }
+        // the last to come and the first to go
+        let id = nth("form", "dot");
+        let (k, near) = (((self.unfolded() - 0.72) / 0.28).clamp(0.0, 1.0), self.ease(id, "near", if self.is_hot(id) { 1.0 } else { 0.0 }, 160.0, SETTLE));
+        let n = Node::draw(36.0, 36.0, move |c, r| {
+            let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+            c.oval(x, y, (13.0 + near * 2.0) * k, (13.0 + near * 2.0) * k, ON_ORANGE);
+            c.oval(x, y, (4.0 - near * 0.5) * k, (4.0 - near * 0.5) * k, ORANGE);
+        }).margin(0.0, 0.0, 0.0, 2.0);
+        let mut n = self.button(n, id, "Back to the dot", |a| a.set_open(false));
+        (n.size, n.hint, n.radius, n.focus) = (self.press(id), "Back to the dot".into(), 18.0, self.ring(id, ON_ORANGE));
+        top.push(n);
+        let filled = !self.panel.line.text.trim().is_empty();
+        let send = if self.s.running {
+            Some(self.send(nth("send", 0), "stop-fill", "Stop", |a| a.call("stop", Value::Null)))
+        } else if filled {
+            Some(self.send(nth("send", 0), "arrow-up-bold", "Run", |a| a.enter_in(LINE, Default::default())))
+        } else {
+            None
+        };
+        let line = self.field_box(LINE, "Or type a command", "Command", send);
+        Node::column(vec![Node::row(top).gap(2.0).high(60.0).margin(0.0, -9.0, 0.0, 0.0), line]).high(TOP).pad(4.0, left, 0.0, left)
+    }
     /// Everything in the window.
     pub fn window_view(&mut self) -> Node {
         let (l, wide) = (self.l, (self.inner.0 - SIDE * 2.0).min(WIDEST));
         let left = (self.inner.0 - wide) / 2.0;
-        // the head: two pages, with a line under the one that is open
+        let top = self.head(left);
+        // two pages, with a line under the one that is open
         let mut head = vec![];
         let (mut x, mut line) = (0.0, (0.0, 0.0));
         for (page, name) in [(Page::History, "History"), (Page::Settings, "Settings")] {
@@ -850,10 +941,20 @@ impl App {
             head.push(n);
         }
         head.push(Node::column(vec![]).rest());
-        if self.s.set("mode") != "key" {
-            let on = self.s.listening;
-            let name = if on { "Stop listening" } else { "Start listening" };
-            head.push(self.small_button(nth("form", "mic"), if on { "microphone-fill" } else { "microphone-slash-fill" }, name, name, move |a| a.call("listen", json!(!on))));
+        // which model answers, one click from picking another one
+        let model = self.s.set("model").to_string();
+        if let Some(name) = self.ready().iter().find(|o| o[0] == model).map(|o| o[1].trim_start_matches("Claude ")) {
+            let id = nth("form", "model");
+            let short = if model == "auto" { "Picked per task" } else { name };
+            let n = Node::row(vec![text(short, BOLD, l.ink), Node::icon("caret-down-bold", 12.0, l.soft)]).gap(7.0).high(34.0).pad(0.0, 10.0, 0.0, 10.0).margin(0.0, -10.0, 0.0, 0.0).fill(self.shade(id), ROUND);
+            let mut n = self.button(n, id, format!("Model: {name}"), |a| {
+                a.go_to(Page::Settings);
+                a.panel.open = "model".into();
+                a.focus_on(nth("row", "model"), false);
+                a.show = Some(nth("item", "model"));
+            });
+            n.size = self.press(id);
+            head.push(n);
         }
         let (a, w) = (self.ease(nth("head", "line"), "x", line.0, 260.0, SETTLE), self.ease(nth("head", "line"), "w", line.1, 260.0, SETTLE));
         let mut under = Node::draw(0.0, 3.0, move |c, r| {
@@ -865,7 +966,7 @@ impl App {
         kids.extend(if self.page == Page::Settings { self.settings_page() } else { self.history_page() });
         let page = Node::row(vec![Node::column(kids).wide(wide)]).top().pad(0.0, 0.0, 0.0, left);
         let mut body = Node::column(vec![page]).named(BODY, Role::ScrollView, if self.page == Page::Settings { "Settings" } else { "History" });
-        (body.max_h, body.scroll) = ((self.inner.1 - HEAD).max(60.0), Some(self.scrolled(BODY)));
-        Node::column(vec![Node::row(head).pad(0.0, left, 0.0, left), under, body])
+        (body.max_h, body.scroll) = ((self.inner.1 - TOP - HEAD).max(60.0), Some(self.scrolled(BODY)));
+        Node::column(vec![top, Node::row(head).pad(0.0, left, 0.0, left), under, body])
     }
 }

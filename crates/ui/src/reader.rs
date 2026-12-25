@@ -67,7 +67,7 @@ pub fn at_the_dot(s: &State, shows: &str, open: bool, size: (f32, f32)) -> TreeU
 /// Everything that is in the window now. scale: from Dive's pixels to those of the screen.
 pub fn tree(app: &mut App, scale: f32) -> TreeUpdate {
     let mut nodes = vec![];
-    let top = app.root.as_ref().map_or(vec![], |n| walk(n, scale, id("window"), &mut nodes));
+    let top = app.root.as_ref().filter(|_| app.open).map_or(vec![], |n| walk(n, scale, id("window"), &mut nodes));
     let mut root = Node::new(Role::Window);
     root.set_label("Dive");
     root.set_children(top);
@@ -97,6 +97,10 @@ pub fn tree(app: &mut App, scale: f32) -> TreeUpdate {
                 n.set_text_selection(selection);
             }
         }
+    }
+    let (x, y) = ((app.off.0 * scale) as f64, (app.off.1 * scale) as f64);
+    for (_, n) in &mut nodes {
+        if let Some(b) = n.bounds() { n.set_bounds(accesskit::Rect { x0: b.x0 + x, y0: b.y0 + y, x1: b.x1 + x, y1: b.y1 + y }) }
     }
     TreeUpdate { nodes, tree: Some(Tree::new(ROOT)), tree_id: TreeId::ROOT, focus }
 }

@@ -77,7 +77,8 @@ fn a_click_on_the_dot_opens_the_window() {
     assert!(unsafe { GetForegroundWindow() } != h || front == h, "a test never takes the keyboard");
     let f = ui.seen().frame.unwrap();
     assert_eq!((f[0], f[1]), (-9000, 80));
-    assert!(f[2] - f[0] >= 620 && f[3] - f[1] >= 720, "{f:?}");
+    assert!(f[2] - f[0] >= 480 && f[3] - f[1] >= 640, "{f:?}");
+    assert!(style(h).contains(WS_EX_TOOLWINDOW) && unsafe { GetWindowLongPtrW(h, GWL_STYLE) } as u32 & WS_CAPTION.0 == 0, "no bar with a title");
     // keys
     for c in "next täb".encode_utf16() {
         unsafe { PostMessageW(Some(h), WM_CHAR, WPARAM(c as usize), LPARAM(0)) }.unwrap();
@@ -108,6 +109,37 @@ fn a_click_on_the_dot_opens_the_window() {
     drop(ui);
     assert!(t.elapsed() < Duration::from_secs(3));
     assert!(!unsafe { IsWindow(Some(dot)) }.as_bool());
+}
+/// It opens out of the dot, is carried by its head and pulled larger at an edge, and the shape is away as long as it is there.
+#[test]
+fn the_window_is_carried_and_pulled() {
+    let (ui, _, at_once) = start((-14_000, 80), Some(96));
+    ui.send(settings(json!({})));
+    until("the handles", || ui.seen().handles[0] != 0);
+    ui.dot(Dot { at: Some([-13_600, 600, -13_570, 630]), r: 8.0, ..Default::default() });
+    ui.open();
+    until("open", || ui.seen().open);
+    let h = HWND(ui.seen().window as _);
+    let tucks = || at_once.lock().unwrap().iter().filter(|c| c.0 == "tuck").map(|c| c.1 == true).collect::<Vec<_>>();
+    until("tucked", || tucks() == [true]);
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(ui.seen().frame, Some([-14_000, 80, -13_520, 720]));
+    assert_eq!(at(h), [-14_014, 66, -13_506, 734], "with room for its shadow, and no more");
+    let drag = |from: (i32, i32), to: (i32, i32)| {
+        mouse(h, WM_LBUTTONDOWN, from.0, from.1);
+        mouse(h, WM_MOUSEMOVE, to.0, to.1);
+        until("the mouse was seen", || ui.seen().frame.is_some_and(|f| f != [-14_000, 80, -13_520, 720]));
+        mouse(h, WM_LBUTTONUP, to.0, to.1);
+        std::thread::sleep(Duration::from_millis(80));
+        ui.seen().frame.unwrap()
+    };
+    // between the words and the buttons of the head
+    assert_eq!(drag((-13_700, 88), (-13_650, 118)), [-13_950, 110, -13_470, 750]);
+    assert_eq!(drag((-13_469, 400), (-13_409, 400)), [-13_950, 110, -13_410, 750]);
+    assert_eq!(drag((-13_409, 400), (-13_900, 400)), [-13_950, 110, -13_550, 750], "never too small");
+    unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)) }.unwrap();
+    until("gone", || !unsafe { IsWindow(Some(h)) }.as_bool());
+    assert_eq!(tucks(), [true, false], "the shape is back before it goes");
 }
 /// Carried along with the mouse, let go elsewhere, and put back.
 #[test]

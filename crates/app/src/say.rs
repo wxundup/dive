@@ -1,7 +1,7 @@
 //! What the core reports, as the shape tells it: its moods, the words it writes on the side, the pictures, and the question next to its button.
 use dive_glass::cues::Cue;
 use dive_glass::notes::{Do, Note, Place, Style};
-use dive_glass::one::{Mood, Say};
+use dive_glass::one::{Mood, Moon, Say};
 use dive_glass::sketch::{Area, Spot};
 use dive_types::Value;
 
@@ -25,9 +25,11 @@ pub struct Teller {
     asleep: bool,
     deaf: bool,
     overhears: bool,
-    /// something is read on the web, or made in the background
+    /// something is read on the web
     reads: bool,
-    works: bool,
+    /// what goes on in the background, and what of all that was told already
+    works: Vec<(String, Moon)>,
+    moons: Vec<(String, Moon)>,
     /// the task has done something already
     acts: bool,
     captions: Option<bool>,
@@ -48,7 +50,15 @@ impl Teller {
                 self.feels(&mut out);
             }
             "overhear" => { self.overhears = m["on"] == true; self.feels(&mut out) }
-            "jobs" => { self.works = m["jobs"].as_array().is_some_and(|all| all.iter().any(|j| !matches!(j["status"].as_str(), Some("done" | "stopped" | "error")))); self.feels(&mut out) }
+            "jobs" => {
+                self.works = m["jobs"].as_array().into_iter().flatten().filter_map(|j| Some((j["id"].to_string(), match j["status"].as_str() {
+                    Some("done" | "stopped" | "error") => return None,
+                    Some("asking") => Moon::Asks,
+                    _ if j["waits"] == true => Moon::Keeps,
+                    _ => Moon::Runs,
+                }))).collect();
+                self.moons(&mut out);
+            }
             "settings" => {
                 let on = m["settings"]["captions"].as_bool();
                 if on.is_some() && on != self.captions {
@@ -139,7 +149,15 @@ impl Teller {
 
         self.feels(out);
     }
+    fn moons(&mut self, out: &mut Vec<Say>) {
+        let all: Vec<_> = self.works.iter().cloned().chain(self.reads.then(|| ("research".into(), Moon::Runs))).collect();
+        if all != self.moons {
+            self.moons.clone_from(&all);
+            out.push(Say::Moons(all));
+        }
+    }
     fn feels(&mut self, out: &mut Vec<Say>) {
+        self.moons(out);
         let mood = match self.phase.as_str() {
             "starting" | "" => Mood::Starts,
             "listening" => Mood::Listens,
@@ -149,7 +167,6 @@ impl Teller {
             "error" => Mood::Wrong,
             _ if self.asleep => Mood::Sleeps,
             _ if self.overhears => Mood::Overhears,
-            _ if self.reads || self.works => Mood::Rolls,
             _ => Mood::Rest,
         };
         if mood != self.mood {

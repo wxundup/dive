@@ -108,7 +108,7 @@ impl App {
         let Some(ui) = self.ui.get() else { return };
         let s = self.cues.one.seen();
         let whole = |a: (f64, f64, f64, f64)| [a.0, a.1, a.2, a.3].map(|v| v.round() as i32);
-        ui.dot(Dot { at: s.dot.map(whole), words: s.on.is_some(), hidden: s.what == "hidden", says: s.says, answers: s.answers.map(|a| a.map(whole)) });
+        ui.dot(Dot { at: s.dot.map(whole), words: s.on.is_some(), hidden: s.what == "hidden", says: s.says, answers: s.answers.map(|a| a.map(whole)), r: (dive_glass::one::RESTS * s.unit) as f32 });
     }
     pub fn open(&self) {
         if let Some(ui) = self.ui.get() { ui.open() }
@@ -174,6 +174,7 @@ impl App {
     fn moved(&self, name: &str, value: &Value) {
         match name {
             "drag" => self.cues.say(Say::Drag(spot(value))),
+            "tuck" => self.cues.say(Say::Tuck(*value == true)),
             "home" => self.cues.say(Say::Home(spot(&value["on"]), spot(&value["spot"]))),
             _ => {}
         }

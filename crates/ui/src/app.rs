@@ -2,7 +2,7 @@
 //! It is told the time, so tests can play it at any speed and draw it into pictures.
 use crate::boxes::{Id, Kind, Node, Run, Use, id};
 use crate::field::{Field, Move};
-use crate::paint::{Canvas, Color, EASE_OUT, Ease, Paint, Rect, rgb};
+use crate::paint::{Canvas, Color, EASE_OUT, Ease, Paint, Rect, SETTLE, rgb};
 use crate::panel::Panel;
 use crate::state::State;
 use accesskit::Role;
@@ -32,6 +32,11 @@ pub struct Look {
 }
 pub const LIGHT: Look = Look { dark: false, ground: rgb(0xffffff), ink: rgb(0x0b2630), soft: rgb(0x48606a), edge: rgb(0x8fa5ac), rule: rgb(0xd5dfe2), hover: rgb(0xf0f4f5), picked: rgb(0xffe9e1), main: rgb(0x0b2630), on_main: rgb(0xffffff), accent: rgb(0xff5426), asks: rgb(0xffce2e) };
 pub const DARK: Look = Look { dark: true, ground: rgb(0x0c3440), ink: rgb(0xffffff), soft: rgb(0xa9cdd6), edge: rgb(0x5f8d99), rule: rgb(0x1f4d5a), hover: rgb(0x154250), picked: rgb(0x4a3f3d), main: rgb(0xffffff), on_main: rgb(0x0b2630), accent: rgb(0xff5426), asks: rgb(0xffce2e) };
+
+/// The shape itself, and the head of the window that it becomes.
+pub const ORANGE: Color = rgb(0xff5426);
+/// What stands on it, in both looks.
+pub const ON_ORANGE: Color = rgb(0x0b2630);
 
 /// How long the mouse rests on something before its hint shows, in milliseconds.
 const RESTS: f64 = 600.0;
@@ -67,12 +72,16 @@ pub struct Frame {
     pub damage: Rect,
     /// when to come back, in milliseconds of the own clock. Now: something moves.
     pub next: f64,
+    /// it is between the dot and the window
+    pub moves: bool,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Cursor {
     Arrow,
     Hand,
     Text,
+    /// at an edge of the window: left or right, up or down
+    Pulls(i32, i32),
 }
 /// Keys that do something.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -99,6 +108,24 @@ pub struct Held {
     pub ctrl: bool,
 }
 
+/// How long the dot takes to become the window, and back, in milliseconds.
+const OPENS: f64 = 460.0;
+const CLOSES: f64 = 300.0;
+/// Leaves its place at once and settles long, and on the way back hurries at the end.
+const LEAVES: Ease = Ease(0.35, 0.0, 0.15, 1.0);
+/// The corners of the window, and of the ground that comes up in it.
+const CORNERS: f32 = 26.0;
+const SHEET: f32 = 20.0;
+/// How far its shadow reaches around it.
+pub const SHADOW: f32 = 14.0;
+/// How much of a way is done, where only the part between a and b counts.
+fn part(k: f32, a: f32, b: f32) -> f32 {
+    ((k - a) / (b - a)).clamp(0.0, 1.0)
+}
+fn between(a: f32, b: f32, k: f32) -> f32 {
+    a + (b - a) * k
+}
+
 /// What a pressed mouse is moving.
 #[derive(Clone, Copy, PartialEq)]
 enum Drag {
@@ -114,6 +141,12 @@ pub struct App {
     pub s: State,
     pub l: Look,
     pub open: bool,
+    /// from the dot, 0, to the window, 1
+    way: Tween,
+    /// where the dot is that it comes from and goes back to, seen from the corner of the window, and its radius
+    pub dot: (f32, f32, f32),
+    /// where the corner of all this is in the window that shows it
+    pub off: (f32, f32),
     pub page: Page,
     pub panel: Panel,
     /// size of the window in Dive's own pixels
@@ -131,6 +164,8 @@ pub struct App {
     pub calls: Vec<(&'static str, Value)>,
     pub focus: Id,
     pub focus_seen: bool,
+    /// brought into view with the next frame
+    pub show: Option<Id>,
     pub mark: Option<(Id, usize, usize)>,
     tweens: HashMap<(Id, &'static str), Tween>,
     count: u64,
@@ -154,8 +189,8 @@ pub struct App {
 impl App {
     pub fn new(p: Rc<Paint>, inner: (f32, f32), now: f64, epoch: f64, calm: bool) -> App {
         App {
-            p, s: State::default(), l: LIGHT, open: false, page: Page::History, panel: Panel::default(), inner, now, epoch0: epoch - now, calm, active: false, blink: 530.0, root: None, calls: vec![],
-            focus: 0, focus_seen: false, mark: None, tweens: HashMap::new(), count: 0, dirty: true, moving: false, living: false, next: 0.0, hot: vec![], down: None, drag: Drag::None, mouse: None,
+            p, s: State::default(), l: LIGHT, open: false, way: Tween { from: 0.0, to: 0.0, began: now - CLOSES, ms: CLOSES, ease: LEAVES, seen: 0 }, dot: (inner.0 - 34.0, inner.1 - 34.0, 7.0), off: (0.0, 0.0), page: Page::History, panel: Panel::default(), inner, now, epoch0: epoch - now, calm, active: false, blink: 530.0, root: None, calls: vec![],
+            focus: 0, focus_seen: false, show: None, mark: None, tweens: HashMap::new(), count: 0, dirty: true, moving: false, living: false, next: 0.0, hot: vec![], down: None, drag: Drag::None, mouse: None,
             caret_since: now, scrolls: HashMap::new(), rests: (0, now), tip: None, caret_at: Rect::default(),
         }
     }
@@ -238,6 +273,10 @@ impl App {
             return;
         }
         self.open = on;
+        let k = self.unfolded();
+        // half way back it takes half as long
+        let ms = if self.calm { 0.0 } else if on { OPENS } else { CLOSES };
+        self.way = Tween { from: k, to: on as u8 as f32, began: self.now, ms: ms * if on { 1.0 - k } else { k } as f64, ease: if on { SETTLE } else { LEAVES }, seen: 0 };
         if on {
             (self.page, self.panel) = (Page::History, Panel::new(&self.s));
             self.scrolls.clear();
@@ -245,7 +284,7 @@ impl App {
             self.focus_on(if self.s.phase == "asking" { crate::panel::YES } else { crate::panel::LINE }, false);
         } else {
             self.left_settings();
-            (self.focus, self.focus_seen, self.mark, self.root) = (0, false, None, None);
+            (self.focus, self.focus_seen, self.mark, self.tip, self.down, self.drag) = (0, false, None, None, None, Drag::None);
         }
         self.call("panel", json!(on));
     }
@@ -271,6 +310,32 @@ impl App {
 
     // ---- what shows ----
 
+    /// How much of a window it is now: 0 is the dot.
+    pub fn unfolded(&self) -> f32 {
+        if self.now >= self.way.began + self.way.ms { self.way.to } else { self.way.at(self.now) }
+    }
+    /// The way begins so many milliseconds from now.
+    pub fn begins(&mut self, later: f64) {
+        self.way.began = self.now + later;
+    }
+    /// The mouse holds something in here.
+    pub fn holds(&self) -> bool {
+        self.down.is_some() || self.drag != Drag::None
+    }
+    /// It is the dot again, and nothing of the window is left.
+    pub fn gone(&self) -> bool {
+        !self.open && self.unfolded() <= 0.0
+    }
+    /// The orange shape at this moment, and how round it is.
+    pub fn shape(&self) -> (Rect, f32) {
+        let (k, (x, y, r)) = (self.unfolded(), self.dot);
+        // it gets wide a moment before it gets high
+        let (a, b) = (part(k, 0.0, 0.92), part(k, 0.06, 1.0));
+        let (left, right) = (between(x - r, 0.0, a), between(x + r, self.inner.0, a));
+        let (top, bottom) = (between(y - r, 0.0, b), between(y + r, self.inner.1, b));
+        let shape = Rect::new(left, top, right - left, bottom - top);
+        (shape, between(shape.w.min(shape.h) / 2.0, CORNERS, part(k, 0.1, 0.8)))
+    }
     /// Moves everything on to this moment. Says what to draw again, and when to come back.
     pub fn frame(&mut self, now: f64) -> Frame {
         self.now = now;
@@ -279,13 +344,14 @@ impl App {
             let only_living = self.living && !self.dirty && !self.moving && !due;
             (self.dirty, self.moving, self.living, self.next) = (false, false, false, f64::INFINITY);
             self.count += 1;
-            self.build();
+            self.moving = self.now < self.way.began + self.way.ms;
+            if self.open { self.build() }
             let seen = self.count;
             self.tweens.retain(|_, t| t.seen == seen);
             damage = if only_living && !self.moving { self.alive().iter().fold(damage, |a, r| a.around(r)) } else { self.everything() };
         }
         let next = if self.moving || self.dirty { now } else { self.next.min(if self.living { now + LOOPS } else { f64::INFINITY }) };
-        Frame { damage: damage.both(&self.everything()), next }
+        Frame { damage: damage.both(&self.everything()), next, moves: self.unfolded() != self.open as u8 as f32 }
     }
     pub fn everything(&self) -> Rect {
         Rect::new(0.0, 0.0, self.inner.0, self.inner.1)
@@ -314,14 +380,41 @@ impl App {
                 }
             }
         }
+        if let Some(y) = self.show.take().and_then(|id| self.find(id)).map(|n| n.0.r.y) {
+            let top = crate::panel::TOP + 60.0;
+            self.scroll_to(BODY, self.scrolls.get(&BODY).copied().unwrap_or(0.0) + y - top);
+        }
         self.refresh_hot();
         self.find_caret();
         self.find_hint();
     }
     pub fn draw(&self, c: &Canvas) {
-        c.fill(self.everything(), 0.0, self.l.ground);
-        if let Some(n) = &self.root {
-            n.draw_on(c);
+        let (k, (shape, round)) = (self.unfolded(), self.shape());
+        let far = part(k, 0.3, 1.0);
+        if far > 0.0 && !self.calm {
+            for i in 1..=7 {
+                let by = i as f32 * SHADOW / 7.0;
+                c.fill(Rect::new(shape.x, shape.y + 3.0, shape.w, shape.h).grow(by - 3.0), round + by, rgb(0x06181f).alpha(0.035 * far));
+            }
+        }
+        // the ground comes up from the foot of it. Both are only drawn where they show, so that neither has an edge of the other
+        let (up, there) = (part(k, 0.34, 1.0), part(k, 0.62, 1.0));
+        let top = between(shape.bottom(), crate::panel::TOP, up);
+        let (over, below) = (Rect::new(-1e4, -1e4, 2e4, 1e4 + top + SHEET), Rect::new(-1e4, top + SHEET, 2e4, 1e4));
+        if up <= 0.0 { c.fill(shape, round, ORANGE) } else {
+            c.clip(over, |c| {
+                c.fill(shape, round, ORANGE);
+                c.inside(shape, round, |c| c.fill(Rect::new(shape.x, top, shape.w, SHEET * 3.0), SHEET, self.l.ground));
+            });
+            c.clip(below, |c| c.fill(shape, round, self.l.ground));
+        }
+        // what stands on each of the two goes along with it
+        if let Some(n) = self.root.as_ref().filter(|_| there > 0.0) {
+            let draw = |c: &Canvas| for (i, n) in n.kids.iter().enumerate() {
+                let down = if i == 0 { shape.y - (1.0 - there) * 10.0 } else { top - crate::panel::TOP + (1.0 - there) * 14.0 };
+                c.with(windows_numerics::Matrix3x2::translation(shape.x, down), |c| c.faint(there, |c| n.draw_on(c)));
+            };
+            c.inside(shape, round, draw);
         }
         if let Some((t, r)) = &self.tip {
             c.fill(*r, 6.0, self.l.main);
@@ -343,7 +436,7 @@ impl App {
     // ---- the mouse ----
 
     fn node(&self) -> Option<&Node> {
-        self.root.as_ref()
+        self.root.as_ref().filter(|_| self.open)
     }
     /// The box with this name, and the part of the window it shows in.
     pub fn find(&self, id: Id) -> Option<(&Node, Rect)> {

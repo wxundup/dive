@@ -174,8 +174,6 @@ pub enum At {
     Shake(Arc<At>, f64, f64),
     /// hops twice now and then, to be noticed
     Hops(Arc<At>, f64, f64),
-    /// rolls to and fro: something goes on out of sight
-    Rolls(Arc<At>, f64, f64),
     /// wherever something else says, such as the pen of a text
     Way(Arc<dyn Fn(f64) -> Spot + Send + Sync>),
 }
@@ -184,7 +182,7 @@ impl At {
     pub fn base(&self, t: f64) -> Spot {
         match self {
             At::Still(p) | At::Rest(p, _) => *p,
-            At::Orbit(p, ..) | At::Shake(p, ..) | At::Hops(p, ..) | At::Rolls(p, ..) => p.base(t),
+            At::Orbit(p, ..) | At::Shake(p, ..) | At::Hops(p, ..) => p.base(t),
             At::Blend(_, b, s, d) if t >= s + d => b.base(t),
             _ => self.at(t),
         }
@@ -227,7 +225,6 @@ impl At {
                 let hop = |a: f64, high: f64| { let f = (u - a) / 0.26; if (0.0..1.0).contains(&f) { (f * PI).sin() * high } else { 0.0 } };
                 (p.0, p.1 - (hop(1.9, 9.0) + hop(2.18, 5.0)) * k)
             }
-            At::Rolls(p, from, k) => { let p = p.at(t); (p.0 + ((t - from) * 2.2).sin() * 11.0 * k * span(t, *from, 0.4, sine), p.1) }
             At::Way(f) => f(t),
         }
     }

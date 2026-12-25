@@ -240,7 +240,7 @@ impl Post {
             let w = i.wish();
             let title = if w.who.is_empty() { format!("Messages in {}", i.app) } else { format!("Messages from {} in {}", w.who, i.app) };
             let step = match w.answers.as_str() { "you" => "I answer them", "them" => "I ask you what to say", _ => "I ask you what to say, and answer while you are away" };
-            json!({"id": i.id, "title": title, "status": "working", "step": step, "steps": 0, "began": i.began, "secs": tenth(now - i.began), "result": "", "model": ""})
+            json!({"id": i.id, "title": title, "status": "working", "waits": true, "step": step, "steps": 0, "began": i.began, "secs": tenth(now - i.began), "result": "", "model": ""})
         }).collect()
     }
 

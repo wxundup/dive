@@ -45,13 +45,28 @@ fn stage(dark: bool, size: (f32, f32)) -> Stage {
 fn main() {
     let to = std::env::args().nth(1).expect("a folder");
     std::fs::create_dir_all(&to).expect("the folder");
+    // the way from the dot to the window and back, one picture every 33 ms
+    for (dark, tone) in [(false, "light"), (true, "dark")] {
+        let mut s = stage(dark, (480.0, 640.0));
+        s.app.dot = (452.0, 612.0, 9.0);
+        s.app.set_open(false);
+        s.go(600.0);
+        for (way, open, n) in [("opens", true, 16), ("closes", false, 11)] {
+            s.app.set_open(open);
+            s.go(0.0);
+            for i in 0..n {
+                std::fs::write(Path::new(&to).join(format!("{tone}-{way}-{i:02}.png")), s.picture(0.5).png()).expect("a file");
+                s.go(33.0);
+            }
+        }
+    }
     let snap = |s: &mut Stage, name: &str| {
         s.go(700.0);
         std::fs::write(Path::new(&to).join(name).with_extension("png"), s.picture(1.5).png()).expect("a file");
     };
     let script = "import os, shutil\nfrom pathlib import Path\n\nfolder = Path.home() / 'Downloads'\nfor f in sorted(folder.iterdir()):\n    if f.is_file():\n        kind = f.suffix.lstrip('.').lower() or 'other'\n        to = folder / kind\n        to.mkdir(exist_ok=True)\n        shutil.move(str(f), str(to / f.name))\nprint('done')\n".repeat(3);
     for (dark, tone) in [(false, "light"), (true, "dark")] {
-        let size = (620.0, 720.0);
+        let size = (480.0, 640.0);
         let mut s = stage(dark, size);
         snap(&mut s, &format!("{tone}-history"));
         s.press("Write a shopping");

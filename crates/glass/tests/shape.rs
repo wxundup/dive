@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use dive_glass::cues::{Cue, marks};
 use dive_glass::glass::{Glass, Mark, Show, World};
 use dive_glass::notes::{Do, Note, Place, Style, contrast};
-use dive_glass::one::{Actor, Mood, One, Say, Seen};
+use dive_glass::one::{Actor, Mood, Moon, One, Say, Seen};
 use dive_glass::surface::{Color, Next, Plate, REGULAR, SEMIBOLD, tools};
 use dive_types::{Area, Picture, json};
 use parking_lot::Mutex;
@@ -129,7 +129,7 @@ fn there_is_always_one_shape_and_it_never_leaps() {
             let k = roll(17);
             told.push(k);
             match k {
-                0 => s.mood(Mood::Rest), 1 => s.mood(Mood::Listens), 2 => s.mood(Mood::Thinks), 3 => s.mood(Mood::Works), 4 => s.mood(Mood::Done), 5 => s.mood(Mood::Wrong), 6 => s.mood(Mood::Sleeps), 7 => s.mood(Mood::Rolls),
+                0 => s.mood(Mood::Rest), 1 => s.mood(Mood::Listens), 2 => s.mood(Mood::Thinks), 3 => s.mood(Mood::Works), 4 => s.mood(Mood::Done), 5 => s.mood(Mood::Wrong), 6 => s.mood(Mood::Sleeps), 7 => s.one.say(Say::Moons((0..roll(4)).map(|n| (n.to_string(), [Moon::Runs, Moon::Asks, Moon::Keeps][n as usize % 3])).collect())),
                 8 => s.cue("click", a, None), 9 => s.cue("type", a, Some("Porto")), 10 => s.ring(a),
                 11 => s.note(note(i, "Two of them match, which one is it?")), 12 => s.one.say(Say::Note(Do::Off(i.saturating_sub(roll(4))))),
                 13 => s.one.say(Say::Show(Some(("Hours".into(), vec![json!({"kind": "bars", "items": [["Mon", 6], ["Tue", 9], ["Wed", 4]], "unit": "h"}), json!({"kind": "icon", "name": "sun"})])))), 14 => s.one.say(Say::Show(None)),
@@ -492,6 +492,44 @@ fn at_rest_it_hardly_does_anything() {
 
 /// Something that was made: the line opens into a frame, and the page is inside of it.
 #[test]
+fn a_moon_goes_round_for_as_long_as_a_task_runs() {
+    for kind in ["white", "dark"] {
+        let mut s = Stage::new(kind);
+        let moons = |all: &[(&str, Moon)]| Say::Moons(all.iter().map(|m| (m.0.to_string(), m.1)).collect());
+        s.run(2.0);
+        let plain = s.shot();
+        s.one.say(moons(&[("a", Moon::Runs), ("b", Moon::Runs)]));
+        s.run(1.0);
+        s.keep();
+        let one = s.shot();
+        assert!(one.rgb != plain.rgb, "nothing is seen of what runs");
+        s.run(1.0);
+        s.keep();
+        assert!(s.shot().rgb != one.rgb, "they stand still");
+        s.one.say(moons(&[("a", Moon::Runs), ("b", Moon::Asks), ("c", Moon::Keeps)]));
+        s.run(1.0);
+        s.keep();
+        // one comes to its end: it falls into the dot, which swells and is its old size again
+        let r = |s: &Stage| s.actor.shape(s.now).w;
+        let small = r(&s);
+        s.one.say(moons(&[("c", Moon::Keeps)]));
+        s.run(0.25);
+        s.keep();
+        let mut most = 0.0f64;
+        for _ in 0..12 { s.step(); most = most.max(r(&s)) }
+        s.keep();
+        assert!(most > small * 1.2, "the dot does not swell: {small} to {most}");
+        s.run(2.0);
+        s.keep();
+        assert!((r(&s) - small).abs() < small * 0.15, "{} is not {small}", r(&s));
+        // what they only want watched costs no more than the dot alone
+        assert!(!matches!(s.actor.step(s.now), Ok(dive_glass::surface::Next::Frame)));
+        s.one.say(moons(&[]));
+        s.run(1.0);
+        s.save(&format!("moons-{kind}"));
+    }
+}
+#[test]
 fn a_photo_opens_out_of_the_line() {
     let file = std::env::temp_dir().join(format!("dive_photo_{}.png", std::process::id()));
     image::RgbImage::from_fn(1200, 750, |x, y| image::Rgb(if y < 90 { [20, 90, 60] } else if (x / 60 + y / 60) % 2 == 0 { [240, 240, 240] } else { [60, 160, 110] })).save(&file).unwrap();
@@ -534,7 +572,7 @@ fn it_never_reaches_over_the_edge() {
         let mut s = Stage::new("dark");
         s.one.say(Say::Home(Some((10.0, 10.0)), Some(home)));
         s.run(1.0);
-        for m in [Mood::Listens, Mood::Thinks, Mood::Works, Mood::Done, Mood::Rest, Mood::Listens, Mood::Wrong, Mood::Rolls, Mood::Sleeps] {
+        for m in [Mood::Listens, Mood::Thinks, Mood::Works, Mood::Done, Mood::Rest, Mood::Listens, Mood::Wrong, Mood::Sleeps] {
             s.mood(m);
             s.one.say(Say::Voice(if m == Mood::Listens { 1.0 } else { 0.0 }));
             for _ in 0..150 { s.step(); edge(&s, &format!("{home:?} {m:?}")) }

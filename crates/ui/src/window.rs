@@ -1,6 +1,6 @@
 //! Dive's own window, which is there while it is open, and the thread that has it, the handles over the shape and the icon next to the clock.
 //! While it is closed nothing runs here: a message of the core is taken in, and the thread sleeps again.
-use crate::app::{App, Cursor, DARK, Held, Key, LIGHT};
+use crate::app::{App, Cursor, DARK, Held, Key, LIGHT, SHADOW};
 use crate::boxes::Use;
 use crate::hold::{Holds, Mouse, What};
 use crate::paint::{Canvas, Paint, Rect, Vector2, pixels};
@@ -20,7 +20,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::{D2D1_ANTIALIAS_MODE_ALIASED, ID2D1DeviceContext};
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::Win32::Graphics::DirectComposition::*;
-use windows::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE, DwmFlush, DwmSetWindowAttribute};
+use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::DataExchange::*;
@@ -36,8 +36,19 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result, w};
 
 /// Size of what is in the window when it opens for the first time, and the least it can be, in Dive's own pixels.
-const SIZE: (f32, f32) = (620.0, 720.0);
+const SIZE: (f32, f32) = (480.0, 640.0);
 const LEAST: (f32, f32) = (400.0, 420.0);
+/// How far the middle of the dot is from the two edges of the window that it opens at, and how near the window gets to the edges of the screen.
+const INSIDE: f32 = 24.0;
+const EDGE: f32 = 8.0;
+/// How far around its edges the window can be taken there to size it.
+const PULLS: f32 = 6.0;
+/// How long the last picture stays while the shape on the glass takes over, in milliseconds.
+const HANDS_OVER: f64 = 70.0;
+/// The way begins so much later than the first picture: by then the shape on the glass is gone.
+const WAITS: f64 = 25.0;
+/// What pictures are drawn with takes 100 ms to make. It is made when the mouse comes to the dot, and kept for so long without a window.
+const KEEPS: f64 = 30_000.0;
 /// How far the mouse has to move on the dot until it carries it instead of clicking it.
 const TAKES: i32 = 4;
 /// So near to its first place, in the corner above the clock, it goes back to it.
@@ -60,6 +71,8 @@ pub struct Options {
 pub struct Dot {
     /// where it can be clicked and carried
     pub at: Option<[i32; 4]>,
+    /// how large it looks, from its middle, in screen pixels
+    pub r: f32,
     /// it is the period of words, which it carries along
     pub words: bool,
     /// what it shows, in words
@@ -180,7 +193,8 @@ impl Drop for Ui {
 // ---- what comes from Windows ----
 
 pub(crate) enum Event {
-    Move(i32, i32),
+    /// in the window, and on the screen
+    Move(i32, i32, i32, i32),
     Left,
     Down(i32, i32, u32),
     Up(i32, i32),
@@ -207,10 +221,6 @@ thread_local! {
     static HIGH: Cell<u16> = const { Cell::new(0) };
     /// the one at the shape, and the one of the window
     static READERS: RefCell<Vec<(isize, Adapter)>> = const { RefCell::new(vec![]) };
-    /// the least size of the window in pixels
-    static SMALLEST: Cell<(i32, i32)> = const { Cell::new((0, 0)) };
-    /// the window, while Windows itself has taken over to let it be moved and sized
-    static LIVE: Cell<*mut Window> = const { Cell::new(std::ptr::null_mut()) };
 }
 pub(crate) fn push(e: Event) {
     EVENTS.with(|q| q.borrow_mut().push_back(e));
@@ -263,7 +273,9 @@ extern "system" fn on_message(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESULT
             WM_MOUSEMOVE => {
                 let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
                 let _ = TrackMouseEvent(&mut t);
-                push(Event::Move(x, y));
+                let mut at = POINT { x, y };
+                let _ = ClientToScreen(h, &mut at);
+                push(Event::Move(x, y, at.x, at.y));
             }
             WM_MOUSELEAVE => push(Event::Left),
             WM_LBUTTONDOWN => {
@@ -284,6 +296,7 @@ extern "system" fn on_message(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESULT
                     Cursor::Arrow => IDC_ARROW,
                     Cursor::Hand => IDC_HAND,
                     Cursor::Text => IDC_IBEAM,
+                    Cursor::Pulls(x, y) => if x == 0 { IDC_SIZENS } else if y == 0 { IDC_SIZEWE } else if x == y { IDC_SIZENWSE } else { IDC_SIZENESW },
                 };
                 SetCursor(LoadCursorW(None, name).ok());
                 return LRESULT(1);
@@ -321,17 +334,7 @@ extern "system" fn on_message(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESULT
                 push(Event::Active(wp.0 & 0xffff != 0));
                 return DefWindowProcW(h, m, wp, l);
             }
-            WM_GETMINMAXINFO => {
-                let (w, h) = SMALLEST.get();
-                (*(l.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: w, y: h };
-            }
-            WM_SIZE => {
-                let live = LIVE.get();
-                if live.is_null() { push(Event::Size) } else {
-                    // it is being pulled larger, and nothing else gets a turn until that is over. The thread is in here, so nobody else has it
-                    (*live).sized();
-                }
-            }
+            WM_SIZE => push(Event::Size),
             WM_DPICHANGED => push(Event::Dpi((wp.0 & 0xffff) as u32, *(l.0 as *const RECT))),
             WM_CLOSE => push(Event::Close),
             WM_DISPLAYCHANGE | WM_SETTINGCHANGE => push(Event::Screens),
@@ -366,16 +369,20 @@ impl Glass {
         }
     }
     /// Draws one part of the window anew.
-    fn draw(&mut self, app: &App, scale: f32, (w, h): (i32, i32), part: Rect) -> Result<()> {
+    /// off: where the corner of what is drawn is in the window. part: None is all of it, with what is around it.
+    fn draw(&mut self, app: &App, scale: f32, (w, h): (i32, i32), off: (i32, i32), part: Option<Rect>) -> Result<()> {
         unsafe {
-            let whole = self.surface.as_ref().is_none_or(|s| (s.1, s.2) != (w, h));
-            if whole {
+            let fresh = self.surface.as_ref().is_none_or(|s| (s.1, s.2) != (w, h));
+            if fresh {
                 let s = self.device.CreateVirtualSurface(w as u32, h as u32, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED)?;
                 self.visual.SetContent(&s)?;
                 self.surface = Some((s, w, h));
             }
             let Some((surface, _, _)) = &self.surface else { return Ok(()) };
-            let r = pixels(if whole { app.everything() } else { part }, scale, w, h);
+            let r = match part.filter(|_| !fresh) {
+                Some(p) => pixels(Rect::new(p.x + off.0 as f32 / scale, p.y + off.1 as f32 / scale, p.w, p.h), scale, w, h),
+                None => RECT { left: 0, top: 0, right: w, bottom: h },
+            };
             if r.right <= r.left || r.bottom <= r.top {
                 return Ok(());
             }
@@ -387,7 +394,7 @@ impl Glass {
             dc.SetTransform(&windows_numerics::Matrix3x2::identity());
             dc.PushAxisAlignedClip(&edge, D2D1_ANTIALIAS_MODE_ALIASED);
             dc.Clear(None);
-            let drawn = Canvas::new(&app.p, &dc, Vector2::new((at.x - r.left) as f32, (at.y - r.top) as f32), scale).map(|c| app.draw(&c));
+            let drawn = Canvas::new(&app.p, &dc, Vector2::new((at.x - r.left + off.0) as f32, (at.y - r.top + off.1) as f32), scale).map(|c| app.draw(&c));
             dc.PopAxisAlignedClip();
             surface.EndDraw()?;
             drawn?;
@@ -406,7 +413,15 @@ struct Room {
     scale: f32,
     /// when something has to be drawn next
     next: f64,
-    size: (i32, i32),
+    /// the panel on the screen, and the window, which is larger by the shadow, and while it opens and closes also reaches to the dot
+    panel: RECT,
+    whole: RECT,
+    /// all of the window has to be drawn anew
+    all: bool,
+    /// how the mouse holds it: which edges it pulls, or none of them to carry it, where it was then, and where the panel was
+    pulled: Option<((i32, i32), (i32, i32), RECT)>,
+    /// it is only the dot again, and goes at this time
+    ends: f64,
     told: f64,
     ime: Option<bool>,
 }
@@ -418,6 +433,8 @@ struct Window {
     here: HINSTANCE,
     state: State,
     room: Option<Room>,
+    /// what the next window is drawn with, and until when it is kept
+    spare: Option<(std::rc::Rc<Paint>, f64)>,
     holds: Holds,
     dot: Dot,
     began: Instant,
@@ -431,8 +448,10 @@ struct Window {
     stays: HWND,
     /// which window was in front before this one
     back: HWND,
-    /// where it was when it was closed
-    was: Option<RECT>,
+    /// how large they have made it, in Dive's own pixels
+    was: Option<(f32, f32)>,
+    /// where the dot last rested, and how large it was
+    rested: Option<(i32, i32, f32)>,
     clicks: (u32, i32, i32, u32),
     eat: bool,
     icon: Option<Icon>,
@@ -466,10 +485,12 @@ fn dark() -> bool {
     }
     light == 0
 }
-fn dress<T>(h: HWND, what: DWMWINDOWATTRIBUTE, v: T) {
-    unsafe {
-        let _ = DwmSetWindowAttribute(h, what, (&raw const v).cast(), size_of::<T>() as u32);
-    }
+/// Both of them.
+fn around(a: RECT, b: RECT) -> RECT {
+    RECT { left: a.left.min(b.left), top: a.top.min(b.top), right: a.right.max(b.right), bottom: a.bottom.max(b.bottom) }
+}
+fn grown(a: RECT, by: i32) -> RECT {
+    RECT { left: a.left - by, top: a.top - by, right: a.right + by, bottom: a.bottom + by }
 }
 impl Window {
     fn run(post: Arc<Post>, to: std::sync::mpsc::Sender<(String, Value)>, at_once: Call, options: Options) -> Result<()> {
@@ -479,8 +500,8 @@ impl Window {
             RegisterClassExW(&WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(on_message), hInstance: here, lpszClassName: w!("DiveWindow"), ..Default::default() });
             let holds = Holds::new(here)?;
             let mut me = Window {
-                post, to, at_once, options, here, state: State::default(), room: None, holds, dot: Dot::default(), began: Instant::now(), press: None, turned: -1e6, yields: 0.0, screen: HMONITOR::default(), stays: HWND::default(),
-                back: HWND::default(), was: None, clicks: (0, 0, 0, 0), eat: false, icon: None, face: None, marks: vec![], seen: Seen::default(),
+                post, to, at_once, options, here, state: State::default(), room: None, spare: None, holds, dot: Dot::default(), began: Instant::now(), press: None, turned: -1e6, yields: 0.0, screen: HMONITOR::default(), stays: HWND::default(),
+                back: HWND::default(), was: None, rested: None, clicks: (0, 0, 0, 0), eat: false, icon: None, face: None, marks: vec![], seen: Seen::default(),
             };
             let dot = me.holds.all[0];
             READERS.with(|r| r.borrow_mut().push((dot.0 as isize, Adapter::new(accesskit_windows::HWND(dot.0), false, Acts(me.post.clone(), true)))));
@@ -495,8 +516,7 @@ impl Window {
                 })));
             }
             me.tray();
-            let one: *mut Window = &mut me;
-            Window::live(one);
+            me.live();
             if let Some(h) = hook {
                 let _ = UnhookWinEvent(h);
             }
@@ -509,29 +529,23 @@ impl Window {
     fn now(&self) -> f64 {
         self.began.elapsed().as_secs_f64() * 1000.0
     }
-    /// me: as a pointer, because the window's own function gets to it while Windows lets it be sized.
-    unsafe fn live(me: *mut Window) {
-        unsafe {
-            let bell = HANDLE({ let me = &*me; me.post.bell } as _);
-            loop {
-                let mut m = MSG::default();
+    fn live(&mut self) {
+        let bell = HANDLE(self.post.bell as _);
+        loop {
+            let mut m = MSG::default();
+            unsafe {
                 while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
                     let _ = TranslateMessage(&m);
-                    LIVE.set(me);
                     DispatchMessageW(&m);
-                    LIVE.set(std::ptr::null_mut());
-                }
-                let Some(wait) = (*me).turn() else { return };
-                if wait == 0 {
-                    // as fast as the screen shows pictures. With no screen there may be nothing to wait for
-                    let t = Instant::now();
-                    if DwmFlush().is_err() || t.elapsed() < Duration::from_micros(300) {
-                        MsgWaitForMultipleObjectsEx(Some(&[bell]), 4, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-                    }
-                } else {
-                    MsgWaitForMultipleObjectsEx(Some(&[bell]), wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
                 }
             }
+            let Some(wait) = self.turn() else { return };
+            if wait == 0 {
+                // as fast as the screen shows pictures. With no screen there may be nothing to wait for
+                let t = Instant::now();
+                if unsafe { DwmFlush() }.is_ok() && t.elapsed() >= Duration::from_micros(300) { continue }
+            }
+            unsafe { MsgWaitForMultipleObjectsEx(Some(&[bell]), if wait == 0 { 4 } else { wait }, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
         }
     }
     /// Does all there is to do. How many milliseconds nothing will be, None when it is over.
@@ -544,6 +558,7 @@ impl Window {
                 Some(In::Message(m)) => self.message(m),
                 Some(In::Open) => self.open(true),
                 Some(In::Dot(d)) => {
+                    if let Some([l, t, r, b]) = d.at.filter(|_| !d.words) { self.rested = Some(((l + r) / 2, (t + b) / 2, if d.r > 0.0 { d.r } else { (r - l) as f32 / 4.0 })) }
                     self.dot = d;
                     self.holding();
                     self.tell_at_the_dot();
@@ -582,11 +597,12 @@ impl Window {
             self.yields = 0.0;
             self.holding();
         }
+        if self.spare.as_ref().is_some_and(|s| now >= s.1) { self.spare = None }
         if self.room.as_ref().is_some_and(|r| now >= r.next) && self.can_be_seen() {
             self.draw(now);
             self.calls();
         }
-        let wake = [self.room.as_ref().map(|r| r.next).filter(|_| self.can_be_seen()), Some(self.yields).filter(|t| *t > 0.0)].into_iter().flatten().fold(f64::INFINITY, f64::min);
+        let wake = [self.room.as_ref().map(|r| r.next).filter(|_| self.can_be_seen()), Some(self.yields).filter(|t| *t > 0.0), self.spare.as_ref().map(|s| s.1)].into_iter().flatten().fold(f64::INFINITY, f64::min);
         Some(if wake.is_finite() { (wake - self.now()).max(0.0).ceil() as u32 } else { u32::MAX })
     }
     fn tick(&mut self) {
@@ -600,11 +616,19 @@ impl Window {
     }
     fn draw(&mut self, now: f64) {
         let Some(r) = &mut self.room else { return };
+        if now >= r.ends { return self.shut() }
         let f = r.app.frame(now);
         r.next = f.next;
-        if !f.damage.empty() {
+        if r.app.open && !f.moves && r.whole != grown(r.panel, (SHADOW * r.scale).ceil() as i32) {
+            // it is all there, so the window needs no more room than that
+            self.fit(false);
+        }
+        let Some(r) = &mut self.room else { return };
+        let (w, h, off) = (r.whole.right - r.whole.left, r.whole.bottom - r.whole.top, (r.panel.left - r.whole.left, r.panel.top - r.whole.top));
+        let all = f.moves || std::mem::take(&mut r.all);
+        if !f.damage.empty() || all {
             let drawn = match &mut r.glass {
-                Some(g) => g.draw(&r.app, r.scale, r.size, f.damage),
+                Some(g) => g.draw(&r.app, r.scale, (w, h), off, Some(f.damage).filter(|_| !all)),
                 None => Err(windows::core::Error::from(E_FAIL)),
             };
             if drawn.is_err() {
@@ -614,11 +638,17 @@ impl Window {
                     r.glass = Glass::new(&p, r.h).ok();
                     r.app.renew(p);
                 }
-                r.next = now + if r.glass.is_some() { 0.0 } else { 1000.0 };
+                (r.all, r.next) = (true, now + if r.glass.is_some() { 0.0 } else { 1000.0 });
                 return;
             }
             self.seen.drawn += 1;
         }
+        if r.app.gone() && r.ends == f64::INFINITY {
+            // what is left looks like the shape, and that comes back in the same place
+            r.ends = now + HANDS_OVER;
+            r.next = r.ends;
+            (self.at_once)("tuck", json!(false));
+        } else if r.ends < f64::INFINITY { r.next = r.next.min(r.ends) }
         // a reader is told, but while it moves only now and then
         if r.next > now || now - r.told >= 250.0 {
             r.told = now;
@@ -629,10 +659,10 @@ impl Window {
     }
     /// What was done in the window goes out. Closing it is done here.
     fn calls(&mut self) {
-        let Some(r) = &mut self.room else { return };
-        for (name, value) in std::mem::take(&mut r.app.calls) {
+        let calls = self.room.as_mut().map(|r| std::mem::take(&mut r.app.calls)).unwrap_or_default();
+        for (name, value) in calls {
             if name == "panel" && value == json!(false) {
-                self.shut();
+                self.folds();
             }
             let _ = self.to.send((name.into(), value));
         }
@@ -668,9 +698,7 @@ impl Window {
             }
             if self.state.running && !ran && let Some(r) = &self.room && unsafe { GetForegroundWindow() } == r.h {
                 // the task is about the window behind this one
-                unsafe {
-                    let _ = ShowWindow(r.h, SW_MINIMIZE);
-                }
+                self.close();
             }
             if self.state.phase == "idle" {
                 self.follow();
@@ -680,24 +708,20 @@ impl Window {
         self.tell_at_the_dot();
     }
     fn tell_at_the_dot(&self) {
-        let (s, d, open) = (&self.state, &self.dot, self.room.is_some());
+        let (s, d, open) = (&self.state, &self.dot, self.is_open());
         let size = d.at.map_or((1.0, 1.0), |[l, t, r, b]| ((r - l) as f32, (b - t) as f32));
         read_out(self.holds.all[0], || reader::at_the_dot(s, &d.says, open, size));
     }
     fn publish(&mut self) {
-        self.seen.open = self.room.is_some();
+        self.seen.open = self.is_open();
         self.seen.window = self.room.as_ref().map_or(0, |r| r.h.0 as isize);
         (self.seen.frame, self.seen.allow) = (None, None);
         if let Some(r) = self.room.as_ref().filter(|_| self.can_be_seen()) {
-            let (mut f, mut at) = (RECT::default(), POINT::default());
-            unsafe {
-                let _ = GetWindowRect(r.h, &mut f);
-                let _ = ClientToScreen(r.h, &mut at);
-            }
-            self.seen.frame = Some([f.left, f.top, f.right, f.bottom]);
+            let (f, at) = (r.panel, (r.panel.left, r.panel.top));
+            self.seen.frame = Some([f.left, f.top, f.right, f.bottom]).filter(|_| r.app.open);
             self.seen.allow = r.app.find(YES).filter(|(n, clip)| !clip.both(&n.r).empty()).map(|(n, _)| {
                 let px = |v: f32| (v * r.scale).round() as i32;
-                [at.x + px(n.r.x), at.y + px(n.r.y), at.x + px(n.r.right()), at.y + px(n.r.bottom())]
+                [at.0 + px(n.r.x), at.1 + px(n.r.y), at.0 + px(n.r.right()), at.1 + px(n.r.bottom())]
             });
         }
         let mut post = self.post.seen.lock();
@@ -713,7 +737,7 @@ impl Window {
         if self.yields > 0.0 {
             return;
         }
-        if self.dot.hidden {
+        if self.dot.hidden || self.is_open() && self.options.corner.is_none() {
             return self.holds.hide();
         }
         let a = self.dot.answers;
@@ -733,11 +757,12 @@ impl Window {
             return;
         }
         self.turned = self.now();
-        let there = self.room.as_ref().is_some_and(|r| self.can_be_seen() && (r.app.active || self.options.corner.is_some()));
+        let there = self.room.as_ref().is_some_and(|r| r.app.open && self.can_be_seen() && (r.app.active || self.options.corner.is_some()));
         if there { self.close() } else { self.open(true) }
     }
     fn held(&mut self, what: What, m: Mouse, x: i32, y: i32) {
         match (m, self.press) {
+            (Mouse::Move, None) if what == What::Dot && self.room.is_none() && self.spare.is_none() => self.spare = Paint::new(false).ok().map(|p| (p, self.now() + KEEPS)),
             (Mouse::Down, _) => self.press = Some((x, y, false)),
             (Mouse::Move, Some((a, b, carries))) if what == What::Dot => {
                 if carries || (x - a).abs().max((y - b).abs()) > TAKES {
@@ -814,6 +839,9 @@ impl Window {
 
     // ---- opening and closing ----
 
+    fn is_open(&self) -> bool {
+        self.room.as_ref().is_some_and(|r| r.app.open)
+    }
     /// front: with the keyboard in it, and remembers which window to go back to.
     fn open(&mut self, front: bool) {
         unsafe {
@@ -824,6 +852,15 @@ impl Window {
                     return;
                 }
                 self.back = before;
+            } else if !self.is_open() {
+                // it is on its way back into the dot, and turns around
+                self.back = GetForegroundWindow();
+                self.fit(true);
+                if let Some(r) = &mut self.room {
+                    r.app.set_open(true);
+                    r.app.activate(self.options.corner.is_some());
+                    r.ends = f64::INFINITY;
+                }
             }
             let Some(r) = &mut self.room else { return };
             r.next = 0.0;
@@ -843,8 +880,15 @@ impl Window {
                 let _ = ShowWindow(r.h, SW_SHOWNOACTIVATE);
             }
         }
+        // the first picture is the dot itself, so the shape on the glass can go. What it takes to make all this is no part of the way
+        self.tick();
+        if let Some(r) = &mut self.room { r.app.begins(0.0) }
         let now = self.now();
         self.draw(now);
+        (self.at_once)("tuck", json!(true));
+        self.tick();
+        if let Some(r) = &mut self.room { r.app.begins(WAITS) }
+        self.holding();
         self.tell_at_the_dot();
     }
     /// Makes the window, on the screen where the dot is.
@@ -852,20 +896,21 @@ impl Window {
         unsafe {
             let screen = if self.screen.is_invalid() { MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY) } else { self.screen };
             let (area, k) = (monitor(screen).1, self.pixels(screen));
-            let style = WS_OVERLAPPEDWINDOW;
-            let mut r = RECT { left: 0, top: 0, right: (SIZE.0 * k) as i32, bottom: (SIZE.1 * k) as i32 };
-            let _ = AdjustWindowRectExForDpi(&mut r, style, false, Default::default(), (k * 96.0) as u32);
-            let (w, h) = ((r.right - r.left).min(area.right - area.left), (r.bottom - r.top).min(area.bottom - area.top));
-            let mut at = RECT { left: (area.left + area.right - w) / 2, top: (area.top + area.bottom - h) / 2, right: 0, bottom: 0 };
-            (at.right, at.bottom) = (at.left + w, at.top + h);
-            if let Some(was) = self.was.filter(|r| r.left < area.right && r.right > area.left && r.top >= area.top && r.top < area.bottom) {
-                at = was;
-            }
+            // the dot ends up in the corner of it that is nearest to the edge of the screen
+            let (x, y, _) = self.rested.unwrap_or(((area.right as f32 - CORNER * k) as i32, (area.bottom as f32 - CORNER * k) as i32, 0.0));
+            let (size, edge, inside) = (self.was.unwrap_or(SIZE), (EDGE * k) as i32, (INSIDE * k) as i32);
+            let place = |size: f32, dot: i32, from: i32, to: i32| {
+                let long = ((size * k) as i32).min(to - from - edge * 2);
+                let at = if dot > (from + to) / 2 { dot + inside - long } else { dot - inside };
+                (at.clamp(from + edge, to - edge - long), long)
+            };
+            let ((left, w), (top, h)) = (place(size.0, x, area.left, area.right), place(size.1, y, area.top, area.bottom));
+            let mut panel = RECT { left, top, right: left + w, bottom: top + h };
             if let Some((left, top)) = self.options.corner {
-                at = RECT { left, top, right: left + w, bottom: top + h };
+                panel = RECT { left, top, right: left + (SIZE.0 * k) as i32, bottom: top + (SIZE.1 * k) as i32 };
             }
-            let quiet = if self.options.corner.is_some() { WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW } else { Default::default() };
-            let h = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | quiet, w!("DiveWindow"), w!("Dive"), style, at.left, at.top, at.right - at.left, at.bottom - at.top, None, None, Some(self.here), None)?;
+            let quiet = if self.options.corner.is_some() { WS_EX_NOACTIVATE } else { WS_EX_TOPMOST };
+            let h = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | quiet, w!("DiveWindow"), w!("Dive"), WS_POPUP, panel.left, panel.top, panel.right - panel.left, panel.bottom - panel.top, None, None, Some(self.here), None)?;
             READERS.with(|r| r.borrow_mut().push((h.0 as isize, Adapter::new(accesskit_windows::HWND(h.0), false, Acts(self.post.clone(), false)))));
             for (big, metric) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
                 if let Ok(i) = tray::make_icon(&tray::dot(GetSystemMetricsForDpi(metric, (k * 96.0) as u32).max(16) as u32, true)) {
@@ -873,13 +918,14 @@ impl Window {
                     self.marks.push(i);
                 }
             }
-            let paint = Paint::new(false)?;
-            let glass = Glass::new(&paint, h)?;
+            // the one that was kept may be of a graphics card that went away
+            let kept = self.spare.take().and_then(|(p, _)| Glass::new(&p, h).ok().map(|g| (p, g)));
+            let (paint, glass) = match kept { Some(both) => both, None => { let p = Paint::new(false)?; let g = Glass::new(&p, h)?; (p, g) } };
             let mut app = App::new(paint, SIZE, self.now(), epoch(), calm());
             app.s = self.state.clone();
-            self.room = Some(Room { app, glass: Some(glass), h, scale: k, next: 0.0, size: (1, 1), told: f64::NEG_INFINITY, ime: None });
+            self.room = Some(Room { app, glass: Some(glass), h, scale: k, next: 0.0, panel, whole: RECT::default(), all: true, pulled: None, ends: f64::INFINITY, told: f64::NEG_INFINITY, ime: None });
             self.dress();
-            self.measure();
+            self.fit(true);
             if let Some(r) = &mut self.room {
                 r.app.set_open(true);
                 r.app.activate(self.options.corner.is_some());
@@ -897,35 +943,65 @@ impl Window {
         r.app.blink = if t == u32::MAX { 0.0 } else { t as f64 };
         r.app.change();
         r.next = 0.0;
-        let c = |c: crate::paint::Color| ((c.r * 255.0).round() as u32) | ((c.g * 255.0).round() as u32) << 8 | ((c.b * 255.0).round() as u32) << 16;
-        dress(r.h, DWMWA_USE_IMMERSIVE_DARK_MODE, windows::core::BOOL(dark as i32));
-        dress(r.h, DWMWA_CAPTION_COLOR, c(r.app.l.ground));
-        dress(r.h, DWMWA_TEXT_COLOR, c(r.app.l.ink));
     }
-    /// How large it is now.
+    /// Gives the window the room it needs around the panel. far: up to the dot as well, for the way from there or back.
+    fn fit(&mut self, far: bool) {
+        let rested = self.rested;
+        let Some(r) = &mut self.room else { return };
+        let (k, p) = (r.scale, r.panel);
+        let mut whole = grown(p, (SHADOW * k).ceil() as i32);
+        if let Some((x, y, wide)) = rested {
+            r.app.dot = ((x - p.left) as f32 / k, (y - p.top) as f32 / k, wide / k);
+            let e = wide.ceil() as i32 + 2;
+            if far { whole = around(whole, RECT { left: x - e, top: y - e, right: x + e, bottom: y + e }) }
+        }
+        let inner = ((p.right - p.left) as f32 / k, (p.bottom - p.top) as f32 / k);
+        if inner != r.app.inner {
+            r.app.inner = inner;
+            r.app.change();
+        }
+        r.app.off = ((p.left - whole.left) as f32 / k, (p.top - whole.top) as f32 / k);
+        if whole != r.whole {
+            (r.whole, r.all) = (whole, true);
+            unsafe {
+                let _ = SetWindowPos(r.h, None, whole.left, whole.top, whole.right - whole.left, whole.bottom - whole.top, SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        }
+        r.next = 0.0;
+    }
+    /// Somebody else has moved or sized the window, such as a program that lays out all of them.
     fn measure(&mut self) {
         let Some(r) = &mut self.room else { return };
-        let mut c = RECT::default();
-        unsafe {
-            let _ = GetClientRect(r.h, &mut c);
-        }
-        let least = |v: f32| (v * r.scale) as i32;
-        SMALLEST.set((least(LEAST.0), least(LEAST.1)));
-        if c.right > 0 && c.bottom > 0 {
-            r.size = (c.right, c.bottom);
-            r.app.inner = (c.right as f32 / r.scale, c.bottom as f32 / r.scale);
-            r.app.change();
-            r.next = 0.0;
-        }
+        let mut now = RECT::default();
+        if r.pulled.is_some() || !r.app.open || unsafe { GetWindowRect(r.h, &mut now) }.is_err() || now == r.whole { return }
+        let e = |a: i32, b: i32| b - a;
+        r.panel = RECT { left: now.left + e(r.whole.left, r.panel.left), top: now.top + e(r.whole.top, r.panel.top), right: now.right + e(r.whole.right, r.panel.right), bottom: now.bottom + e(r.whole.bottom, r.panel.bottom) };
+        self.fit(false);
     }
-    /// It is being pulled larger or smaller.
-    fn sized(&mut self) {
-        self.tick();
-        self.measure();
-        if self.can_be_seen() {
-            let now = self.now();
-            self.draw(now);
+    /// Which edges of the window the mouse is on.
+    fn edges(r: &Room, x: f32, y: f32) -> (i32, i32) {
+        let (w, h) = r.app.inner;
+        let on = |v: f32, far: f32| if v < PULLS / 2.0 { -1 } else if v > far - PULLS / 2.0 { 1 } else { 0 };
+        // near a corner it takes both
+        let near = |v: f32, far: f32| if v < 18.0 { -1 } else if v > far - 18.0 { 1 } else { 0 };
+        match (on(x, w), on(y, h)) { (0, 0) => (0, 0), (a, 0) => (a, near(y, h)), (0, b) => (near(x, w), b), both => both }
+    }
+    /// The mouse carries it, or pulls at its edges.
+    fn pulls(&mut self, x: i32, y: i32) {
+        let Some(r) = &mut self.room else { return };
+        let Some(((a, b), from, was)) = r.pulled else { return };
+        let (dx, dy, mut p) = (x - from.0, y - from.1, was);
+        if (a, b) == (0, 0) {
+            p = RECT { left: was.left + dx, top: was.top + dy, right: was.right + dx, bottom: was.bottom + dy };
+        } else {
+            let (w, h) = ((LEAST.0 * r.scale) as i32, (LEAST.1 * r.scale) as i32);
+            if a < 0 { p.left = (was.left + dx).min(was.right - w) }
+            if a > 0 { p.right = (was.right + dx).max(was.left + w) }
+            if b < 0 { p.top = (was.top + dy).min(was.bottom - h) }
+            if b > 0 { p.bottom = (was.bottom + dy).max(was.top + h) }
         }
+        r.panel = p;
+        self.fit(false);
     }
     fn close(&mut self) {
         if let Some(r) = &mut self.room {
@@ -933,26 +1009,35 @@ impl Window {
         }
         self.calls();
     }
-    /// The window goes, and the one that was in front gets the keyboard back.
-    fn shut(&mut self) {
-        let Some(r) = self.room.take() else { return };
+    /// It becomes the dot again, and what was in front before it has the keyboard from this moment on.
+    fn folds(&mut self) {
+        let Some(r) = &mut self.room else { return };
+        r.pulled = None;
+        self.was = Some(r.app.inner).filter(|_| self.options.corner.is_none());
         unsafe {
-            let front = GetForegroundWindow() == r.h;
-            let mut at = RECT::default();
-            if !IsIconic(r.h).as_bool() && GetWindowRect(r.h, &mut at).is_ok() {
-                self.was = Some(at);
+            if GetForegroundWindow() == r.h && !self.back.is_invalid() && self.options.corner.is_none() {
+                let _ = SetForegroundWindow(self.back);
             }
-            drop(r.glass);
+        }
+        self.back = HWND::default();
+        self.fit(true);
+        self.holding();
+        self.publish();
+        self.tell_at_the_dot();
+    }
+    /// The window goes.
+    fn shut(&mut self) {
+        let Some(mut r) = self.room.take() else { return };
+        if r.ends == f64::INFINITY { (self.at_once)("tuck", json!(false)) }
+        unsafe {
+            if r.glass.take().is_some() { self.spare = Some((r.app.p.clone(), self.began.elapsed().as_secs_f64() * 1000.0 + KEEPS)) }
             READERS.with(|a| a.borrow_mut().retain(|a| a.0 != r.h.0 as isize));
             let _ = DestroyWindow(r.h);
             for i in self.marks.drain(..) {
                 let _ = DestroyIcon(i);
             }
-            if front && !self.back.is_invalid() && self.options.corner.is_none() {
-                let _ = SetForegroundWindow(self.back);
-            }
         }
-        self.back = HWND::default();
+        self.holding();
         self.publish();
         self.tell_at_the_dot();
     }
@@ -975,6 +1060,7 @@ impl Window {
         let Some(room) = &self.room else { return };
         let (r, s) = (room.app.caret_at, room.scale);
         let px = |v: f32| (v * s).round() as i32;
+        let r = Rect::new(r.x + room.app.off.0, r.y + room.app.off.1, r.w, r.h);
         let (at, whole) = (POINT { x: px(r.x), y: px(r.y) }, RECT { left: px(r.x), top: px(r.y), right: px(r.right()), bottom: px(r.bottom()) });
         unsafe {
             let c = ImmGetContext(room.h);
@@ -1014,36 +1100,59 @@ impl Window {
             Event::Close => return self.close(),
             Event::Dpi(dpi, to) => {
                 let Some(r) = &mut self.room else { return };
-                r.scale = self.options.dpi.unwrap_or(dpi) as f32 / 96.0;
-                unsafe {
-                    let _ = SetWindowPos(r.h, None, to.left, to.top, to.right - to.left, to.bottom - to.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                // carried to a screen with other pixels, it stays where the mouse has it and gets as large as it is there
+                let scale = self.options.dpi.unwrap_or(dpi) as f32 / 96.0;
+                let _ = to;
+                if scale != r.scale && r.app.open {
+                    r.scale = scale;
+                    (r.panel.right, r.panel.bottom) = (r.panel.left + (r.app.inner.0 * scale) as i32, r.panel.top + (r.app.inner.1 * scale) as i32);
+                    if let Some(p) = &mut r.pulled { p.2 = RECT { right: p.2.left + r.panel.right - r.panel.left, bottom: p.2.top + r.panel.bottom - r.panel.top, ..p.2 } }
+                    r.app.change();
+                    self.fit(false);
                 }
-                return self.measure();
+                return;
             }
             _ => {}
         }
         let now = self.now();
         let Some(r) = &mut self.room else { return };
-        let scale = r.scale;
-        let own = |v: i32| v as f32 / scale;
+        let (scale, off) = (r.scale, r.app.off);
+        let own = |x: i32, y: i32| (x as f32 / scale - off.0, y as f32 / scale - off.1);
         r.next = r.next.min(now);
         match e {
-            Event::Move(x, y) => CURSOR.set(r.app.mouse_moved(own(x), own(y))),
+            Event::Move(_, _, x, y) if r.pulled.is_some() => return self.pulls(x, y),
+            Event::Move(x, y, ..) => {
+                let (x, y) = own(x, y);
+                let on = r.app.mouse_moved(x, y);
+                let edges = Self::edges(r, x, y);
+                CURSOR.set(if edges != (0, 0) && r.app.open && !r.app.holds() { Cursor::Pulls(edges.0, edges.1) } else { on });
+            }
             Event::Left => r.app.mouse_left(),
             Event::Down(x, y, time) => {
                 let (last, lx, ly, n) = self.clicks;
                 let (quick, near) = unsafe { (GetDoubleClickTime(), GetSystemMetrics(SM_CXDOUBLECLK)) };
                 let n = if time.wrapping_sub(last) <= quick && (x - lx).abs() <= near && (y - ly).abs() <= near { n % 3 + 1 } else { 1 };
                 self.clicks = (time, x, y, n);
-                r.app.mouse_down(own(x), own(y), n, Self::keys_held());
+                let (a, b) = own(x, y);
+                let edges = Self::edges(r, a, b);
+                // the orange head carries it, where nothing stands that can be clicked
+                if r.app.open && (edges != (0, 0) || b < crate::panel::TOP && r.app.at(a, b).is_none()) {
+                    r.pulled = Some((edges, (x + r.whole.left, y + r.whole.top), r.panel));
+                    return;
+                }
+                r.app.mouse_down(a, b, n, Self::keys_held());
             }
-            Event::Up(x, y) => r.app.mouse_up(own(x), own(y)),
+            Event::Up(x, y) => if r.pulled.take().is_none() {
+                let (x, y) = own(x, y);
+                r.app.mouse_up(x, y);
+            },
             Event::Wheel(x, y, turns) => {
                 let mut lines = 3u32;
                 unsafe {
                     let _ = SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, Some((&raw mut lines).cast()), Default::default());
                 }
-                r.app.wheel(own(x), own(y), -turns * lines.min(20) as f32 * 100.0 / 3.0);
+                let (x, y) = own(x, y);
+                r.app.wheel(x, y, -turns * lines.min(20) as f32 * 100.0 / 3.0);
             }
             Event::Key(k, again) => self.key(VIRTUAL_KEY(k), again),
             Event::Text(s) => if !std::mem::take(&mut self.eat) { r.app.typed(&s) },

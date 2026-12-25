@@ -4,6 +4,7 @@ use crate::icons::ICONS;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::mem::ManuallyDrop;
 use std::rc::Rc;
 use windows::Win32::Foundation::{HMODULE, RECT};
 use windows::Win32::Graphics::Direct2D::Common::*;
@@ -771,6 +772,17 @@ impl<'a> Canvas<'a> {
             self.dc.PushAxisAlignedClip(&r.d2d(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             draw(self);
             self.dc.PopAxisAlignedClip();
+        }
+    }
+    /// Only what is inside of these round corners shows.
+    pub fn inside(&self, r: Rect, radius: f32, draw: impl FnOnce(&Self)) {
+        unsafe {
+            let Ok(shape) = self.dc.GetFactory().and_then(|f| f.CreateRoundedRectangleGeometry(&rounded(r, radius))) else { return self.cut(r, draw) };
+            let mut l = D2D1_LAYER_PARAMETERS1 { contentBounds: r.d2d(), geometricMask: ManuallyDrop::new(shape.cast().ok()), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: Matrix3x2::identity(), opacity: 1.0, opacityBrush: ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
+            self.dc.PushLayer(&l, None);
+            draw(self);
+            self.dc.PopLayer();
+            ManuallyDrop::drop(&mut l.geometricMask);
         }
     }
     pub fn clip(&self, r: Rect, draw: impl FnOnce(&Self)) {

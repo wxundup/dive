@@ -37,7 +37,7 @@ impl Stage {
         let end = self.now + ms;
         while self.now < end {
             if self.next <= self.now {
-                let Frame { damage, next } = self.app.frame(self.now);
+                let Frame { damage, next, .. } = self.app.frame(self.now);
                 self.drawn += !damage.empty() as usize;
                 self.next = next;
             }

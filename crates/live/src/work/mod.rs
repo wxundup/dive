@@ -3,8 +3,10 @@
 //! work front [kinds or ids, separated by commas] [model=haiku] [jobs=3] [out=folder]: Dive as it is in front of the user, with its real eyes, mouse and keyboard, on a desktop nobody sees
 //! work aside ...: as front, but after the first step they go to a window of their own, write a letter in it and ask Dive for something else. The task has to go on in its window without the mouse
 //! work back ...: the same tasks as jobs in the background, in Dive's own browser
+//! work chats [pip|den|relay]: a messaging app is watched while made-up people write into it, see chats.rs
 //! work own "a task" ["another"] [model=haiku] [out=folder] [yes]: any task of your own as a job in the background, on the real web, with a browser that is signed in nowhere. A question is answered no, or yes with `yes`
 //! Nothing of the user's is opened, read or pressed, and their clipboard stays as it is.
+mod chats;
 mod room;
 mod site;
 
@@ -43,20 +45,23 @@ pub fn run(args: &Args) -> bool {
     let mut todo = tasks(args.0.get(1).filter(|a| !a.contains('=')).map_or("", |a| a));
     if way == "room" {
         let Ok(site) = Site::open(bench().join("apps")) else { return false };
-        return room::serve(site, &todo, &model, out, args.has("aside"));
+        let how = if args.has("chats") { "chats" } else if args.has("aside") { "aside" } else { "" };
+        if how == "chats" { todo = chats::all("") }
+        return room::serve(site, &todo, &model, out, how);
     }
     if let Some((i, of)) = args.part() { todo = todo.into_iter().enumerate().filter(|(n, _)| n % of == i - 1).map(|t| t.1).collect() }
     // the long ones first, so that no lane is left with one at the end
     todo.sort_by_key(|t| (t["kind"] != "realtime", -t["level"].as_i64().unwrap_or(0)));
     let begun = now();
     let got = match way.as_str() {
-        "front" => front(&todo, &model, args.side_by_side(), &out, false),
+        "front" => front(&todo, &model, args.side_by_side(), &out, ""),
+        "chats" => front(&chats::all(args.0.get(1).filter(|a| !a.contains('=')).map_or("", |a| a)), &model, args.side_by_side(), &out, "chats"),
         "aside" => {
             todo.retain(|t| t["kind"] != "circling"); // drawn on the screen in front of them, which is their own window now
-            front(&todo, &model, args.side_by_side(), &out, true)
+            front(&todo, &model, args.side_by_side(), &out, "aside")
         }
         "back" => back(&todo, &model, args.side_by_side(), &out),
-        _ => { println!("work front|aside|back [kinds or ids] [model=haiku] [jobs=3] [part=1/4] [out=folder], or work own \"a task\" [model=haiku] [yes]"); return false }
+        _ => { println!("work front|aside|back|chats [kinds or ids] [model=haiku] [jobs=3] [part=1/4] [out=folder], or work own \"a task\" [model=haiku] [yes]"); return false }
     };
     let _ = std::fs::write(out.join(format!("results{}.json", args.value("part").replace('/', "-"))), Value::from(got.clone()).to_string());
     report(&got, now() - begun);
@@ -87,7 +92,7 @@ fn report(all: &[Value], took: f64) {
 }
 
 /// Every lane is this program again, on a desktop of its own. It gets the next task when it is done with one.
-fn front(todo: &[Value], model: &str, lanes: usize, out: &Path, aside: bool) -> Vec<Value> {
+fn front(todo: &[Value], model: &str, lanes: usize, out: &Path, how: &str) -> Vec<Value> {
     let (next, got) = (AtomicUsize::new(0), Mutex::new(vec![]));
     let Ok(exe) = std::env::current_exe() else { return vec![] };
     std::thread::scope(|s| {
@@ -97,7 +102,7 @@ fn front(todo: &[Value], model: &str, lanes: usize, out: &Path, aside: bool) -> 
                 while next.load(SeqCst) < todo.len() {
                     let Ok(cage) = dive_desk::browser::Cage::new() else { return };
                     let _ = cage.as_usual();
-                    let child = Command::new(exe).args(["--on-desk", &format!("{}-work-{}-{lane}", dive_desk::apart::NAME, std::process::id())]).arg(exe).args(["work", "room", &format!("model={model}"), &format!("out={}", out.display()), if aside { "aside" } else { "" }])
+                    let child = Command::new(exe).args(["--on-desk", &format!("{}-work-{}-{lane}", dive_desk::apart::NAME, std::process::id())]).arg(exe).args(["work", "room", &format!("model={model}"), &format!("out={}", out.display()), how])
                         .stdin(Stdio::piped()).stdout(Stdio::piped()).creation_flags(0x0800_0000).spawn();
                     let Ok(mut child) = child else { return };
                     let _ = cage.take(windows::Win32::Foundation::HANDLE(child.as_raw_handle()));

@@ -383,7 +383,7 @@ impl Uia {
                 "dialog"
             } else if let Some((_, role)) = ROLES.iter().find(|r| r.0 == kind) { role } else { return true };
             let full = one_line(&name(unsafe { e.CachedName() }));
-            let name = py::head(&full, if matches!(role, "text" | "item" | "treeitem" | "cell" | "column") { most } else { 80 });
+            let name = py::head(&full, if matches!(role, "text" | "item" | "treeitem" | "cell" | "column") { most } else if most > 240 { 400 } else { 80 });
             if !name.is_empty() || matches!(role, "edit" | "number" | "dialog") { out.push(Element::new(role, name, win::area(r), &Self::state(e, role))) }
             out.len() < MAX_ELEMENTS
         });

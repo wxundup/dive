@@ -284,6 +284,19 @@ fn watching_is_no_empty_promise() {
     assert!(asks.last().unwrap()[3].as_str().unwrap().contains("miss what shows for a moment"));
 }
 #[test]
+fn it_looks_after_messages_when_asked() {
+    let world = |process: &str| json!({"front": 1, "windows": [{"h": 1, "title": "Pip | Sam", "process": process, "elements": [["edit", "Message", 10, 10, 60, 30, ""]]}]});
+    let inbox = |world: Value, replies: Value| played(world, replies, json!(["handle my chats while i'm away, and be nice"]), "inbox");
+    let got = inbox(world("thorium"), json!(["{\"a\":\"inbox\",\"say\":\"be nice\",\"away\":true}\n{\"a\":\"done\"}"]));
+    assert_eq!(got, [json!(["inbox", "", "", "be nice", false, true, false, 1, "Pip | Sam"])]);
+    let got = inbox(world("thorium"), json!(["{\"a\":\"inbox\",\"who\":\"Sam\",\"answers\":\"dive\",\"as\":\"them\"}", "{\"a\":\"done\"}"]));
+    assert_eq!(got, [json!(["inbox", "Sam", "you", "", true, false, false, 1, "Pip | Sam"])]);
+    assert_eq!(inbox(world("thorium"), json!(["{\"a\":\"inbox\",\"off\":true}\n{\"a\":\"done\"}"]))[0][6], true);
+    // a word that means nothing is sent back, and Dive does not watch itself
+    assert_eq!(inbox(world("thorium"), json!(["{\"a\":\"inbox\",\"answers\":\"maybe\"}", "{\"a\":\"inbox\"}\n{\"a\":\"done\"}"])).len(), 1);
+    assert!(inbox(world("dive"), json!(["{\"a\":\"inbox\"}", "{\"a\":\"done\"}"])).is_empty());
+}
+#[test]
 fn a_dialog_after_a_yes_is_answered_first() {
     let event = json!(["button", "Climbing 18:00", 10, 10, 60, 30, ""]);
     let world = |dialog: bool| json!({"front": 1, "windows": [{"h": 1, "title": "Calendar - Browser", "process": "thorium", "elements": [event]}],

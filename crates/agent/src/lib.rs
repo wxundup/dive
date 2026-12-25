@@ -59,6 +59,8 @@ pub struct Inbox {
     pub as_me: bool,
     /// they are leaving now
     pub away: bool,
+    /// what is unread already is meant too
+    pub unread: bool,
     pub off: bool,
 }
 /// How, the window of the app and its title. What there is to say about it.

@@ -278,6 +278,7 @@ fn only_what_is_meant_for_them() {
         t.here(20.0);
         assert!(t.last().starts_with("Kim in Climbers: “Jo, are you coming?”"));
         // from now on only Ana
+        t.s.core.set(|s| s.command = "only tell me about ana".into());
         t.begins(Inbox { who: "Ana".into(), ..auto() });
         let n = t.says().len();
         t.writes(0, "Sam", "hey, one more thing");
@@ -286,6 +287,26 @@ fn only_what_is_meant_for_them() {
         t.writes(1, "Ana", "Are you there?");
         t.here(30.0);
         assert!(t.last().starts_with("Ana: “Are you there?”"));
+    });
+}
+#[test]
+fn what_was_unread_before_is_left_alone() {
+    with(|t| {
+        t.writes(1, "Ana", "an old one");
+        t.begins(auto());
+        t.here(30.0);
+        assert!(t.app.lock().opened.is_empty() && t.says().is_empty());
+        t.writes(1, "Ana", "Did you get home?");
+        t.here(20.0);
+        assert!(t.last().starts_with("Ana: “an old one / Did you get home?”"), "{}", t.last());
+    });
+    // unless they want that
+    with(|t| {
+        t.writes(1, "Ana", "an old one");
+        t.s.core.set(|s| s.command = "go through my unread messages".into());
+        t.begins(Inbox { unread: true, ..auto() });
+        t.here(20.0);
+        assert!(t.last().starts_with("Ana: “an old one”"));
     });
 }
 #[test]

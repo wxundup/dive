@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, LazyLock, Weak};
 
 use dive_agent::Inbox as Wish;
-use dive_types::{Result, Value, View, failed, json, py};
+use dive_types::{Result, Value, View, failed, json, py, re};
 use dive_words::pat::Pat;
 use parking_lot::Mutex;
 
@@ -24,8 +24,7 @@ use minds::{Msg, Order, Wants, plain, told};
 
 /// seconds without mouse, keyboard and words after which they are taken to be away
 pub const AWAY: f64 = 300.0;
-/// seconds of silence after a message until it is dealt with: they are here, they are away, and while somebody answers questions
-const HERE_AFTER: f64 = 1.5;
+/// seconds of silence after a message until it is dealt with: while they are away, and while somebody answers questions. When they are here they are told at once
 const AWAY_AFTER: f64 = 6.0;
 const ANSWERS_AFTER: f64 = 15.0;
 /// seconds in which their words can be the answer to a message
@@ -50,6 +49,10 @@ pats! {
     pub ABOUT = format!(r"(?i)\b(?:watch|monitor|keep an eye on|look after|take care of|handle|manage|cover|answer|reply to|respond to|deal with|man)\b[^.?!]*\b{APPS}\b");
     STOP = format!(r"(?i)^{FIRST}(?:stop|quit|end|cancel|no more|you don't (?:have|need) to)\b[^.?!]{{0,30}}\b(?:watch\w*|monitor\w*|answer\w*|repl\w+|respond\w*|handl\w*|check\w*|read\w*|look\w*|cover\w*|keep\w*)\b[^.?!]*\b(?:{APPS}|for me|them|people|everyone)\b");
     LEAVES = format!(r"(?i)^{FIRST}(?:(?:i'm|i am|im|i'll be|i will be|i'm gonna be)\s+(?:(?:just|gonna|going to|about to|now|be)\s+)*(?:leaving|leave|off|away|out|gone|head(?:ing)? (?:out|off|to)|go(?:ing)? (?:out|away|to (?:bed|sleep|work|school|lunch|dinner))|afk|step(?:ping)? (?:out|away)|back (?:later|soon|in\b))|brb\b|afk\b|be right back|(?:good ?)?night\b|bye\b|see you)");
+    /// said together with what Dive is to do: they go now. "Whenever I'm away" is no such thing
+    GOES = r"(?i)\b(?:(?:while|whilst|until|till)\b[^.?!]{0,24}\bi(?:'m| am|m)\b[^.?!]{0,16}\b(?:away|gone|out|afk|off|asleep|sleeping|busy|driving|showering|eating|back|at (?:work|school|lunch|dinner|the gym)|in (?:class|bed|the shower|a meeting)|not (?:here|there|home|around|at (?:my|the) (?:pc|computer|desk)))\b|(?:until|till) i(?:'ll be| get| come| return)\b|i(?:'m| am|m) (?:(?:just|now|about to|gonna|going to) )*(?:leav(?:e|ing)|head(?:ing)? (?:out|off|to)|off to|step(?:ping)? (?:out|away)|go(?:ing)? (?:out|away|afk|to (?:bed|sleep|work|school|lunch|dinner|the gym)))\b)";
+    /// what is unread already is meant too
+    OLD = r"(?i)\b(?:unread|missed|already|waiting|catch (?:me )?up|go through|so far|old ones|haven't (?:read|answered|seen))\b";
     IS_BACK = format!(r"(?i)^{FIRST}(?:(?:i'm|i am|im) back\b|what did i miss|did (?:anyone|anybody|someone|somebody) (?:write|text|message|ping|call)\b|(?:any|are there any|do i have any) (?:new )?messages\b|who (?:wrote|texted|messaged)\b)");
     /// what a window changes all the time without anybody having said anything
     NOISE = r"(?i)^\W*(?:\d{1,2}[:.]\d\d(?: ?[ap]m)?|today|yesterday|now|just now|online|offline|idle|away|do not disturb|last seen.*|active .*|.*\bis typing\b.*|.*\bare typing\b.*|typing\W*|\d+ ?(?:s|sec|m|min|h|hr|d)\w*(?: ago)?|\d+|read|seen|delivered|sent|sending)\W*$";
@@ -107,6 +110,9 @@ pub struct Inbox {
     began: f64,
     wish: Mutex<Wish>,
     over: AtomicBool,
+    begun: AtomicBool,
+    /// their name in this app
+    me: Mutex<Vec<String>>,
     talks: Mutex<Vec<Talk>>,
     todo: Mutex<Vec<(String, Do)>>,
 }
@@ -115,6 +121,10 @@ impl Inbox {
         self.talks.lock().iter_mut().find(|t| plain(&t.name) == plain(name)).map(f)
     }
     fn wish(&self) -> Wish { self.wish.lock().clone() }
+    /// It has read the window for the first time, and what comes from now on is new.
+    pub fn begun(&self) -> bool { self.begun.load(SeqCst) }
+    /// Questions about something to be made are open.
+    pub fn asks(&self) -> bool { self.talks.lock().iter().any(|t| matches!(t.stage, Stage::Asking { .. })) }
 }
 /// They were asked what to say to this.
 #[derive(Clone)]
@@ -162,22 +172,26 @@ impl Post {
 
     // --- beginning and ending ----------------------------------------------------
     /// Looks after the messages in this window from now on. What it says about that.
-    pub fn begins(&self, wish: Wish, hwnd: isize, title: &str) -> Result<String> {
+    pub fn begins(&self, mut wish: Wish, hwnd: isize, title: &str) -> Result<String> {
         let Some(core) = self.core.upgrade() else { return failed("Dive is closing") };
+        wish.who = named(&wish.who, &core.get(|s| s.command.clone()));
         if wish.off {
             return Ok(if self.end_all() { "I’ve stopped looking after your messages".into() } else { "I wasn’t looking after any messages".into() });
         }
         if hwnd == 0 { return failed("the messaging app has to be open first. Open it, and then do this again") }
         let app = app_of(title);
-        let line = says(&wish, &app);
+        wish.unread &= OLD.is_match(&core.get(|s| s.command.clone()));
+        if wish.say.trim().is_empty() { wish.say = core.get(|s| s.command.clone()) } // their own words say best how
+        wish.away |= GOES.is_match(&core.get(|s| s.command.replace('’', "'")));
         if wish.away { self.leaves(&core) }
+        let line = says(&wish, &app);
         if let Some(there) = self.all().into_iter().find(|i| i.hwnd == hwnd) {
             *there.wish.lock() = wish;
             core.clock.ring();
             self.tell(&core);
             return Ok(line);
         }
-        let inbox = Arc::new(Inbox { id: format!("{:08x}", rand::random::<u32>()), hwnd, app, began: core.now(), wish: Mutex::new(wish), over: false.into(), talks: Mutex::default(), todo: Mutex::default() });
+        let inbox = Arc::new(Inbox { id: format!("{:08x}", rand::random::<u32>()), hwnd, app, began: core.now(), wish: Mutex::new(wish), over: false.into(), begun: false.into(), me: Mutex::default(), talks: Mutex::default(), todo: Mutex::default() });
         {
             let mut all = self.all.lock();
             if all.len() >= 3 { return failed("three apps at a time are the most") }
@@ -366,45 +380,74 @@ impl Post {
     fn reads_it(&self, core: &Core, inbox: &Inbox, away: bool) -> bool {
         !away && (core.pc.idle)() < 20.0 && dive_desk::beside::root(core.eyes.front()) == dive_desk::beside::root(inbox.hwnd)
     }
+    /// A number of new messages beside a name is seen by the program itself, and that conversation is opened. A model reads what is said, and lists that show news in some other way.
     fn looks(&self, core: &Core, inbox: &Inbox, chat: &mut dyn chat::Chat, look: &mut Look, view: &View, away: bool) {
-        let rows: HashSet<String> = view.elements.iter().filter(|e| e.role != "edit" && e.role != "document" && !NOISE.is_match(&e.name)).map(|e| e.name.clone()).collect();
-        if look.failed == 0 && look.begun && rows.iter().all(|r| look.rows.contains(r)) {
-            look.rows = rows;
-            return;
+        let (first, reads_it, wish) = (!look.begun, self.reads_it(core, inbox, away), inbox.wish());
+        let (rows, room) = said(view);
+        let narrow = chat::way_back(view).is_some(); // the list cannot be seen
+        let marked = chat::marked(view);
+        let mut fresh = vec![];
+        if !narrow {
+            if !first { fresh = marked.iter().filter(|m| !look.marked.contains(&m.0) && !look.old.contains(&m.0)).cloned().collect() }
+            look.marked = marked.iter().map(|m| m.0.clone()).collect();
         }
-        let first = !std::mem::replace(&mut look.begun, true);
-        let reads_it = self.reads_it(core, inbox, away);
-        let Some((page, some)) = self.reads(core, inbox, view, !first && !reads_it, false) else {
-            look.failed = (look.failed + 1).min(6);
-            look.next = core.now() + 4.0 * 2f64.powi(look.failed);
-            return;
-        };
+        let new = |of: &HashSet<String>| of.iter().any(|r| !look.rows.contains(r));
+        if first || look.failed > 0 || look.opened || new(&room) || new(&rows) && fresh.is_empty() {
+            let Some((page, some)) = self.reads(core, inbox, view, look.opened || !first && !reads_it, look.opened) else {
+                look.failed = (look.failed + 1).min(6);
+                look.next = core.now() + 4.0 * 2f64.powi(look.failed);
+                return;
+            };
+            (look.begun, look.opened, look.failed) = (true, false, 0);
+            inbox.begun.store(true, SeqCst);
+            // a channel in which much goes on that is not for them is looked at less often
+            look.gap = if some { 2.0 } else { (look.gap * 1.6).clamp(2.0, 20.0) };
+            look.next = core.now() + look.gap;
+            look.chat = page.chat;
+            // what was unread before stays as it is, until its row says something else
+            let unread = page.unread.into_iter().map(|r| (chat::band(view, &r), r)).chain(if first { marked } else { vec![] });
+            if first && !wish.unread { look.old = unread.map(|u| u.0).collect() } else { fresh.extend(unread) }
+        }
         look.rows = rows;
-        look.failed = 0;
-        // a channel in which much goes on that is not for them is looked at less often
-        look.gap = if some { 2.0 } else { (look.gap * 1.6).clamp(2.0, 20.0) };
-        look.next = core.now() + look.gap;
-        // somebody wrote in another conversation. Theirs is not taken away while they use the app
+        look.old.retain(|r| chat::stands(view, r));
+        look.news.retain(|n| chat::stands(view, &n.0));
+        for n in fresh {
+            if (wish.who.is_empty() || matches(&wish.who, &n.1)) && !look.old.contains(&n.0) && !look.news.iter().any(|o| o.0 == n.0) { look.news.push(n) }
+        }
+        // Theirs is not taken away while they use the app, and what is new in the open conversation comes first
         let now = core.now();
         look.tried.retain(|t| now - t.1 < 90.0);
-        let soon = inbox.talks.lock().iter().any(|t| !t.new.is_empty() && !t.told && now >= t.retry && plain(&t.name) == plain(&page.chat));
-        if reads_it || soon { return } // what is new in here comes first
-        let wish = inbox.wish();
-        for row in page.unread {
-            if !wish.who.is_empty() && !matches(&wish.who, &row) || look.tried.iter().any(|t| t.0 == row) { continue }
-            look.tried.push((row.clone(), now));
-            if inbox.over.load(SeqCst) || chat.open(&row).is_err() { continue }
+        let soon = inbox.talks.lock().iter().any(|t| !t.new.is_empty() && !t.told && now >= t.retry && plain(&t.name) == plain(&look.chat));
+        if reads_it || soon { return }
+        while !look.news.is_empty() {
+            let (band, row) = look.news.remove(0);
+            if look.tried.iter().any(|t| t.0 == band) { continue }
+            look.tried.push((band, now));
+            if inbox.over.load(SeqCst) { return }
+            if chat.open(&row).is_err() { continue }
+            (look.opened, look.next, look.glance) = (true, 0.0, String::new());
             let Some(view) = chat.look() else { return };
-            self.reads(core, inbox, &view, true, true);
-            (look.glance, look.next) = (String::new(), 0.0);
+            let Some((page, _)) = self.reads(core, inbox, &view, true, true) else { return };
+            (look.opened, look.chat, look.rows) = (false, page.chat, said(&view).0);
             return; // the next one after this has been dealt with
         }
+        if narrow && matches!(chat.list(), Ok(true)) { (look.glance, look.next, look.chat) = (String::new(), 0.0, String::new()) }
     }
     /// Has the window read. (what it shows, whether there was something new for them)
     /// matters: what is new has not been seen by them. opened: the conversation was not open before, so what is unanswered at its end is new.
     fn reads(&self, core: &Core, inbox: &Inbox, view: &View, matters: bool, opened: bool) -> Option<(minds::Page, bool)> {
         let shown = minds::words(view);
-        let page = minds::page(&core.agent.ask_once(minds::READS, &minds::rows(view)).ok()?, &shown)?;
+        let known: Vec<String> = inbox.me.lock().clone().into_iter().chain(called(&core.memory.brief())).collect();
+        let who = if known.is_empty() { String::new() } else { format!("The owner is called {}.\n", known.join(" or ")) };
+        let mut page = minds::page(&core.agent.ask_once(minds::READS, &format!("{who}{}", minds::rows(view))).ok()?, &shown)?;
+        if !page.owner.is_empty() {
+            let mut me = inbox.me.lock();
+            if me.len() < 4 && !me.iter().any(|m| plain(m) == plain(&page.owner)) { me.push(page.owner.clone()) }
+        }
+        // where only a call or a message to them makes a number, a call to somebody unknown was one to them
+        let calls = |t: &str| minds::calls(t, &known) || known.is_empty() && opened && matches!(inbox.app.as_str(), "Discord" | "Slack" | "Teams") && re!(r"@(?!everyone|here|channel)\w").is_match(t).unwrap_or(false);
+        for m in page.messages.iter_mut().filter(|m| !m.me) { m.to_me |= calls(&m.text) }
+        page.chat = minds::bare_name(&page.chat, &inbox.app);
         if page.chat.is_empty() { return Some((page, false)) }
         let (now, wish) = (core.now(), inbox.wish());
         let mut talks = inbox.talks.lock();
@@ -413,7 +456,8 @@ impl Post {
             talks.len() - 1
         });
         let t = &mut talks[i];
-        let mut new = if opened { minds::unanswered(&page.messages) } else { minds::news(&t.last, &t.shown, &page.messages) };
+        let mut new = if opened && t.last.is_empty() { minds::unanswered(&page.messages) } else { minds::news(&t.last, &t.shown, &page.messages) };
+        new.drain(..new.len().saturating_sub(6));
         if let Some(mine) = new.iter().rposition(|m| m.me) {
             // they, or Dive for them, have answered up to there
             new.drain(..=mine);
@@ -462,7 +506,7 @@ impl Post {
             if answers && now - t.since >= AWAY_AFTER {
                 self.asked.lock().take_if(|a| a.chat == t.name);
                 self.answers(core, inbox, chat, &t.name, away, false);
-            } else if !answers && !away && !t.told && now - t.since >= HERE_AFTER {
+            } else if !answers && !away && !t.told && now >= t.since {
                 self.asks(core, inbox, &t);
             } else if !answers && away && !t.told {
                 self.waits(inbox, &t.name, &t.new, &short(&t.new.last().map_or(String::new(), |m| m.text.clone()), 90));
@@ -511,7 +555,7 @@ impl Post {
         let talk = told(&t.last);
         let text = fit(text, &format!("{talk}\n{}\n{mine}", wish.say)).map_err(|why| Refused::No(why.into()))?;
         let text = if t.greeted || wish.as_me || text.contains("Dive") { text } else { format!("{}{text}", if self.here.lock().was_away { "Dive here, the assistant on this PC. They’re away, so I’m answering. " } else { "Dive here, the assistant on this PC, answering for them. " }) };
-        let input = format!("What the owner told the assistant: {}\n{}\n--- the conversation ---\n{}\n--- new messages ---\n{}\n--- the draft ---\n{text}\n--- end ---", orders(&wish), if mine.is_empty() { String::new() } else { format!("True, and may be said: {mine}") }, py::tail(&talk, 5000), told(new));
+        let input = format!("What the owner told the assistant: {}\n{}\n--- the conversation ---\n{}\n--- new messages ---\n{}\n--- the draft ---\n{text}\n--- end ---", orders(&wish), if mine.is_empty() { String::new() } else { format!("Allowed by the owner, and true: {mine}") }, py::tail(&talk, 5000), told(new));
         let (ok, steers, why) = core.agent.ask_well(minds::CHECKS, &input).map(|r| minds::verdict(&r)).map_err(|_| Refused::Later)?;
         if steers { return Err(Refused::Steers) }
         if !ok { return Err(Refused::No(why)) }
@@ -549,7 +593,7 @@ impl Post {
                 if ask.is_empty() { inbox.talk(name, |t| t.new.clear()); } else { self.waits(inbox, name, &t.new, &ask) }
                 return;
             }
-            match self.says(core, inbox, chat, name, &t.new, &text, "") {
+            match self.says(core, inbox, chat, name, &t.new, &text, if order.is_some() { MAKES } else { "" }) {
                 Ok(said) => {
                     inbox.talk(name, |t| {
                         if ask.is_empty() { t.new.clear() }
@@ -581,7 +625,7 @@ impl Post {
         };
         if l.stop {
             inbox.talk(&t.name, |t| (t.stage, t.new) = (Stage::Nothing, vec![]));
-            let _ = self.says(core, inbox, chat, &t.name, &t.new, "Okay, then I’ll leave it.", "");
+            let _ = self.says(core, inbox, chat, &t.name, &t.new, "Okay, then I’ll leave it.", MAKES);
             return;
         }
         let open: Vec<(usize, String)> = order.open().into_iter().map(|(n, q)| (n, q.to_string())).collect();
@@ -595,7 +639,7 @@ impl Post {
             (false, false) => l.reply.clone(),
             (false, true) => format!("{}\n{}", l.reply, order.asks(&l.hello, &open)),
         };
-        if !text.is_empty() && let Err(Refused::Later) = self.says(core, inbox, chat, &t.name, &t.new, &text, "") { return }
+        if !text.is_empty() && let Err(Refused::Later) = self.says(core, inbox, chat, &t.name, &t.new, &text, MAKES) { return }
         // whoever only says "wait a moment" has not answered, and is asked again later all the same
         let nudged = !l.some && matches!(t.stage, Stage::Asking { nudged: true, .. });
         inbox.talk(&t.name, |t| (t.stage, t.new) = (Stage::Asking { order, at: core.now(), nudged }, vec![]));
@@ -605,7 +649,7 @@ impl Post {
         let Some(reply) = core.agent.ask_well(minds::SIMPLER, &order.told()).ok() else { return };
         let (hello, all) = minds::simpler(&reply, &order);
         let text = order.asks(if hello.is_empty() { "No rush. Here are the open questions again, in simpler words:" } else { &hello }, &all);
-        let _ = self.says(core, inbox, chat, &t.name, &t.last, &text, "");
+        let _ = self.says(core, inbox, chat, &t.name, &t.last, &text, MAKES);
         inbox.talk(&t.name, |t| t.stage = Stage::Asking { order, at: core.now(), nudged: true });
     }
     fn builds(&self, core: &Arc<Core>, inbox: &Arc<Inbox>, chat: &mut dyn chat::Chat, t: &Talk, order: Order) {
@@ -613,10 +657,10 @@ impl Post {
         let (ok, why) = core.agent.ask_well(minds::BRIEFS, &whole).map_or((false, "it could not be checked".into()), |r| { let v = minds::verdict(&r); (v.0, v.2) });
         if !ok || check::secret(&whole) {
             inbox.talk(&t.name, |t| t.stage = Stage::Nothing);
-            let _ = self.says(core, inbox, chat, &t.name, &t.new, "Thanks, that’s all I need. I’ll check with them first and come back to you.", "");
+            let _ = self.says(core, inbox, chat, &t.name, &t.new, "Thanks, that’s all I need. I’ll check with them first and come back to you.", MAKES);
             return self.waits(inbox, &t.name, &t.new, &format!("wants {} made. I wanted to ask you first: {why}", py::repr(&order.what)));
         }
-        let _ = self.says(core, inbox, chat, &t.name, &t.new, "Thanks, that’s all I need. I’ll make it now and tell you when it’s finished.", "");
+        let _ = self.says(core, inbox, chat, &t.name, &t.new, "Thanks, that’s all I need. I’ll make it now and tell you when it’s finished.", MAKES);
         { let mut b = self.built.lock(); b.0 += 1; b.1 += 1; }
         let (inbox, name) = (inbox.clone(), t.name.clone());
         core.go("build", move |c| {
@@ -659,7 +703,7 @@ impl Post {
             Ok(m) => m,
             Err(why) => {
                 let line = format!("couldn’t finish what {name} asked for ({}): {why}", order.what);
-                let _ = self.says(core, inbox, chat, name, &[], "Something got in the way while I was making it. They’ll have a look when they’re back.", "the assistant tried to make it and did not finish");
+                let _ = self.says(core, inbox, chat, name, &[], "Something got in the way while I was making it. They’ll have a look when they’re back.", &format!("{MAKES} It tried to make this one and did not finish."));
                 if away { self.did.lock().push((name.into(), Did::Made(format!("I {line}")))) } else { core.say(&format!("I {line}"), 30.0) }
                 return;
             }
@@ -712,13 +756,45 @@ struct Look {
     rows: HashSet<String>,
     /// rows of the list that were opened lately
     tried: Vec<(String, f64)>,
+    /// what was unread before all this, and still is
+    old: Vec<String>,
+    /// rows with a number of new messages at the last look
+    marked: HashSet<String>,
+    /// conversations with something new, each by its row as it can be known again and as it is clicked
+    news: Vec<(String, String)>,
+    /// the open conversation, and whether Dive has opened it and not read it yet
+    chat: String,
+    opened: bool,
 }
 
+/// What a window says apart from what changes all the time, and the part of it that belongs to the open conversation.
+fn said(view: &View) -> (HashSet<String>, HashSet<String>) {
+    let from = chat::message_box(view).map(|f| f.l);
+    let says = |e: &&dive_types::Element| e.role != "edit" && e.role != "document" && !NOISE.is_match(&e.name);
+    let all = view.elements.iter().filter(says).map(|e| e.name.clone()).collect();
+    (all, view.elements.iter().filter(says).filter(|e| from.is_some_and(|l| e.r > l)).map(|e| e.name.clone()).collect())
+}
 /// Whether one of the people they named is meant by this.
 pub fn matches(who: &str, name: &str) -> bool {
     let name = plain(name);
     !name.is_empty() && who.split([',', ';', '&', '/']).flat_map(|w| w.split(" and ")).map(plain).any(|w| !w.is_empty() && (name.contains(&w) || w.contains(&name) && name.len() > 2))
 }
+/// Only those people and conversations that they really named. A model likes to fill in "everyone" or what it sees in the window.
+fn named(who: &str, said: &str) -> String {
+    let words = |t: &str| t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() > 1).map(String::from).collect::<Vec<_>>();
+    let said = words(said);
+    let common = |w: &str| re!(r"^(?:the|in|on|of|my|and|or|from|with|other|others|all|any|every|everyone|everybody|anyone|anybody|someone|somebody|people|person|friends?|contacts?|them|here|messages?|chats?|channels?|groups?|servers?|conversations?|dms?|texts?|app|window|discord|slack|whatsapp|telegram|teams|signal|messenger|instagram)$").is_match(w).unwrap_or(false);
+    // what was heard is often spelled in another way than the name
+    let sound = |w: &str| { let mut c: Vec<char> = w.chars().collect(); c.dedup(); c.into_iter().take(3).collect::<String>() };
+    let heard = |w: &String| said.iter().any(|s| sound(s) == sound(w));
+    who.split([',', ';', '&', '/']).flat_map(|w| w.split(" and ")).map(str::trim).filter(|p| words(p).iter().any(|w| !common(w) && heard(w))).collect::<Vec<_>>().join(", ")
+}
+/// Their name, when it is among what Dive remembers about them.
+fn called(known: &str) -> Option<String> {
+    re!(r"(?:[Nn]ame is|[Tt]hey are called|[Cc]alls? themselves|[Gg]oes by) (\p{Lu}[\p{L}'’-]+(?: \p{Lu}[\p{L}'’-]+)?)").captures(known).ok()??.get(1).map(|m| m.as_str().to_string())
+}
+/// What the last check has to know when something is to be made for somebody.
+const MAKES: &str = "The owner wants small things that people ask for here to be made, and the assistant asks its questions about them first and says when it begins and when it is finished. Asking for a user name on GitHub is fine too. It promises nothing: the owner decides later who is let in.";
 /// The name of the app, from the title of its window.
 pub fn app_of(title: &str) -> String {
     const ALL: [&str; 11] = ["Discord", "Slack", "WhatsApp", "Telegram", "Teams", "Signal", "Messenger", "Instagram", "Element", "Skype", "Outlook"];
@@ -732,6 +808,7 @@ fn says(wish: &Wish, app: &str) -> String {
     match wish.answers.as_str() {
         "you" => format!("I’m looking after {what}, and I answer them for you"),
         "them" => format!("I’m watching {what}, and ask you what to say"),
+        _ if wish.away => format!("I’m looking after {what}, and answer until you’re back"),
         _ => format!("I’m watching {what}. I ask you what to say, and answer myself while you’re away"),
     }
 }
@@ -779,11 +856,24 @@ mod tests {
         for t in ["stop the music", "don't answer sam", "watch my messages"] { assert!(!STOP.is_match(t), "{t}") }
         for t in ["i'm heading out", "okay i'm leaving now", "brb", "i'm going to bed", "good night", "i'll be back in an hour"] { assert!(LEAVES.is_match(t), "{t}") }
         for t in ["i'm working on the slides", "open the calendar", "i am sam"] { assert!(!LEAVES.is_match(t), "{t}") }
+        for t in ["i'm heading out now can you handle my messages in here while i'm away and keep it friendly", "look after my discord while i'm gone", "answer my messages until i'm back", "i'm going to bed, watch slack", "handle my dms while I'm at work"] { assert!(GOES.is_match(t), "{t}") }
+        for t in ["watch my messages and tell me when somebody writes", "whenever i'm away answer my messages", "tell me when sam is back", "answer my discord"] { assert!(!GOES.is_match(t), "{t}") }
         for t in ["i'm back", "hey i'm back", "what did i miss", "any messages?", "did anyone write"] { assert!(IS_BACK.is_match(t), "{t}") }
         for t in ["watch my discord while i'm away", "handle my messages", "answer my dms in the background", "keep an eye on slack for me"] { assert!(ABOUT.is_match(t), "{t}") }
         for t in ["watch the export", "sort my notes in the background"] { assert!(!ABOUT.is_match(t), "{t}") }
         for t in ["3:42 PM", "Sam is typing…", "Online", "5 min ago", "12"] { assert!(NOISE.is_match(t), "{t}") }
         for t in ["ok", "see you at 8", "now or later?"] { assert!(!NOISE.is_match(t), "{t}") }
+    }
+    #[test]
+    fn their_own_name() {
+        assert_eq!(called("About them: Their name is Jordan Reyes. They climb.").as_deref(), Some("Jordan Reyes"));
+        assert_eq!(called("They climb on Saturdays"), None);
+        assert!(minds::calls("@Jordan Reyes are you in?", &["Jordan Reyes".into()]) && !minds::calls("Jordan is late, @Sam", &["Jordan Reyes".into()]));
+    }
+    #[test]
+    fn only_whom_they_named() {
+        for (who, said, left) in [("everyone", "watch my messages and tell me when everyone is there", ""), ("the people in #general and the other Den channels", "handle my messages in here while i'm away", ""),
+            ("Sam, Ana", "tell me when sam or anna writes", "Sam, Ana"), ("Samira (climbing)", "tell me when samira writes", "Samira (climbing)"), ("#help", "only the help channel please", "#help"), ("Sam and people in Slack", "look out for sam", "Sam")] { assert_eq!(named(who, said), left, "{who}") }
     }
     #[test]
     fn who_is_meant() {

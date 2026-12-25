@@ -49,14 +49,14 @@ impl Brain for Script {
 const APPS: [&str; 8] = ["Calculator", "File Explorer", "Notepad", "Paint", "Settings", "Spotify", "Windows Terminal", "Browser"];
 
 /// The browser in this room: one window for each app of the task.
-struct Rack {
-    browser: Browser,
+pub(super) struct Rack {
+    pub(super) browser: Browser,
     /// target, session
-    open: Mutex<Vec<(String, String)>>,
+    pub(super) open: Mutex<Vec<(String, String)>>,
     copied: Mutex<Copied>,
 }
 impl Rack {
-    fn window(&self, url: &str) -> Result<()> {
+    pub(super) fn window(&self, url: &str) -> Result<()> {
         let b = &self.browser;
         let target = b.ask("", "Target.createTarget", json!({"url": "about:blank", "newWindow": true}))?["targetId"].as_str().unwrap_or("").to_string();
         let session = b.ask("", "Target.attachToTarget", json!({"targetId": target, "flatten": true}))?["sessionId"].as_str().unwrap_or("").to_string();
@@ -82,19 +82,19 @@ impl Rack {
     }
 }
 
-struct Fingers {
-    mouse: Arc<Mouse>,
+pub(super) struct Fingers {
+    pub(super) mouse: Arc<Mouse>,
     /// for the names of apps
-    list: Mouse,
-    rack: Arc<Rack>,
+    pub(super) list: Mouse,
+    pub(super) rack: Arc<Rack>,
 }
 /// No page of a test comes out of a printer: neither its script nor a key can ask for that.
 const NO_PRINTS: &str = "window.print = () => {}; addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') e.preventDefault(); }, true);";
-fn pretend_apps() -> Mouse {
+pub(super) fn pretend_apps() -> Mouse {
     Mouse::with(Box::new(apart::Posted::default()), APPS.iter().map(|a| (a.to_lowercase(), a.to_lowercase())).collect())
 }
 /// Hands and eyes on this desktop. always: never with the mouse.
-fn pair(rack: &Arc<Rack>, always: bool) -> (Arc<Fingers>, Arc<Sight>, Arc<beside::Beside>) {
+pub(super) fn pair(rack: &Arc<Rack>, always: bool) -> (Arc<Fingers>, Arc<Sight>, Arc<beside::Beside>) {
     let (mouse, eyes, b) = beside::with(always, Box::new(apart::Posted::default()));
     let f = Arc::new(Fingers { mouse, list: pretend_apps(), rack: rack.clone() });
     (f.clone(), Arc::new(Sight(eyes, f)), b)
@@ -198,7 +198,7 @@ impl Hands for Fingers {
     fn cursor(&self) -> (i32, i32) { self.mouse.cursor() }
 }
 /// The real eyes. Only the place of the mouse is that of the mouse in this room.
-struct Sight(Arc<screen::Eyes>, Arc<Fingers>);
+pub(super) struct Sight(pub(super) Arc<screen::Eyes>, pub(super) Arc<Fingers>);
 impl Eyes for Sight {
     fn look(&self, wait: f64, on: Option<usize>, windows: &[(isize, String)]) -> View { View { mouse: Some(self.1.cursor()), ..Eyes::look(&*self.0, wait, on, windows) } }
     fn settle(&self, check: Check, longest: f64) -> Result { Eyes::settle(&*self.0, check, longest) }
@@ -211,6 +211,7 @@ impl Eyes for Sight {
     fn screens(&self) -> Vec<Area> { Eyes::screens(&*self.0) }
     fn screen_of(&self, hwnd: isize) -> usize { Eyes::screen_of(&*self.0, hwnd) }
     fn front(&self) -> isize { Eyes::front(&*self.0) }
+    fn whole(&self, on: bool) { Eyes::whole(&*self.0, on) }
     fn title(&self, hwnd: isize) -> String { Eyes::title(&*self.0, hwnd) }
     fn frame(&self, hwnd: isize) -> Option<Area> { Eyes::frame(&*self.0, hwnd) }
     fn process(&self, hwnd: isize) -> String { Eyes::process(&*self.0, hwnd) }
@@ -227,7 +228,7 @@ fn boxed(m: &dive_glass::glass::Mark) -> Option<[f64; 4]> {
 }
 
 /// Answers a line with the name of a task by a line with what came of it, until there are no more.
-pub fn serve(site: Arc<Site>, tasks: &[Value], model: &str, out: PathBuf, aside: bool) -> bool {
+pub fn serve(site: Arc<Site>, tasks: &[Value], model: &str, out: PathBuf, how: &str) -> bool {
     dive_desk::dpi_aware();
     if !apart::here() {
         eprintln!("a room only opens on a desktop of its own");
@@ -249,7 +250,7 @@ pub fn serve(site: Arc<Site>, tasks: &[Value], model: &str, out: PathBuf, aside:
     }
     for line in std::io::stdin().lines().map_while(std::result::Result::ok) {
         let Some(task) = tasks.iter().find(|t| t["id"] == line.trim()) else { continue };
-        let got = play(&site, &rack, task, model, &out, aside);
+        let got = if how == "chats" { super::chats::play(&site, &rack, task, model, &out) } else { play(&site, &rack, task, model, &out, how == "aside") };
         println!("RESULT {got}");
         rack.clear();
     }
@@ -360,7 +361,7 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
     json!({"id": id, "beside": told, "kind": task["kind"], "level": task["level"], "ok": ok, "good": done.good, "of": done.of, "wrong": done.wrong, "secs": took, "turns": turns, "asked": asked, "said": answer, "by": by})
 }
 /// Until it rests. Whoever asked for something says yes when Dive wants to be sure. The questions are returned.
-fn settle(scene: &Scene, limit: f64) -> Vec<String> {
+pub(super) fn settle(scene: &Scene, limit: f64) -> Vec<String> {
     let (end, mut asked) = (now() + limit, vec![]);
     nap(0.02);
     while scene.busy() && now() < end {

@@ -14,6 +14,8 @@ pub trait Chat {
     fn look(&mut self) -> Option<View>;
     /// Goes to the conversation in this row of the list.
     fn open(&mut self, row: &str) -> Result;
+    /// In a narrow window the list of conversations is a page of its own. Goes back to that, true: it did.
+    fn list(&mut self) -> Result<bool> { Ok(false) }
     /// Writes into the open conversation, which has to be the one with this name, and sees it go out.
     fn send(&mut self, to: &str, text: &str) -> Result;
 }
@@ -51,9 +53,65 @@ pub fn is_open(view: &View, name: &str) -> bool {
 pub fn row_of<'a>(view: &'a View, row: &str) -> Option<&'a Element> {
     let want = plain(row);
     if want.is_empty() { return None }
-    let clicks = |e: &Element| matches!(e.role.as_str(), "item" | "treeitem" | "link" | "button" | "tab" | "cell" | "menuitem" | "radio");
     let near = |e: &&Element| { let n = plain(&e.name); n == want || n.len() > 2 && (n.contains(&want) || want.starts_with(&n)) };
     view.elements.iter().filter(|e| e.role != "edit" && e.role != "document").filter(near).min_by_key(|e| (!clicks(e), plain(&e.name).len().abs_diff(want.len())))
+}
+
+/// All words of a row as they stand in the window, with the number beside the name, so that the same row can be known again. How long ago something was does not count.
+pub fn band(view: &View, row: &str) -> String {
+    row_of(view, row).map_or_else(|| plain(row), |e| band_of(view, e))
+}
+/// Whether a row with these words still stands in the list, or the list cannot be seen.
+pub fn stands(view: &View, band: &str) -> bool {
+    way_back(view).is_some() || view.elements.iter().any(|e| e.role != "edit" && e.role != "document" && band.contains(&plain(&e.name)) && band_of(view, e) == band)
+}
+fn band_of(view: &View, e: &Element) -> String {
+    if news(&e.name) { return lasting(&e.name) }
+    let until = list_until(view);
+    let mut all: Vec<&Element> = view.elements.iter().filter(|o| o.role != "document" && o.role != "edit" && (e.t..=e.b).contains(&((o.t + o.b) / 2)) && o.r > e.l && (o.r <= e.r + 8 || digits(&o.name) && o.l < e.r + 60 && o.r <= until) && o.b - o.t <= e.b - e.t).collect();
+    all.sort_by_key(|o| (o.t, o.l));
+    lasting(&all.iter().map(|o| o.name.as_str()).collect::<Vec<_>>().join(" "))
+}
+/// Where the open conversation begins, to the right of the list.
+fn list_until(view: &View) -> i32 { message_box(view).map_or(i32::MAX, |f| f.l + 20) }
+/// Without how long ago it was.
+fn lasting(text: &str) -> String {
+    plain(&re!(r"(?i)\b(?:(?:\d+|an?|a few) ?(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|weeks?|mo|months?)(?: ago)?|(?:just )?now|is typing|typing)\b").replace_all(text, ""))
+}
+/// Rows of the list with a number of new messages, or the word for it: how each can be known again, and what to click.
+pub fn marked(view: &View) -> Vec<(String, String)> {
+    let until = list_until(view);
+    let row = |e: &&Element| e.r <= until && e.r - e.l > 60 && e.b - e.t < 160 && clicks(e);
+    let mut all: Vec<(String, String)> = view.elements.iter().filter(row).filter(|e| news(&e.name) || news(&number_beside(view, e, until))).map(|e| (band_of(view, e), e.name.clone())).collect();
+    all.dedup_by(|a, b| a.0 == b.0);
+    all
+}
+/// Whether the words of a row say that there is something new in it.
+fn news(name: &str) -> bool {
+    re!(r"(?i)\p{L}.*\s\d{1,3}\+?$|\b(?:unread|\d+ (?:new|mentions?|notifications?)|ungelesene?|non lus?|no leídos?|sin leer)\b").is_match(name).unwrap_or(false)
+}
+/// The name of a row together with a number that stands at its end as a text of its own.
+fn number_beside(view: &View, e: &Element, until: i32) -> String {
+    view.elements.iter().find(|o| o.role == "text" && digits(&o.name) && (e.t..=e.b).contains(&((o.t + o.b) / 2)) && o.l > e.l && o.l < e.r + 60 && o.r <= until).map_or(String::new(), |o| format!("{} {}", e.name, o.name.trim()))
+}
+fn digits(t: &str) -> bool { re!(r"^\d{1,3}\+?$").is_match(t.trim()).unwrap_or(false) }
+fn clicks(e: &Element) -> bool { matches!(e.role.as_str(), "item" | "treeitem" | "link" | "button" | "tab" | "cell" | "menuitem" | "radio") }
+/// The button that leads back to the list, where the conversation has the whole window for itself.
+pub fn way_back(view: &View) -> Option<&Element> {
+    let field = message_box(view)?;
+    let (l, t) = view.elements.iter().filter(|e| e.role != "document").fold((i32::MAX, i32::MAX), |b, e| (b.0.min(e.l), b.1.min(e.t)));
+    // with a list beside it, the box for a new message begins far to the right
+    view.elements.iter().find(|e| field.l - l < 100 && e.role == "button" && e.t < t + 150 && e.l < l + 150 && is_back(e))
+}
+fn is_back(e: &Element) -> bool { re!(r"(?i)^(?:go )?(?:back|zurück|chats)\b").is_match(&e.name).unwrap_or(false) }
+
+/// Without what belongs to the browser around the page: its tabs are nobody's business here, and its Back button leaves the app.
+fn page_of(mut view: View) -> View {
+    let size = |e: &Element| (e.r - e.l) as i64 * (e.b - e.t) as i64;
+    if let Some(p) = view.elements.iter().filter(|e| e.role == "document").max_by_key(|e| size(e)).cloned().filter(|p| size(p) > 40_000) {
+        view.elements.retain(|e| { let (x, y) = e.center(); p.l as f64 <= x && x <= p.r as f64 && p.t as f64 <= y && y <= p.b as f64 });
+    }
+    view
 }
 
 impl Window {
@@ -82,7 +140,7 @@ impl Window {
     fn sees(eyes: &dyn Eyes) -> View {
         let mut view = eyes.look(1.0, None, &[]);
         if view.controls() == 0 { view = eyes.look(2.0, None, &[]) } // it was still asleep
-        view
+        page_of(view)
     }
 }
 impl Chat for Window {
@@ -105,12 +163,22 @@ impl Chat for Window {
                     return eyes.settle(&|| h.check(), 2.0);
                 }
                 // on a narrow window the list is a page of its own
-                let Some(b) = view.elements.iter().find(|e| e.role == "button" && re!(r"(?i)^(?:go )?(?:back|zurück|chats)\b").is_match(&e.name).unwrap_or(false)).filter(|_| !back) else { break };
+                let Some(b) = view.elements.iter().find(|e| e.role == "button" && is_back(e)).filter(|_| !back) else { break };
                 let (x, y) = b.center();
                 h.click(x, y, "left", 1, None)?;
                 h.pause(0.4)?;
             }
             failed("that conversation is not in the list now")
+        })
+    }
+    fn list(&mut self) -> Result<bool> {
+        self.within(|h, eyes| {
+            let view = Self::sees(eyes);
+            let Some(b) = way_back(&view) else { return Ok(false) };
+            let (x, y) = b.center();
+            h.click(x, y, "left", 1, None)?;
+            h.pause(0.3)?;
+            Ok(true)
         })
     }
     fn send(&mut self, to: &str, text: &str) -> Result {
@@ -163,7 +231,8 @@ impl Chat for Window {
 mod tests {
     use super::*;
     fn view(title: &str, all: &[(&str, &str, i32, i32)]) -> View {
-        View { title: title.into(), elements: all.iter().map(|(r, n, x, y)| Element::new(r, n, (*x, *y, x + 300, y + 30), "")).collect(), ..View::default() }
+        let wide = |r: &str, n: &str| if r == "text" { 8 * n.chars().count() as i32 } else { 300 };
+        View { title: title.into(), elements: all.iter().map(|(r, n, x, y)| Element::new(r, n, (*x, *y, x + wide(r, n), y + 30), "")).collect(), ..View::default() }
     }
     #[test]
     fn finds_its_way() {
@@ -173,5 +242,31 @@ mod tests {
         assert_eq!(row_of(&v, "Ana").unwrap().t, 40);
         assert_eq!(row_of(&v, "Sam").unwrap().l, 0);
         assert!(row_of(&v, "Bob").is_none());
+    }
+    #[test]
+    fn a_row_is_known_again() {
+        let list = |n: &str, ago: &str| view("Den", &[("item", "Ana", 0, 40), ("text", n, 280, 42), ("text", ago, 0, 42), ("text", if n == "3" { "hey" } else { "hey, what a day" }, 340, 42), ("item", "Sam", 0, 80), ("text", "9", 280, 82), ("edit", "Message @Sam", 400, 600)]);
+        assert_eq!(band(&list("2", "5 min ago"), "Ana 2"), band(&list("2", "an hour ago"), "Ana"));
+        assert_ne!(band(&list("2", "now"), "Ana"), band(&list("3", "now"), "Ana"));
+    }
+    #[test]
+    fn a_number_beside_a_name_is_news() {
+        let v = view("Den", &[("link", "general", 0, 0), ("link", "help 4", 0, 40), ("item", "Ana", 0, 80), ("text", "2", 280, 82), ("item", "unread, Sam (direct message)", 0, 120), ("button", "12", 0, 160), ("edit", "Message #general", 400, 600), ("link", "Meet at 8", 500, 300)]);
+        assert_eq!(marked(&v).into_iter().map(|m| m.1).collect::<Vec<_>>(), ["help 4", "Ana", "unread, Sam (direct message)"]);
+    }
+    #[test]
+    fn the_way_back_to_the_list() {
+        let phone = [("button", "Back to chats", 0, 10), ("text", "hey", 0, 300), ("edit", "Message", 40, 600)];
+        assert_eq!(way_back(&view("Pip", &phone)).unwrap().name, "Back to chats");
+        let mut wide = vec![("button", "Back in history", 0, 10), ("edit", "Message Sam", 400, 600)];
+        wide.extend((4..12).map(|i| ("item", "Ana", 0, 40 * i)));
+        assert!(way_back(&view("Slack", &wide)).is_none(), "the list stands beside it");
+    }
+    #[test]
+    fn the_browser_around_it_is_not_the_app() {
+        let mut v = view("Pip | Sam", &[("button", "Back", 0, 0), ("tab", "Bank", 300, 0), ("button", "Back to chats", 0, 60), ("text", "hey", 400, 300)]);
+        assert_eq!(page_of(v.clone()).elements.len(), 4, "an app without a page is left as it is");
+        v.elements.push(Element::new("document", "Pip | Sam", (0, 50, 1000, 900), ""));
+        assert_eq!(page_of(v).elements.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["Back to chats", "hey", "Pip | Sam"]);
     }
 }

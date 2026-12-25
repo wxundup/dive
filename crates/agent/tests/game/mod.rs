@@ -474,6 +474,8 @@ pub fn played(case: &Value, folder: &std::path::Path) -> Arc<Game> {
         let (g1, g2, g3) = (g.clone(), g.clone(), g.clone());
         a.set_on_research(move |q, then, instead| g1.note(json!(["research", q, then, instead])));
         a.set_on_when(move |what, then, h, title, _sign| { g2.note(json!(["when", what, then, h, title])); Ok(()) });
+        let g5 = g.clone();
+        a.set_on_inbox(move |i, h, title| { g5.note(json!(["inbox", i.who, i.answers, i.say, i.as_me, i.away, i.off, h, title])); Ok(if i.off { "I’ve stopped" } else { "I’m watching" }.into()) });
         let (g4, there) = (g.clone(), array(&case["world"]["written"]).iter().filter_map(|l| l.as_str().map(String::from)).collect::<Vec<_>>());
         a.set_written(move || there.clone());
         a.set_on_write(move |w| {

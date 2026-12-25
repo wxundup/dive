@@ -700,7 +700,7 @@ impl Agent {
                 let answers = match or_empty(a, "answers").trim().to_lowercase().as_str() { "" | "auto" | "both" => "", "you" | "dive" => "you", "them" | "me" | "user" => "them", _ => return val("answers is \"you\", \"them\" or left out") };
                 let title = if off { String::new() } else { self.eyes.title(hwnd) };
                 if !off && self.eyes.process(hwnd).to_lowercase().contains("dive") { return val("that is Dive itself. Open the messaging app first") }
-                let line = on_inbox(crate::Inbox { who: py::head(&one_line(&or_empty(a, "who")), 200).into(), answers: answers.into(), say: py::head(&one_line(&or_empty(a, "say")), 800).into(), as_me: a["as"] == "them", away: a["away"] == true, off }, hwnd, &title)?;
+                let line = on_inbox(crate::Inbox { who: py::head(&one_line(&or_empty(a, "who")), 200).into(), answers: answers.into(), say: py::head(&one_line(&or_empty(a, "say")), 800).into(), as_me: a["as"] == "them", away: a["away"] == true, unread: a["unread"] == true, off }, hwnd, &title)?;
                 self.st(|s| s.said = line);
             }
             "wake" => {

@@ -136,7 +136,9 @@ fn there_is_always_one_shape_and_it_never_leaps() {
                 15 => { s.mood(Mood::Asks); s.cue("ask", a, Some("Send it?")) }
                 _ => s.one.say(Say::Voice(roll(10) as f64 / 10.0)),
             }
-            for _ in 0..4 + roll(90) {
+            // a step that is really done has the shape there at once: it does not hold anybody up
+            let acts = matches!(k, 8 | 9 | 15);
+            for i in 0..4 + roll(90) {
                 s.step();
                 let (f, to) = (s.actor.shape(s.now), s.middle());
                 assert!(!f.s.is_empty() && f.w > 0.4 && f.a.iter().any(|a| *a > 0.3), "seed {seed}: nothing is there as {} after {told:?}: {} wide, {:?}, {:?}", s.what(), f.w, f.a, f.bounds());
@@ -144,7 +146,7 @@ fn there_is_always_one_shape_and_it_never_leaps() {
                 assert!([b.0, b.1, b.2, b.3].iter().all(|v| v.is_finite()) && b.0 > -200.0 && b.1 > -200.0 && b.2 < W as f64 + 200.0 && b.3 < H as f64 + 200.0, "seed {seed}: {b:?} as {} after {told:?}", s.what());
                 // across the whole screen in a third of a second is the fastest it flies
                 let far = (to.0 - was.0).hypot(to.1 - was.1);
-                assert!(far < 230.0, "seed {seed}: it leapt {far:.0} pixels to {to:?} as {} after {told:?}", s.what());
+                assert!(far < 230.0 || acts && i < 16, "seed {seed}: it leapt {far:.0} pixels to {to:?} as {} after {told:?}", s.what());
                 was = to;
             }
         }
@@ -519,4 +521,34 @@ fn a_photo_opens_out_of_the_line() {
     s.note(Note { place: Place::Under, ..note(1, "Finished") });
     s.run(3.0);
     assert!(s.seen().words.len() == 1);
+}
+
+/// In the corner where it rests, and at the edges of the screen: whatever it turns into stays on the screen as a whole.
+#[test]
+fn it_never_reaches_over_the_edge() {
+    let edge = |s: &Stage, what: &str| {
+        let b = s.actor.shape(s.now).bounds();
+        assert!(b.0 >= -1.0 && b.1 >= -1.0 && b.2 <= W as f64 + 1.0 && b.3 <= H as f64 + 1.0, "{what}: {b:?} as {}", s.what());
+    };
+    for home in [(0.999, 0.999), (0.001, 0.001), (0.999, 0.001), (0.5, 0.999)] {
+        let mut s = Stage::new("dark");
+        s.one.say(Say::Home(Some((10.0, 10.0)), Some(home)));
+        s.run(1.0);
+        for m in [Mood::Listens, Mood::Thinks, Mood::Works, Mood::Done, Mood::Rest, Mood::Listens, Mood::Wrong, Mood::Rolls, Mood::Sleeps] {
+            s.mood(m);
+            s.one.say(Say::Voice(if m == Mood::Listens { 1.0 } else { 0.0 }));
+            for _ in 0..150 { s.step(); edge(&s, &format!("{home:?} {m:?}")) }
+        }
+    }
+    // a button in each corner: the tip is on it, and the rest lies where there is room
+    let (w, h) = (W as f64, H as f64);
+    for a in [(w - 40.0, 0.0, w, 30.0), (0.0, 0.0, 40.0, 30.0), (w - 40.0, h - 30.0, w, h), (0.0, h - 30.0, 40.0, h)] {
+        let mut s = Stage::new("white");
+        s.mood(Mood::Works);
+        s.cue("click", a, None);
+        s.run(0.3);
+        edge(&s, &format!("{a:?}"));
+        let (b, mid) = (s.actor.shape(s.now).bounds(), ((a.0 + a.2) / 2.0, (a.1 + a.3) / 2.0));
+        assert!(b.0 - 12.0 <= mid.0 && mid.0 <= b.2 + 12.0 && b.1 - 12.0 <= mid.1 && mid.1 <= b.3 + 12.0, "it points at {mid:?} from {b:?}");
+    }
 }

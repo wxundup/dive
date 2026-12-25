@@ -17,12 +17,14 @@ fn kinds(chunks: &[&str]) -> Vec<String> {
     lines_to_actions(chunks.iter().map(|c| Ok(c.to_string())), "a").map(|a| a.unwrap()["a"].as_str().unwrap().to_string()).collect()
 }
 /// Plays one situation and returns what happened of this kind.
-fn played(world: Value, replies: Value, say: Value, what: &str) -> Vec<Value> {
+fn played(world: Value, replies: Value, say: Value, what: &str) -> Vec<Value> { whole(world, replies, say).into_iter().filter(|t| t[0] == what).collect() }
+/// All that happened.
+fn whole(world: Value, replies: Value, say: Value) -> Vec<Value> {
     static TURN: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
     let mut n = TURN.lock().unwrap(); // the name they call it by is shared by the whole program
     *n += 1;
     let folder = std::env::temp_dir().join(format!("dive_agent_test_{}_{n}", std::process::id()));
-    game::play(&json!({"world": world, "replies": {"haiku": replies}, "say": say}), &folder).into_iter().filter(|t| t[0] == what).collect()
+    game::play(&json!({"world": world, "replies": {"haiku": replies}, "say": say}), &folder)
 }
 
 #[test]
@@ -339,4 +341,73 @@ fn a_warning_of_the_model_about_something_heavy_still_asks() {
         let all = long(0, true, "Submit", "complete this whole quiz for me", vec![json!(json!({"a": "click", "id": 6, "risk": risk}).to_string())]);
         assert_eq!(of(&all, "confirm").len(), asks, "{risk}");
     }
+}
+/// A chat with a field that has the cursor. list: what the app shows after each of the texts that are typed.
+fn den(list: Value) -> Value {
+    json!({"front": 1, "windows": [{"h": 1, "title": "#seeds - Discord", "process": "discord", "elements": [["edit", "Message #seeds", 10, 200, 390, 230, "focused"], ["listitem", "marlo_92", 10, 40, 190, 60, ""]]}], "on": {"type": list}})
+}
+#[test]
+fn whoever_is_named_is_picked_from_the_list_of_the_app() {
+    let shown = |name: &str| json!([{"elements": [["edit", "Message #seeds", 10, 200, 390, 230, "focused"], ["listitem", "marlo_92", 10, 40, 190, 60, ""], ["listitem", name, 10, 170, 390, 195, ""]]}]);
+    let none = json!([{"elements": [["edit", "Message #seeds", 10, 200, 390, 230, "focused"], ["listitem", "marlo_92", 10, 40, 190, 60, ""]]}]);
+    let typed = |t: &[Value]| t.iter().filter(|t| ["type", "keys", "press", "confirm"].contains(&t[0].as_str().unwrap_or(""))).map(|t| format!("{} {}", t[0].as_str().unwrap_or(""), t[1].as_str().unwrap_or(""))).collect::<Vec<_>>();
+    let send = |text: &str| json!([format!("{{\"a\":\"type\",\"text\":\"{text}\"}}\n{{\"a\":\"key\",\"k\":\"enter\"}}\n{{\"a\":\"done\"}}"), "{\"a\":\"done\"}"]);
+    let all = |world: Value, replies: Value, said: &str| typed(&whole(world, replies, json!([said])));
+    // they said the words themselves, so it goes out without a question
+    assert_eq!(all(den(shown("marlo_92 Marlo")), send("@marlo_92 you left the gate open"), "ping marlo and say you left the gate open"), ["type @marlo_92", "keys tab", "type you left the gate open", "keys enter"]);
+    // it was heard wrongly: the name on the screen that sounds like it is tried
+    assert_eq!(all(den(json!([[none[0].clone()], [shown("marlo_92 Marlo")[0].clone()]])), send("@marlow_92 hi"), "tag marlow and say hi")[..4], ["type @marlow_92", "press backspace", "type @marlo_92", "keys tab"]);
+    // nobody like that: nothing is sent
+    let lost = all(den(json!([none])), send("@quentin hi"), "tag quentin and say hi");
+    assert!(!lost.contains(&"keys enter".to_string()) && lost.contains(&"press backspace".to_string()), "{lost:?}");
+}
+#[test]
+fn only_their_own_words_go_out_without_a_question() {
+    let asks = |text: &str, said: Value| {
+        let replies = |n: usize| (0..n).map(|_| json!(format!("{{\"a\":\"type\",\"text\":\"{text}\"}}\n{{\"a\":\"key\",\"k\":\"enter\"}}\n{{\"a\":\"done\"}}"))).collect::<Vec<_>>();
+        whole(den(json!([])), json!(replies(said.as_array().unwrap().len())), said).iter().filter(|t| t[0] == "confirm").count()
+    };
+    assert_eq!(asks("I am ten minutes late", json!(["tell them i am ten minutes late"])), 0);
+    assert_eq!(asks("Sorry, the bus broke down and I cannot make it today", json!(["tell them something nice"])), 1, "Dive made these words up");
+    assert_eq!(asks("I am ten minutes late", json!(["write i am ten minutes late but don't send it yet"])), 1);
+    assert_eq!(asks("I am ten minutes late", json!(["is it raining"])), 1);
+}
+/// Two screens: what they do is on the first, a call is on the second.
+fn call(on: Value) -> Value {
+    json!({"front": 1, "screens": [[0, 0, 400, 300], [400, 0, 800, 300]], "windows": [
+        {"h": 1, "title": "Notes - Editor", "process": "editor", "elements": [["button", "Bold", 10, 10, 60, 30, ""]]},
+        {"h": 2, "title": "#seeds - Discord", "process": "discord", "screen": 2, "rect": [400, 0, 800, 300], "elements": [["button", "marlo_92, in the voice channel", 420, 40, 520, 90, ""]]}], "on": on})
+}
+#[test]
+fn a_click_works_on_the_other_screen_the_first_time() {
+    // the person is nowhere in the window in front, so the first message shows the other screen as well
+    let all = whole(call(json!({})), json!(["{\"a\":\"click\",\"id\":0,\"screen\":2}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["click on marlo in the call"]));
+    let asks: Vec<&str> = all.iter().filter(|t| t[0] == "ask").filter_map(|t| t[3].as_str()).collect();
+    assert!(asks[0].contains("marlo_92, in the voice channel"), "{}", asks[0]);
+    let clicks: Vec<_> = all.iter().filter(|t| t[0] == "click").map(|t| (t[1].as_f64().unwrap(), t[2].as_f64().unwrap())).collect();
+    assert_eq!(clicks, [(470.0, 65.0)]);
+    // the same after it looked there by itself
+    let all = whole(call(json!({})), json!(["{\"a\":\"look\",\"screen\":2}", "{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["open that profile over there"]));
+    assert_eq!(all.iter().filter(|t| t[0] == "click").count(), 1);
+}
+#[test]
+fn a_click_that_changed_nothing_is_not_done() {
+    let all = whole(call(json!({})), json!(["{\"a\":\"click\",\"x\":200,\"y\":200}\n{\"a\":\"done\"}", "{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["press the thing at the top"]));
+    let asks: Vec<&str> = all.iter().filter(|t| t[0] == "ask").filter_map(|t| t[3].as_str()).collect();
+    assert!(asks.len() > 1 && asks[1].contains("changed nothing"), "{asks:?}");
+}
+#[test]
+fn a_complaint_is_about_what_they_wanted() {
+    let click = "{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}";
+    let all = whole(call(json!({})), json!([click, click, click, click, click]), json!(["make this bold", "no, it didn't work"]));
+    let last = all.iter().filter(|t| t[0] == "ask").filter_map(|t| t[3].as_str()).find(|t| t.contains("Command: no, it didn't work")).unwrap();
+    assert!(last.contains("make this bold") && last.contains("marlo_92"), "{last}");
+}
+#[test]
+fn what_it_just_opened_is_what_they_mean() {
+    let world = json!({"front": 1, "windows": [{"h": 1, "title": "#seeds - Discord", "process": "discord", "elements": []}, {"h": 2, "title": "Orchard", "process": "orchard", "elements": [["button", "Start", 10, 10, 60, 30, ""]]}], "on": {"focus:2": {"later": [[0.0, {"front": 1}]]}}});
+    let go = "{\"a\":\"focus\",\"title\":\"Orchard\"}\n{\"a\":\"done\"}";
+    let all = whole(world, json!([go, go, "{\"a\":\"done\"}"]), json!(["bring me to the orchard", "start the watering script"]));
+    let said = all.iter().filter(|t| t[0] == "ask").filter_map(|t| t[3].as_str()).find(|t| t.contains("Command: start the watering")).unwrap().to_string();
+    assert!(said.contains("they had you go to 'Orchard'"), "{said}");
 }

@@ -54,6 +54,13 @@ pub fn messaging(eyes: &dyn dive_types::Eyes) -> bool {
     MESSAGING.is_match(&format!("{} {}", eyes.process(hwnd), eyes.title(hwnd)))
 }
 
+/// Whether a good part of the picture is another one than before.
+fn differs(now: &dive_types::Picture, then: &dive_types::Picture) -> bool {
+    if (now.w, now.h) != (then.w, then.h) || now.w * now.h == 0 { return false }
+    let other = now.rgb.chunks_exact(3).zip(then.rgb.chunks_exact(3)).filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 14)).count();
+    other * 5 > now.w * now.h
+}
+
 impl Agent {
     /// Where on the screen. end "2" is the second end of a drag.
     fn point(&self, a: &Value, end: &str) -> R<Option<(f64, f64)>> {
@@ -324,6 +331,7 @@ impl Agent {
             if self.messaging() && !self.in_a_small_field() {
                 let (typed, t0, warned) = self.st(|s| (s.typed.clone(), s.t0, s.warned.clone()));
                 let text = if kind == "type" { strip(&word(a, "text")).to_string() } else if typed.1 == t0 { typed.0 } else { String::new() };
+                if self.theirs(&text) { return Ok(None) }
                 return Ok(Some(if !text.is_empty() { format!("Send “{}” in {}?", py::head(&text, 200), py::head(&self.eyes.title(hwnd), 60)) } else if !warned.is_empty() { warned } else { "Press Enter here, which may send a message".into() }));
             }
         }
@@ -333,6 +341,87 @@ impl Agent {
             if is(&[0x10, 0x2E]) || keys.contains(&0x2E) && self.eyes.process(hwnd) == "explorer" { return Ok(Some("Delete the selected item".into())) }
         }
         Ok(None)
+    }
+
+    /// Whether these words are their own: they have just said them, or said that what they gave before is to be sent. Then sending them needs no second yes. Words of Dive's own do.
+    fn theirs(&self, text: &str) -> bool {
+        let words = |t: &str| t.split(|c: char| !c.is_alphanumeric() && c != '\'' && c != '’').map(|w| w.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>()).filter(|w| !w.is_empty()).collect::<Vec<_>>();
+        let (now, own) = self.st(|s| (format!("{} {}", s.asked, s.heeded), s.own.join(" ")));
+        // what it does on its own later, when something has happened, are not their words of now
+        if !self.st(|s| s.refused.is_empty() && !s.waits.iter().any(|w| w.0 == s.asked)) || dive_words::asked::holds_back(&now) { return false }
+        let plain = words(&AT_NAME.replace(text, " "));
+        // only somebody's name: that is what "ping them" asks for
+        if plain.is_empty() { return AT_NAME.is_match(text) && PINGS.is_match(&now) }
+        let said = |all: &str, share: f64| {
+            let (all, mut from) = (words(all), 0);
+            let found = plain.iter().filter(|w| all[from..].iter().position(|a| a == *w).map(|i| from += i + 1).is_some()).count();
+            found as f64 >= plain.len() as f64 * share
+        };
+        TELLS.is_match(&now) && said(&now, 0.85) || SENDS_IT.is_match(&now) && said(&own, 0.7)
+    }
+    /// Types a message that names somebody with @. An app only makes a real mention of it when that person is picked from the list it opens, so the list has to be there first.
+    fn names(&self, text: &str) -> R {
+        let (h, mut from, mut typed) = (&*self.hands, 0, 0);
+        for m in AT_NAME.captures_iter(text) {
+            let (Some(all), Some(name)) = (m.get(0), m.get(1)) else { continue };
+            let before = &text[from..all.start()];
+            if !before.is_empty() { h.type_text(before)? }
+            typed += before.chars().count();
+            // a period after the name ends the sentence and is no part of it
+            let name = name.as_str().trim_end_matches(['.', '-']);
+            if let Err(seen) = self.picks(name)? {
+                if typed > 0 { h.press("backspace", typed as u32, 0)? }
+                return val(format!("the app has nobody to mention as @{name}, so nothing was written. {}Write the message again with the name as it is spelled there, one word after the @", if seen.is_empty() { "Look for how the name is spelled on the screen. ".into() } else { format!("Names on the screen that come close: {}. ", seen.join(", ")) }));
+            }
+            from = all.start() + 1 + name.len();
+            typed += 2; // as good as one sign, and the space the app puts behind it
+            let rest = &text[from..];
+            if rest.starts_with(' ') && pat!(r"(?i)discord|legcord|slack").is_match(&format!("{} {}", self.eyes.process(self.eyes.front()), self.eyes.title(self.eyes.front()))) { from += 1 }
+        }
+        if from < text.len() { h.type_text(&text[from..])? }
+        Ok(())
+    }
+    /// Picks somebody from the list that an app shows after an @. Err: there is no such person, and which names come close.
+    fn picks(&self, name: &str) -> R<std::result::Result<(), Vec<String>>> {
+        let h = &*self.hands;
+        let plain = |t: &str| t.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+        let rows = |v: &dive_types::View| v.elements.iter().filter(|e| ["listitem", "item", "option", "menuitem", "button", "text", "treeitem"].contains(&e.role.as_str())).map(|e| (e.name.clone(), e.t)).collect::<HashSet<_>>();
+        let seen = self.eyes.look(GLANCE, None, &[]);
+        let field = seen.elements.iter().find(|e| e.state.contains("focused") && ["edit", "document", "combobox"].contains(&e.role.as_str())).map(Element::area);
+        // the list opens right above the field, or below it
+        let spots: Vec<_> = field.into_iter().flat_map(|f| [(f.0, f.1 - 90, f.2.min(f.0 + 500), f.1 - 12), (f.0, f.3 + 12, f.2.min(f.0 + 500), f.3 + 90)]).filter(|a| a.2 > a.0).collect();
+        let before: Vec<_> = spots.iter().map(|a| self.eyes.grab(*a)).collect();
+        let known = rows(&seen);
+        // as they said it, and then the names on the screen that sound like it
+        let mut close: Vec<(f64, String)> = vec![];
+        for (row, _) in &known {
+            for word in split(row).chain([row.as_str()]) {
+                let word = word.trim_matches(|c: char| !c.is_alphanumeric());
+                let alike = difflib::ratio(&plain(word), &plain(name));
+                if alike >= 0.6 && plain(word) != plain(name) && word.chars().count() < 33 && !word.contains(' ') && !close.iter().any(|c| c.1 == word) { close.push((alike, word.into())) }
+            }
+        }
+        close.sort_by(|a, b| b.0.total_cmp(&a.0));
+        close.truncate(3);
+        for name in [name.to_string()].into_iter().chain(close.iter().map(|c| c.1.clone())) {
+            h.type_text(&format!("@{name}"))?;
+            let (begun, mut changed) = (self.now(), 0);
+            while self.now() - begun < 1.2 {
+                h.pause(0.05)?;
+                let now = self.eyes.look(GLANCE, None, &[]);
+                let listed = rows(&now).difference(&known).any(|(n, _)| plain(n).contains(&plain(&name)));
+                // an app whose list cannot be read still shows it: the picture right beside the field is another one, and stays that way
+                let drawn = spots.iter().zip(&before).any(|(a, b)| differs(&self.eyes.grab(*a), b));
+                changed = if drawn { changed + 1 } else { 0 };
+                if listed || changed >= 3 {
+                    h.keys("tab")?;
+                    h.pause(0.06)?;
+                    return Ok(Ok(()));
+                }
+            }
+            h.press("backspace", name.chars().count() as u32 + 1, 0)?;
+        }
+        Ok(Err(close.into_iter().map(|c| c.1).collect()))
     }
 
     /// Nothing that is hard to take back happens while they may still say "but don't".
@@ -517,7 +606,7 @@ impl Agent {
                 self.st(|s| s.clicked = None);
                 let text = str_(need(a, "text")?);
                 if text.len() > 200 { drop(together) } // they are not kept from their own keyboard that long
-                h.type_text(&text)?;
+                if self.messaging() && AT_NAME.is_match(&text) { self.names(&text)? } else { h.type_text(&text)? }
                 self.st(|s| (s.typed, s.arriving) = ((text, s.t0), true));
             }
             "key" => {
@@ -634,8 +723,14 @@ impl Agent {
                     self.st(|s| s.reused = false);
                     self.wait_for_window(before, watch)?;
                     let now = self.eyes.front();
-                    self.st(|s| s.opening = Some(now));
+                    let late = now == before || now == 0;
+                    self.st(|s| {
+                        s.opening = Some(now);
+                        if late && s.said.is_empty() { s.said = format!("{app} is still starting") }
+                    });
                 }
+                let (front, now) = (self.eyes.front(), self.now());
+                self.st(|s| s.brought = Some((if front == before && !s.reused { 0 } else { front }, app.into(), now)));
             }
             "url" => {
                 let before = self.eyes.front();
@@ -650,6 +745,8 @@ impl Agent {
                 let hwnd = self.window(a)?;
                 let watch = self.watch();
                 h.focus(hwnd)?;
+                let brought = Some((hwnd, self.eyes.title(hwnd), self.now()));
+                self.st(|s| s.brought = brought);
                 self.wait_for_focus(hwnd, watch)?;
             }
             "move" => {

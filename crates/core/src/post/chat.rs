@@ -266,21 +266,25 @@ impl Chat for Window {
                 return failed("the box took something else than what was written");
             }
             h.keys("enter")?;
-            let gone = || -> Result<bool> {
+            // Some(true): it stands among the messages, or the box is empty again. Some(false): it is still in the box. None: neither can be seen
+            let gone = || -> Result<Option<bool>> {
                 for _ in 0..12 {
                     h.pause(0.2)?;
-                    // it is out when it stands among the messages, or at least no longer in the box
-                    if words(&Self::sees(eyes)).matches(&plain(text)).count() > had { return Ok(true) }
+                    if words(&Self::sees(eyes)).matches(&plain(text)).count() > had { return Ok(Some(true)) }
                 }
-                Ok(eyes.text_in(at).is_some_and(|t| empty(&t)))
+                Ok(eyes.text_in(at).map(|t| empty(&t) || !plain(&t).contains(&plain(text))))
             };
-            if gone()? { return Ok(()) }
+            let first = gone()?;
+            if first == Some(true) { return Ok(()) }
             // where enter only makes a new line there is a button for it
             let view = Self::sees(eyes);
-            let Some(b) = view.elements.iter().find(|e| e.role == "button" && re!(r"(?i)^(?:send|senden|enviar|envoyer)\b").is_match(&e.name).unwrap_or(false)) else { return failed("it did not go out") };
+            let Some(b) = view.elements.iter().find(|e| e.role == "button" && re!(r"(?i)^(?:send|senden|enviar|envoyer)\b").is_match(&e.name).unwrap_or(false)) else {
+                // enter was pressed and nothing says that it stayed: taken for sent, because a second try would be a second message
+                return if first.is_none() { Ok(()) } else { failed("it did not go out") };
+            };
             let (x, y) = b.center();
             h.click(x, y, "left", 1, None)?;
-            if gone()? { Ok(()) } else { failed("it did not go out") }
+            if gone()? == Some(false) { failed("it did not go out") } else { Ok(()) }
         })
     }
 }

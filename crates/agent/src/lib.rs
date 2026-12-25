@@ -177,6 +177,18 @@ struct State {
     /// the last moments of a reflex that did not finish, for the next question
     film: Option<String>,
     asked: String,
+    /// the last thing they wanted. "Try again" is about that
+    wanted: String,
+    /// the window in front when the view was taken, which can be of another screen
+    fronted: isize,
+    /// what they said last, in their own words: only these can stand in for a yes to send something
+    own: Vec<String>,
+    /// the window that they last had brought to the front, by which name, and when
+    brought: Option<(isize, String, f64)>,
+    /// the view in which the last step of the command was taken
+    struck: Option<Arc<View>>,
+    /// and that step changed nothing there
+    nothing: bool,
     did: Vec<String>,
     /// what the model noted about how far a long task is
     progress: String,

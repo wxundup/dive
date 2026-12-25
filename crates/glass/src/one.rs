@@ -180,7 +180,7 @@ pub struct Actor {
 /// How large the dot is when nothing goes on, compared with the film: there the screen is empty, here people work on it.
 const SMALL: f64 = 0.38;
 /// How large it is while it hears somebody: as in the film, whose camera is close to it then.
-const HEARS: f64 = 1.29;
+const HEARS: f64 = 0.95;
 const ASK: u64 = u64::MAX;
 /// How long nobody has to touch anything until it holds still, in seconds.
 const NOBODY: f64 = 90.0;
@@ -390,12 +390,12 @@ impl Actor {
                 let u = unit(screen, k);
                 let (to, aim) = if b.0 - 90.0 * u > screen.0 { ((b.0 - 34.0 * u, (b.1 + b.3) / 2.0), 0.0) } else { ((b.2 + 34.0 * u, (b.1 + b.3) / 2.0), std::f64::consts::PI) };
                 self.rims(to, now);
-                let t = self.triangle(u, false, now);
-                t.k = u;
-                t.go(now, now, 0.6, to, aim);
-                t.c = Hue { first: t.c.at(now), then: Some((now + 0.55, 0.25, YELLOW)) };
+                let t = self.triangle(u * 0.6, false, now);
+                t.k = u * 0.6;
+                t.go(now, now, 0.24, to, aim);
+                t.c = Hue { first: t.c.at(now), then: Some((now + 0.16, 0.14, YELLOW)) };
                 self.go(Is::Acts, now);
-                self.busy = now + 0.8;
+                self.busy = now + 0.3;
                 self.scenes.push_front(Scene::Ask(Box::new(c)));
             }
             "clear" => self.answered(now),
@@ -411,7 +411,7 @@ impl Actor {
                 self.words.retain(|w| w.note.id != ASK);
                 let note = Note { id: ASK, text: c.words.clone().unwrap_or_default(), style: Style::default(), place: c.area.map_or(Place::Free, Place::Near), ..Default::default() };
                 let others = self.others(ASK);
-                let lead = if self.still { 0.0 } else { 0.55 };
+                let lead = if self.still { 0.0 } else { 0.25 };
                 let w = Words::asks(note, c.area, &self.asked(&others, now), lead)?;
                 self.ask = c.area;
                 // the triangle has just come to the button, or it is somewhere else: a dot forms there, turns yellow, and goes to the beginning of the line
@@ -455,7 +455,7 @@ impl Actor {
             let c = if hue == ORANGE { Hue::still(ORANGE) } else { Hue { first: hue, then: Some((now + 0.1, 0.3, ORANGE)) } };
             let from = self.morph.to.kind();
             let tri = Tri { way: vec![crate::form::Leg { s: f64::MIN / 4.0, d: 0.0, x: at.0, y: at.1, aim: if from == Kind::Picture { DOWN } else { POINTER } }], press: vec![], nudge: vec![], k, c, turns: None };
-            self.turn(Look::Tri(tri), takes(from, Kind::Tri).min(if quick { 0.4 } else { 1.0 }), now);
+            self.turn(Look::Tri(tri), takes(from, Kind::Tri).min(if quick { 0.1 } else { 0.3 }), now);
         }
         let Look::Tri(t) = &mut self.morph.to else { unreachable!("it has just become one") };
         t.turns = None;
@@ -467,12 +467,12 @@ impl Actor {
         let mid = if c.x != 0.0 || c.y != 0.0 { (c.x, c.y) } else { ((target.0 + target.2) / 2.0, (target.1 + target.3) / 2.0) };
         let (screen, k) = self.on(mid);
         let u = unit(screen, k);
-        let size = c.area.map_or(0.8, |a| ((a.3 - a.1) / u / 56.0).clamp(0.55, 1.0)) * u;
+        let size = c.area.map_or(0.5, |a| ((a.3 - a.1) / u / 80.0).clamp(0.38, 0.55)) * u;
         let at = self.middle(now);
         let (long, still) = ((at.0 - mid.0).hypot(at.1 - mid.1) / u, self.still);
         self.rims(mid, now);
-        // the click happens now, so the way there is short in time. With notice it is as calm as in the film
-        let fly = |calm: bool| if still { 0.0 } else if calm { if long < 420.0 { 0.5 } else { 0.7 } } else { (0.15 + long * 0.00018).clamp(0.17, 0.34) };
+        // the click happens now, so it is there as good as at once
+        let fly = |calm: bool| if still { 0.0 } else if calm { 0.22 } else { (0.05 + long * 0.00005).clamp(0.06, 0.12) };
         let near = long < 14.0;
         match c.k.as_str() {
             "type" => return self.types(&c, target, u, now),
@@ -481,30 +481,33 @@ impl Actor {
                 let t = self.triangle(size, true, now);
                 t.go(now, now, fly(false), start, POINTER);
                 self.go(Is::Drags, now);
-                self.busy = now + 0.3;
+                self.busy = now + 0.15;
             }
             "scroll" => {
                 let aim = if c.dy > 0.0 { -DOWN } else { DOWN };
                 let d = if near { 0.12 } else { fly(false) };
-                let t = self.triangle(size.max(0.8 * u), true, now);
+                let t = self.triangle(size, true, now);
                 t.go(now, now, d, mid, aim);
                 t.nudge = (0..3).map(|i| now + d + i as f64 * 0.2).collect();
                 self.go(Is::Acts, now);
                 self.busy = now + d + 0.62;
             }
             k => {
-                let tip = (mid.0 + 5.0 * size, mid.1 + 10.0 * size);
+                // near an edge of the screen the body lies on the side that has room
+                let far = |aim: f64| { let (x, y) = (mid.0 - aim.cos() * 52.0 * size, mid.1 - aim.sin() * 52.0 * size); (screen.0 - x).max(x - screen.2).max(screen.1 - y).max(y - screen.3).max(0.0) };
+                let aim = [POINTER, -std::f64::consts::PI - POINTER, -POINTER, std::f64::consts::PI + POINTER].into_iter().min_by(|a, b| far(*a).total_cmp(&far(*b))).unwrap_or(POINTER);
+                let tip = (mid.0 - aim.cos() * 11.0 * size, mid.1 - aim.sin() * 11.0 * size);
                 let calm = matches!(k, "aim" | "hover" | "point");
                 let d = if near { 0.0 } else { fly(calm) };
                 let first = !matches!(self.morph.to, Look::Tri(_));
                 let t = self.triangle(size, !calm, now);
                 t.k = size;
-                if !near { t.go(now, now + if first && calm { 0.1 } else { 0.0 }, d, tip, POINTER) }
+                if !near { t.go(now, now + if first && calm { 0.05 } else { 0.0 }, d, tip, aim) }
                 let there = t.way.last().map_or(now, |l| l.s + l.d).max(now);
-                if !calm { t.press.push(there + 0.06) }
+                if !calm { t.press.push(there + 0.02) }
                 if k == "point" { t.nudge = vec![there + 0.15, there + 0.5] }
                 self.go(Is::Acts, now);
-                self.busy = there + if calm { 0.02 } else { 0.2 };
+                self.busy = there + if calm { 0.02 } else { 0.12 };
             }
         }
         Ok(())
@@ -520,12 +523,12 @@ impl Actor {
         let most = (field.2 - field.0 - pad * 2.0).max(px);
         let squeeze = (most / s.w.max(1.0)).min(1.0);
         let foot = if high > px * 3.4 { field.1 + pad + px } else { (field.1 + field.3) / 2.0 + px * 0.35 };
-        let d = if self.still { 0.0 } else { (0.2 + text.chars().count() as f64 * 0.02).clamp(0.3, 1.1) };
-        let pace = Pace { a: now + if self.still { 0.0 } else { 0.24 }, d, from: 0.0 };
+        let d = if self.still { 0.0 } else { (0.1 + text.chars().count() as f64 * 0.004).clamp(0.12, 0.4) };
+        let pace = Pace { a: now + if self.still { 0.0 } else { 0.06 }, d, from: 0.0 };
         let (left, base) = (field.0 + pad, foot - s.rows[0].y);
         let pen = At::Way(Arc::new(move |t| { let p = s.at(t, &pace); (left + p.0 * squeeze, base + p.1) }));
         self.go(Is::Types, now);
-        self.dot(pen, px * 0.19, 0.0, 0.0, ORANGE, 0.3, now);
+        self.dot(pen, px * 0.19, 0.0, 0.0, ORANGE, 0.1, now);
         self.busy = pace.end();
         Ok(())
     }
@@ -725,10 +728,9 @@ impl Actor {
     /// What it does next, if it has to do something else now.
     fn decides(&mut self, now: f64) -> Result<()> {
         if self.held.is_some() { return Ok(()) }
-        // what is really done goes first, and as soon as the last one was seen
-        if let Some(c) = self.acts.front() && (now >= self.busy || !matches!(self.is, Is::Acts | Is::Types | Is::Drags)) {
-            let c = c.clone();
-            self.acts.pop_front();
+        // what is really done goes first, and never waits for its turn: of several at once only the last is shown
+        if !self.acts.is_empty() && (now >= self.busy || now - self.since > 0.07 && self.is != Is::Drags || !matches!(self.is, Is::Acts | Is::Types | Is::Drags)) && let Some(c) = self.acts.pop_back() {
+            self.acts.clear();
             return self.act(c, now);
         }
         if self.is == Is::Drags {
@@ -770,20 +772,19 @@ impl Actor {
                 Scene::Marks(ids, pens, pointed) => if pens || pointed || !self.scenes.is_empty() || !self.points(&ids, now) { self.marks(ids, pens, now) } else { self.scenes.push_front(Scene::Marks(ids, pens, true)) },
                 Scene::Ask(c) => self.asks(&c, now)?,
                 Scene::Done => if !matches!(self.is, Is::Writes(_) | Is::Shows | Is::Marks) && !self.scenes.iter().any(|s| matches!(s, Scene::Write(_) | Scene::Marks(..) | Scene::Wrong)) {
-                    // after something large as in the film, after a click or two a small one right there
-                    let large = self.work.1 > 2 || now - self.work.0 > 8.0;
-                    let (screen, k) = self.on(self.middle(now));
-                    let (at, k, d) = if large { (((screen.0 + screen.2) / 2.0, (screen.1 + screen.3) / 2.0), 1.05 * unit(screen, k), 0.8) } else { (self.spot(now), 0.3 * self.u, 0.5) };
+                    // a small one right there, after a longer piece of work for a moment longer
+                    let long = self.work.1 > 2 || now - self.work.0 > 8.0;
+                    let (at, k, d) = (self.spot(now), 0.22 * self.u, 0.3);
                     self.rims(at, now);
                     self.go(Is::Checks, now);
                     self.turn(Look::Check { at, k }, d, now);
-                    self.busy = now + d + 0.9;
+                    self.busy = now + d + if long { 1.0 } else { 0.5 };
                 },
                 Scene::Wrong => {
                     let at = self.spot(now);
                     self.go(Is::Fails, now);
                     let d = if self.still { 0.0 } else { 0.4 };
-                    self.turn(Look::Cross { at, k: 0.3 * self.u, since: now + d }, d, now);
+                    self.turn(Look::Cross { at, k: 0.22 * self.u, since: now + d }, d, now);
                     self.busy = now + 1.3;
                 }
             }
@@ -815,7 +816,7 @@ impl Actor {
                 // a picture that goes turns into it, one that stays needs its place
                 let at = if self.shown.as_ref().is_some_and(|s| s.gone.is_none()) || matches!(self.is, Is::Rests | Is::Sleeps | Is::Hid | Is::Hears) { self.spot(now) } else { self.middle(now) };
                 let (u, large) = (self.u, matches!(self.is, Is::Shows | Is::Marks));
-                let k = if large { 1.0 } else { 0.72 } * u;
+                let k = if large { 0.7 } else { 0.5 } * u;
                 let d = takes(self.morph.to.kind(), Kind::Tri);
                 let t = self.triangle(k, false, now);
                 t.k = k;
@@ -946,7 +947,21 @@ impl Actor {
         let rests = self.morph.over(now) && matches!(self.is, Is::Rests | Is::Sleeps | Is::Shows | Is::Marks | Is::Writes(_));
         if self.still && rests { self.morph.s + self.morph.d + 60.0 } else if rests && matches!(self.is, Is::Rests | Is::Sleeps) && self.away(now) { self.touched.1 + NOBODY } else { now }
     }
-    fn form(&self, now: f64) -> Form { self.morph.form(self.time(now), self.voice) }
+    fn form(&self, now: f64) -> Form { self.within(self.morph.form(self.time(now), self.voice)) }
+    /// Moved back onto its screen where it would reach over an edge that has nothing behind it. What stands around something, such as a ring or a picture, stays where that is.
+    fn within(&self, mut f: Form) -> Form {
+        if matches!(self.is, Is::Marks | Is::Pens | Is::Shows | Is::Line | Is::Acts | Is::Types | Is::Drags) { return f }
+        let b = f.bounds();
+        let mid = ((b.0 + b.2) / 2.0, (b.1 + b.3) / 2.0);
+        let (s, k) = self.on(mid);
+        let e = 3.0 * k;
+        if b.2 - b.0 > s.2 - s.0 - e * 2.0 || b.3 - b.1 > s.3 - s.1 - e * 2.0 { return f }
+        let there = |x: f64, y: f64| (self.world.screens)().iter().any(|s| s.0 as f64 <= x && x < s.2 as f64 && s.1 as f64 <= y && y < s.3 as f64);
+        let x = if b.0 < s.0 + e && !there(s.0 - 1.0, mid.1) { s.0 + e - b.0 } else if b.2 > s.2 - e && !there(s.2 + 1.0, mid.1) { s.2 - e - b.2 } else { 0.0 };
+        let y = if b.1 < s.1 + e && !there(mid.0, s.1 - 1.0) { s.1 + e - b.1 } else if b.3 > s.3 - e && !there(mid.0, s.3 + 1.0) { s.3 - e - b.3 } else { 0.0 };
+        if x != 0.0 || y != 0.0 { for p in f.s.iter_mut().flatten() { *p = (p.0 + x, p.1 + y) } }
+        f
+    }
     /// The one the mouse has been on for a moment gets a close button.
     fn hovers(&mut self, now: f64) {
         if self.words.is_empty() { return }

@@ -33,6 +33,12 @@ pats! {
     pub NOT_YET = r#"(?i)(?:^\W*(?:but|and)|(?<=\w)(?:[,.;!]+\s*(?:(?:but|and)\s+)?|\s+(?:but|and)\s+)|(?<=\w)[,.;!]+)\s*(?:please\s+)?(?:don't|do not|don’t|dont)\s+(?:send|post|submit)\s+(?:it|this|that)(?:\s+(?:yet|now|for now|just yet|off))?\W*$|(?<=\w)(?:[,.;]+\s*|\s+)(?:but|and)\s+hold off(?:\s+(?:on\s+)?sending(?:\s+it)?)?\W*$"#;
     pub REFUSES = r#"(?i)\b(?:can't|cannot|can’t|couldn't|couldn’t|unable|only control|only this pc|not able|don't have|not sure what|what do you mean|didn't catch)\b"#;
     pub GLOBAL_KEY = r#"(?i)win|play|track|volume|mute"#;
+    /// somebody named in a message, as in "@sam"
+    pub AT_NAME = r"(?:^|(?<=\s))@([\p{L}\d_][\p{L}\d_.\-]*)";
+    /// they told it to say something to somebody, or to send what is written
+    pub TELLS = r"(?i)\b(?:say|says|saying|tell|text|send|write|type|reply|respond|answer|message|dm|ping|tag|mention|ask|post)\b";
+    pub SENDS_IT = r"(?i)\b(?:send|post|submit) (?:it|that|this|them|the message|my message)\b|\b(?:and|then|just) send\b|\b(?:hit|press) (?:send|enter)\b|^send\b";
+    pub PINGS = r"(?i)\b(?:ping|tag|mention|@)\b";
     pub MESSAGING = r#"(?i)discord|legcord|slack|whatsapp|telegram|signal|messenger|teams|outlook|gmail|inbox|messages|thunderbird|instagram|chatgpt|claude|t3code"#;
     pub TERMINALS = r#"(?i)^(windowsterminal|cmd|powershell|pwsh|conhost|openconsole|wezterm-gui|alacritty|mintty|wsl|ubuntu)$"#;
     pub PRESS = r#"^(?:click|press|hit|tap|select|choose)(?: on)?(?: the)? (.+?)(?: (?:button|link|tab|checkbox|box|option|menu))?$"#;
@@ -79,6 +85,14 @@ pats! {
     pub AGAIN = r#"(?i)\b(?:again|once more|same)\b"#;
     /// "ugh, this form again" asks for nothing to be done once more
     pub COMPLAINS = r#"(?i)^(?:(?:oh|ugh|argh|urgh|god|man|damn|great|wow|okay|so|and|well|not|no)[, ]+)*(?:(?:not )?(?:this|that|these|those)\b(?: \w+){0,3} again\W*$|(?:it|he|she|they|i|we|this|that|there)(?:'s|'re|'m| is| are| was| did| has| keeps?| crashed| broke| forgot| went)\b.* again\W*$|(?:ugh|argh|urgh|damn|oh no)\b)"#;
+    /// What was done last did not do what they wanted, and they want that still
+    pub FAILED = r#"(?i)^(?:(?:oh|ugh|no|nope|nah|okay|ok|but|um|uh|hey|dive|well|still|and|so)[, ]+)*(?:(?:please )?(?:try|do) (?:it |that |this )?(?:again|once more|another way|differently)\b|(?:it|that|this) (?:still )?(?:did ?n[o'’]?t|does ?n[o'’]?t|did not|does not|is ?n[o'’]?t) (?:work|do (?:it|anything|that)|click|open|go|happen|change|send|move|right|it)|(?:nothing|not a thing) (?:happened|changed|happens)|you (?:still )?(?:did ?n[o'’]?t|did not|missed|clicked the wrong|got the wrong|have ?n[o'’]?t)\b|(?:that'?s |that’s |that is |it's |it is )?(?:not (?:that|it|the one|right|what i (?:meant|said|asked|wanted))|wrong(?: one| person| button| window| screen| place)?)\b|i (?:did ?n[o'’]?t|did not) mean (?:that|this|it)\b|not working\b)"#;
+    /// they are in a call, and mean what is in it
+    pub CALL = r#"(?i)\b(?:(?:voice|video|group|phone)[ -]?(?:call|chat|channel)s?|calls?|v\.? ?c\.?|webcams?|cameras?|grid|tiles?|meeting|huddle)\b"#;
+    /// the title of a window in which people call each other
+    pub CALLS_IN = r#"(?i)\b(?:discord|zoom|teams|google meet|meet -|slack|skype|webex|whatsapp|telegram|signal|messenger|facetime)\b"#;
+    /// an order to go to one thing: the thing is in the group
+    pub GO_AT = r#"(?i)\b(?:click|press|tap|hit|select|choose|pick|open|join|watch|show|find|hover|circle|mark|point|mute|unmute|check)\b(?: (?:on|at|to|me|into|in))*\s+(?P<what>.+)$"#;
     /// titles from before a page has its own
     pub LOADING = r#"(?i)^(?:loading|new tab|untitled|about:blank|connecting|https?:|[\w-]+(?:\.[\w-]+)+(?:/\S*)?(?: [-—]|$))"#;
     pub ADDING = r#"(?i)\b(?:add|append|also|too|more|after|before|end|behind|next to|continue|insert|and then)\b"#;
@@ -111,6 +125,8 @@ pub(crate) static FAST: LazyLock<Vec<(Pat, &'static [&'static str])>> = LazyLock
 ]);
 
 pub const CHECK: &str = "Look at the screen as it is now, before they hear that it is done. They asked: {asked}. These steps ran: {ran}. Check every part of what they asked against what the screen shows, read off, not remembered: which app, chat, person, row or layer, and which value. If a part is somewhere else now, open it and look. When every part is there and nothing is left half open, reply done. Otherwise put just the missing or wrong part right, then look again. What already went out or was added stays: never send, add or switch the same thing twice.";
+pub const AMISS: &str = "What you did last did not do what they wanted, so it was the wrong thing or the wrong place. Their request still stands: {wanted}. You did: {ran}. Do not take those steps again, and do not only undo them. Find what they really mean: look at every screen, take the words as they may have been misheard, and think of where that person or thing is right now, such as in the call they are in. Then do it another way, now";
+pub const NOTHING_CAME: &str = "The last click changed nothing on the screen, so it missed or was not enough. Find the right place, or another way: a double click, a right click, the name in a list, the other screen. ";
 pub const YOURS: &str = "That is yours to do: you have the whole PC. Open it, scroll, search, right-click or hover until you have it, and then do what they asked. Say something only when it is done, or when you have tried and there is truly no way";
 pub const ASK_LESS: &str = "Do not hand it back yet. What you ask is usually on this PC: open each person, chat, row or layer that fits and see which one their words are about, look in the other tabs, filters and menus, and take what fits best. For the last step that sends, buys or deletes, write that action with its risk, and Dive asks them itself. Ask only if a wrong guess would do harm and nothing here tells you";
 pub const WAIT_TWICE: &str = "Those are two waits, one after the other, and the second thing may be gone again before both are seen together. Send when for the first alone, and put the rest into then in their words, starting with \"as soon as\"";

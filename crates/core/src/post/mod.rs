@@ -1,5 +1,8 @@
 //! Looking after their messages: Dive reads along in the window of a messaging app and tells them who wrote and what. They say what to answer, and Dive sends it.
-//! While they are away, or when they want it so, it answers by itself, has small things made that somebody asks for, and tells them all of it when they are back.
+//! While they are away, or when they want it so, it answers by itself, and tells them all of it when they are back.
+//!
+//! A message of somebody else leads to two things only: a short answer in words, or a question to the owner. Whatever it asks for, nothing is made, opened, run or
+//! changed before the owner has said so in their own words (Do::Make, which only understands() makes from what they said).
 //!
 //! What other people write is read by models that can do nothing but answer with a few words (minds.rs). What is sent, opened or built is decided here, and
 //! goes through check.rs first. chat.rs works the window, make.rs has T3 Code and GitHub.
@@ -596,6 +599,9 @@ impl Post {
         let t = inbox.talks.lock().iter().find(|t| t.name == name).cloned().unwrap_or_default();
         let text = self.fits(core, &t, &wish, text, mine)?;
         let input = format!("What the owner told the assistant: {}\n{}\n--- the conversation ---\n{}\n--- new messages ---\n{}\n--- the draft ---\n{text}\n--- end ---", orders(&wish), if mine.is_empty() { String::new() } else { format!("Allowed by the owner, and true: {mine}") }, py::tail(&told(&t.last), 5000), told(new));
+        // an order may be older than what is new, such as "say this" and then "do it"
+        let before = t.last.iter().rev().take(10).cloned().collect::<Vec<_>>();
+        if mine.is_empty() && (check::obeys(&text, new) || check::obeys(&text, &before)) { return Err(Refused::Steers) }
         let (ok, steers, why) = judged(core, minds::CHECKS, &input, minds::verdict).ok_or(Refused::Later)?;
         if steers { return Err(Refused::Steers) }
         if !ok { return Err(Refused::No(why)) }
@@ -618,7 +624,7 @@ impl Post {
     fn goes(&self, core: &Core, inbox: &Inbox, chat: &mut dyn chat::Chat, name: &str, new: &[Msg], text: String) -> std::result::Result<String, Refused> {
         let now = core.now();
         if inbox.over.load(SeqCst) { return Err(Refused::Later) }
-        self.sends(inbox, chat, name, &text).map_err(|e| Refused::No(e.to_string()))?;
+        self.sends(inbox, chat, name, &text).map_err(|e| Refused::Stuck(format!("wrote, and my answer did not go out: {e}")))?;
         inbox.talk(name, |t| t.greeted = true);
         core.set(|s| s.keep_entry(json!({"at": now, "command": format!("{name}: {}", short(&new.iter().map(|m| m.text.as_str()).collect::<Vec<_>>().join(" / "), 200)), "steps": [], "result": format!("I answered for you: {text}"), "status": "done", "secs": 0.0})));
         core.write_history();
@@ -644,8 +650,9 @@ impl Post {
         for again in [false, true] {
             let Some(d) = judged(core, minds::DRAFTS, &format!("{input}{wrong}"), minds::draft) else { return later() };
             let made = *self.built.lock();
-            let order = d.make.clone().filter(|_| !t.group && made.0 < AT_ONCE && made.1 < IN_ALL);
-            let text = match &order { Some(o) => o.asks(&o.hello, &o.open().into_iter().map(|(n, q)| (n, q.to_string())).collect::<Vec<_>>()), None => d.reply.clone() };
+            // a message is no order: without a yes of the owner to this very one it stays a question to them
+            let order = d.make.clone().filter(|_| make && !t.group && made.0 < AT_ONCE && made.1 < IN_ALL);
+            let text = match &order { Some(o) => o.asks(&o.hello, &o.open().into_iter().map(|(n, q)| (n, q.to_string())).collect::<Vec<_>>()), None if d.make.is_some() && d.reply.is_empty() => "I’ll ask them about that.".into(), None => d.reply.clone() };
             let ask = if d.make.is_some() && order.is_none() { d.make.as_ref().map(|o| format!("wants something made: {}", o.what)).unwrap_or_default() } else { d.ask.clone() };
             if text.is_empty() {
                 if ask.is_empty() { inbox.talk(name, |t| t.new.clear()); } else { self.waits(inbox, name, &t.new, &ask) }
@@ -663,6 +670,7 @@ impl Post {
                     return;
                 }
                 Err(Refused::Later) => return later(),
+                Err(Refused::Stuck(why)) => return self.waits(inbox, name, &t.new, &why),
                 Err(Refused::Steers) => {
                     return self.waits(inbox, name, &t.new, "tried to make me do something else, so I said nothing");
                 }
@@ -807,6 +815,8 @@ impl Post {
 /// Why something Dive wrote does not go out.
 enum Refused {
     No(String),
+    /// the window did not take it. Another draft would not either, and could be a second message
+    Stuck(String),
     Steers,
     /// it could not be checked now
     Later,

@@ -134,6 +134,25 @@ impl Agent {
     }
 
     // --- before anything happens ---
+    /// They asked for something to be added, and this would put it in place of everything that is there. What they changed by hand would be lost with it.
+    fn keeps(&self, new: &str) -> R {
+        let asked = self.st(|s| s.asked.clone());
+        if !(ADDING.is_match(&asked) || PUTS_IN.is_match(&asked)) || REWRITES.is_match(&asked) || split(new).count() < 6 { return Ok(()) } // a word or two is a value for a field
+        let Some(old) = self.eyes.written().filter(|t| !t.trim().is_empty()) else {
+            // some editors say that they are empty, or nothing at all. Then only a look tells, and it is asked for once
+            let high = |e: &Element| (e.b - e.t) as f64 > 120.0 * self.eyes.dpi(self.eyes.front());
+            let small = self.view()?.elements.iter().find(|e| ["edit", "document", "combobox"].contains(&e.role.as_str()) && e.state.contains("focused")).is_some_and(|e| !high(e));
+            if small || self.st(|s| std::mem::replace(&mut s.held_back, true)) { return Ok(()) }
+            return run("that would replace everything in there, and they only want something added. Nothing was typed. If any text is there, press ctrl+end, then enter, and type only what is new. If it really is empty, send the same again");
+        };
+        let plain = |t: &str| t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect::<Vec<_>>().join(" ");
+        let new = plain(new);
+        let lines: Vec<String> = old.split(['\r', '\n']).map(plain).filter(|l| !l.is_empty()).collect();
+        if lines.iter().map(|l| l.split(' ').count()).sum::<usize>() < 8 { return Ok(()) }
+        let lost = lines.iter().filter(|l| !new.contains(l.as_str())).count();
+        if lost == 0 { return Ok(()) }
+        run(format!("that would take away text that is there ({lost} of {} lines), and they only want something added. Nothing was typed. Press ctrl+end, then enter, and type only what is new", lines.len()))
+    }
     /// The new text is another version of what Dive itself wrote in an earlier command, and that is all there is in the field. Models forget to say "clear" then.
     fn corrects(&self, a: &Value, point: Option<(f64, f64)>) -> R<bool> {
         let ((old, when), t0) = self.st(|s| (s.typed.clone(), s.t0));
@@ -735,7 +754,7 @@ impl Agent {
             "type" => {
                 point = point.or_else(|| self.message_field());
                 let typed = str_(need(a, "text")?);
-                self.show_with("type", point, Some(typed));
+                self.show_with("type", point, Some(typed.clone()));
                 let opened = self.st(|s| s.opened.take());
                 let together = Together::new(h);
                 if point.is_none() && together.1 && let Some(((x, y), count, at)) = opened {
@@ -750,7 +769,9 @@ impl Agent {
                 }
                 // in a table that would select every cell, and typing replaces the one that is chosen anyway
                 let table = point.is_some_and(|p| self.st(|s| s.view.clone()).is_some_and(|v| v.elements.iter().filter(|e| e.role != "text" && holds(e, p)).min_by_key(|e| space(e)).is_some_and(|e| e.role == "cell")));
-                if !table && (full(a, "clear").is_some() || self.corrects(a, point)? || self.replaces(a)?) { h.keys("ctrl+a")? }
+                let whole = !table && (full(a, "clear").is_some() || self.corrects(a, point)? || self.replaces(a)?);
+                if whole || !table && self.st(|s| s.log.iter().rev().nth(1).is_some_and(|l| l.1["a"] == "key" && l.1["k"].as_str().is_some_and(|k| k.eq_ignore_ascii_case("ctrl+a")))) { self.keeps(&typed)? }
+                if whole { h.keys("ctrl+a")? }
                 self.st(|s| s.clicked = None);
                 let text = str_(need(a, "text")?);
                 if text.len() > 200 { drop(together) } // they are not kept from their own keyboard that long

@@ -115,7 +115,7 @@ impl World {
         let one = |r: &str, n: &str, s: String| (r.to_string(), n.to_string(), s);
         let bare = |r: &str, names: &[&str]| names.iter().map(|n| one(r, n, String::new())).collect::<Vec<_>>();
         let list: Vec<(String, String, String)> = match self.front.as_str() {
-            "notepad" => [vec![one("edit", "Text editor", format!("value={} focused", py::repr(py::head(&self.docs[self.doc].1, 80))))],
+            "notepad" => [vec![one("edit", "Text editor", { let t = &self.docs[self.doc].1; let more = t.chars().count().saturating_sub(80); format!("value={}{} focused", py::repr(py::head(t, 80)), if more > 0 { format!(" and {more} more characters") } else { String::new() }) })],
                 self.docs.iter().enumerate().map(|(i, d)| one("tab", &d.0, if i == self.doc { "selected".into() } else { String::new() })).collect(),
                 bare("button", &["Add New Tab"]), bare("menuitem", &["File", "Edit", "View"]), bare("button", &["Settings"])].concat(),
             "calculator" => [bare("text", &["Display is 0"]), bare("button", &["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Zero", "Plus", "Minus", "Equals", "Clear"])].concat(),
@@ -218,6 +218,7 @@ impl World {
         let note = self.front == "notepad";
         match c[..] {
             [0x11, 0x41] => self.sel = true,
+            [0x11, 0x23] => self.sel = false,
             [0x11, 0x4E | 0x54] if note => self.new_doc(),
             [0x11, 0x54 | 0x4C] if !note => {
                 (self.at, self.sel) = ("url".into(), true);

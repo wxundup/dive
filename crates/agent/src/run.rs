@@ -116,7 +116,7 @@ impl Agent {
             s.seen.clear();
             s.log.clear();
             s.posted = None;
-            s.waited = 0;
+            (s.waited, s.held_back) = (0, false);
             s.flipped = None;
             (s.asked, s.t0, s.view, s.struck) = (command.into(), now, view.map(Arc::new), None);
             s.fronted = s.view.as_ref().map_or(0, |v| v.hwnd);

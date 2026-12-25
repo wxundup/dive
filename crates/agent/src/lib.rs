@@ -254,6 +254,8 @@ struct State {
     going: Option<String>,
     /// how often this command has waited for an app to come up
     waited: usize,
+    /// told once in this command that a text may be there which cannot be read
+    held_back: bool,
     /// apps in which something may go on that Dive began for them. Core knows them
     used: Vec<dive_words::halts::Used>,
     /// buttons they said yes to, with the text that was written then. The yes stays until a press has done something

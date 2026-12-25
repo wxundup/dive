@@ -122,6 +122,30 @@ fn a_button_that_moved_while_they_were_asked_is_pressed_where_it_is_now() {
     assert!(!places.contains(&json!([250.0, 110.0])) && asked == 1, "{places:?}, asked {asked} times");
 }
 #[test]
+fn adding_to_a_text_never_replaces_it() {
+    let typed = |keys: &str, text: &str, say: &str| {
+        let world = json!({"front": 1, "field": "Garden plan\r\rGoal\rGrow enough beans for the whole street by the end of July\rWater them every second evening", "windows": [{"h": 1, "title": "plan.txt - Notepad", "process": "notepad", "elements": [["document", "Text editor", 0, 0, 390, 290, "focused"]]}]});
+        let all = whole(world, json!([format!("{keys}\n{}\n{{\"a\":\"done\"}}", json!({"a": "type", "text": text})), "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!([say]));
+        of(&all, "type").len()
+    };
+    let (every, end) = ("{\"a\":\"key\",\"k\":\"ctrl+a\"}", "{\"a\":\"key\",\"k\":\"ctrl+end\"}");
+    let (shorter, longer) = ("Garden plan\nGoal: beans for the street\nPeas along the fence", "Garden plan\n\nGoal\nGrow enough beans for the whole street by the end of July\nWater them every second evening\nPeas along the fence");
+    for say in ["add the peas to this", "implement the peas inside of the text and everything I just talked about", "drop that into the plan. Do not replace it all"] {
+        assert_eq!((typed(every, shorter, say), typed(end, "Peas along the fence", say), typed(every, longer, say)), (0, 1, 1), "{say}");
+    }
+    // an editor that says it is empty: held back once, and the same again goes through
+    let blind = |height: i32, again: bool| {
+        let world = json!({"front": 1, "field": "", "windows": [{"h": 1, "title": "plan.txt - Editor", "process": "editor", "elements": [["edit", "", 0, 0, 390, height, "focused"]]}]});
+        let once = format!("{every}\n{}\n{{\"a\":\"done\"}}", json!({"a": "type", "text": shorter}));
+        let then = if again { once.clone() } else { "{\"a\":\"done\"}".into() };
+        of(&whole(world, json!([once, then, "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["add the peas to this"])), "type").len()
+    };
+    let city = json!({"front": 1, "field": "", "windows": [{"h": 1, "title": "Addresses", "process": "book", "elements": [["edit", "Home city", 0, 0, 390, 30, ""]]}]});
+    assert_eq!(of(&whole(city, json!(["{\"a\":\"type\",\"id\":0,\"text\":\"Lisbon\",\"clear\":true}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["put Lisbon in the home city"])), "type").len(), 1);
+    assert_eq!((blind(290, false), blind(290, true), blind(30, false)), (0, 1, 1));
+    for say in ["rewrite it with the peas in it", "make it shorter and put the peas in", "translate that into plain words"] { assert_eq!(typed(every, shorter, say), 1, "{say}") }
+}
+#[test]
 fn a_press_that_does_nothing_is_tried_again_at_once() {
     let world = |name: &str, dead: i64| json!({"front": 1, "dead": dead, "windows": [{"h": 1, "title": "Den", "elements": [["button", name, 0, 0, 100, 40, ""]]}]});
     let replies = || json!(["{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}", "{\"a\":\"done\"}", "{\"a\":\"done\"}"]);

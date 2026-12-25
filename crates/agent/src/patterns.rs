@@ -114,6 +114,8 @@ pats! {
     pub GO_AT = r#"(?i)\b(?:click|press|tap|hit|select|choose|pick|open|join|watch|show|find|hover|circle|mark|point|mute|unmute|check)\b(?: (?:on|at|to|me|into|in))*\s+(?P<what>.+)$"#;
     /// titles from before a page has its own
     pub LOADING = r#"(?i)^(?:loading|new tab|untitled|about:blank|connecting|https?:|[\w-]+(?:\.[\w-]+)+(?:/\S*)?(?: [-—]|$))"#;
+    pub PUTS_IN = r#"(?i)\b(?:implement|incorporate|include|drop|put|write|jot|note|get|work|fit)\b.{0,80}?\b(?:in|into|inside|onto|down|to (?:the|my|that|this))\b"#;
+    pub REWRITES = r#"(?i)(?<!not )(?<!n't )(?<!n’t )(?<!don’t )\b(?:replace|rewrite|rephrase|reword|instead|start over|from scratch|overwrite|shorten|shorter|translate|clean up|tidy|sort|reorder|clear|delete|remove|correct|fix|change)\b"#;
     pub ADDING = r#"(?i)\b(?:add|append|also|too|more|after|before|end|behind|next to|continue|insert|and then)\b"#;
 }
 /// What is said, and the keys for it.

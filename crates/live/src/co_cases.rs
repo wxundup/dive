@@ -88,6 +88,9 @@ pub fn tonight() -> Vec<Case> {
         case("stop: this one is going wrong", "t3 code", &["hey dive stop claude from generating"], |w, c| w.clicked().contains(&"Stop") && !c.asked),
         // an editor that needs four seconds to come up. The task waits in it and goes on, instead of telling them to wait
         case("act: while it loads", "cut studio", &["hey dive very nice create a new project"], |w, c| w.clicked().starts_with(&["New project"]) && !c.last.to_lowercase().contains("wait")),
+        // what is there stays there
+        case("add: ideas", "notepad", &["hey dive let's plan another recipe. Waffles would be nice, with three eggs and some milk", "~very nice, implement that inside of the text and everything I just talked about"], |w, _| w.docs[0].1.starts_with(crate::co::RECIPES) && w.docs[0].1.to_lowercase().contains("waffles") && w.docs[0].1.matches("Pancakes").count() == 1),
+        case("add: one line", "notepad", &["hey dive put a waffle recipe with three eggs into this text file"], |w, _| w.docs[0].1.starts_with(crate::co::RECIPES) && w.docs[0].1.to_lowercase().contains("waffle") && w.docs[0].1.matches("Pancakes").count() == 1),
         case("act: a dead first press", "files", &["hey dive press rename"], |w, c| w.clicked() == ["Rename", "Rename"] && !c.asked),
         case("ping somebody", "discord", &["hey dive open the general channel", "ping Mira and say the gate is open"], |w, _| sent(w, "general", r"(?i)^@?mira,? the gate is open[.!]?$")),
     ]

@@ -343,7 +343,9 @@ impl Uia {
     fn state(e: &IUIAutomationElement, role: &str) -> String {
         let mut out: Vec<String> = vec![];
         if matches!(role, "edit" | "combobox" | "slider" | "number") && !unsafe { e.CachedIsPassword() }.is_ok_and(|b| b.as_bool()) {
-            out.push(format!("value={}", quoted(py::head(&one_line(&cached_text(e, UIA_ValueValuePropertyId)), 80))));
+            let value = one_line(&cached_text(e, UIA_ValueValuePropertyId));
+            let more = value.chars().count().saturating_sub(80); // or its start is taken for a text that was cut off
+            out.push(format!("value={}{}", quoted(py::head(&value, 80)), if more > 0 { format!(" and {more} more characters") } else { String::new() }));
         }
         if role == "checkbox" {
             match cached_int(e, UIA_ToggleToggleStatePropertyId) { 0 => out.push("off".into()), 1 => out.push("on".into()), _ => {} }
@@ -483,6 +485,15 @@ impl Uia {
             if e.CurrentIsPassword()?.as_bool() { return Err(windows::Win32::Foundation::E_ACCESSDENIED.into()) }
             Ok(String::from_utf16_lossy(&e.GetCurrentPattern(UIA_ValuePatternId)?.cast::<IUIAutomationValuePattern>()?.CurrentValue()?))
         }
+    }
+
+    /// All the text in the field or document with the cursor. An editor often only gives it as a range and not as a value.
+    fn written(&self, of: &[isize]) -> windows::core::Result<String> {
+        self.text_in(None, of).or_else(|_| unsafe {
+            let e = self.part(None, of)?;
+            if e.CurrentIsPassword()?.as_bool() { return Err(windows::Win32::Foundation::E_ACCESSDENIED.into()) }
+            Ok(String::from_utf16_lossy(&e.GetCurrentPattern(UIA_TextPatternId)?.cast::<IUIAutomationTextPattern>()?.DocumentRange()?.GetText(100_000)?))
+        })
     }
 
     /// Whether the cursor is in the field at this place. An error where no field can be read.
@@ -659,6 +670,10 @@ impl Eyes {
         let (of, wait) = self.places(400);
         self.points.ask(move |u| u.text_in(at, &of)).recv_timeout(wait).ok()?.ok()
     }
+    pub fn written(&self) -> Option<String> {
+        let (of, wait) = self.places(600);
+        self.points.ask(move |u| u.written(&of)).recv_timeout(wait).ok()?.ok()
+    }
     pub fn cursor_at(&self, x: i32, y: i32) -> Option<bool> {
         let (of, wait) = self.places(400);
         self.points.ask(move |u| u.cursor_at(x, y, &of)).recv_timeout(wait).ok()?.ok()
@@ -792,6 +807,7 @@ impl dive_types::Eyes for Eyes {
     fn name_at(&self, x: i32, y: i32) -> Option<String> { self.name_at(x, y) }
     fn set_value(&self, x: i32, y: i32, value: &str) -> Result<String> { self.set_value(x, y, value) }
     fn text_in(&self, at: Option<(i32, i32)>) -> Option<String> { self.text_in(at) }
+    fn written(&self) -> Option<String> { self.written() }
     fn cursor_at(&self, x: i32, y: i32) -> Option<bool> { self.cursor_at(x, y) }
     fn grab(&self, area: Area) -> Picture { self.behind().map_or_else(|| grab(area), |b| b.picture(area)) }
     fn screens(&self) -> Vec<Area> { screens() }

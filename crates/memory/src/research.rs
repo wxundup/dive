@@ -151,19 +151,22 @@ struct Kill(Child);
 impl Drop for Kill {
     fn drop(&mut self) {
         if matches!(self.0.try_wait(), Ok(None)) {
-            let mut kill = Command::new("taskkill");
-            kill.args(["/T", "/F", "/PID", &self.0.id().to_string()]);
-            let _ = hidden(&mut kill).output();
+            #[cfg(windows)]
+            let _ = apart(Command::new("taskkill").args(["/T", "/F", "/PID", &self.0.id().to_string()])).output();
+            #[cfg(unix)]
+            let _ = Command::new("/bin/kill").args(["-9", "--", &format!("-{}", self.0.id())]).output(); // the whole group, see below
             let _ = self.0.kill();
         }
         let _ = self.0.wait();
     }
 }
 
-/// No console window of its own.
-fn hidden(c: &mut Command) -> &mut Command {
+/// No console window of its own on Windows, and a group of its own elsewhere, so that all it starts can be ended with it.
+fn apart(c: &mut Command) -> &mut Command {
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(c, 0x08000000);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(c, 0);
     c
 }
 
@@ -173,7 +176,7 @@ pub fn with_claude(question: &str, saw: &dyn Fn(&str, &str), stop: Check, exe: &
     let (out, into) = std::io::pipe().map_err(broke)?;
     let mut cmd = Command::new(exe);
     cmd.args(["-p", "--model", MODEL, "--effort", "low", "--output-format", "stream-json", "--verbose", "--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence", "--system-prompt"])
-        .arg(prompt())
+        .arg(&*dive_types::here(&prompt()))
         .stdin(Stdio::piped())
         .stdout(into.try_clone().map_err(broke)?)
         .stderr(into);
@@ -187,7 +190,7 @@ pub fn with_claude(question: &str, saw: &dyn Fn(&str, &str), stop: Check, exe: &
     if home.is_dir() {
         cmd.current_dir(home);
     }
-    let mut p = Kill(hidden(&mut cmd).spawn().map_err(broke)?);
+    let mut p = Kill(apart(&mut cmd).spawn().map_err(broke)?);
     drop(cmd); // its ends of the pipe, so that the reading ends with the program
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {

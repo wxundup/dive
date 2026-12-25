@@ -35,7 +35,7 @@ pub type ChatGPT = Chat<Plan>;
 impl Chat<Plan> {
     pub fn new(account: Arc<Account>, system: &str, model: &str) -> Self {
         let flavor = Plan { account, model: model.into(), search: RwLock::new((None, Arc::new(|_, _| {}))) };
-        Chat::with(flavor, Settings { prompt: system.into(), first_word: Some(20.0), whole: 40.0, alone: false })
+        Chat::with(flavor, Settings { prompt: dive_types::here(system).into_owned(), first_word: Some(20.0), whole: 40.0, alone: false })
     }
     pub fn set_search(&self, tools: Option<Value>, saw: Saw) {
         *self.flavor().search.write() = (tools, saw);

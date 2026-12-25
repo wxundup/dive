@@ -9,6 +9,9 @@ pub mod http;
 pub mod keystore;
 pub mod nemotron;
 pub mod signin;
+#[cfg_attr(windows, path = "win.rs")]
+#[cfg_attr(target_os = "macos", path = "mac.rs")]
+mod sys;
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -144,9 +147,4 @@ pub(crate) fn truthy(v: Option<&Value>) -> bool {
         Some(Value::Array(a)) => !a.is_empty(),
         Some(Value::Object(o)) => !o.is_empty(),
     }
-}
-
-/// Text for a Windows call: UTF-16 with a zero at the end.
-pub(crate) fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
 }

@@ -1,10 +1,12 @@
 //! What the parts of Dive share: what is on the screen, who acts on it, who answers, and small pieces of Python's behavior the port relies on.
 pub mod difflib;
+pub mod here;
 pub mod py;
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub use here::{MAC, here};
 pub use serde_json::{Map, Value, json};
 
 /// A pattern compiled once. The patterns are the ones of the Python version, lookarounds included: `re!(r"...")`.
@@ -102,9 +104,9 @@ impl Element {
 
 pub const WIDTH: usize = 1568;
 
-/// Why there is no microphone: the privacy settings of Windows keep it from every app.
-pub const MIC_BLOCKED: &str = "Windows blocks the microphone";
-/// It is allowed since, which Windows only grants to a program that starts anew.
+/// Why there is no microphone: the privacy settings of the system keep it from Dive.
+pub const MIC_BLOCKED: &str = if MAC { "macOS blocks the microphone" } else { "Windows blocks the microphone" };
+/// It is allowed since, which the system only grants to a program that starts anew.
 pub const MIC_ALLOWED: &str = "The microphone is allowed now";
 
 /// What the screen showed at one moment.
@@ -376,5 +378,9 @@ pub type Send_ = Arc<dyn Fn(Value) + Send + Sync>;
 pub fn home() -> std::path::PathBuf {
     let me = std::env::current_exe().unwrap_or_default();
     let project = || me.ancestors().filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("target"))).filter_map(|p| p.parent()).find(|p| p.join("crates").is_dir() && p.join("Cargo.toml").is_file());
-    std::env::var_os("DIVE_HOME").map(Into::into).or_else(|| project().map(Into::into)).or_else(|| me.parent().map(Into::into)).unwrap_or_default()
+    std::env::var_os("DIVE_HOME").map(Into::into).or_else(|| project().map(Into::into)).or_else(|| {
+        // an app on a Mac is one sealed thing, so what Dive keeps lies where such things lie there
+        let sealed = me.ancestors().any(|p| p.extension().is_some_and(|x| x == "app"));
+        if sealed { std::env::home_dir().map(|h| h.join("Library/Application Support/Dive")) } else { me.parent().map(Into::into) }
+    }).unwrap_or_default()
 }

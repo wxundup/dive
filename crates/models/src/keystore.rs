@@ -1,10 +1,11 @@
-//! Keeps the OpenRouter key in Windows Credential Manager, never in Dive's files.
+//! Keeps the OpenRouter key in the Windows Credential Manager or the Keychain of the Mac, never in Dive's files.
 use std::time::Duration;
 
-use windows::Win32::Security::Credentials::{CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree, CredReadW, CredWriteW};
-use windows::core::{PCWSTR, PWSTR};
+use crate::http;
+#[cfg(target_os = "macos")]
+pub use crate::sys::pretend;
+pub use crate::sys::{load_as, remove_as, save_as};
 
-use crate::{http, wide};
 
 pub const NAME: &str = "Dive OpenRouter";
 
@@ -16,43 +17,6 @@ pub fn save(key: &str) -> dive_types::Result {
 }
 pub fn remove() {
     remove_as(NAME)
-}
-
-/// The same under another name, so that tests never touch the real key.
-pub fn load_as(name: &str) -> String {
-    let name = wide(name);
-    let mut found: *mut CREDENTIALW = std::ptr::null_mut();
-    // Windows hands out a credential that lives until CredFree, and the blob is read before that.
-    unsafe {
-        if CredReadW(PCWSTR(name.as_ptr()), CRED_TYPE_GENERIC, None, &mut found).is_err() || found.is_null() {
-            return String::new();
-        }
-        let c = &*found;
-        let bytes = if c.CredentialBlob.is_null() { &[][..] } else { std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize) };
-        let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
-        CredFree(found as *const _);
-        String::from_utf16(&units).unwrap_or_default()
-    }
-}
-
-pub fn save_as(name: &str, key: &str) -> dive_types::Result {
-    let (mut name, mut user) = (wide(name), wide("openrouter"));
-    let mut blob: Vec<u8> = key.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    let c = CREDENTIALW {
-        Type: CRED_TYPE_GENERIC,
-        TargetName: PWSTR(name.as_mut_ptr()),
-        UserName: PWSTR(user.as_mut_ptr()),
-        CredentialBlobSize: blob.len() as u32,
-        CredentialBlob: blob.as_mut_ptr(),
-        Persist: CRED_PERSIST_LOCAL_MACHINE,
-        ..Default::default()
-    };
-    unsafe { CredWriteW(&c, 0) }.or_else(|e| dive_types::failed(format!("Windows could not keep the key ({})", e.message())))
-}
-
-pub fn remove_as(name: &str) {
-    let name = wide(name);
-    let _ = unsafe { CredDeleteW(PCWSTR(name.as_ptr()), CRED_TYPE_GENERIC, None) }; // there may have been none
 }
 
 /// Asks OpenRouter whether it knows this key. Returns what is wrong, or None.

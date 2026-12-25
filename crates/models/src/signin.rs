@@ -2,7 +2,7 @@
 //!
 //! This is OpenAI's flow for open source apps: https://developers.openai.com/siwc/token-sharing-open-source/sign-in
 //! Every person registers their own client while signing in, so there is no client secret and nothing to configure.
-//! The tokens are encrypted by Windows for this user and kept outside the project folder. Dive never logs them.
+//! The tokens are encrypted by the system for this user and kept outside the project folder. Dive never logs them.
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -15,13 +15,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use dive_types::{Fault, Map, Result, Value, json, now, py};
 use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
-use windows::Win32::Foundation::{HLOCAL, LocalFree};
-use windows::Win32::Security::Cryptography::{BCRYPT_KEY_HANDLE, BCRYPT_PAD_PKCS1, BCRYPT_PKCS1_PADDING_INFO, BCRYPT_RSA_ALG_HANDLE, BCRYPT_RSAPUBLIC_BLOB, BCRYPT_SHA256_ALGORITHM, BCryptDestroyKey, BCryptImportKeyPair, BCryptVerifySignature, CRYPT_INTEGER_BLOB, CryptProtectData, CryptUnprotectData};
-use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{PCWSTR, w};
-
-use crate::{http, py_str, truthy, wide};
+use crate::{http, py_str, sys, truthy};
+pub use crate::sys::open_browser;
 
 pub const AUTH: &str = "https://auth.openai.com";
 pub const API: &str = "https://api.openai.com/v1";
@@ -71,32 +66,6 @@ fn b64(s: &str) -> Option<Vec<u8>> {
     URL_SAFE_NO_PAD.decode(s.trim_end_matches('=')).ok()
 }
 
-/// Whether `signature` is RS256 over `signed` by the key with modulus n and exponent e, checked by Windows.
-fn rs256(n: &[u8], e: &[u8], signed: &[u8], signature: &[u8]) -> bool {
-    let n: Vec<u8> = n.iter().copied().skip_while(|b| *b == 0).collect();
-    if n.len() < 256 || n.len() > 1024 || e.is_empty() || e.len() > 8 {
-        return false;
-    }
-    // BCRYPT_RSAPUBLIC_BLOB: magic "RSA1", bit length, exponent length, modulus length, two primes left out, then both numbers
-    let mut blob = Vec::new();
-    for x in [0x3141_5352u32, n.len() as u32 * 8, e.len() as u32, n.len() as u32, 0, 0] {
-        blob.extend_from_slice(&x.to_le_bytes());
-    }
-    blob.extend_from_slice(e);
-    blob.extend_from_slice(&n);
-    let hash = Sha256::digest(signed);
-    let padding = BCRYPT_PKCS1_PADDING_INFO { pszAlgId: BCRYPT_SHA256_ALGORITHM };
-    let mut key = BCRYPT_KEY_HANDLE::default();
-    unsafe {
-        if BCryptImportKeyPair(BCRYPT_RSA_ALG_HANDLE, None, BCRYPT_RSAPUBLIC_BLOB, &mut key, &blob, 0).is_err() {
-            return false;
-        }
-        let good = BCryptVerifySignature(key, Some(&padding as *const _ as *const _), &hash, signature, BCRYPT_PAD_PKCS1).is_ok();
-        let _ = BCryptDestroyKey(key);
-        good
-    }
-}
-
 /// The checked contents of an ID token: signature, issuer, audience, expiry and nonce.
 pub fn who(auth: &str, id_token: &str, client_id: &str, nonce: &str) -> Result<Value> {
     claims(auth, id_token, client_id).map_err(|kind| Fault::Failed(format!("The sign-in could not be verified ({kind})"))).and_then(|claims| {
@@ -125,7 +94,7 @@ fn claims(auth: &str, id_token: &str, client_id: &str) -> std::result::Result<Va
     }
     let part = |name: &str| key[name].as_str().and_then(b64).ok_or("PyJWKClientError");
     let signature = b64(sig64).ok_or("DecodeError")?;
-    if !rs256(&part("n")?, &part("e")?, format!("{head64}.{body64}").as_bytes(), &signature) {
+    if !sys::rs256(&part("n")?, &part("e")?, format!("{head64}.{body64}").as_bytes(), &signature) {
         return Err("InvalidSignatureError");
     }
     let claims = json_of(body64).ok_or("DecodeError")?;
@@ -162,29 +131,6 @@ fn claims(auth: &str, id_token: &str, client_id: &str) -> std::result::Result<Va
     Ok(claims)
 }
 
-fn dpapi(data: &[u8], seal: bool) -> Option<Vec<u8>> {
-    let input = CRYPT_INTEGER_BLOB { cbData: data.len().try_into().ok()?, pbData: data.as_ptr() as *mut u8 };
-    let mut out = CRYPT_INTEGER_BLOB::default();
-    // Windows only reads the input, and the output is ours to copy and free.
-    unsafe {
-        if seal {
-            CryptProtectData(&input, PCWSTR::null(), None, None, None, 0, &mut out).ok()?;
-        } else {
-            CryptUnprotectData(&input, None, None, None, None, 0, &mut out).ok()?;
-        }
-        let copy = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
-        LocalFree(Some(HLOCAL(out.pbData as *mut _)));
-        Some(copy)
-    }
-}
-
-/// Opens an address in the person's browser.
-pub fn open_browser(url: &str) -> bool {
-    let url = wide(url);
-    let done = unsafe { ShellExecuteW(None, w!("open"), PCWSTR(url.as_ptr()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
-    done.0 as isize > 32
-}
-
 pub struct Account {
     pub path: PathBuf,
     /// Where OpenAI is. Tests stand in for it.
@@ -202,10 +148,10 @@ impl Account {
         Self::at(folder, AUTH, API)
     }
     pub fn at(folder: Option<PathBuf>, auth: &str, api: &str) -> Account {
-        let folder = folder.unwrap_or_else(|| PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Dive"));
+        let folder = folder.unwrap_or_else(|| sys::private_folder());
         let path = folder.join("chatgpt.bin");
         // none yet, or made by another Windows user
-        let data = std::fs::read(&path).ok().and_then(|sealed| dpapi(&sealed, false)).and_then(|raw| serde_json::from_slice::<Map<String, Value>>(&raw).ok()).unwrap_or_default();
+        let data = std::fs::read(&path).ok().and_then(|sealed| sys::unseal(&sealed)).and_then(|raw| serde_json::from_slice::<Map<String, Value>>(&raw).ok()).unwrap_or_default();
         Account { path, auth: auth.into(), api: api.into(), data: Mutex::new(data), lock: Mutex::new(()), attempt: Mutex::new(None) }
     }
 
@@ -214,7 +160,7 @@ impl Account {
         if let Some(folder) = self.path.parent() {
             std::fs::create_dir_all(folder).map_err(trouble)?;
         }
-        let sealed = serde_json::to_vec(data).ok().and_then(|raw| dpapi(&raw, true)).ok_or_else(|| Fault::Failed("Windows could not encrypt the ChatGPT sign-in".into()))?;
+        let sealed = serde_json::to_vec(data).ok().and_then(|raw| sys::seal(&raw)).ok_or_else(|| Fault::Failed(format!("{} could not encrypt the ChatGPT sign-in", sys::NAME)))?;
         let new = self.path.with_extension("bin.new");
         std::fs::write(&new, sealed).map_err(trouble)?;
         std::fs::rename(&new, &self.path).map_err(trouble)

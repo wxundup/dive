@@ -2,22 +2,17 @@
 //!
 //! Three sizes: Haiku for quick things, Sonnet for what needs care, Opus for what needs thought. Each conversation is a program of its own that stays warm.
 use std::io::{BufRead, BufReader, Write};
-use std::os::windows::io::AsRawHandle;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use dive_types::{Brain, Check, Fault, Result, Value, json, now, py};
+use dive_types::{Brain, Check, Fault, Result, Value, here, json, now, py};
 use parking_lot::{Condvar, Mutex};
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
-use windows::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject};
-use windows::Win32::System::Threading::CREATE_NO_WINDOW;
-use windows::core::PCWSTR;
 
 use crate::cloud::writes_code;
+use crate::sys::{self, Job};
 use crate::{Queue, TICK, py_str, truthy};
 
 /// fast: may be asked for fast mode. Haiku has none.
@@ -39,17 +34,15 @@ pub fn tier(name: &str) -> Option<&'static Tier> {
 }
 pub const REPLY_TIMEOUT: f64 = 25.0;
 
-/// The real program. npm's claude.cmd wrapper cuts arguments at the first line break, which loses the instructions.
+/// The real program.
 pub fn claude_exe() -> Result<PathBuf> {
-    find_exe(&std::env::var_os("PATH").unwrap_or_default())
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let all = std::env::join_paths(std::env::split_paths(&path).chain(sys::usual_places()));
+    find_exe(all.as_ref().unwrap_or(&path))
 }
-
 pub fn find_exe(path: &std::ffi::OsStr) -> Result<PathBuf> {
     let which = |name: &str| std::env::split_paths(path).filter(|d| !d.as_os_str().is_empty()).map(|d| d.join(name)).find(|p| p.is_file());
-    which("claude.exe")
-        .or_else(|| which("claude.cmd").and_then(|shim| Some(shim.parent()?.join("node_modules/@anthropic-ai/claude-code/bin/claude.exe"))))
-        .filter(|exe| exe.is_file())
-        .ok_or_else(|| Fault::Failed("Claude Code is not installed".into()))
+    sys::claude(&which).filter(|exe| exe.is_file()).ok_or_else(|| Fault::Failed("Claude Code is not installed".into()))
 }
 
 // --- fast mode ---------------------------------------------------------------
@@ -66,7 +59,7 @@ fn why_not(reason: &str) -> Option<&'static str> {
         (re!(r"model"), "{} can't be used in fast mode here, so it runs at normal speed"),
         (re!(r"first_party|provider"), "Fast mode only works when Claude Code is signed in to Anthropic"),
         (re!(r"org|preference|admin|managed"), "Your organization has switched fast mode off"),
-        (re!(r"env"), "Fast mode is switched off in this PC's environment variables"),
+        (re!(r"env"), if dive_types::MAC { "Fast mode is switched off in this Mac's environment variables" } else { "Fast mode is switched off in this PC's environment variables" }),
         (re!(r"pending"), "Claude Code is still checking whether you can use fast mode"),
     ];
     table.iter().find(|(r, _)| r.is_match(reason).unwrap_or(false)).map(|x| x.1)
@@ -117,31 +110,6 @@ fn fast_news(tier_name: &str, d: &Value) {
         if let Some(f) = f {
             f();
         }
-    }
-}
-
-/// Everything the program started ends with this, also when Dive itself is killed.
-struct Job(HANDLE);
-unsafe impl Send for Job {}
-unsafe impl Sync for Job {}
-impl Job {
-    fn holding(child: &Child) -> Option<Job> {
-        unsafe {
-            let job = Job(CreateJobObjectW(None, PCWSTR::null()).ok()?);
-            let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, &limits as *const _ as *const _, size_of_val(&limits) as u32).ok()?;
-            AssignProcessToJobObject(job.0, HANDLE(child.as_raw_handle() as _)).ok()?;
-            Some(job)
-        }
-    }
-    fn kill(&self) {
-        let _ = unsafe { TerminateJobObject(self.0, 1) };
-    }
-}
-impl Drop for Job {
-    fn drop(&mut self) {
-        let _ = unsafe { CloseHandle(self.0) };
     }
 }
 
@@ -303,6 +271,7 @@ impl Claude {
 
     /// The same with another program, for tests.
     pub fn with(exe: &Path, tier_name: &str, on_limits: impl Fn(Value) + Send + 'static, system: &str, fast: bool) -> Result<Claude> {
+        let system = &*here(system);
         let about = tier(tier_name).ok_or_else(|| Fault::Failed(format!("there is no Claude called {tier_name:?}")))?;
         let fast = fast && about.fast;
         let cannot = |e: std::io::Error| Fault::Failed(format!("Claude Code could not be started ({})", e.kind()));
@@ -326,7 +295,8 @@ impl Claude {
                 command.env_remove(name);
             }
         }
-        command.env("MAX_THINKING_TOKENS", "0").creation_flags(CREATE_NO_WINDOW.0);
+        command.env("MAX_THINKING_TOKENS", "0");
+        sys::apart(&mut command);
         let home = dive_types::home();
         if home.is_dir() {
             command.current_dir(home);
@@ -469,7 +439,7 @@ impl Brain for Claude {
     }
 
     fn rest(&self, on: bool) {
-        crate::ease::helper(HANDLE(self.child.lock().as_raw_handle() as _), on);
+        crate::ease::helper(&self.child.lock(), on);
     }
 
     fn close(&self) {

@@ -26,6 +26,13 @@ windows = { workspace = true, features = [
     "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
 ] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7"
+security-framework-sys = "2.17"
+core-foundation = "0.10"
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
+libc = { workspace = true }
+
 # its own main: the same program plays the part of claude.exe
 [[test]]
 name = "claude"

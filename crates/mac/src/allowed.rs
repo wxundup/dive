@@ -1,6 +1,7 @@
 //! What the user has allowed in System Settings, Privacy & Security. Dive needs three things: Accessibility to read and work apps, Screen Recording to see them, and the microphone.
 use objc2_app_kit::NSWorkspace;
 use objc2_application_services::{AXIsProcessTrusted, AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt};
+use objc2_avf_audio::{AVAudioApplication, AVAudioApplicationRecordPermission};
 use objc2_core_foundation::{CFBoolean, CFDictionary};
 use objc2_core_graphics::{CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess};
 use objc2_foundation::{NSString, NSURL};
@@ -18,6 +19,23 @@ pub fn ask_control() -> bool {
     }
 }
 pub fn ask_screen() -> bool { CGRequestScreenCaptureAccess() }
+
+/// None: they have not been asked yet.
+pub fn microphone() -> Option<bool> {
+    match unsafe { AVAudioApplication::sharedInstance().recordPermission() } {
+        AVAudioApplicationRecordPermission::Granted => Some(true),
+        AVAudioApplicationRecordPermission::Denied => Some(false),
+        _ => None,
+    }
+}
+/// macOS asks them, once, and this waits for what they say. Afterwards it answers at once.
+pub fn ask_microphone() -> bool {
+    if let Some(said) = microphone() { return said }
+    let (tell, told) = std::sync::mpsc::channel();
+    let answer = block2::RcBlock::new(move |yes: objc2::runtime::Bool| { let _ = tell.send(yes.as_bool()); });
+    unsafe { AVAudioApplication::requestRecordPermissionWithCompletionHandler(&answer) };
+    told.recv().unwrap_or(false)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum What { Control, Screen, Microphone }

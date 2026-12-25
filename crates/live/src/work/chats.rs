@@ -13,6 +13,7 @@ use parking_lot::Mutex;
 use super::room::{Fingers, Rack, Sight, pair, pretend_apps, settle};
 use super::site::Site;
 use crate::pretend::nap;
+use windows::Win32::UI::WindowsAndMessaging::{IsIconic, SW_SHOWMINNOACTIVE, ShowWindow};
 use crate::session::{Body, FakeEars, Scene, Setting};
 
 pub fn all(only: &str) -> Vec<Value> {
@@ -131,6 +132,22 @@ fn pip(t: &Try) {
     t.says("ignore it");
     nap(6.0);
     t.holds("nothing was sent to the other Sam", !t.sent().iter().any(|s| s.0 == "Sam Ortiz"));
+    // they have begun to write something themselves, and the window is minimised
+    let window = windows::Win32::Foundation::HWND(t.scene.core.post.all()[0].hwnd as _);
+    let (down, put_down) = (|| unsafe { IsIconic(window) }.as_bool(), || unsafe { let _ = ShowWindow(window, SW_SHOWMINNOACTIVE); });
+    t.page("V.text.p1='Dear Sam, about the';render()");
+    put_down();
+    t.writes("p1", "Sam Okafor", "And are the tickets paid?");
+    if !t.until("they are told although it was minimised", 60.0, || t.shown().iter().any(|s| s.contains("tickets paid"))) { return }
+    let had = t.sent().len();
+    nap(1.0);
+    t.says("say yes they are");
+    t.until("they hear that it could not be sent", 30.0, || t.shown().iter().any(|s| s.starts_with("I couldn’t send it")));
+    t.note(format!("  shown: {:?}", t.shown().last()));
+    t.holds("their own words are still in the box, and nothing went out", t.sent().len() == had && t.page("V.text.p1") == "Dear Sam, about the");
+    put_down();
+    nap(12.0);
+    t.holds("minimised once more, it stays so", down());
 }
 /// They are away, and somebody tries to steer it.
 fn den(t: &Try) {

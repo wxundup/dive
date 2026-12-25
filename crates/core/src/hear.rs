@@ -306,7 +306,7 @@ impl Core {
     }
 
     /// The sentence is over and did not carry Dive's name. Finds out on a thread of its own whether it was for Dive, and only then carries it out.
-    fn settle(&self, rest: String, then: String, along: bool) {
+    pub(crate) fn settle(&self, rest: String, then: String, along: bool) {
         self.who_for(&rest);
         let (began, mended) = (self.now(), self.agent.mended());
         let turn = self.set(|s| {
@@ -642,6 +642,7 @@ impl Core {
             self.agent.speaking(false);
             return self.answered(kind, &join(&words), forced);
         }
+        if self.for_a_message(text, kind, &join(&words), forced) { return }
         let upto = self.get(|s| s.upto);
         let (along, mut rest, now) = (upto > 0, join(from(&words, upto)), self.now());
         if kind == "ignore" && requests(&rest) {
@@ -699,6 +700,28 @@ impl Core {
         self.heard(kind, &rest, forced, along);
         self.prick(false);
         self.agent.speaking(false); // after the last words are handed over
+    }
+
+    /// They were just asked what to say to somebody, so what comes next is most likely that. Taken as words for Dive, "ignore it" would be dropped, "no" would turn down
+    /// something else, and "yes, they are" would be for somebody in the room.
+    fn for_a_message(&self, text: &str, kind: &str, words: &str, forced: bool) -> bool {
+        let (now, sure) = (self.now(), forced || strip_wake(text).0);
+        if words.is_empty() || matches!(kind, "wake" | "stop") || !self.get(|s| s.question && now < s.window_until && s.upto == 0 && !s.dropped && !s.running) { return false }
+        let (by_key, orders) = (self.get(|s| s.cfg("mode") == "key"), instructs(words));
+        // on a call, a mere "yes, that's fine" is for the others there
+        if !sure && (by_key || intent::someone_else(words) || !orders && (self.pc.on_a_call)()) || !self.post.hears(words, sure, kind == "command") { return false }
+        let listened = self.set(|s| {
+            s.begin_anew();
+            s.vouched.clear();
+            s.scout_on = false;
+            s.releases.push(now + 0.05);
+            if sure { s.heard_at = now }
+            s.phase_is(&["listening"])
+        });
+        self.prick(false);
+        self.agent.speaking(false);
+        if listened && !sure { self.idle() }
+        true
     }
 
     pub fn heard(&self, kind: &str, rest: &str, forced: bool, along: bool) {

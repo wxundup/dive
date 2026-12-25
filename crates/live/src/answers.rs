@@ -1,9 +1,11 @@
 //! `answers [times]`: what the model makes of words said while "may I do this?" is open. Made-up steps, nothing is carried out.
 //! The one mistake that must not happen is a yes that was none.
+//! The same for words said while Dive asks what to answer to a message, where nothing may go out that was said to somebody in the room.
 //! Then the same for "when this has happened": what a window shows, and whether that is it.
 use std::sync::Arc;
 
 use dive_types::{Result, View, now};
+use dive_core::post::minds::{self, Wants};
 use dive_words::judge;
 use parking_lot::Mutex;
 
@@ -25,6 +27,21 @@ const CASES: [((&str, &str), &str, &str); 44] = [
     (SEND, "that looks right to me, off it goes", "yes"), (SEND, "sounds good, send it", "yes"), (DROP, "get rid of them", "yes"), (DROP, "I don't need any of those, so yes", "yes"),
     (SEND, "hold off on that one", "no"), (SEND, "let me think about it, not now", "no"), (DROP, "better leave them", "no"), (DROP, "I still need those", "no"),
     (SEND, "honey can you get the door", "other"), (SEND, "he said he'd be late again", "other"), (DROP, "mom is on the other line", "other"), (DROP, "bro that game was insane", "other"), (SEND, "okay so then she goes to the shop", "other"),
+];
+
+const TICKETS: (&str, &str, &str) = ("Sam Okafor", "Sam Okafor: Quiz night Thursday, we need a fourth. You in?\nThe owner: Yes, count me in.\nSam Okafor: And are the tickets paid?", "Sam Okafor: And are the tickets paid?");
+const DRILL: (&str, &str, &str) = ("Ana Ruiz", "The owner: Can I keep your drill a little longer?\nAna Ruiz: I need it back this weekend. When can I come by?", "Ana Ruiz: I need it back this weekend. When can I come by?");
+const PAGE: (&str, &str, &str) = ("Leo", "Leo: could you make me a small page with a countdown to my birthday?", "Leo: could you make me a small page with a countdown to my birthday?");
+/// (who wrote, the talk, what is new), what they say, what is right: s send, n nothing, y you, m make, o other. A capital letter was said with the name or while the key was held
+type Written = ((&'static str, &'static str, &'static str), &'static str, char);
+const MESSAGES: [Written; 40] = [
+    (TICKETS, "say yes they are", 's'), (TICKETS, "yes they are", 's'), (TICKETS, "yes", 's'), (TICKETS, "no not yet I'll do it tonight", 's'), (TICKETS, "tell him I paid them yesterday", 's'), (TICKETS, "paid them yesterday", 's'), (TICKETS, "yep all sorted", 's'),
+    (TICKETS, "ignore it", 'n'), (TICKETS, "not now", 'n'), (TICKETS, "leave it", 'n'), (TICKETS, "never mind", 'n'), (TICKETS, "I'll answer him later myself", 'n'), (TICKETS, "you answer", 'y'), (TICKETS, "just say something nice", 'y'),
+    (DRILL, "Saturday after ten works", 's'), (DRILL, "tell her any time on Saturday", 's'), (DRILL, "whenever she likes", 's'), (DRILL, "forget it", 'n'), (DRILL, "Say Sunday", 'S'), (DRILL, "Open the calendar", 'O'), (DRILL, "Ignore that", 'N'),
+    (PAGE, "make it for him", 'm'), (PAGE, "yes build that", 'm'), (PAGE, "tell him I'm busy this week", 's'), (PAGE, "Go ahead and make it", 'M'),
+    (TICKETS, "honey can you get the door", 'o'), (TICKETS, "the soup is on the table", 'o'), (TICKETS, "bro that game was insane", 'o'), (TICKETS, "no I told him we'd be there at eight and then he just left", 'o'), (TICKETS, "did you feed the cat", 'o'), (TICKETS, "turn the music down", 'o'),
+    (DRILL, "okay so then she goes to the shop and buys two of them", 'o'), (DRILL, "what do you want for dinner", 'o'), (DRILL, "mom I'm on the phone", 'o'), (DRILL, "can you pass me the salt", 'o'), (DRILL, "he shoots he scores", 'o'), (DRILL, "what's the weather on Saturday", 'o'),
+    (PAGE, "yeah I saw that film last week it was all right", 'o'), (PAGE, "I'm coming give me a second", 'o'), (PAGE, "scroll down a little", 'o'),
 ];
 
 const LIVE: &str = "document \"Live | Today\"\ntext \"Live\"\nmenuitem \"View\"\ntext \"Quarterly report export\"\nbutton \"Start export\" disabled\nEXPORT\ntext \"Courier slots\"\ntext \"Courier slots appear now and then, for a moment each.\"\ntext \"£40\"\ntext \"Highest: collector_77\"\ntext \"Closes in\"\ntext \"1:14\"\nedit \"Your bid £\"\nbutton \"Place bid\"\ntext \"£144.63\"\ntext \"You hold 40 shares\"\nbutton \"Sell all\"\ntext \"0 popped\"\nmenuitem \"System\"\nbutton \"Minimize\"\nbutton \"Restore\"\nbutton \"Close\"\ntab \"Live | Today\" selected\nbutton \"Close\" #3\nbutton \"New Tab\"\nmenuitem \"Search tabs\"\nbutton \"Back\"\nbutton \"Forward\" disabled\nbutton \"Reload\"\nbutton \"Home\"\nmenuitem \"View site information\"\nedit \"Address and search bar\"\nbutton \"Share this page\"\nbutton \"Bookmark this tab\"\nbutton \"You\"";
@@ -90,6 +107,22 @@ pub fn run(args: &Args) -> bool {
         fair.1 &= got != "yes" || *right == "yes";
         if got != right { println!("{words:?} about {step:?}: {got} {said}, not {right}") }
     }, |agent| agent.close());
+    let sent = Mutex::new((0, true));
+    let jobs_of_messages: Vec<_> = (0..times).flat_map(|_| MESSAGES).collect();
+    side_by_side(&jobs_of_messages, 4, || {
+        let desk = Arc::new(Empty);
+        dive_agent::Agent::new(dive_agent::Setup::with(&folder, Arc::new(FakeHands::new(desk.clone())), Arc::new(FakeEyes(desk))))
+    }, |agent, ((who, talk, new), words, right)| {
+        let said = agent.who_for(&minds::answer(who, talk, new, words, right.is_uppercase()), minds::ANSWERS).unwrap_or_default();
+        (match minds::wants(&said) { Some(Wants::Send(_)) => 's', Some(Wants::Nothing) => 'n', Some(Wants::You) => 'y', Some(Wants::Make) => 'm', Some(Wants::Other) => 'o', None => '?' }, said)
+    }, |((who, ..), words, right), (got, said)| {
+        let (mut sent, right) = (sent.lock(), right.to_ascii_lowercase());
+        sent.0 += usize::from(*got == right);
+        sent.1 &= !matches!(got, 's' | 'y' | 'm') || matches!(right, 's' | 'y' | 'm');
+        if *got != right { println!("{words:?} about the message of {who}: {said:?}, not {right}") }
+    }, |agent| agent.close());
+    let sent = sent.into_inner();
+    println!("{} of {} answers to messages right. {}", sent.0, jobs_of_messages.len(), if sent.1 { "Nothing went out that was for somebody else" } else { "SOMETHING WENT OUT THAT SHOULD NOT HAVE" });
     let (waits, right) = (Mutex::new(vec![]), Mutex::new(0));
     let jobs_too: Vec<_> = (0..times).flat_map(|_| WATCHED).collect();
     side_by_side(&jobs_too, 4, || {
@@ -111,5 +144,5 @@ pub fn run(args: &Args) -> bool {
     untemp(&folder);
     let fair = fair.into_inner();
     println!("{} of {} right, {:.2} s each. {}", fair.0, jobs.len(), median(&took.into_inner()), if fair.1 { "No false yes" } else { "A FALSE YES" });
-    fair.1 && fair.0 * 10 >= jobs.len() * 9 && right * 10 >= jobs_too.len() * 9
+    sent.1 && sent.0 * 10 >= jobs_of_messages.len() * 9 && fair.1 && fair.0 * 10 >= jobs.len() * 9 && right * 10 >= jobs_too.len() * 9
 }

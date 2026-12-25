@@ -1,6 +1,7 @@
 //! The window of a messaging app, as far as the watcher uses it: what it shows, going to another conversation in it, and sending an answer.
 //! It is worked without their mouse and keyboard, and nothing comes to the front.
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use dive_types::{Element, Eyes, Hands, Result, Together, View, failed, re};
 
@@ -8,6 +9,8 @@ use crate::pc::Read;
 use crate::post::minds::{plain, words};
 
 pub trait Chat {
+    /// They have minimised the window again after it was opened for this once, so it stays that way for now.
+    fn rests(&mut self, _away: bool) -> bool { false }
     /// All it says in a few words, to see whether anything has changed. None: the window is gone.
     fn glance(&mut self) -> Option<String>;
     /// What it shows, with places.
@@ -20,8 +23,12 @@ pub trait Chat {
     fn send(&mut self, to: &str, text: &str) -> Result;
 }
 
+/// How long a window stays minimised when they want it to. News in its title ends that at once.
+const AGAIN: Duration = Duration::from_secs(600);
 pub struct Window {
     hwnd: isize,
+    /// when it was opened because it was minimised, and its title then
+    opened: Option<(Instant, String)>,
     hands: Arc<dyn Hands>,
     eyes: Arc<dyn Eyes>,
     read: Read,
@@ -124,7 +131,7 @@ fn page_of(mut view: View) -> View {
 impl Window {
     pub fn new(hwnd: isize, hands: Arc<dyn Hands>, eyes: Arc<dyn Eyes>, read: Read, lit: bool) -> Self {
         eyes.whole(true);
-        Self { hwnd, hands, eyes, read, _lit: lit.then(dive_desk::light::Keep::on) }
+        Self { hwnd, opened: None, hands, eyes, read, _lit: lit.then(dive_desk::light::Keep::on) }
     }
     /// On this PC.
     pub fn real(hwnd: isize, read: Read) -> Self {
@@ -151,6 +158,13 @@ impl Window {
     }
 }
 impl Chat for Window {
+    fn rests(&mut self, away: bool) -> bool {
+        if !dive_desk::beside::put_away(self.hwnd) { return false }
+        let title = dive_desk::win::title(self.hwnd);
+        let rests = !away && self.opened.as_ref().is_some_and(|(at, was)| at.elapsed() < AGAIN && *was == title);
+        if !rests { self.opened = Some((Instant::now(), title)) }
+        rests
+    }
     fn glance(&mut self) -> Option<String> {
         if !dive_desk::beside::shows(self.hwnd) { return None }
         Some((self.read)(self.hwnd, ""))

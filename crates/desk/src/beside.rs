@@ -590,12 +590,16 @@ pub fn root(hwnd: isize) -> isize {
 fn alive(hwnd: isize) -> bool {
     hwnd != 0 && unsafe { IsWindow(Some(h(hwnd))) }.as_bool()
 }
+/// Whether a window is minimised or put away, but not gone.
+pub fn put_away(hwnd: isize) -> bool {
+    alive(hwnd) && unsafe { IsIconic(h(hwnd)).as_bool() || !IsWindowVisible(h(hwnd)).as_bool() }
+}
 /// Opens a window that was minimised or put away, behind all others, because it says nothing about itself until then. False: it is gone.
 pub fn shows(hwnd: isize) -> bool {
     if !alive(hwnd) { return false }
     let w = h(hwnd);
-    unsafe {
-        if IsIconic(w).as_bool() || !IsWindowVisible(w).as_bool() {
+    if put_away(hwnd) {
+        unsafe {
             let _ = ShowWindow(w, SW_SHOWNOACTIVATE);
             if root(screen::front()) != hwnd { let _ = SetWindowPos(w, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
         }

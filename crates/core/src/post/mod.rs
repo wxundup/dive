@@ -270,15 +270,29 @@ impl Post {
             return true;
         }
         core.show("working", &whole, "", 6.0, &[]);
-        core.go("their answer", move |c| c.post.understands(c, &asked, &whole));
+        core.go("their answer", move |c| c.post.understands(c, &asked, &whole, true, true));
         true
     }
-    fn understands(&self, core: &Core, asked: &Asked, words: &str) {
+    /// They were asked what to say, and these are their next words. sure: they were said to Dive. command: they sound like something to do. False: nothing was asked, or
+    /// they are about the watching itself or something that needs no model.
+    pub(crate) fn hears(&self, text: &str, sure: bool, command: bool) -> bool {
+        let Some(core) = self.core.upgrade() else { return false };
+        let whole = text.trim().replace('’', "'");
+        let Some(asked) = self.asked.lock().clone().filter(|a| core.now() - a.at < ANSWER) else { return false };
+        if STOP.is_match(&whole) || LEAVES.is_match(&whole) || IS_BACK.is_match(&whole) || core.agent.fast_actions(&whole, None).is_some_and(|a| !a.is_empty()) { return false }
+        if sure { core.show("working", &whole, "", 6.0, &[]) } // what may be for somebody else is not shown
+        core.go("their answer", move |c| c.post.understands(c, &asked, &whole, sure, command));
+        true
+    }
+    fn understands(&self, core: &Core, asked: &Asked, words: &str, sure: bool, command: bool) {
         let last = asked.inbox.talk(&asked.chat, |t| told(&t.last)).unwrap_or_default();
-        let input = format!("The conversation with {}:\n{}\n\nThe new message:\n{}\n\nWhat the owner said: {}", asked.chat, py::tail(&last, 1500), told(&asked.messages), words);
+        let input = minds::answer(&asked.chat, &last, &told(&asked.messages), words, sure);
         let wants = core.agent.who_for(&input, minds::ANSWERS).ok().and_then(|r| minds::wants(&r));
         let what = match wants {
-            Some(Wants::Other) => return core.passes(words, false, true),
+            Some(Wants::Other) if sure => return core.passes(words, false, true),
+            Some(Wants::Other) if command => return core.settle(words.into(), core.agent.again(), false),
+            Some(Wants::Other) => return,
+            None if !sure => return,
             None => {
                 self.asked.lock().iter_mut().for_each(|a| a.at = core.now());
                 return core.asks_them("I didn’t get that. What do you want to say?");
@@ -357,12 +371,18 @@ impl Post {
         loop {
             core.until(core.now() + wait, || over() || !inbox.todo.lock().is_empty());
             if over() || core.closed() { return false }
+            let away = self.away(core);
+            if chat.rests(away) {
+                wait = 2.0;
+                if !self.in_use(core, inbox) { self.acts(core, inbox, &mut *chat, away) }
+                continue;
+            }
             let begun = core.now();
             let Some(glance) = chat.glance() else { return true };
             let took = core.now() - begun; // a large window does not keep the PC busy
             wait = (8.0 * took).clamp(1.5, 8.0);
             if self.in_use(core, inbox) { continue }
-            let (away, now) = (self.away(core), core.now());
+            let now = core.now();
             if (glance != look.glance || now - look.at > SURELY || look.failed > 0) && now >= look.next {
                 look.glance = glance;
                 look.at = now;

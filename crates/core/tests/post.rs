@@ -420,3 +420,50 @@ fn a_build_that_fails_is_told() {
         assert!(t.last().contains("waits for an answer in that thread"));
     });
 }
+
+/// Said out loud, short answers can sound like taking back what was said before, or like a yes to Dive itself.
+#[test]
+fn every_kind_of_answer_reaches_the_message() {
+    let mut lost = vec![];
+    for said in ["ignore it", "Ignore that.", "say yes they are", "yes", "no", "Yes, they are.", "never mind", "not now", "leave it", "nothing", "sure", "tell him no", "you answer", "forget it", "I'll do it myself", "cancel that", "thanks", "ok"] {
+        with(|t| {
+            t.begins(auto());
+            t.here(8.0);
+            t.writes(0, "Sam", "Are the tickets paid?");
+            t.here(8.0);
+            assert!(t.last().ends_with("What do you want to say?"));
+            t.model("answers", &[json!({"do": "send", "text": "Yes, they are"})]);
+            let words: Vec<&str> = said.split(' ').collect();
+            for k in 1..=words.len() { t.s.core.on_partial(&words[..k].join(" "), false); t.wait(0.1); }
+            t.wait(0.3);
+            t.s.core.on_early(said, false);
+            t.wait(0.3);
+            t.s.core.on_pause(said, false);
+            t.wait(0.4);
+            t.s.core.on_heard(said, false);
+            t.here(5.0);
+            let asked = t.asked("answers");
+            if !(asked.len() == 1 && asked[0].contains(said.trim_end_matches('.')) && t.sent(0).len() == 2) { lost.push((said, asked.len(), t.ran(), t.last())) }
+        });
+    }
+    assert!(lost.is_empty(), "{lost:#?}");
+}
+#[test]
+fn talk_in_the_room_is_no_answer() {
+    with(|t| {
+        t.begins(auto());
+        t.here(8.0);
+        t.writes(0, "Sam", "Are the tickets paid?");
+        t.here(8.0);
+        let says = |text: &str| { t.s.core.on_partial(text, false); t.wait(0.5); t.s.core.on_heard(text, false); t.here(4.0); };
+        t.model("answers", &[json!({"do": "other"})]);
+        says("the soup is on the table");
+        assert!(t.asked("answers")[0].contains("somebody in the room") && t.sent(0).len() == 1 && t.ran().is_empty());
+        assert!(!t.s.w.log.lock().iter().any(|e| e[2]["phase"] == "working"), "what may be for somebody else is not shown");
+        // the question is still open, and with the name there is no doubt
+        t.model("answers", &[json!({"do": "send", "text": "Yes"})]);
+        says("hey dive yes they are");
+        assert_eq!(t.sent(0).last().unwrap(), "Yes");
+        assert!(!t.asked("answers")[1].contains("somebody in the room"));
+    });
+}

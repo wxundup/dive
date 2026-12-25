@@ -27,7 +27,7 @@ pub const PER_MINUTE: usize = 20;
 pub const RECENT: usize = 8;
 
 pub fn prompt() -> String {
-    include_str!("prompt_nemotron.txt").replace("\r\n", "\n")
+    dive_types::here(&include_str!("prompt_nemotron.txt").replace("\r\n", "\n")).into_owned()
 }
 
 /// Where the OpenRouter key comes from. Tests bring their own.

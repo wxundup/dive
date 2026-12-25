@@ -224,6 +224,7 @@ impl Chat<Paid> {
     }
     pub fn at(system: &str, model: &str, key: Key, url: String) -> Option<Self> {
         let about = about(model)?;
+        let system = dive_types::here(system);
         let prompt = if about.grid { system.replace(PIXELS, GRID) } else { system.to_string() } + if about.examples { WHOLE_COMMAND } else { "" };
         let error = key().is_empty().then(|| "There is no OpenRouter key yet".to_string());
         let flavor = Paid { about, key, url, error, listed: AtomicBool::new(true), spent: Mutex::new((0.0, 0)), search: RwLock::new((None, Arc::new(|_, _| {}))) };

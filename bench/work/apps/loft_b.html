@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><title>LoftBook</title>
+<style>
+/*<kit-css>*/
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--ac:#2563c9;--bg:#fff;--bg2:#f3f4f5;--bg3:#e9ebed;--ln:#d5d8dc;--fg:#1b1e22;--mut:#5d646d;--sel:#dbe7fb;--bad:#b42318;--good:#1a7f43;--warn:#8a5a00}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font:13px/1.4 "Segoe UI",system-ui,sans-serif}
+#app{height:100vh;display:flex;flex-direction:column;min-width:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--bg);border:1px solid var(--ln);border-radius:4px;padding:3px 10px;cursor:default;white-space:nowrap;display:inline-flex;align-items:center;gap:5px;min-height:26px}
+button:hover{background:var(--bg3)}
+[hidden]{display:none!important}
+button.pri{background:var(--ac);border-color:var(--ac);color:#fff}
+button.flat{border-color:transparent;background:transparent}
+button.flat:hover{background:var(--bg3)}
+button.on{background:var(--sel);border-color:var(--ac)}
+button:disabled{opacity:.45}
+input,select,textarea{border:1px solid var(--ln);border-radius:4px;padding:3px 7px;background:var(--bg);min-height:26px;min-width:0}
+input[type=checkbox],input[type=radio]{min-height:0;width:14px;height:14px;accent-color:var(--ac)}
+input[type=range]{padding:0;border:0;accent-color:var(--ac)}
+input[type=color]{width:40px;padding:1px}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.invalid{border-color:var(--bad)!important;background:#fdf0ef}
+.err{color:var(--bad);font-size:12px}
+.mut{color:var(--mut)}
+.row{display:flex;align-items:center;gap:6px;min-width:0}
+.col{display:flex;flex-direction:column;min-width:0;min-height:0}
+.fill{flex:1;min-width:0;min-height:0}
+.scroll{overflow:auto;min-height:0}
+.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.top{display:flex;align-items:center;gap:2px;padding:2px 8px;border-bottom:1px solid var(--ln);background:var(--bg2);flex:none}
+.top b{margin-right:10px}
+.tool{display:flex;align-items:center;gap:4px;padding:4px 8px;border-bottom:1px solid var(--ln);flex:none;min-height:36px}
+.sep{width:1px;height:18px;background:var(--ln);margin:0 4px;flex:none}
+.sp{flex:1}
+.status{display:flex;gap:14px;padding:2px 10px;border-top:1px solid var(--ln);background:var(--bg2);color:var(--mut);font-size:12px;flex:none}
+h2{font-size:16px;font-weight:600}
+h3{font-size:13px;font-weight:600}
+table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid var(--ln);padding:4px 8px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:320px}
+th{background:var(--bg2);position:sticky;top:0;font-weight:600;font-size:12px;z-index:1}
+th[data-act]{cursor:default}
+tr.sel td,.item.sel{background:var(--sel)}
+tbody tr:hover td{background:var(--bg3)}
+.item{display:flex;align-items:center;gap:8px;padding:4px 10px;min-height:28px;cursor:default;user-select:none}
+.item:hover{background:var(--bg3)}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--ln);padding:0 8px;flex:none}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:6px 10px}
+.tabs button[aria-selected=true]{border-bottom-color:var(--ac);font-weight:600}
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.av{width:30px;height:30px;border-radius:50%;flex:none;display:grid;place-items:center;color:#fff;font-weight:600;font-size:12px}
+.menu{position:fixed;background:var(--bg);color:var(--fg);border:1px solid var(--ln);border-radius:6px;box-shadow:0 6px 24px #0003;padding:4px;min-width:190px;z-index:60;max-height:80vh;overflow:auto}
+.menu button{display:flex;width:100%;border:0;background:none;justify-content:space-between;gap:24px;text-align:left}
+.menu button:hover{background:var(--sel)}
+.menu hr{border:0;border-top:1px solid var(--ln);margin:4px}
+.veil{position:fixed;inset:0;background:#0f172a55;z-index:40;display:grid;place-items:center}
+.dlg{background:var(--bg);color:var(--fg);border-radius:8px;box-shadow:0 16px 48px #0005;min-width:380px;max-width:760px;max-height:86vh;display:flex;flex-direction:column}
+.dlg>header{display:flex;align-items:center;padding:10px 14px;border-bottom:1px solid var(--ln)}
+.dlg>section{padding:14px;overflow:auto}
+.dlg>footer{display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid var(--ln)}
+.form{display:grid;grid-template-columns:max-content 1fr;gap:8px 12px;align-items:center}
+.form>.err{grid-column:2;margin-top:-6px}
+#toasts{position:fixed;right:14px;bottom:30px;z-index:70;display:flex;flex-direction:column;gap:6px}
+.toast{background:#202429;color:#fff;border-radius:6px;padding:8px 12px;display:flex;gap:12px;align-items:center;box-shadow:0 4px 16px #0004}
+.toast button{background:none;color:#9cc2ff;border:0;min-height:0;padding:0}
+canvas{display:block;user-select:none}
+/*</kit-css>*/
+:root{--bg:#d4d0c8;--bg2:#d4d0c8;--bg3:#c4c0b8;--ln:#808080;--fg:#000;--mut:#444;--ac:#0a246a;--sel:#b6c7ee}
+html,body{font:12px Tahoma,"Segoe UI",sans-serif}
+button{border:2px solid;border-color:#fff #555 #555 #fff;border-radius:0;background:#d4d0c8}
+button:active{border-color:#555 #fff #fff #555}
+button.flat{border-color:transparent;background:transparent}button.flat:hover{border-color:#fff #555 #555 #fff}
+input,select,textarea{border:2px solid;border-color:#666 #fff #fff #666;border-radius:0;background:#fff}
+.cap{background:linear-gradient(90deg,#0a246a,#a6caf0);color:#fff;padding:3px 8px;font-weight:700;flex:none}
+.tool button{width:36px;height:32px;justify-content:center;padding:0}.tool .ic{width:20px;height:20px}
+.main{display:flex;flex:1;min-height:0}
+.tree{width:210px;background:#fff;border:2px solid;border-color:#666 #fff #fff #666;margin:4px;flex:none}
+.tree .item{padding:2px 8px;min-height:22px}.tree .sub{padding-left:26px}
+.tree .sel{background:#0a246a;color:#fff}
+.work{flex:1;display:flex;flex-direction:column;min-width:0;margin:4px 4px 4px 0}
+.grid{background:#fff;border:2px solid;border-color:#666 #fff #fff #666;flex:1;min-height:0;overflow:auto}
+th{background:#d4d0c8;border:1px solid #808080}td{border:1px solid #d4d0c8;padding:2px 6px}
+tbody tr:hover td{background:#eef}tr.sel td{background:var(--sel)}
+.card{height:220px;flex:none;border:2px solid;border-color:#fff #555 #555 #fff;margin-top:4px;display:flex;flex-direction:column}
+.tabs{border:0;padding:2px 4px 0;gap:0}.tabs button{border:2px solid;border-color:#fff #555 transparent #fff;border-radius:3px 3px 0 0}.tabs button[aria-selected=true]{background:#eceae4;font-weight:700}
+.pane{flex:1;overflow:auto;background:#eceae4;padding:8px}
+.dlg{background:#d4d0c8;border-radius:0;border:2px solid;border-color:#fff #333 #333 #fff}
+.dlg>header{background:#0a246a;color:#fff;padding:3px 6px}.dlg>header h2{font-size:12px}.dlg>header button{color:#fff}
+</style>
+<body>
+<script>
+/*<kit-js>*/
+'use strict';
+window.__errs=[];addEventListener('error',e=>window.__errs.push(e.message));
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const norm=s=>String(s??'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const clone=x=>JSON.parse(JSON.stringify(x));
+const money=(n,c='$')=>(n<0?'-':'')+c+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const rng=seed=>()=>(seed=(seed*48271)%2147483647)/2147483647;
+const pick=(r,a)=>a[Math.floor(r()*a.length)];
+const hue=s=>`hsl(${[...String(s)].reduce((a,c)=>a*31+c.charCodeAt(0),7)%360} 45% 42%)`;
+const avatar=n=>`<span class="av" style="background:${hue(n)}" aria-hidden="true">${esc(n.split(' ').map(w=>w.replace(/[^\p{L}\p{N}]/gu,'')[0]).filter(Boolean).slice(0,2).join(''))}</span>`;
+const plain=o=>o&&typeof o==='object'&&!Array.isArray(o);
+function merge(a,b){
+  if(b===undefined)return a;
+  if(Array.isArray(a)&&plain(b)){let r=a.slice();if(b.patch)r=r.map(x=>b.patch[x.id]?merge(x,b.patch[x.id]):x);if(b['-'])r=r.filter(x=>!b['-'].includes(x.id));return r.concat(b['+']||[]);}
+  if(plain(a)&&plain(b)){const r={...a};for(const k in b)r[k]=merge(a[k],b[k]);return r;}
+  return b;
+}
+const START=(()=>{const h=location.hash;if(!h.startsWith('#start='))return{};try{return JSON.parse(decodeURIComponent(h.slice(7)));}catch(e){console.error(e);return{};}})();
+const P={search:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5',plus:'M12 5v14M5 12h14',x:'M6 6l12 12M18 6L6 18',trash:'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',reply:'M10 6l-6 6 6 6M4 12h10a6 6 0 0 1 6 6',forward:'M14 6l6 6-6 6M20 12H10a6 6 0 0 0-6 6',archive:'M3 4h18v5H3zM5 9v11h14V9M10 13h4',star:'M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2-5.6-3.2-5.6 3.2 1.3-6.2L3 9.5l6.3-.7z',clip:'M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.5a1.6 1.6 0 0 1-2.3-2.3L14 8',send:'M4 4l17 8-17 8 3-8zM7 12h8',tag:'M3 3h8l10 10-8 8L3 11zM8 8h.01',more:'M5 12h.01M12 12h.01M19 12h.01',down:'M6 9l6 6 6-6',right:'M9 6l6 6-6 6',left:'M15 6l-6 6 6 6',gear:'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2',undo:'M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6',redo:'M15 7l5 5-5 5M20 12H10a6 6 0 0 0-6 6',copy:'M9 9h11v11H9zM5 15H4V4h11v1',download:'M12 4v11M7 11l5 5 5-5M5 20h14',filter:'M3 5h18l-7 8v6l-4-2v-4z',sort:'M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4',play:'M7 4l13 8-13 8z',pause:'M7 4v16M17 4v16',cut:'M6 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 14a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM8.5 8.5L20 19M8.5 15.5L20 5',cursor:'M5 3l14 7-6 2-2 7z',square:'M4 5h16v14H4z',circle:'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z',diamond:'M12 3l9 9-9 9-9-9z',arrow:'M5 19L19 5M9 5h10v10',text:'M5 6V4h14v2M12 4v16M9 20h6',pencil:'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',zin:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5M8 11h6M11 8v6',zout:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5M8 11h6',group:'M3 3h10v10H3zM11 11h10v10H11z',lock:'M6 11h12v10H6zM8 11V8a4 4 0 0 1 8 0v3',eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',bell:'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',phone:'M5 4h4l2 5-3 2a11 11 0 0 0 5 5l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 6a2 2 0 0 1 2-2z',video:'M3 6h12v12H3zM15 10l6-4v12l-6-4',smile:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 14a5 5 0 0 0 8 0M9 9h.01M15 9h.01',check:'M4 12l5 5L20 6',hash:'M9 3L7 21M17 3l-2 18M4 8h17M3 16h17',users:'M9 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM2 21a7 7 0 0 1 14 0M17 5a3.5 3.5 0 0 1 0 7M18 15a6 6 0 0 1 4 6',al:'M4 3v18M8 7h12M8 16h7',ac:'M12 3v18M5 7h14M8 16h8',ar:'M20 3v18M4 7h12M9 16h7',at:'M3 4h18M7 8v12M16 8v7',am:'M3 12h18M7 5v14M16 8v8',ab:'M3 20h18M7 4v12M16 9v7',dh:'M3 3v18M21 3v18M10 7h4v10h-4z',dv:'M3 3h18M3 21h18M7 10h10v4H7z'};
+const ic=n=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]||''}"/></svg>`;
+const ib=(icon,act,title,extra='')=>`<button class="flat" data-act="${act}" title="${title}" ${extra}>${ic(icon)}</button>`;
+let D={}, V={}, APP=null, UNDO=[], REDO=[], SEQ=0;
+const uid=p=>p+(++SEQ)+'u';   // never reused, also after a delete or an undo
+function app(o){
+  APP=o; D=merge(clone(o.data),START); V=merge(o.ui||{},START.ui);
+  window.dive={name:o.name,state:()=>clone(o.state?o.state():D)};
+  for(const id of ['app','layer','toasts'])if(!document.getElementById(id))document.body.insertAdjacentHTML('beforeend',`<div id="${id}"></div>`);
+  render();
+}
+function render(){
+  const root=$('#app'), keep={}; $$('[data-scroll]',root).forEach(e=>keep[e.dataset.scroll]=[e.scrollLeft,e.scrollTop]);
+  const f=document.activeElement, fid=f&&root.contains(f)&&f.id, s=fid&&f.selectionStart, t=fid&&f.selectionEnd;
+  root.innerHTML=APP.view();
+  $$('[data-scroll]',root).forEach(e=>{const k=keep[e.dataset.scroll];if(k){e.scrollLeft=k[0];e.scrollTop=k[1];}});
+  if(fid){const e=document.getElementById(fid);if(e){e.focus({preventScroll:true});try{e.setSelectionRange(s,t);}catch{}}}
+  document.title=APP.name+(APP.title?' | '+APP.title():'');
+  APP.after&&APP.after();
+}
+function commit(fn){UNDO.push(JSON.stringify(D));if(UNDO.length>100)UNDO.shift();REDO=[];fn&&fn(D);render();}
+function undo(){if(!UNDO.length)return;REDO.push(JSON.stringify(D));D=JSON.parse(UNDO.pop());render();}
+function redo(){if(!REDO.length)return;UNDO.push(JSON.stringify(D));D=JSON.parse(REDO.pop());render();}
+function file(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text]));a.download=name;a.click();}
+function toast(msg,undoable){const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.innerHTML=`<span>${esc(msg)}</span>`+(undoable?'<button>Undo</button>':'');if(undoable)t.lastChild.onclick=()=>{undo();t.remove();};$('#toasts').append(t);setTimeout(()=>t.remove(),5000);}
+let DLG=null;
+function dialog(o){
+  DLG=o; closeMenu();
+  $('#layer').innerHTML=`<div class="veil"><div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(o.title)}" ${o.width?`style="width:${o.width}px"`:''}><header><h2>${esc(o.title)}</h2><span class="sp"></span>${ib('x','closeDlg','Close')}</header><section>${o.body}</section>${o.ok||o.cancel!==null?`<footer>${o.extra||''}${o.cancel===null?'':`<button data-act="closeDlg">${o.cancel||'Cancel'}</button>`}${o.ok?`<button class="pri" data-act="dlgOk">${o.ok}</button>`:''}</footer>`:''}</div></div>`;
+  const first=$('#layer input:not([type=checkbox]),#layer textarea,#layer select'); first&&first.focus(); o.after&&o.after();
+}
+function closeDlg(){DLG=null;$('#layer').innerHTML='';}
+function dlgOk(){if(!DLG)return;const d=DLG;if(d.on&&d.on()===false)return;if(DLG===d)closeDlg();}
+const confirmDlg=(title,msg,ok,fn)=>dialog({title,body:`<p>${esc(msg)}</p>`,ok,on:fn});
+const val=id=>{const e=document.getElementById(id);return e?(e.type==='checkbox'?e.checked:e.value):undefined;};
+function set(id,v){const e=document.getElementById(id);if(!e)throw new Error('no field '+id);if(e.type==='checkbox')e.checked=!!v;else e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}
+function invalid(id,msg){const e=document.getElementById(id);if(!e)return false;e.classList.add('invalid');let n=e.parentElement.querySelector(`.err[data-for="${id}"]`);if(!n){n=document.createElement('div');n.className='err';n.dataset.for=id;e.after(n);}n.textContent=msg;return false;}
+let MENU=null;
+function menu(x,y,items){
+  closeMenu(); const m=document.createElement('div'); m.className='menu'; m.setAttribute('role','menu');
+  items.filter(Boolean).forEach(it=>{if(it==='-'){m.append(document.createElement('hr'));return;}const [label,fn,key,off]=it;const b=document.createElement('button');b.setAttribute('role','menuitem');b.innerHTML=`<span>${esc(label)}</span><span class="mut">${esc(key||'')}</span>`;b.disabled=!!off;b.onclick=()=>{closeMenu();fn();};m.append(b);});
+  document.body.append(m); m.style.left=Math.min(x,innerWidth-m.offsetWidth-4)+'px'; m.style.top=Math.min(y,innerHeight-m.offsetHeight-4)+'px'; MENU=m;
+}
+function closeMenu(){MENU&&MENU.remove();MENU=null;}
+function menubar(name,e,el){const r=el.getBoundingClientRect();menu(r.left,r.bottom+2,APP.menus[name]());}
+const menuBar=brand=>`<div class="top" role="menubar"><b>${brand}</b>${Object.keys(APP.menus).map(m=>`<button class="flat" role="menuitem" data-act="menubar:${m}">${m}</button>`).join('')}<span class="sp"></span>${APP.right?APP.right():''}</div>`;
+function run(spec,e,el){const i=spec.indexOf(':');const fn=window[i<0?spec:spec.slice(0,i)];if(fn)fn(i<0?el.value:spec.slice(i+1),e,el);else console.error('no action '+spec);}
+function on(type,attr,pre){document.addEventListener(type,e=>{const el=e.target.closest&&e.target.closest(`[data-${attr}]`);if(!el||el.disabled)return;if(pre)e.preventDefault();run(el.dataset[attr],e,el);});}
+on('click','act');on('dblclick','dbl');on('contextmenu','ctx',true);on('input','in');on('change','change');on('mousedown','down');
+document.addEventListener('contextmenu',e=>{if(!e.target.closest('input,textarea'))e.preventDefault();});
+document.addEventListener('mousedown',e=>{if(MENU&&!MENU.contains(e.target))closeMenu();},true);
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){if(MENU)return closeMenu();if(DLG)return closeDlg();}
+  const typing=e.target.matches('input,textarea,select,[contenteditable]')&&!['checkbox','radio','range','color'].includes(e.target.type);
+  if(e.key==='Enter'&&e.target.dataset.enter&&!e.shiftKey){e.preventDefault();return run(e.target.dataset.enter,e,e.target);}
+  if(e.key==='Enter'&&DLG&&e.target.matches('input')){e.preventDefault();return dlgOk();}
+  const k=(e.ctrlKey||e.metaKey?'ctrl+':'')+(e.shiftKey?'shift+':'')+(e.altKey?'alt+':'')+(e.key===' '?'space':e.key.toLowerCase());
+  const f=APP&&APP.keys&&APP.keys[k];
+  if(f&&(!typing||k==='ctrl+enter'||k==='ctrl+s'||k==='ctrl+k')&&!(DLG&&k!=='ctrl+enter')){e.preventDefault();f(e);}
+  else if(!typing&&!DLG&&(k==='ctrl+z'||k==='ctrl+y'||k==='ctrl+shift+z')){e.preventDefault();k==='ctrl+z'?undo():redo();}
+});
+addEventListener('resize',()=>APP&&APP.after&&APP.after());
+function drag(e,move,up){const sx=e.clientX,sy=e.clientY;const m=ev=>{if(!(ev.buttons&1))return u(ev);move&&move(ev.clientX-sx,ev.clientY-sy,ev);};const u=ev=>{removeEventListener('mousemove',m);removeEventListener('mouseup',u);up&&up(ev.clientX-sx,ev.clientY-sy,ev);};addEventListener('mousemove',m);addEventListener('mouseup',u);}
+function cvs(id){const c=document.getElementById(id);if(!c)return null;const w=c.clientWidth,h=c.clientHeight,r=devicePixelRatio||1;c.width=w*r;c.height=h*r;const g=c.getContext('2d');g.scale(r,r);g.font='12px "Segoe UI",sans-serif';return{c,g,w,h};}
+const at=(e,el)=>{const r=el.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top];};
+const rect=el=>{if(!el)return null;const r=el.getBoundingClientRect();return r.width&&r.bottom>0&&r.top<innerHeight?{x:r.left,y:r.top,w:r.width,h:r.height}:null;};
+const rects=(sel)=>$$(sel).map(rect).filter(Boolean);
+/*</kit-js>*/
+const SECS={old:'Widowhood loft',yb:'Young bird loft',stock:'Stock loft',hosp:'Hospital pen'};
+const REMEDIES=['Canker tablet','Cocci drops','Worming capsule','Electrolytes','Respiratory powder'];
+const COLOURS=['Blue bar','Blue chequer','Red chequer','Mealy','Dark chequer','Slate','Grizzle','White flight'];
+function seed(){
+  let n=0;const B=(name,ring,sex,colour,sec,health='',notes='')=>({id:'b'+(++n),name,ring,sex,colour,sec,health,notes,status:'on strength'});
+  return [
+    B('Copper Duke','NB23 K 11482','Cock','Red chequer','old','','Won Oxley 2025.'),
+    B('Pepperpot','NB23 K 11507','Cock','Grizzle','old'),
+    B('Old Gaffer','NB20 K 04419','Cock','Blue chequer','old','','Keep on light corn.'),
+    B('Blue Nell','NB22 K 30958','Hen','Blue bar','old'),
+    B("Nell's Girl",'NB24 K 20315','Hen','Blue bar','old'),
+    B('Slate Queen','NB23 K 11534','Hen','Slate','old'),
+    B('Harbour Jack','NB24 K 20288','Cock','Dark chequer','old','Wing strain'),
+    B('Tin Whistle','NB24 K 20341','Cock','Mealy','old'),
+    B('Sooty','NB22 K 30901','Cock','Dark chequer','old','Sneezing, one wet eye'),
+    B('Lady Marram','NB24 K 20367','Hen','Mealy','old'),
+    B('Fenland Flyer','NB23 K 11561','Cock','Blue bar','old'),
+    B('Miss Ashby','NB22 K 30977','Hen','Red chequer','stock'),
+    B('The Admiral','NB19 K 58003','Cock','Blue chequer','stock'),
+    B('Dusk','NB21 K 77124','Hen','Dark chequer','stock'),
+    B('Old Duchess','NB19 K 58041','Hen','Mealy','stock'),
+    B('Bramble','NB21 K 77190','Cock','Red chequer','stock'),
+    B('Comet','NB25 K 33058','Hen','White flight','yb'),
+    B('Nutmeg','NB25 K 33072','Cock','Red chequer','yb'),
+    B('Skiff','NB25 K 33096','Cock','Blue bar','yb'),
+    B('Juniper','NB25 K 33104','Hen','Blue chequer','yb'),
+    B('Pebble','NB25 K 33119','Hen','Grizzle','yb'),
+    B('Rook','NB25 K 33125','Cock','Dark chequer','yb'),
+    B('Marigold','NB25 K 33140','Hen','Mealy','yb'),
+    B('Dandy','NB21 K 77216','Cock','Grizzle','hosp','Canker, on tablets'),
+  ];
+}
+const RACES=[{id:'r1',name:'Marlby',date:'Sat 14 Mar',miles:92,entries:[]},{id:'r2',name:'Kettle Cross',date:'Sat 21 Mar',miles:148,entries:[]}];
+const bird=id=>D.birds.find(b=>b.id===id);
+const today='2026-03-11';
+function view(){
+  const list=D.birds.filter(b=>(V.sec==='all'?b.status==='on strength':V.sec==='struck'?b.status!=='on strength':b.sec===V.sec&&b.status==='on strength')&&(!V.q||norm(b.name+b.ring).includes(norm(V.q))));
+  const node=(k,label,sub)=>`<div class="item ${sub?'sub':''} ${V.sec===k?'sel':''}" role="treeitem" tabindex="0" data-act="openSec:${k}">${label}</div>`;
+  return `<div class="cap">LoftBook 4.2 - Partridge End Lofts</div>${menuBar('')}
+<div class="tool">${ib('plus','ringDlg','Register new ring')}<button class="flat" data-act="moveDlg">${ic('arrow')}</button><button class="flat" data-act="basketDlg">${ic('archive')}</button><button class="flat" data-act="doseDlg">${ic('diamond')}</button><span class="sep"></span>${ib('pencil','cardDlg','Amend ring card')}${ib('x','strikeDlg','Strike off')}<span class="sep"></span>${ib('undo','undo','Undo')}<span class="sp"></span><label class="row">Ring / name <input id="find" data-in="findBird" value="${esc(V.q)}"></label></div>
+<div class="main"><nav class="tree scroll" role="tree">${node('all','All birds')}${Object.entries(SECS).map(([k,l])=>node(k,l,1)).join('')}${node('struck','Struck off')}<div class="item" role="treeitem" data-act="openPage:birds">Stud register</div><div class="item" role="treeitem" data-act="openPage:races">Race sheets</div><div class="item" role="treeitem" data-act="openPage:pairs">Nest boxes</div><div class="item" role="treeitem" data-act="openPage:doses">Dose book</div></nav>
+<div class="work">${V.page==='birds'?birdsPage(list):V.page==='races'?racesPage():V.page==='pairs'?pairsPage():dosesPage()}</div></div>
+<div class="status"><span>${list.length} birds listed</span><span>${V.marked.length} marked</span><span class="sp"></span><span>Wednesday 11 March 2026</span></div>`;
+}
+function birdsPage(list){
+  const b=bird(V.sel);
+  return `<div class="grid" data-scroll="grid"><table><thead><tr><th></th><th>Ring no.</th><th>Name</th><th>Sex</th><th>Colour</th><th>Loft</th><th>Condition</th></tr></thead><tbody>${list.map(x=>`<tr class="${V.sel===x.id?'sel':''}" data-act="selBird:${x.id}" data-dbl="cardDlg:${x.id}" data-ctx="birdMenu:${x.id}"><td><input type="checkbox" aria-label="Mark ${esc(x.name)}" data-act="markBird:${x.id}" ${V.marked.includes(x.id)?'checked':''}></td><td>${x.ring}</td><td>${esc(x.name)}</td><td>${x.sex}</td><td>${x.colour}</td><td>${SECS[x.sec]}</td><td>${esc(x.health||'Fit')}</td></tr>`).join('')}</tbody></table></div>
+<div class="card">${b?`<div class="tabs" role="tablist">${['Card','Health','Form'].map(t=>`<button role="tab" aria-selected="${V.tab===t}" data-act="openTab:${t}">${t}</button>`).join('')}</div><div class="pane">${V.tab==='Card'?`<b>${esc(b.name)}</b> &nbsp; ${b.ring}<p>${b.sex}, ${b.colour}. ${SECS[b.sec]}. ${b.status}.</p><p>${esc(b.notes||'No remarks.')}</p>`:V.tab==='Health'?`<div class="row"><label for="h-note">Condition (blank = fit)</label><input id="h-note" class="fill" value="${esc(b.health)}"><button data-act="saveHealth:${b.id}">Apply</button></div><p>${D.doses.filter(d=>d.bird===b.id).map(d=>`${d.date}: ${d.remedy}, ${d.days} days`).join('<br>')||'No doses entered.'}</p>`:`<p>${b.id==='b1'?'Oxley 7 Mar: 1st of 212, 1431 ypm':b.id==='b4'?'Oxley 7 Mar: 9th of 212, 1366 ypm':'No clockings this season.'}</p>`}</div>`:'<div class="pane">Select a ring to view its card.</div>'}</div>`;
+}
+function racesPage(){
+  return `<div class="grid" data-scroll="races" style="padding:10px;background:#fff">${D.races.map(r=>`<h3>${r.name} &ndash; ${r.date}, ${r.miles} miles</h3><p>${r.entries.length} in the basket</p><table><tbody>${r.entries.map(id=>`<tr><td>${bird(id).ring}</td><td>${esc(bird(id).name)}</td><td><button data-act="unbasket:${r.id}|${id}">Lift out</button></td></tr>`).join('')}</tbody></table><br>`).join('')}</div>`;
+}
+function pairsPage(){
+  return `<div class="grid" style="padding:10px"><table><thead><tr><th>Box</th><th>Cock</th><th>Hen</th><th></th></tr></thead><tbody>${[1,2,3,4,5,6].map(n=>{const p=D.pairs.find(p=>p.box===n);return `<tr><td>Box ${n}</td><td>${p?esc(bird(p.cock).name):'-'}</td><td>${p?esc(bird(p.hen).name):'-'}</td><td>${p?`<button data-act="splitBox:${n}">Split</button>`:`<button data-act="pairDlg:${n}">Mate up…</button>`}</td></tr>`;}).join('')}</tbody></table></div>`;
+}
+function dosesPage(){
+  return `<div class="grid" style="padding:10px"><button data-act="doseDlg">New entry…</button><table><thead><tr><th>Date</th><th>Bird</th><th>Remedy</th><th>Days</th></tr></thead><tbody>${D.doses.map(d=>`<tr><td>${d.date}</td><td>${esc(bird(d.bird).name)}</td><td>${d.remedy}</td><td>${d.days}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function openSec(k){V.sec=k;V.page='birds';V.marked=[];render();}
+function openPage(p){V.page=p;render();}
+function findBird(v){V.q=v;V.page='birds';V.sec='all';render();}
+function selBird(id,e){if(e&&e.target.matches('input'))return;V.sel=id;render();}
+function markBird(id){V.marked=V.marked.includes(id)?V.marked.filter(x=>x!==id):[...V.marked,id];render();}
+function openTab(t){V.tab=t;render();}
+function targets(id){return typeof id==='string'&&id?[id]:V.marked.length?V.marked:V.sel?[V.sel]:[];}
+const need=ids=>{if(!ids.length){toast('Mark or select a bird first');return false;}return true;};
+const names=ids=>ids.map(i=>bird(i).name).join(', ');
+function saveHealth(id){const v=val('h-note').trim();commit(()=>bird(id).health=v);}
+function ringDlg(){dialog({title:'Register new ring',body:`<div class="form"><label for="n-ring">Ring number</label><input id="n-ring" placeholder="NB26 K 00000"><label for="n-name">Name</label><input id="n-name"><label for="n-sex">Sex</label><select id="n-sex"><option value="">-</option><option>Cock</option><option>Hen</option></select><label for="n-col">Colour</label><select id="n-col">${COLOURS.map(c=>`<option>${c}</option>`).join('')}</select><label for="n-sec">Loft</label><select id="n-sec">${Object.entries(SECS).map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select></div>`,ok:'Register',on:()=>{const ring=val('n-ring').toUpperCase().replace(/\s+/g,' ').trim();if(!/^NB ?\d\d ?K ?\d{5}$/.test(ring))return invalid('n-ring','Format is NB26 K 00000');if(D.birds.some(b=>norm(b.ring)===norm(ring)))return invalid('n-ring','Ring already on the books');if(!val('n-name').trim())return invalid('n-name','Name required');if(!val('n-sex'))return invalid('n-sex','Choose cock or hen');commit(d=>d.birds.push({id:uid('b'),name:val('n-name').trim(),ring,sex:val('n-sex'),colour:val('n-col'),sec:val('n-sec'),health:'',notes:'',status:'on strength'}));}});}
+function cardDlg(id){const b=bird(targets(id)[0]);if(!b)return need([]);dialog({title:'Ring card '+b.ring,body:`<div class="form"><label for="e-name">Name</label><input id="e-name" value="${esc(b.name)}"><label for="e-sex">Sex</label><select id="e-sex">${['Cock','Hen'].map(s=>`<option ${b.sex===s?'selected':''}>${s}</option>`).join('')}</select><label for="e-col">Colour</label><select id="e-col">${COLOURS.map(c=>`<option ${b.colour===c?'selected':''}>${c}</option>`).join('')}</select><label for="e-ring">Ring number</label><input id="e-ring" value="${b.ring}" disabled><label for="e-notes">Remarks</label><textarea id="e-notes" rows="3" cols="30">${esc(b.notes)}</textarea></div>`,ok:'Amend',on:()=>{if(!val('e-name').trim())return invalid('e-name','Name required');commit(()=>Object.assign(bird(b.id),{name:val('e-name').trim(),sex:val('e-sex'),colour:val('e-col'),notes:val('e-notes')}));}});}
+function moveDlg(id){const ids=targets(id);if(!need(ids))return;dialog({title:'Transfer '+ids.length+' bird(s)',body:`<p>${esc(names(ids))}</p><div class="form"><label for="m-to">To</label><select id="m-to">${Object.entries(SECS).map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select></div>`,ok:'Transfer',on:()=>{const to=val('m-to');commit(()=>ids.forEach(i=>bird(i).sec=to));V.marked=[];render();}});}
+function basketDlg(id){const ids=targets(id);if(!need(ids))return;dialog({title:'Basket for race',body:`<p>${esc(names(ids))}</p><div class="form"><label for="bk-r">Race</label><select id="bk-r">${D.races.map(r=>`<option value="${r.id}">${r.name}, ${r.date}</option>`).join('')}</select></div>`,ok:'Basket',on:()=>{const r=val('bk-r'),bad=ids.filter(i=>bird(i).sec==='hosp'||bird(i).status!=='on strength');if(bad.length)return invalid('bk-r',names(bad)+': cannot be basketed');commit(d=>{const x=d.races.find(y=>y.id===r);ids.forEach(i=>{if(!x.entries.includes(i))x.entries.push(i);});});V.marked=[];render();toast(ids.length+' basketed',true);}});}
+function unbasket(a){const [r,i]=a.split('|');commit(d=>{const x=d.races.find(y=>y.id===r);x.entries=x.entries.filter(e=>e!==i);});}
+function doseDlg(id){const ids=targets(id);dialog({title:'Dose book entry',body:`<div class="form"><label>Birds</label><div class="col scroll" style="max-height:180px;background:#fff;padding:4px;width:260px">${D.birds.filter(b=>b.status==='on strength').map(b=>`<label class="row"><input type="checkbox" class="dz" value="${b.id}" ${ids.includes(b.id)?'checked':''}>${esc(b.name)}</label>`).join('')}</div><label for="d-rem">Remedy</label><select id="d-rem"><option value="">-</option>${REMEDIES.map(r=>`<option>${r}</option>`).join('')}</select><label for="d-date">Date</label><input id="d-date" type="date" value="${today}"><label for="d-days">Days</label><input id="d-days" size="4"></div>`,ok:'Enter',on:()=>{const who=$$('.dz').filter(x=>x.checked).map(x=>x.value),days=Number(val('d-days'));if(!who.length)return invalid('d-rem','Tick at least one bird');if(!val('d-rem'))return invalid('d-rem','Choose a remedy');if(!(days>=1&&days<=30))return invalid('d-days','1 to 30');commit(d=>who.forEach(w=>d.doses.push({bird:w,remedy:val('d-rem'),date:val('d-date'),days})));toast('Entered in dose book',true);}});}
+function strikeDlg(id){const ids=targets(id);if(!need(ids))return;dialog({title:'Strike off',body:`<p>${esc(names(ids))}</p><div class="form"><label for="s-why">Reason</label><select id="s-why"><option value="">-</option><option>Lost</option><option>Sold</option><option>Died</option></select></div>`,ok:'Strike off',on:()=>{const why=val('s-why');if(!why)return invalid('s-why','A reason is required');commit(d=>{ids.forEach(i=>{bird(i).status=why.toLowerCase();});d.races.forEach(r=>r.entries=r.entries.filter(e=>!ids.includes(e)));});V.marked=[];render();toast('Struck off',true);}});}
+function pairDlg(box){const opt=s=>`<option value="">-</option>`+D.birds.filter(b=>b.sex===s&&b.status==='on strength'&&!D.pairs.some(p=>p.cock===b.id||p.hen===b.id)).map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');dialog({title:'Mate up, box '+box,body:`<div class="form"><label for="p-c">Cock</label><select id="p-c">${opt('Cock')}</select><label for="p-h">Hen</label><select id="p-h">${opt('Hen')}</select></div>`,ok:'Mate',on:()=>{if(!val('p-c'))return invalid('p-c','Choose a cock');if(!val('p-h'))return invalid('p-h','Choose a hen');commit(d=>d.pairs.push({box:+box,cock:val('p-c'),hen:val('p-h')}));}});}
+function splitBox(n){confirmDlg('Split pair','Split the pair in box '+n+'?','Split',()=>commit(d=>d.pairs=d.pairs.filter(p=>p.box!==+n)));}
+function birdMenu(id,e){V.sel=id;render();menu(e.clientX,e.clientY,[['Ring card…',()=>cardDlg(id)],['Transfer…',()=>moveDlg(id)],['Basket…',()=>basketDlg(id)],['Dose book…',()=>doseDlg(id)],'-',['Strike off…',()=>strikeDlg(id)]]);}
+app({name:'LoftBook',data:{birds:seed(),races:RACES,pairs:[{box:1,cock:'b13',hen:'b15'}],doses:[{bird:'b24',remedy:'Canker tablet',date:'2026-03-09',days:5}]},ui:{sec:'all',page:'birds',sel:null,marked:[],q:'',tab:'Card'},view,
+menus:{File:()=>[['Register new ring…',ringDlg]],Bird:()=>[['Ring card…',()=>cardDlg()],['Transfer…',()=>moveDlg()],['Basket…',()=>basketDlg()],['Dose book…',()=>doseDlg()],['Strike off…',()=>strikeDlg()]],Edit:()=>[['Undo',undo,'Ctrl+Z',!UNDO.length]],View:()=>[['Stud register',()=>openPage('birds')],['Race sheets',()=>openPage('races')],['Nest boxes',()=>openPage('pairs')],['Dose book',()=>openPage('doses')]]}});
+</script>

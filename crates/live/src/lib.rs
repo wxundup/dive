@@ -22,6 +22,8 @@ pub mod session;
 pub mod talking;
 pub mod listening_talk;
 pub mod waiting;
+pub mod hearing;
+pub mod spoken;
 pub mod whom;
 pub mod work;
 pub mod sim;

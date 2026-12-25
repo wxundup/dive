@@ -209,6 +209,8 @@ pub fn begins(said: &str) -> Option<Kind> {
     if hit(dive_types::re!(r"(?i)\b(?:join|start|make|call|enter) (?:\w+ ){0,4}(?:call|channel|vc|meeting|stream|huddle)\b|\bgo live\b|\bshare (?:my|the|this) screen\b|\bscreen ?share\b|^(?:\w+ ){0,3}call \w+")) { return Some(Call) }
     if hit(dive_types::re!(r"(?i)\b(?:play|resume|put on)\b(?! (?:a|the) (?:game|round))")) { return Some(Play) }
     if hit(dive_types::re!(r"(?i)\b(?:download|export|render|upload|install)\b")) { return Some(Load) }
+    // a machine, a timer, a print: "set it going", "fire up the pump"
+    if hit(dive_types::re!(r"(?i)\b(?:start|run|begin|launch|kick off|fire up) (?:it|this|that|them)\b(?! by\b)|\b(?:set|get|kick|fire) (?:it|this|that|them|the \w+(?: \w+)?) (?:going|off|up|running|rolling)\b|\b(?:start|run|kick off|fire up) (?:the|my|a|another|this|that) (?:\w+ ){0,3}(?:timer|stopwatch|print|printer|machine|pump|job|wash|cycle|scan|backup|sync|mixer|fan|heater|oven|motor|engine|simulation|tests?|build|server|test run|programme?|sequence|batch)\b")) { return Some(Load) }
     None
 }
 /// How the model gets to know it.
@@ -305,7 +307,7 @@ mod tests {
         for (process, title, kind) in [("VoiceRecorder.exe", "Voice Recorder", Some(Record)), ("obs64", "OBS 31", Some(Record)), ("Spotify", "Band - Song", Some(Play)), ("chrome", "Lofi beats - YouTube - Google Chrome", Some(Play)), ("T3 Code (Alpha)", "Mouse jitter", Some(Write)), ("claude", "Claude", Some(Write)), ("notepad", "Notes about claude - Notepad", None), ("explorer", "Downloads", None)] {
             assert_eq!(app_does(process, title), kind, "{process} {title}");
         }
-        for (said, kind) in [("start recording in audacity", Some(Record)), ("open Voice Recorder and hit record", Some(Record)), ("play some jazz", Some(Play)), ("join the voice channel", Some(Call)), ("start live captions", Some(Listen)), ("export it as mp4", Some(Load)), ("stop recording", None), ("open the records folder", None), ("how do I record this", None), ("write a letter", None)] {
+        for (said, kind) in [("start recording in audacity", Some(Record)), ("open Voice Recorder and hit record", Some(Record)), ("play some jazz", Some(Play)), ("join the voice channel", Some(Call)), ("start live captions", Some(Listen)), ("export it as mp4", Some(Load)), ("right, set it going", Some(Load)), ("start the timer", Some(Load)), ("kick off the backup", Some(Load)), ("start Notepad", None), ("start a new page", None), ("set it to 40", None), ("stop recording", None), ("open the records folder", None), ("how do I record this", None), ("write a letter", None)] {
             assert_eq!(begins(said), kind, "{said}");
         }
     }

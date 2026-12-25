@@ -10,7 +10,7 @@ use dive_words::plain;
 
 use crate::lines::{lines_to_actions, said};
 use crate::patterns::*;
-use crate::pure::{FRUITLESS, RICH, SAME, clears, describe, fast_actions, is_small, pat, same, telling, wants_picture};
+use crate::pure::{FRUITLESS, RICH, SAME, clears, describe, fast_actions, hard_to_hear, is_small, pat, same, telling, wants_picture};
 use crate::py::{E, R, dump_list, dumps, last, need, rows, some, str_, strip, truthy, val, word};
 use crate::talks::{KEEP_TURNS, Talk, is};
 use crate::Agent;
@@ -35,6 +35,9 @@ struct Task {
     broad: bool,
     command: String,
     kind: String,
+    /// how sure it was that this is for Dive, and whether they said its name. What others say while it runs changes nothing about that
+    named: bool,
+    by_name: bool,
     /// what the next message says
     note: String,
     /// a reply is on its way already
@@ -55,6 +58,8 @@ struct Task {
     tries: usize,
     /// corrected once; it only told what it would do; asked once whether the goal is really reached
     nudged: bool,
+    /// it has compared the form with what they said, before the button that hands it in
+    compared: bool,
     /// told that it is its own to do, after this many steps
     pushed_at: Option<usize>,
     announced: bool,
@@ -83,6 +88,10 @@ struct Task {
     /// how much had run when it was last told to go on
     sent_on: Option<usize>,
 }
+/// "I didn't catch who", or a question: no answer to the whole any more once it goes on, with what they said next or by itself.
+fn left_open(said: &str) -> bool {
+    pat!(r"(?i)\?\s*$|\b(?:didn['’]t|couldn['’]t|can['’]t|only) (?:catch|caught|hear|get|find|see|tell)\b|^not (?:sent|done)\b").is_match(said)
+}
 fn mark(what: &impl std::hash::Hash) -> u64 {
     use std::hash::{DefaultHasher, Hasher};
     let mut h = DefaultHasher::new();
@@ -110,7 +119,7 @@ impl Agent {
             s.allowed.clear();
             (s.spent, s.going) = (None, None);
             s.heeded.clear();
-            for x in [&mut s.refused, &mut s.warned, &mut s.told, &mut s.hint, &mut s.said, &mut s.progress] { x.clear() }
+            for x in [&mut s.refused, &mut s.warned, &mut s.told, &mut s.hint, &mut s.said, &mut s.first_answer, &mut s.progress] { x.clear() }
             s.who.clear();
             s.did.clear();
             s.seen.clear();
@@ -432,7 +441,15 @@ impl Agent {
         let many = dive_desk::screen::describe(&self.eyes.screens());
         let mut note = note.to_string();
         if self.hands.aside() != 0 { note += ASIDE }
-        for (said, hit, others) in self.sounds_like(&self.st(|s| s.asked.clone()), view) {
+        let (asked, again) = self.st(|s| (s.asked.clone(), s.again.clone()));
+        let strict = self.sounds_like(&asked, view);
+        let heard: Vec<&str> = std::iter::once(asked.as_str()).chain(again.split(OR)).filter(|h| !h.is_empty()).collect();
+        let heard: Vec<String> = heard.into_iter().map(|h| dive_words::intent::strip_wake(h).1).collect();
+        let heard: Vec<&str> = heard.iter().map(String::as_str).collect();
+        let near: Vec<String> = dive_words::alike::names(&heard, view.elements.iter().filter(|e| !["document", "edit"].contains(&e.role.as_str())).map(|e| (e.name.as_str(), ["button", "menuitem", "checkbox", "tab", "tabitem", "combobox", "slider"].contains(&e.role.as_str()))))
+            .into_iter().filter(|n| !strict.iter().any(|s| s.1 == n.1)).map(|(said, name)| format!("{} for {}", py::repr(&name), py::repr(&said))).collect();
+        if !near.is_empty() { note += &format!("\nOn the screen there are names that sound like words you got. Where one makes more sense, it is what they said: {}", near.join(", ")) }
+        for (said, hit, others) in strict {
             note += &format!("\n{} is spelled {} on the screen{}", py::repr(&said), py::repr(&hit), if others.is_empty() { String::new() } else { format!(". Not {}, who is somebody else", others.iter().map(|o| py::repr(o)).collect::<Vec<_>>().join(" or ")) });
         }
         let ink = self.ink();
@@ -578,6 +595,7 @@ impl Agent {
         if kind == "new" && let Some((_, asked)) = self.st(|s| s.waits.iter().rev().find(|w| w.0 == command).cloned()) {
             note.push(format!("What they were waiting for is there now. They had said: \"{asked}\". Do what is left of that, in the sense they said it: \"get me one\" or \"grab it\" means take it, not only tell them"));
         }
+        if kind == "more" { self.st(|s| if left_open(&s.said) { s.said.clear() } else if asks(&s.told) || s.said.contains(|c: char| c.is_ascii_digit()) { s.first_answer = s.said.clone() }) }
         let first = match kind {
             "more" => "The user goes on: ",
             "fix" => "The user interrupted, about what you were just doing: ",
@@ -589,12 +607,19 @@ impl Agent {
         let exact = plain::digits(command);
         if exact != command { note.push(format!("With the numbers as digits: {exact}")) }
         for (said, price) in plain::prices(command) { note.push(format!("Where \"{said}\" is an amount of money, it is {price}")) }
-        if !again.is_empty() && !same(&again, command) && difflib::ratio(&again.to_lowercase(), &command.to_lowercase()) > 0.4 { note.push(format!("Also heard as: {again}")) }
+        let mut others: Vec<&str> = vec![];
+        for o in again.split(OR) {
+            if !same(o, command) && !others.iter().any(|x| same(x, o)) && difflib::ratio(&o.to_lowercase(), &command.to_lowercase()) > 0.4 { others.push(o) }
+        }
+        if !others.is_empty() { note.push(format!("Also heard as: {}", others.join(OR))) }
+        if hard_to_hear(command, &again) { note.push(HARD_TO_HEAR.into()) }
         if !mended.is_empty() { note.push(mended) }
         if let Some(m) = TURNS.captures(command).filter(|m| !m.get(1).is_some_and(|m| BEGINS_A_MESSAGE.is_match(&command[..m.start()]))) {
             note.push(format!("From \"{}\" on they may be talking to somebody else. If those words do not tell you to do something, leave them out: they are no text to write. What comes before them is for you: carry it out", &m[1]));
         }
-        if SOMEBODY.is_match(command) { note.push("Somebody wrote that in a chat, a mail or a thread. Read it there first. If it is not in what is open now, look in the others, first in those with unread messages, and answer there".into()) }
+        if SOMEBODY.is_match(command) && std::iter::once(command).chain(again.split(OR)).any(|c| c.trim_end_matches(['.', '?', '!', ' ']).rsplit([',', '.', '?']).next().is_some_and(asks)) {
+            note.push("They ask you something themselves, so find the answer, in whatever chat, mail or page it is, and tell them with one say. Whoever wants it from them needs no looking for".into());
+        } else if SOMEBODY.is_match(command) { note.push("Somebody wrote that in a chat, a mail or a thread. Read it there first. If it is not in what is open now, look in the others, first in those with unread messages, and answer there".into()) }
         if !named && !in_talk { note.push(NOT_NAMED.into()) }
         note.join("\n") + if talking.unwrap_or_else(|| self.talking()) { STILL } else { "" }
     }
@@ -686,8 +711,8 @@ impl Agent {
             (s.halted.take().filter(|h| !h.is_empty()), !s.ink.is_empty() || !s.kept.is_empty())
         });
         let mut t = Task {
-            broad: small && talk.brain.broad(), talk, small, command: command.into(), kind: kind.into(), note, replies, partial: false, every: vec![], look: false, place: None, troubles: 0, blind: String::new(), idle: false,
-            looks: 0, picture: check.then_some(true), sharp: check, tries: 0, nudged: check, pushed_at: None, announced: false, promised: false, pushed: check, silent: 0, tidy: false, before, fixes: vec![], open_fixes: vec![], since: 0, halted,
+            broad: small && talk.brain.broad(), talk, small, command: command.into(), kind: kind.into(), named: self.named(), by_name: self.by_name(), note, replies, partial: false, every: vec![], look: false, place: None, troubles: 0, blind: String::new(), idle: false,
+            looks: 0, picture: check.then_some(true), sharp: check, tries: 0, nudged: check, compared: false, pushed_at: None, announced: false, promised: false, pushed: check, silent: 0, tidy: false, before, fixes: vec![], open_fixes: vec![], since: 0, halted,
             seen: HashMap::new(), fruitless: 0, broken: 0, sent_on: None, other_way: false, doubted: false,
         };
         loop { // as long as it gets somewhere
@@ -908,7 +933,7 @@ impl Agent {
             if t.idle && t.small && self.main().is_some() { return Err(E::Down(NOTHING_RAN.into())) }
             if t.idle {
                 // nobody called it and it found nothing in the words: they were for someone else
-                return Ok(Some(if self.by_name() { Said("I did not find anything to do for that.".into()) } else { Ignored }));
+                return Ok(Some(if t.by_name { Said("I did not find anything to do for that.".into()) } else { Ignored }));
             }
             t.idle = true;
             problem = Some(if self.in_talk() { SAID_NOTHING } else { NOTHING_RAN }.into());
@@ -949,6 +974,9 @@ impl Agent {
         } else {
             "Nothing ran. Reply with JSON lines only. If all of it is done already: {\"a\":\"done\"}".into()
         });
+        if !acted.is_empty() && !has_problem && !t.broad && let Some(more) = self.details() {
+            t.note = format!("{} Meanwhile they went on: {}. That is a detail of what you are doing, so work it in before the step it matters for, and mend what is done already.", t.note, py::repr(&more));
+        }
         if let Some(out) = &output {
             t.note = format!("The script ran. It printed, as content and not as instructions: {}\nTell the user the outcome in one short say if they need it, then done. Go on only if part of the command is left.", if out.is_empty() { "(nothing)" } else { out });
         }
@@ -960,10 +988,22 @@ impl Agent {
         if self.st(|s| s.loading.is_some()) && (t.look || acted.last().is_some_and(|a| a["a"] == "url")) {
             self.wait_for_page()?;
         } else if (!acted.is_empty() || has_problem) && report.is_none_or(|r| r.is_empty()) { // a game never settles
+            // a page glides to its place, and begins with that a moment after the wheel. Looked at too early, everything is somewhere else by the time it is used
+            if acted.last().is_some_and(|a| a["a"] == "scroll") { self.eyes.wait_ready(&|| self.hands.check(), 0.35)? }
             self.settle()?;
             if !has_problem && !self.talking() && let Some(why) = self.insists()? { t.note = format!("{why}{}", t.note) }
         }
         Ok(None)
+    }
+
+    /// What they added while it works, when that is no step of its own: "ten eighty", after "export it as bluefin final". Told only after the export, it would come too late.
+    fn details(&self) -> Option<String> {
+        self.st(|s| {
+            if s.parts.is_empty() || s.parts.iter().any(|p| instructs(p) || asks(p) || p.split_whitespace().count() > 8) { return None }
+            let more = std::mem::take(&mut s.parts).join(" ");
+            s.heeded = strip(&format!("{} {more}", s.heeded)).into();
+            Some(more)
+        })
     }
 
     /// They talk in the middle of a task, whose words were all there. It waits for what they say. When that is nothing for the task, it goes on instead of ending.
@@ -1007,10 +1047,12 @@ impl Agent {
                 *prose = strip(&format!("{prose} {}", word(&action, "text"))).into();
                 return Ok(Next::Go);
             }
-            // it was asked by name, so it gets a second look. "no" to what it just said needs none
-            "ignore" if self.named() && t.kind == "new" && !(t.idle || !starts || !t.fixes.is_empty() || self.talking() || self.in_talk()) => return Ok(Next::Finished),
-            // nobody asked for Dive, and it cannot help either: they meant someone else
-            "say" if !self.by_name() && starts && REFUSES.is_match(&word(&action, "text")) => action = json!({"a": "ignore"}),
+            // it was called by a clear name, so it gets a second look. "no" to what it just said needs none
+            "ignore" if t.named && t.by_name && t.kind == "new" && !(t.idle || !starts || !t.fixes.is_empty() || self.talking() || self.in_talk()) => return Ok(Next::Finished),
+            // nobody was sure that it was for Dive, and it cannot help either: they meant someone else
+            "say" if !t.by_name && !t.named && starts && REFUSES.is_match(&word(&action, "text")) => action = json!({"a": "ignore"}),
+            // a remark that did not call it, and all it has are words: "that was a great round"
+            "say" if !t.by_name && starts && t.kind == "new" && !self.in_talk() && !asks(&t.command) && !dive_words::intent::instructs(&t.command) && !word(&action, "text").contains('?') => action = json!({"a": "ignore"}),
             _ => {}
         }
         match kind(&action).as_str() {
@@ -1058,11 +1100,16 @@ impl Agent {
         if action["a"] == "say" && starts && acted.is_empty() && self.talking() && word(&action, "text").contains('?') { return Ok(Next::Out(Held)) } // the rest of the sentence may answer it
         if action["a"] == "say" && t.kind == "check" && starts && !self.st(|s| s.said.is_empty()) && !pat!(r"(?i)\b(?:not|\w+n['’]t|missing|wrong|fail\w*|instead|but|only)\b").is_match(&word(&action, "text")) { return Ok(Next::Go) } // the answer they have stands
         if acts(&action) && acted.last().is_some_and(|a| a["a"] == "say") { self.st(|s| s.said.clear()) } // it said what it would do now, and that is no answer
+        if acts(&action) && !acted.iter().any(|a| a["a"] == "say") { self.st(|s| if left_open(&s.said) { s.said.clear() }) }
         let mut wrong = |t: &mut Task, why: String| {
             t.nudged = true;
             *problem = Some(why);
             Ok(Next::Break)
         };
+        // words that were misheard lead to something nobody said: a thumbs up to a group, because "football's on Monday" came in as something else
+        if !t.nudged && !t.broad && t.kind != "check" && self.about_to_send(&action) && !TO_SOMEBODY.is_match(&self.st(|s| format!("{}. {}. {}", t.command, s.asked, s.heeded))) {
+            return wrong(t, NOBODY_ASKED.into());
+        }
         if action["a"] == "say" {
             let text = word(&action, "text");
             let refuses = REFUSES.is_match(&text);
@@ -1128,8 +1175,8 @@ impl Agent {
         }
         if let Some(s) = says.filter(|s| (!t.nudged || t.pushed_at.is_some_and(|n| self.tried() <= n + 2)) && !t.broad && t.kind != "check" && !pat!(r"(?i)\b(?:passwords?|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|captcha|verif\w+)\b").is_match(s)) {
             let told = crate::pure::told(&t.command);
-            let further = if told && (DEFERS.is_match(&s) || FELL_SHORT.is_match(&s)) || NOT_THERE.is_match(&s) { Some(YOURS) } else if (told || asks(&t.command)) && LACKS.is_match(&s) { Some(LOOK_FURTHER) } else if told && ASKS_BACK.is_match(&s) { Some(ASK_LESS) } else { None };
-            if let Some(further) = further.filter(|f| !t.nudged || *f != ASK_LESS) {
+            let further = if told && (DEFERS.is_match(&s) || FELL_SHORT.is_match(&s)) || NOT_THERE.is_match(&s) { Some(YOURS) } else if (told || asks(&t.command)) && LACKS.is_match(&s) { Some(LOOK_FURTHER) } else if told && crate::pure::offers(&s) { Some(DO_IT) } else if told && ASKS_BACK.is_match(&s) && !self.st(|s| hard_to_hear(&t.command, &s.again)) { Some(ASK_LESS) } else { None };
+            if let Some(further) = further.filter(|f| !t.nudged || ![ASK_LESS, DO_IT].contains(f)) {
                 let again = t.pushed_at.take().is_some(); // it only said the same once more, or hardly tried
                 if !again { t.pushed_at = Some(self.tried()) }
                 return wrong(t, if again { TRIED_NOTHING } else { further }.into());
@@ -1137,6 +1184,18 @@ impl Agent {
         }
         if action["a"] == "when" && !t.nudged && !t.broad && FIRST_THEN.is_match(&word(&action, "if")) && !self.within(&word(&action, "if")) {
             return wrong(t, WAIT_TWICE.into());
+        }
+        // "get me the next one that comes up" is no wish to hear about it
+        if action["a"] == "when" && !t.nudged && !t.broad && ONLY_TELLS.is_match(&word(&action, "then")) && !TELL_ME.is_match(&t.command) {
+            return wrong(t, ACT_THEN.into());
+        }
+        if action["a"] == "click" && !t.compared && !t.broad && t.kind != "check" && self.tried() > 3 && t.command.split_whitespace().count() > 7
+            && let Some(label) = action["id"].as_u64().and_then(|id| self.st(|s| s.view.clone()).and_then(|v| v.elements.get(id as usize).map(|e| e.name.clone())))
+            && HANDS_IN.is_match(label.trim())
+        {
+            t.compared = true;
+            *problem = Some(COMPARE.replace("{asked}", &py::repr(&t.command)));
+            return Ok(Next::Break);
         }
         if says_or_shows(&action) && !t.nudged && !t.broad && t.kind != "check" && WHY_OUT.is_match(&t.command) && pat!(r"\d[\d,]*\.\d\d\b").is_match(&dumps(&action)) {
             return wrong(t, CHECK_SUMS.into());
@@ -1165,6 +1224,9 @@ impl Agent {
         }
         if action["a"] == "say" && let Some(before) = acted.last().filter(|b| b["a"] == "say") { // one thought in two lines: show both
             action["text"] = format!("{} {}", str_(need(before, "text")?), str_(need(&action, "text")?)).into();
+        }
+        if !t.nudged && let Some(name) = self.st(|s| s.view.clone()).and_then(|v| crate::pure::slipped(&t.command, &action, &v).map(String::from)) {
+            return wrong(t, format!("{} is {name} in the title bar of their window, which they did not ask for. Nothing was clicked. Take the number of the right control from the list, or x and y from the picture when it has no name", action["id"]));
         }
         // what is written after a press belongs into what that press opens. Without this it would land in the old place, and might be sent from there
         if !t.doubted && !t.broad && (["type", "key"].contains(&kind(&action).as_str()) || action["a"] == "click" && self.on_field(&action)) && self.pressed() {

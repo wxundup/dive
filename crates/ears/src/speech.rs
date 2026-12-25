@@ -18,7 +18,7 @@ use windows::core::HSTRING;
 
 /// The parts of one model, as they are downloaded.
 pub const PARTS: [&str; 3] = ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx"];
-const FAST: &str = "fast";
+pub(crate) const FAST: &str = "fast";
 const WEIGHTS: &str = "encoder.bin";
 const NOTE: &str = "made_for.txt";
 
@@ -61,6 +61,9 @@ pub fn runtime() -> Result<&'static Environment> {
     READY.get_or_init(start).as_ref().ok_or(Fault::Failed("The speech library does not fit this version of Dive".into()))
 }
 
+/// The parts this model has: the one of Cohere has no joiner.
+fn own(folder: &Path) -> impl Iterator<Item = &'static str> { PARTS.into_iter().filter(|p| *p != PARTS[2] || folder.join(p).exists()) }
+
 /// What the prepared weights fit: this processor, this onnxruntime and this download.
 fn made_for(folder: &Path) -> Result<String> {
     use std::arch::x86_64::__cpuid;
@@ -73,7 +76,7 @@ fn made_for(folder: &Path) -> Result<String> {
     }
     let version = unsafe { std::ffi::CStr::from_ptr(((*OrtGetApiBase()).GetVersionString)()) }.to_string_lossy().into_owned();
     let mut sizes = Vec::new();
-    for part in PARTS {
+    for part in own(folder) {
         sizes.push(fs::metadata(folder.join(part)).map_err(fault)?.len().to_string());
     }
     Ok(format!("1 onnxruntime {version}, processor {}, sizes {}", cpu.join(" "), sizes.join(" ")))
@@ -111,7 +114,7 @@ pub fn prepare(folder: &Path) -> Result {
     let make = || -> Result {
         fs::create_dir_all(&tmp).map_err(fault)?;
         let env = runtime()?;
-        for part in PARTS {
+        for part in own(folder) {
             let build = || -> ort::Result<Session> {
                 let mut o = Session::builder(env)?.with_intra_threads(4)?.with_optimized_model_path(tmp.join(part))?;
                 if part == PARTS[0] {
@@ -199,6 +202,22 @@ pub const SMALL: &str = "parakeet-tdt-110m";
 /// Seconds the small model takes for a second of sound: above the first a PC is too slow for the big ones, below the second it is not. The slowest
 /// laptops sold need 0.7 and more, a fast PC 0.04. The big ones together take about three times as long as the sound lasts at 0.7.
 pub const PACE: (f64, f64) = (0.2, 0.12);
+/// Up to here the model of Cohere is worth its time at the end of a sentence: with it a slow PC hears its name in 97 of 100 sentences, with the small one alone in 48. For a
+/// sentence of four seconds it takes seven times this long.
+pub const WORTH: f64 = 0.35;
+/// How many of the big speech models a PC can carry: all three, only the one of Cohere, none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Speed { Fast, Fair, Slow }
+/// What that pace allows. Below 6 GB of memory there is no room for more than the small one.
+pub fn speed(pace: f64) -> Speed {
+    if pace <= PACE.0 { Speed::Fast } else if pace <= WORTH && memory() > 5.5 { Speed::Fair } else { Speed::Slow }
+}
+/// The memory of this PC in GB.
+pub fn memory() -> f64 {
+    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    if unsafe { GlobalMemoryStatusEx(&mut m) }.is_ok() { m.ullTotalPhys as f64 / 1_073_741_824.0 } else { 0.0 }
+}
 /// The small model, which every PC has. It leaves a core to the others.
 pub fn small(folder: &Path) -> Result<OfflineRecognizer> {
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
@@ -214,15 +233,19 @@ pub fn pace(small: &OfflineRecognizer) -> f64 {
         from.elapsed().as_secs_f64()
     }).fold(f64::INFINITY, f64::min)
 }
-/// Whether this PC is too slow for the big models. models: the folder with all of them.
-pub fn slow(models: &Path) -> bool {
-    small(models).is_ok_and(|m| pace(&m) > PACE.0)
+/// What this PC can carry. models: the folder with all of them.
+pub fn look(models: &Path) -> Speed {
+    small(models).map_or(Speed::Fast, |m| speed(pace(&m)))
 }
-/// A note that this PC is slow, so that it neither opens nor downloads the big ones.
-pub fn mark(models: &Path, slow: bool) {
-    let _ = if slow { fs::write(models.join("light"), "This PC is too slow for the big speech models, so Dive hears with the small one. Without this file it looks again.\n") } else { fs::remove_file(models.join("light")) };
+/// A note that this PC is slow, so that it neither opens nor downloads what it cannot carry.
+pub fn mark(models: &Path, speed: Speed) {
+    let (file, which) = (models.join("light"), if speed == Speed::Fair { FAIR } else { "the small one" });
+    let _ = if speed == Speed::Fast { fs::remove_file(file) } else { fs::write(file, format!("This PC is too slow for all of the speech models, so Dive hears with {which}. Without this file it looks again.\n")) };
 }
-pub fn marked(models: &Path) -> bool { models.join("light").exists() }
+const FAIR: &str = "the small one and the one of Cohere";
+pub fn marked(models: &Path) -> Speed {
+    match fs::read_to_string(models.join("light")) { Err(_) => Speed::Fast, Ok(t) if t.contains(FAIR) => Speed::Fair, Ok(_) => Speed::Slow }
+}
 
 /// The word pieces a model knows, in the form hints are spelled with.
 pub fn pieces(folder: &Path) -> Result<Vec<String>> {

@@ -29,26 +29,28 @@ struct Tools {
     fft: Arc<dyn RealToComplex<f32>>,
 }
 
-/// The 80 bands Whisper hears in: even steps up to 1000 Hz, growing ones above, each band with the same area (Slaney's scale).
-static TOOLS: LazyLock<Tools> = LazyLock::new(|| {
+/// The bands these models hear in, each with its first frequency and its weights: even steps up to 1000 Hz, growing ones above, each band with the same area (Slaney's scale).
+pub(crate) fn bands(bins: usize, fft: usize) -> Vec<(usize, Vec<f32>)> {
     let grow = 6.4f64.ln() / 27.0;
     let top = 15.0 + 8f64.ln() / grow;
-    let edges: Vec<f64> = (0..BINS + 2).map(|i| {
-        let mel = top * i as f64 / (BINS + 1) as f64;
+    let edges: Vec<f64> = (0..bins + 2).map(|i| {
+        let mel = top * i as f64 / (bins + 1) as f64;
         if mel < 15.0 { mel * 200.0 / 3.0 } else { 1000.0 * (grow * (mel - 15.0)).exp() }
     }).collect();
-    let bands = edges.windows(3).map(|e| {
-        let all: Vec<f32> = (0..=FFT / 2).map(|k| {
-            let at = (RATE / 2) as f64 * k as f64 / (FFT / 2) as f64;
+    edges.windows(3).map(|e| {
+        let all: Vec<f32> = (0..=fft / 2).map(|k| {
+            let at = (RATE / 2) as f64 * k as f64 / (fft / 2) as f64;
             let (up, down) = ((at - e[0]) / (e[1] - e[0]), (e[2] - at) / (e[2] - e[1]));
             (up.min(down).max(0.0) * 2.0 / (e[2] - e[0])) as f32
         }).collect();
         let first = all.iter().position(|w| *w > 0.0).unwrap_or(0);
         let last = all.iter().rposition(|w| *w > 0.0).unwrap_or(0);
         (first, all[first..=last].to_vec())
-    }).collect();
+    }).collect()
+}
+static TOOLS: LazyLock<Tools> = LazyLock::new(|| {
     let window = (0..FFT).map(|i| (0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / FFT as f64).cos()) as f32).collect();
-    Tools { bands, window, fft: RealFftPlanner::new().plan_fft_forward(FFT) }
+    Tools { bands: bands(BINS, FFT), window, fft: RealFftPlanner::new().plan_fft_forward(FFT) }
 });
 
 /// Whisper's picture of the last 8 seconds, 80 bands by 800 steps. Shorter audio gets its silence in front, as in the training.

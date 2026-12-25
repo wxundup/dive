@@ -31,6 +31,7 @@ fn main() {
         "answers" => dive_live::answers::run(&args),
         "whom" => dive_live::whom::run(&args),
         "listening" => dive_live::listening::run(&args),
+        "hearing" => dive_live::hearing::run(&args),
         "remembering" => dive_live::remembering::run(&args),
         "background_real" => dive_live::background_real::run(&args),
         "practice" => dive_live::practice::run(&args.0),

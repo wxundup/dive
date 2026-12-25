@@ -442,6 +442,18 @@ fn windows() {
     });
 }
 
+/// "Hey Diane, could you close the window" sounds much like it.
+#[test]
+fn a_name_that_was_not_clear_works_nothing_at_once() {
+    room(json!({}), |r| {
+        assert_eq!(r.does("hey dive hold shift"), ["shift down"]);
+        r.say("hey dive release shift");
+        r.wait(30.0); // for a while after a command no name is needed
+        r.s.w.now.lock()["doubtful"] = json!(true);
+        assert!(r.does("hey dive hold shift").is_empty());
+    });
+}
+
 // --- 8. again, undo, help ---------------------------------------------------------------------------------------------------------------
 #[test]
 fn again_and_undo() {

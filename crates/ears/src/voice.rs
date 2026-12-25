@@ -34,6 +34,8 @@ pub enum Speaker {
     /// may be them, may be somebody else
     Unsure,
     Another,
+    /// not whoever called Dive last. Their own voice is not known yet
+    NotCaller,
 }
 
 /// One for each model.

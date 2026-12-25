@@ -5,26 +5,30 @@
 //! half as many mistakes, hear the whole sentence again. They slip up in different places, so together they do better than either: see settle().
 //! They are given the names on the screen as hints.
 //!
-//! A slow PC falls behind with that, by eight seconds on an old laptop. There a small Parakeet hears the sentence at its pauses, and the big models stay closed: see light.
+//! A slow PC falls behind with that, by eight seconds on an old laptop. There a small Parakeet hears the sentence at its pauses, and of the big models only the one of Cohere is
+//! open, or none: see light and speech::Speed.
 //!
 //! Three things tell when a sentence is over: the voice itself (turn.rs), the words so far (intent::silence_needed), and how loud their own words
 //! were. A video, a game or somebody across the room is quieter than that, so it neither keeps the sentence open nor gets into it.
 use std::collections::{HashSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use dive_types::{Fault, Result, failed, now, re};
 use dive_words::intent::{OVER, silence_needed};
+use dive_words::judge;
 use dive_words::wake::like;
 use parking_lot::{Condvar, Mutex};
 use sherpa_onnx::{OfflineRecognizer, OnlineRecognizer, OnlineStream, SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
 
+use crate::nano::{Nano, Sound};
 use crate::turn::Turn;
 use crate::voice::{self, Mine, Print, Voice, Speaker};
+use crate::speech::Speed;
 use crate::{mic, speech, turn};
 
 /// how strongly names on the screen are preferred over words that sound like them
@@ -33,6 +37,18 @@ pub const MAX_HINTS: usize = 150;
 /// seconds; at a pause after this much, the words so far are settled, so a long sentence does not get slower
 pub const SEGMENT: usize = 8;
 pub const RATE: usize = 16000;
+/// How strongly the name of Dive is preferred when only that is asked. The small model asks at every pause and may be wrong, the best one confirms it: of
+/// 102 strangers in noisy rooms it knew 99, and 5 of 48 sentences made to sound alike became the name, such as "Hey Dave". On a slow PC the small one is alone.
+const MAYBE: f32 = 6.0;
+/// How likely the name has to be for the model of Cohere, a logarithm, see sure_of(). On 175 sentences of strangers, each in two parts of the noise of their room, 23 of 350 were
+/// below the first and 4 below the second. Of 144 made to sound alike three were above the first, all of them "Hey Di" or "Hey Diane", and "Hey Dad" is between the two.
+const NAMED: f64 = -6.5;
+const DOUBT: f64 = -12.0;
+/// Below this the others have a say as well. Of 353 calls of Dive in noisy rooms 49 are between this and NAMED, and in 10 of those another model wrote "Hey Dad" or the like. "Hey Diane,
+/// could you close the window?" is there too, and closed a window of theirs.
+const FIRM: f64 = -4.5;
+/// blocks at the beginning of a stretch of talk in which the name is looked for
+const OPENING: usize = 105;
 /// 32 ms
 pub const BLOCK: usize = 512;
 /// quiet the detector itself waits for
@@ -53,12 +69,25 @@ const SURE: f64 = 0.85;
 const QUIETER: [(usize, f64); 4] = [(16, 14.0), (25, 10.0), (38, 8.0), (62, 4.0)];
 /// decibels: a voice this much louder than the talk before it is a new one, near the microphone
 const LOUDER: f64 = 8.0;
+/// decibels: a few words this much quieter than their last sentence are not theirs
+const FARTHER: f64 = 9.0;
+/// For the voice detector alone, which misses a third of what is said across a room: the loudest talk of late is brought to the first level, unless that
+/// lifts the room itself above the second. No more than the third.
+const GAIN: (f64, f64, f64) = (-16.0, -36.0, 26.0);
 /// decibels below their words: not a voice, whatever the detector says
 const SILENT: f64 = 28.0;
 /// seconds a quieter voice may still be theirs, when they did not sound finished
 const HOLDS: f64 = 1.8;
 /// seconds in which a voice brings no new word: music, a crowd, a hum
 const NO_WORDS: f64 = 1.4;
+/// how alike two parts of one sentence are when one person said both. Different people are hardly ever above it
+const SAME: f64 = 0.2;
+/// seconds between something like the name and what they want
+const CALLED: f64 = 3.0;
+/// and below this it is certainly somebody else
+const STRANGER: f64 = 0.12;
+/// and from here on it is the same person
+const CALLER: f64 = 0.45;
 /// `another` when no loudness tells it, only that no words came
 const NOT_WORDS: f64 = 99.0;
 /// seconds without a voice after which the memory the models worked in goes back to Windows, and later their weights too
@@ -130,11 +159,61 @@ pub fn settle(first: String, second: String) -> (String, String) {
     if (words(&first) as f64) < 0.85 * words(&second) as f64 { (second, first) } else { (first, second) }
 }
 
+/// How far apart two hearings are: 0 the same words, 1 nothing in common.
+fn apart(a: &str, b: &str) -> f64 {
+    // one model writes 34 where another writes thirty four
+    let number = |w: &str| w.contains(|c: char| c.is_ascii_digit()) || re!(r"^(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|half|point)$").is_match(w).unwrap_or(false);
+    let bare = |s: &str| s.split_whitespace().map(|w| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase()).filter(|w| !w.is_empty() && !number(w)).collect::<Vec<_>>();
+    let (a, b) = (bare(a), bare(b));
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.iter().enumerate() {
+        let mut before = std::mem::replace(&mut row[0], i + 1);
+        for (j, y) in b.iter().enumerate() {
+            let new = (row[j + 1] + 1).min(row[j] + 1).min(before + usize::from(x != y));
+            before = std::mem::replace(&mut row[j + 1], new);
+        }
+    }
+    row[b.len()] as f64 / a.len().max(b.len()).max(1) as f64
+}
+/// (the words to use, the other hearings, the likeliest first). The first is the best one, but in a noisy room it sometimes makes up a sentence. When the next two are close to
+/// each other and far from it, one of them has it. The rest have no vote: with theirs more words came out wrong.
+pub fn agree(first: String, others: Vec<String>) -> (String, Vec<String>) {
+    let mut others: Vec<String> = others.into_iter().filter(|o| !o.is_empty()).collect();
+    if others.len() < 2 {
+        let (first, other) = settle(first, others.pop().unwrap_or_default());
+        return (first, if other.is_empty() { vec![] } else { vec![other] });
+    }
+    let off = (apart(&first, &others[0]) + apart(&first, &others[1])) / 2.0;
+    let use_it = cut_short(&first, &others[0]) || off > apart(&others[0], &others[1]) + 0.2;
+    let other = others.remove(0);
+    let (words, next) = if use_it { (other, first) } else { (first, other) };
+    if !next.is_empty() { others.insert(0, next) }
+    (words, others)
+}
+
+/// "When did we left?" for "when did we last speak to Dana? And": the same beginning, and then it gives up in the noise.
+pub fn cut_short(first: &str, other: &str) -> bool {
+    let bare = |s: &str| judge::plain(&dive_words::intent::strip_wake(s).1).split_whitespace().map(String::from).collect::<Vec<_>>();
+    // the other may have the name as "A dive"
+    let (a, b) = (bare(first), bare(other));
+    a.len() > 1 && (0..=2).any(|skip| b.len() >= a.len() + skip + 3 && like(&a.join(" "), &b[skip..skip + a.len()].join(" ")) >= 0.75)
+}
+
 /// After a long pause in the middle the careful models sometimes stop, while the streaming one has the rest: "Insert after ... the word house".
 pub fn stopped_early(better: &str, streamed: &str) -> bool {
     let bare = |s: &str| s.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).filter(|w| !w.is_empty()).collect::<Vec<_>>();
     let (b, s) = (bare(better), bare(streamed));
     !b.is_empty() && s.len() > b.len() + 1 && s.starts_with(&b)
+}
+/// The words after the last two of the better text that were streamed as well: "in February was actually" and "in February was actually 1300". They were said softly, or while somebody
+/// else began to speak.
+pub fn left_out(better: &str, streamed: &str) -> String {
+    let bare = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+    let b: Vec<String> = better.split_whitespace().map(bare).filter(|w| !w.is_empty()).collect();
+    let s: Vec<&str> = streamed.split_whitespace().filter(|w| !bare(w).is_empty()).collect();
+    let Some(end) = b.len().checked_sub(2).map(|at| &b[at..]) else { return String::new() };
+    let at = (2..s.len()).rev().find(|i| s.len() - i <= 3 && i.abs_diff(b.len()) <= 2 && bare(s[i - 2]) == end[0] && bare(s[i - 1]) == end[1]);
+    at.map_or(String::new(), |i| s[i..].join(" "))
 }
 /// Hints can be so strong that a short sentence becomes names nobody said: "Spotify Spotify" for "show grid". streamed: what the model without
 /// hints made of it.
@@ -178,6 +257,8 @@ pub struct Calls {
     pub on_early: Box<dyn Fn(&str, bool) + Send>,
     /// names worth listening for, asked at each pause
     pub hints: Box<dyn Fn() -> Vec<String> + Send>,
+    /// what Dive is called, for the same
+    pub name: Box<dyn Fn() -> Vec<String> + Send>,
     /// (text, forced): whether these words may be for Dive; other people's talk is not heard twice
     pub worth: Box<dyn Fn(&str, bool) -> bool + Send>,
 }
@@ -191,6 +272,7 @@ impl Default for Calls {
             on_pause: Box::new(|_, _| None),
             on_early: Box::new(|_, _| ()),
             hints: Box::new(Vec::new),
+            name: Box::new(Vec::new),
             worth: Box::new(|_, _| true),
         }
     }
@@ -201,16 +283,27 @@ impl Default for Calls {
 struct Shared {
     held: AtomicBool,
     expecting: AtomicBool,
+    /// the name at the beginning may have been something else
+    doubtful: AtomicBool,
     done: AtomicU64,
-    other: Mutex<String>,
+    /// how the last words sounded to the other models, the likeliest first
+    others: Mutex<Vec<String>>,
     /// what Dive knows of their voice, and the voice of the words that were heard last with how long it was heard
     mine: Mutex<Mine>,
     last: Mutex<Option<(Print, f64)>>,
     speaker: Mutex<Speaker>,
+    /// the voice that called Dive last: as long as it does not know their voice yet, the one it answers to
+    caller: Mutex<Option<(Print, f64)>>,
+    /// who may have called it, until that is decided
+    perhaps: Mutex<Option<(Print, f64)>>,
 }
 impl Shared {
     fn learn(&self) {
         if let Some((print, secs)) = self.last.lock().take() { self.mine.lock().learn(print, secs) }
+    }
+    fn called(&self) {
+        // too short a sound says little about the voice
+        *self.caller.lock() = self.last.lock().clone().filter(|l| l.1 >= 1.5);
     }
 }
 
@@ -218,7 +311,7 @@ impl Shared {
 pub struct Side(Arc<Shared>);
 impl Side {
     pub fn other(&self) -> String {
-        self.0.other.lock().clone()
+        self.0.others.lock().first().cloned().unwrap_or_default()
     }
     pub fn done(&self) -> f64 {
         f64::from_bits(self.0.done.load(Relaxed))
@@ -234,38 +327,50 @@ impl Side {
     }
 }
 
-/// The streaming model and the two careful ones.
+/// The streaming model and the two careful ones. On a slow PC only the first of the careful ones.
 struct Big {
-    rec: OnlineRecognizer,
-    careful: [OfflineRecognizer; 2],
+    careful: Nano,
+    rest: Option<(OnlineRecognizer, OfflineRecognizer)>,
 }
 impl Big {
     fn there() -> bool {
         folders().iter().all(|f| f.join(speech::PARTS[0]).exists())
     }
+    /// The one of Cohere alone.
+    fn one() -> Result<Self> {
+        let [_, _, folder] = folders();
+        let _ = speech::prepare(&folder);
+        let careful = Nano::new(&folder, thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 4))?;
+        careful.write(&careful.listen(&silence(RATE))?, "", "")?;
+        Ok(Self { careful, rest: None })
+    }
     /// Opens them side by side and lets each hear a second of nothing, so that the first word is not slower than the others.
     fn open() -> Result<Self> {
-        let [stream, v3, v2] = folders();
-        for folder in [&stream, &v3, &v2] {
+        let [stream, v3, nano] = folders();
+        for folder in [&stream, &v3, &nano] {
             let _ = speech::prepare(folder); // one after the other, because each takes 1.2 GB of memory for 2 s. Only the first time
         }
         let cores = thread::available_parallelism().map_or(4, |n| n.get());
         let threads = (cores / 4).clamp(2, 6) as i32;
-        let careful = |folder: &PathBuf| -> Result<OfflineRecognizer> {
-            let model = speech::careful(folder, threads, HINT)?;
-            hear(&model, &silence(RATE), "");
-            Ok(model)
-        };
         let (rec, first, second) = thread::scope(|s| {
             let rec = s.spawn(|| -> Result<OnlineRecognizer> {
                 let rec = speech::streaming(&stream, 4)?;
                 feed(&rec, &mut (Some(rec.create_stream()), String::new()), &silence(RATE));
                 Ok(rec)
             });
-            let (first, second) = (s.spawn(|| careful(&v3)), s.spawn(|| careful(&v2)));
+            let first = s.spawn(|| -> Result<Nano> {
+                let model = Nano::new(&nano, threads as usize)?;
+                model.write(&model.listen(&silence(RATE))?, "", "")?;
+                Ok(model)
+            });
+            let second = s.spawn(|| -> Result<OfflineRecognizer> {
+                let model = speech::careful(&v3, threads, HINT)?;
+                hear(&model, &silence(RATE), "");
+                Ok(model)
+            });
             (rec.join(), first.join(), second.join())
         });
-        Ok(Self { rec: rec.map_err(broke)??, careful: [first.map_err(broke)??, second.map_err(broke)??] })
+        Ok(Self { careful: first.map_err(broke)??, rest: Some((rec.map_err(broke)??, second.map_err(broke)??)) })
     }
 }
 fn broke<T>(_: T) -> Fault {
@@ -279,6 +384,8 @@ pub struct Listener {
     /// The PC is too slow for three models: the words come at the pauses, from the small one. `adapts`: found out again now and then, because other programs slow it down too.
     light: bool,
     adapts: bool,
+    /// what the small model takes for a second of sound, as it was last measured
+    pace: f64,
     /// seconds the streaming model worked on this sentence, and seconds of sound it got
     worked: (f64, f64),
     /// when to look next whether the PC is faster again
@@ -288,12 +395,23 @@ pub struct Listener {
     opening: Option<thread::JoinHandle<Result<Big>>>,
     /// None when it is missing: then there are only the big ones
     small: Option<OfflineRecognizer>,
+    /// the small one again, to ask for the name
+    ask: Option<OfflineRecognizer>,
     turn: Arc<Turn>,
     /// None when its models are missing: then nobody's voice is known
     voice: Option<Voice>,
     /// How finished a voice sounds, 0 to 1. The turn model, unless a test gives the answers.
     pub judge: Arc<dyn Fn(&[f32]) -> f64 + Send + Sync>,
     vad: VoiceActivityDetector,
+    /// the loudest block of late, and how loud the last three seconds were
+    top: f64,
+    lately: VecDeque<f64>,
+    /// how many blocks it has been far quieter than top
+    below: usize,
+    /// when something like the name was heard on its own
+    maybe: f64,
+    /// what that call alone was heard as, by each model
+    lone: Vec<String>,
     pub known: Arc<HashSet<String>>,
 
     /// the sentence that is being heard, with the words the streaming model has for it
@@ -324,15 +442,43 @@ pub struct Listener {
     after: Vec<Block>,
     /// streamed words and blocks at the last pause
     paused: (usize, usize),
+    /// how much of `since` the name was looked for in
+    sought: usize,
+    /// what the small model made of the beginning, when the name was in it but not certain. A long sentence is heard anew at every pause, its beginning is not
+    glimpsed: String,
+    /// so many blocks of `since` were talk of others, before the name
+    begins: usize,
+    /// that talk is gone, but its words are still among the streamed ones
+    skipped: bool,
+    /// what the model wrote that was sure of the name, if it began with it
+    named: String,
     /// how much quieter the other voice is, 0 without one
     another: f64,
     /// where it got quieter, and how finished they sounded before
     fell: Option<(usize, f64)>,
+    /// from which block on it was compared with the voice before, how much of it, and whether it is the same person
+    compared: Option<(usize, usize, f64)>,
+    /// what this sentence begins with for certain: "Hey Dive,"
+    first: String,
+    /// how many words were streamed by which block
+    grew: Vec<(usize, usize)>,
+    /// the streamed words that are theirs, when somebody else went on
+    theirs: String,
+    /// from which block on it was much louder than before, how loud that was, and whether what came before was for Dive. Whose voice it is cannot be told yet
+    louder: Option<(usize, f64, bool)>,
+    /// the room without a voice, about as much as pushes the last word out
+    room: VecDeque<Arc<[f32]>>,
+    /// what may still turn out to be the beginning of a word, which the detector notices late
+    quiet_yet: VecDeque<Arc<[f32]>>,
     /// blocks without a new word
     still: usize,
     stuck: f64,
+    /// how often in this sentence the model turned out to be only behind
+    behind: usize,
     /// when the last sentence was over
     ended: f64,
+    /// how loud they were in it
+    own: f64,
     /// whether the last words were heard a second time
     again: bool,
     /// how finished the voice sounded at the last pause, 0 to 1
@@ -349,7 +495,7 @@ fn folder(name: &str) -> PathBuf {
 }
 /// Where the models are: the streaming one, and the two careful ones.
 pub fn folders() -> [PathBuf; 3] {
-    ["nemotron-speech-streaming-en-0.6b", "parakeet-tdt-0.6b-v3", "parakeet-tdt-0.6b-v2"].map(folder)
+    ["nemotron-speech-streaming-en-0.6b", "parakeet-tdt-0.6b-v3", "cohere-transcribe-2.0-nano"].map(folder)
 }
 /// All that may be mapped.
 fn every() -> Vec<PathBuf> {
@@ -373,17 +519,135 @@ fn feed(rec: &OnlineRecognizer, utt: &mut (Option<OnlineStream>, String), sound:
     ready
 }
 fn hear(model: &OfflineRecognizer, sound: &[f32], names: &str) -> String {
+    hear_when(model, sound, names).0
+}
+/// The words, and for each letter the second at which its piece begins.
+fn hear_when(model: &OfflineRecognizer, sound: &[f32], names: &str) -> (String, Vec<f32>) {
     let s = model.create_stream_with_hotwords(names);
     s.accept_waveform(RATE as i32, sound);
     model.decode(&s);
-    s.get_result().map(|r| r.text.trim().to_string()).unwrap_or_default()
+    let Some(r) = s.get_result() else { return Default::default() };
+    let when: Vec<f32> = r.tokens.iter().zip(r.timestamps.unwrap_or_default()).flat_map(|(t, at)| std::iter::repeat_n(at, t.replace('▁', " ").len())).collect();
+    let text = r.text.trim();
+    let skipped = when.len().saturating_sub(text.len());
+    (text.to_string(), when.into_iter().skip(skipped).collect())
+}
+
+/// Three models hear the sentence again. small: None when there is none. raw: what was streamed, if it is the same sentence. first: what it certainly begins with.
+struct Again<'a> { big: Option<&'a Big>, second: Option<&'a OfflineRecognizer>, small: Option<&'a OfflineRecognizer>, raw: &'a str, whole: bool }
+type Both = (String, String);
+impl Again<'_> {
+    /// What the second and the small one hear. On a slow PC nothing more: what the small one heard is there already.
+    fn others(&self, sound: &[f32], names: &str) -> Both {
+        let Some(second) = self.second else { return Default::default() };
+        thread::scope(|s| {
+            let small = s.spawn(|| self.small.map(|m| hear(m, sound, names)).unwrap_or_default());
+            let second = hear(second, sound, names);
+            (second, small.join().unwrap_or_default())
+        })
+    }
+    /// (words, other hearings)
+    fn settle(&self, sound: &[f32], heard: Option<&Sound>, (mut second, small): Both, first: &str) -> (String, Vec<String>) {
+        let Some(big) = self.big else { return Default::default() };
+        let careful = heard.and_then(|h| big.careful.write(h, "", first).ok()).unwrap_or_default();
+        if careful.is_empty() && second.is_empty() { return Default::default() }
+        if let Some(m) = self.second && swamped(&second, if careful.is_empty() { self.raw } else { &careful }) { second = hear(m, sound, "") }
+        agree(careful, vec![second, small, if self.whole { self.raw.into() } else { String::new() }])
+    }
+}
+fn has(text: &str, names: &[String]) -> bool {
+    names.iter().any(|n| text.to_lowercase().contains(&n.to_lowercase()))
+}
+/// "He died" and "It dies" for "Hey Dive". Not "Hey Dave", who may be in the room.
+fn nearly(text: &str, names: &[String]) -> bool {
+    let w: Vec<&str> = text.split_whitespace().collect();
+    !re!(r"(?i)^\W*(?:hey|hi)\b").is_match(text).unwrap_or(false) && names.iter().any(|n| w.get(..n.split_whitespace().count()).is_some_and(|w| dive_words::alike::alike(&w.concat(), &n.replace(' ', "")) >= 0.57))
+}
+#[derive(Default)]
+struct Glance {
+    /// What the small model makes of the beginning of their talk, with the name as a strong hint: "He died" is how a stranger's "Hey Dive" comes out of a noisy room, and sometimes
+    /// the streaming model has no words at all. The name is only in it when it may have been said.
+    seen: String,
+    /// empty unless it is certain that they said the name: the name, or what was heard with the name somewhere in it
+    named: String,
+    /// certain, but not by much
+    weak: bool,
+    /// so many blocks into the sound the name begins
+    at: usize,
+}
+/// How sure the model of Cohere is of the name at the beginning, see NAMED.
+fn sure_of(model: &Nano, sound: &Sound, name: &str) -> f64 {
+    let bare = name.split_once(' ').filter(|n| re!(r"(?i)^(?:hey|hi|ok|okay|yo|hello)$").is_match(n.0).unwrap_or(false)).map(|n| n.1);
+    let all: Vec<String> = std::iter::once(name.to_string()).chain(bare.into_iter().flat_map(|b| [format!("Hi {b}"), format!("Hey, {b}"), format!("Okay {b}")])).collect();
+    // told to expect it, it hears it easily. Not told, it writes "Hey Dave" for one, which counts too
+    model.begins(sound, &all).map_or(f64::NEG_INFINITY, |(told, plain)| told + plain / 4.0)
+}
+/// The block at which the loudest voice in it begins, with a little before it: in a cafe the talk of the others is in the sound for a second or two before somebody says something.
+fn onset(sound: &[f32]) -> usize {
+    let loud: Vec<f64> = sound.as_chunks::<BLOCK>().0.iter().map(|b| loudness(b)).collect();
+    let floor = level(&loud) - 9.0;
+    loud.windows(6).position(|w| w[0] >= floor && w.iter().filter(|l| **l >= floor).count() > 3).unwrap_or(0).saturating_sub(5)
+}
+/// raw: the streamed words. heard: this very sound as the model of Cohere has it.
+fn glance<'a>(ask: &Option<OfflineRecognizer>, big: Option<&Big>, sound: &[f32], names: &[String], raw: &str, heard: impl FnOnce() -> Option<&'a Sound>) -> Glance {
+    let Some(ask) = ask.as_ref().filter(|_| sound.len() >= 8 * BLOCK) else { return Glance::default() };
+    let (mut seen, when) = hear_when(ask, sound, &names.join("/"));
+    let none = |seen: String| Glance { seen, ..Glance::default() };
+    let Some(big) = big else { return Glance { named: if has(&seen, names) { seen.clone() } else { String::new() }, seen, weak: false, at: 0 } };
+    let greeted = |t: &str| re!(r"(?i)^\W*(?:hey|hay|hi|high|ok|okay|yo|hello|a|he|day)\b").is_match(t).unwrap_or(false);
+    let onset = Some(onset(sound)).filter(|at| *at >= 12 && sound.len() / BLOCK > at + 30);
+    if !has(&seen, names) && onset.is_none() && ![&seen, raw].into_iter().any(|t| greeted(t) || nearly(t, names)) { return none(seen) }
+    let Some(heard) = heard() else { return none(seen) };
+    let sure = names.iter().map(|n| (sure_of(&big.careful, heard, n), n)).max_by(|a, b| a.0.total_cmp(&b.0));
+    let Some((sure, name)) = sure else { return none(seen) };
+    if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  sure of the name {sure:.1}, small {seen:?}") }
+    if sure >= NAMED { return Glance { seen, named: name.clone(), weak: sure < FIRM, at: 0 } }
+    // others were talking right before it: heard once more from where the small one has the name
+    let mut sure = sure;
+    let low = seen.to_ascii_lowercase();
+    let places: Vec<(usize, &String)> = names.iter().flat_map(|n| low.match_indices(&n.to_ascii_lowercase()).map(|m| m.0).collect::<Vec<_>>().into_iter().map(move |i| (i, n))).collect();
+    let spots = places.into_iter().rev().take(2).map(|(i, name)| (when.get(i).map_or(0, |t| ((t - 0.25).max(0.0) * RATE as f32) as usize / BLOCK), name));
+    // it is often off by half a second in such talk
+    let tried: Vec<_> = spots.collect::<Vec<_>>().into_iter().flat_map(|(at, n)| [(at, n), (at + 12, n), (at + 24, n)]).collect();
+    for (at, name) in onset.map(|at| (at, name)).into_iter().chain(tried) {
+        let Some(from) = sound.get(at * BLOCK..).filter(|s| at >= 4 && s.len() >= 12 * BLOCK) else { continue };
+        let Ok(heard) = big.careful.listen(from) else { continue };
+        let now = sure_of(&big.careful, &heard, name);
+        if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  sure of the name {now:.1} from block {at} of {}, onset {onset:?}", sound.len() / BLOCK) }
+        if now >= NAMED { return Glance { seen, named: name.clone(), weak: now < FIRM, at } }
+        sure = sure.max(now);
+    }
+    if sure < DOUBT { for n in names { seen = seen.replace(n.as_str(), "").trim_matches([' ', ',', '.']).to_string() } } else if !has(&seen, names) { seen = format!("{name}. {seen}") }
+    none(seen)
+}
+/// "He dies, draw a circle" with the name put right. sure: what the model wrote that was asked for the name, "Hey Dive, draw a". Its next word tells where the
+/// request begins, whatever stands before it.
+pub fn with_name(text: &str, name: &str, sure: &str) -> String {
+    let bare = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+    let w: Vec<&str> = text.split_whitespace().collect();
+    let after = sure.to_lowercase().find(&name.to_lowercase()).map(|at| sure[at + name.len()..].split_whitespace().map(bare).filter(|w| !w.is_empty()).collect::<Vec<_>>()).unwrap_or_default();
+    let before = sure.split_whitespace().count().saturating_sub(after.len() + name.split_whitespace().count());
+    let next = after.iter().take(3).enumerate().find_map(|(k, a)| w.iter().take(before + k + 6).position(|x| bare(x) == *a).map(|at| at.saturating_sub(k)));
+    let from = next.unwrap_or_else(|| {
+        // two words that sound like it, "hey guys" rather than "hey"
+        let sound = |(at, n): (usize, usize)| like(&w[at..at + n].join(" ").to_lowercase(), &name.to_lowercase()) + if n == 2 { 0.2 } else { 0.0 };
+        let places = (0..=before + 1).flat_map(|at| [(at, 1), (at, 2)]).filter(|(at, n)| at + n <= w.len());
+        places.map(|p| (p, sound(p))).filter(|p| p.1 >= 0.5).max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))).map_or(0, |p| p.0.0 + p.0.1)
+    });
+    format!("{name}, {}", w[from..].join(" ")).trim_end_matches([' ', ',']).to_string()
 }
 
 /// Speaker voice that was, before anything is done with the words.
 fn tell(voice: Option<&Voice>, sound: &[f32], shared: &Shared) {
     let secs = sound.len() as f64 / RATE as f64;
     let print = voice.and_then(|v| v.print(sound));
-    *shared.speaker.lock() = print.as_ref().map_or(Speaker::Unknown, |p| shared.mine.lock().whose(p, secs));
+    let like = print.as_ref().filter(|_| secs >= 1.0).and_then(|p| shared.caller.lock().as_ref().map(|c| voice::alike(&c.0, p)));
+    *shared.speaker.lock() = print.as_ref().map_or(Speaker::Unknown, |p| match (shared.mine.lock().whose(p, secs), like) {
+        (Speaker::Unknown, Some(l)) if l < STRANGER => Speaker::NotCaller,
+        (Speaker::Another, Some(l)) if l > CALLER => Speaker::Unknown, // somebody else at this PC called Dive, and goes on
+        (known, _) => known,
+    });
+    if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  VOICE {secs:.1} s like the caller {:?} -> {:?}", print.as_ref().and_then(|p| shared.caller.lock().as_ref().map(|c| voice::alike(&c.0, p))), *shared.speaker.lock()) }
     *shared.last.lock() = print.map(|p| (p, secs));
 }
 
@@ -391,21 +655,29 @@ impl Listener {
     pub fn new(calls: Calls) -> Result<Self> {
         Self::with(calls, None)
     }
-    /// light: whether to listen like a slow PC. None: as fast as this one is.
-    pub fn with(calls: Calls, light: Option<bool>) -> Result<Self> {
+    /// like: to listen like such a PC. None: as fast as this one is.
+    pub fn with(calls: Calls, like: Option<Speed>) -> Result<Self> {
         let models = dive_types::home().join("models");
-        let only = light.unwrap_or_else(|| speech::marked(&models) || !Big::there());
+        let speed = like.unwrap_or_else(|| match speech::marked(&models) {
+            Speed::Fast if !Big::there() => Speed::Fair,
+            s => s,
+        });
+        let only = speed != Speed::Fast;
+        let one = speed == Speed::Fair && speech::memory() > 5.5 && folders()[2].join(speech::PARTS[0]).exists();
         if !vad_model().exists() || !turn::model().exists() || !only && !Big::there() || only && !folder(speech::SMALL).join(speech::PARTS[0]).exists() {
             return failed("The speech models are missing. Start Dive again to get them");
         }
         speech::runtime()?;
         let (big, small, turn) = thread::scope(|s| {
-            let big = s.spawn(|| (!only).then(Big::open).transpose());
-            let small = s.spawn(|| speech::small(&models).ok().inspect(|m| { hear(m, &silence(RATE), ""); }));
+            let big = s.spawn(|| if one { Big::one().map(Some) } else { (!only).then(Big::open).transpose() });
+            let small = s.spawn(|| {
+                let ready = |m: Result<OfflineRecognizer>| m.ok().inspect(|m| { hear(m, &silence(RATE), ""); });
+                (ready(speech::small(&models)), ready(speech::careful(&folder(speech::SMALL), 2, MAYBE)))
+            });
             let turn = s.spawn(|| Turn::new(&turn::model()));
             (big.join(), small.join(), turn.join())
         });
-        let (big, small, turn) = (big.map_err(broke)??, small.map_err(broke)?, turn.map_err(broke)??);
+        let (big, (small, ask), turn) = (big.map_err(broke)??, small.map_err(broke)?, turn.map_err(broke)??);
         let vad = VadModelConfig {
             silero_vad: SileroVadModelConfig {
                 model: Some(vad_model().to_string_lossy().into_owned()),
@@ -422,19 +694,22 @@ impl Listener {
         };
         let vad = VoiceActivityDetector::create(&vad, 60.0).ok_or(Fault::Failed("The voice detector does not open".into()))?;
         // words common enough to be a single piece
-        let known = speech::pieces(&folder(speech::SMALL)).or_else(|_| speech::pieces(&folders()[2]))?.iter().filter_map(|p| p.strip_prefix('▁')).map(str::to_lowercase).collect();
+        let known = speech::pieces(&folder(speech::SMALL)).or_else(|_| speech::pieces(&folders()[0]))?.iter().filter_map(|p| p.strip_prefix('▁')).map(str::to_lowercase).collect();
         let (turn, voice) = (Arc::new(turn), Voice::new(&voice::models()).ok());
         let model = turn.clone();
         let mut new = Self {
             judge: Arc::new(move |sound| model.finished(sound).unwrap_or(0.0)),
-            calls, shared: Arc::default(), light: only, adapts: light.is_none(), worked: (0.0, 0.0), look: f64::INFINITY, big, opening: None, small, turn, voice, vad, known: Arc::new(known),
+            calls, shared: Arc::default(), light: only, adapts: like.is_none(), pace: 0.0, worked: (0.0, 0.0), look: f64::INFINITY, big, opening: None, small, ask, turn, voice, vad, top: -90.0, lately: VecDeque::new(), below: 0, maybe: f64::NEG_INFINITY, lone: vec![], known: Arc::new(known),
             utt: None, text: String::new(), forced: false, quiet: 0.0, long: 0.0, flushed: false, wait: None, looked: false,
             raw: String::new(), better: String::new(), settled: String::new(), since: vec![], replaced: 0,
-            ring: VecDeque::new(), ring_size: 16, tail: VecDeque::new(), loud: vec![], after: vec![], paused: (0, 0),
-            another: 0.0, fell: None, still: 0, stuck: 0.0, ended: 0.0, again: false, done: 0.0, now: 0.0, spoke: 0.0, rested: 0,
+            ring: VecDeque::new(), ring_size: 16, tail: VecDeque::new(), loud: vec![], after: vec![], paused: (0, 0), sought: 0, glimpsed: String::new(), begins: 0, skipped: false, named: String::new(),
+            another: 0.0, fell: None, compared: None, louder: None, first: String::new(), grew: vec![], theirs: String::new(), room: VecDeque::new(), quiet_yet: VecDeque::new(), still: 0, stuck: 0.0, behind: 0, ended: 0.0, own: -90.0, again: false, done: 0.0, now: 0.0, spoke: 0.0, rested: 0,
         };
         new.reset(vec![]);
-        if new.adapts && !only && new.small.as_ref().is_some_and(|m| speech::pace(m) > speech::PACE.0) { new.light = true }
+        if new.adapts && let Some(m) = &new.small {
+            new.pace = speech::pace(m);
+            new.light |= new.pace > speech::PACE.0;
+        }
         Ok(new)
     }
 
@@ -444,7 +719,7 @@ impl Listener {
     }
     /// How the last words sounded the second time, for the model to compare. Where the two differ, one of them may make more sense.
     pub fn other(&self) -> String {
-        self.shared.other.lock().clone()
+        self.shared.others.lock().first().cloned().unwrap_or_default()
     }
     pub fn done(&self) -> f64 {
         self.done
@@ -466,11 +741,13 @@ impl Listener {
     /// Forgets everything it heard, between two recordings.
     pub fn forget(&mut self) {
         self.vad.reset();
+        (self.room, self.quiet_yet) = (VecDeque::new(), VecDeque::new());
+        (self.top, self.lately, self.below, self.maybe) = (-90.0, VecDeque::new(), 0, f64::NEG_INFINITY);
         self.reset(vec![]);
-        self.shared.other.lock().clear();
-        (*self.shared.last.lock(), *self.shared.speaker.lock()) = (None, Speaker::Unknown);
+        self.shared.others.lock().clear();
+        (*self.shared.last.lock(), *self.shared.speaker.lock(), *self.shared.caller.lock()) = (None, Speaker::Unknown, None);
         self.set_done(0.0);
-        (self.again, self.ended, self.stuck, self.spoke, self.rested) = (false, 0.0, 0.0, 0.0, 0);
+        (self.again, self.ended, self.own, self.stuck, self.spoke, self.rested) = (false, 0.0, -90.0, 0.0, 0.0, 0);
     }
 
     // --- recognition ---------------------------------------------------------
@@ -486,20 +763,25 @@ impl Listener {
         self.tail.clear();
         self.loud.clear();
         self.after.clear();
-        self.paused = (0, 0);
-        (self.another, self.fell, self.still) = (0.0, None, 0);
+        (self.paused, self.sought, self.begins, self.skipped) = ((0, 0), 0, 0, false);
+        self.named.clear();
+        self.glimpsed.clear();
+        self.grew.clear();
+        self.first.clear();
+        self.theirs.clear();
+        (self.another, self.fell, self.compared, self.louder, self.still, self.behind) = (0.0, None, None, None, 0, 0);
     }
     fn set_done(&mut self, done: f64) {
         self.done = done;
         self.shared.done.store(done.to_bits(), Relaxed);
     }
     fn begin(&mut self) {
-        self.utt = Some((self.big.as_ref().filter(|_| !self.light).map(|b| b.rec.create_stream()), String::new()));
+        self.utt = Some((self.big.as_ref().filter(|_| !self.light).and_then(|b| b.rest.as_ref()).map(|r| r.0.create_stream()), String::new()));
         self.worked = (0.0, 0.0);
     }
     fn feed(&mut self, sound: &[f32]) {
         let from = Instant::now();
-        if let Some(utt) = &mut self.utt && let Some(big) = &self.big && feed(&big.rec, utt, sound) {
+        if let Some(utt) = &mut self.utt && let Some((rec, _)) = self.big.as_ref().and_then(|b| b.rest.as_ref()) && feed(rec, utt, sound) {
             self.raw.clone_from(&utt.1);
         }
         self.worked = (self.worked.0 + from.elapsed().as_secs_f64(), self.worked.1 + sound.len() as f64 / RATE as f64);
@@ -515,11 +797,15 @@ impl Listener {
         self.look = self.now + FASTER.1;
         let (models, Some(small)) = (dive_types::home().join("models"), &self.small) else { return };
         let pace = speech::pace(small);
-        if pace > speech::PACE.0 { return speech::mark(&models, true) }
+        self.pace = pace;
+        // what is missing for this is downloaded at the next start, when there is room for it
+        let speed = speech::speed(pace);
+        let whole = self.big.as_ref().is_some_and(|b| b.rest.is_some());
+        if !whole && crate::get_models::lacks(crate::get_models::rest(speed), &models, speech::free(&models)).is_some() { return }
+        if speed != Speed::Fast { return speech::mark(&models, speed) }
         if pace > speech::PACE.1 { return }
-        if self.big.is_none() && crate::get_models::lacks(&models, speech::free(&models)).is_some() { return }
-        speech::mark(&models, false); // what is missing is downloaded at the next start
-        if self.big.is_some() { self.light = false } else if Big::there() { self.opening = Some(thread::spawn(Big::open)) }
+        speech::mark(&models, speed);
+        if whole { self.light = false } else if Big::there() { self.opening = Some(thread::spawn(Big::open)) }
     }
     /// The words of the sentence so far, from the small model alone.
     fn at_once(&mut self) {
@@ -531,6 +817,11 @@ impl Listener {
             got = hear(small, &sound, "");
         }
         self.raw = format!("{} {got}", self.settled).trim().to_string();
+    }
+    /// So much of the room without a voice. Digital silence in the middle of a noisy room confuses the models.
+    fn hush(&self, samples: usize) -> Vec<f32> {
+        if self.room.len() < 4 { return silence(samples) }
+        self.room.iter().flat_map(|b| b.iter().copied()).cycle().take(samples).collect()
     }
     fn stretch(&mut self, blocks: &[Block]) {
         self.loud.extend(blocks.iter().map(|b| b.1));
@@ -545,37 +836,170 @@ impl Listener {
         format!("{better} {}", more.join(" ")).trim().to_string()
     }
 
+    /// Whether this sentence comes right after what may have been the name alone.
+    fn follows(&self) -> bool {
+        self.now - self.long - self.maybe < CALLED
+    }
+    /// Forgets the talk of others before the name, once something came after the name. "Open Notepad, hey Dive" stays as it is.
+    fn skip(&mut self) -> bool {
+        if self.begins == 0 || self.since.len() < self.begins + 45 { return false }
+        self.since.drain(..self.begins);
+        self.settled.clear();
+        (self.begins, self.sought, self.skipped) = (0, self.sought.saturating_sub(self.begins), true);
+        true
+    }
+    /// What a slow PC has without the big models: the words of the small one, and the name when that one hears it once it expects it.
+    fn improve_a_little(&mut self) {
+        self.shared.others.lock().clear();
+        self.shared.doubtful.store(false, Relaxed);
+        self.paused = (words(&self.raw), self.loud.len());
+        (self.better, self.replaced, self.again) = (self.raw.clone(), self.paused.0, !self.raw.is_empty());
+        let names = (self.calls.name)();
+        if !names.is_empty() && self.settled.is_empty() && !self.forced && !has(&self.raw, &names) {
+            let sound = self.since.iter().take(OPENING).flat_map(|b| b.iter().copied()).collect::<Vec<_>>();
+            let seen = glance(&self.ask, None, &sound, &names, &self.raw, || None).seen;
+            let heard: Vec<String> = [self.raw.clone(), seen.clone()].into_iter().filter(|o| !o.is_empty()).collect();
+            if has(&seen, &names) && !judge::somebody_else(&heard, heard.len()) {
+                self.shared.doubtful.store(true, Relaxed);
+                let name = names[0].split_whitespace().last().unwrap_or("");
+                let full = with_name(&self.raw, &names[0], &seen);
+                let rest = full.get(names[0].len()..).unwrap_or("").trim_start_matches([',', ' ']);
+                self.better = if rest.is_empty() { seen.clone() } else { format!("{name} {rest}") };
+                *self.shared.others.lock() = heard;
+                self.again = true;
+            }
+        }
+        if self.since.len() * BLOCK > SEGMENT * RATE {
+            self.settled = self.better.trim_end_matches('.').to_string();
+            self.since.clear();
+        }
+    }
     /// At a pause: hear it again, better.
     fn improve(&mut self) -> String {
-        self.shared.other.lock().clear();
+        self.shared.others.lock().clear();
+        self.shared.doubtful.store(false, Relaxed);
         self.again = false;
-        if self.light {
-            self.paused = (words(&self.raw), self.loud.len());
-            (self.better, self.replaced, self.again) = (self.raw.clone(), self.paused.0, !self.raw.is_empty());
-            if self.since.len() * BLOCK > SEGMENT * RATE {
-                self.settled = self.better.trim_end_matches('.').to_string();
-                self.since.clear();
-            }
+        if self.light && (self.big.is_none() || self.pace > speech::WORTH) {
+            self.improve_a_little();
             return self.words();
         }
         let (count, blocks) = self.paused;
         self.paused = (words(&self.raw), self.loud.len());
         // one word after a pause, such as "Dive". The streaming model often has nothing for those
         let missed = self.paused.0 == count && (4..=30).contains(&voiced(self.loud.get(blocks..).unwrap_or(&[]))) && (!self.raw.is_empty() || self.now - self.ended < 2.5);
-        let meant = |me: &Self| (!me.raw.is_empty() || me.shared.expecting.load(Relaxed)) && (me.calls.worth)(&me.words(), me.forced);
-        if !self.since.is_empty() && (missed || meant(self)) {
-            if !self.raw.is_empty() {
-                (self.calls.on_early)(&self.words(), self.forced);
+        let look = !self.since.is_empty() && !self.forced;
+        let meant = |me: &Self, seen: &str| (!me.raw.is_empty() || !seen.is_empty() || me.shared.expecting.load(Relaxed)) && (me.calls.worth)(&if me.raw.is_empty() && me.better.is_empty() { seen.into() } else { me.words() }, me.forced);
+        self.skip();
+        let sure = !self.since.is_empty() && (missed || !self.named.is_empty() || self.follows() || meant(self, ""));
+        if sure && !self.raw.is_empty() {
+            (self.calls.on_early)(&self.words(), self.forced);
+        }
+        // both at once, when it is certain already that they are needed
+        let (names, mut sound) = ((self.calls.name)(), self.since.concat());
+        let from = self.sought.min(self.since.len());
+        let opening = &sound[(from * BLOCK).min(sound.len())..sound.len().min((from + OPENING) * BLOCK)];
+        if self.since.len() - from >= OPENING { self.sought = self.since.len() } // a scrap is easily misheard, so it is looked at again when there is more
+        let hints = spell(&(self.calls.hints)(), &self.known);
+        let (ask, big, raw, look) = (&self.ask, self.big.as_ref(), self.raw.as_str(), look && self.named.is_empty());
+        let second = big.filter(|_| !self.light).and_then(|b| b.rest.as_ref()).map(|r| &r.1);
+        let again = Again { big, second, small: self.small.as_ref(), raw, whole: self.settled.is_empty() };
+        // each piece of sound is listened to once, whoever asks first
+        let (mut all, begin) = (OnceLock::new(), OnceLock::new());
+        let listen = || all.get_or_init(|| big.and_then(|b| b.careful.listen(&sound).ok())).as_ref();
+        let whole = from == 0 && sound.len() <= opening.len();
+        let first = || if whole { listen() } else { begin.get_or_init(|| big.and_then(|b| b.careful.listen(opening).ok())).as_ref() };
+        let (Glance { mut seen, mut named, weak, at }, mut others) = thread::scope(|s| {
+            let others = s.spawn(|| sure.then(|| again.others(&sound, &hints)));
+            if sure { s.spawn(listen); }
+            (if look { glance(ask, big, opening, &names, raw, first) } else { Glance::default() }, others.join().unwrap_or_default())
+        });
+        if names.contains(&named) {
+            (self.first, self.begins) = (format!("{named},"), from + at);
+            if self.begins > 0 && self.skip() { (sound, others, all) = (self.since.concat(), None, OnceLock::new()) }
+        }
+        let (big, raw) = (self.big.as_ref(), self.raw.as_str());
+        let second = big.filter(|_| !self.light).and_then(|b| b.rest.as_ref()).map(|r| &r.1);
+        let again = Again { big, second, small: self.small.as_ref(), raw, whole: self.settled.is_empty() };
+        let listen = || all.get_or_init(|| big.and_then(|b| b.careful.listen(&sound).ok())).as_ref();
+        let needed = others.is_some() || !named.is_empty() || has(&seen, &names) || !sound.is_empty() && meant(self, &seen);
+        let begins = if self.settled.is_empty() && self.begins == 0 { self.first.as_str() } else { "" };
+        let heard = needed.then(|| {
+            let others = others.unwrap_or_else(|| thread::scope(|s| { s.spawn(listen); again.others(&sound, &hints) }));
+            again.settle(&sound, listen(), others, begins)
+        });
+        let mut heard = heard;
+        // it was as good as certain, but another model wrote somebody's name there, or none but the one that expects it wrote anything like it
+        if weak && let Some((better, others)) = &mut heard && {
+            let calls = |t: &String| judge::calls_another(t);
+            others.iter().any(calls) || calls(better) || !others.is_empty() && !others.iter().any(|o| has(o, &names) || nearly(o, &names) || dive_words::intent::strip_wake(o).0)
+        } {
+            if !has(&seen, &names) { seen = format!("{named}. {seen}") }
+            named.clear();
+            if words(better) < 3 && has(better, &names) && let Some(other) = others.iter().find(|o| judge::calls_another(o)) { *better = other.clone() }
+        }
+        // it sounded like it, but the word written there was somebody's name
+        let sounded = weak && named.is_empty();
+        if !named.is_empty() { self.named.clone_from(&named) }
+        if self.named.is_empty() && has(&seen, &names) && words(&self.raw) < 3 { self.maybe = self.now }
+        if self.named.is_empty() && self.settled.is_empty() {
+            if has(&seen, &names) { self.glimpsed.clone_from(&seen) } else if from > 0 && !self.glimpsed.is_empty() { seen.clone_from(&self.glimpsed) }
+        }
+        if let Some((mut better, mut others)) = heard {
+            // "Hey Dive." and then a pause: whether that was the name shows with what follows
+            // where no name is needed there is none to be unsure of
+            // one that was not told to expect the name wrote it all the same: then it was not somebody else's
+            let written = others.iter().any(|o| has(o, &names));
+            let before = !names.is_empty() && self.settled.is_empty() && self.follows();
+            if self.named.is_empty() && has(&seen, &names) && words(&better) < 3 {
+                self.lone = std::iter::once(&better).chain(&others).filter(|t| judge::calls_another(t)).cloned().collect();
+                self.maybe = if !written && !sounded && judge::somebody_else(&self.lone.iter().chain([&seen]).cloned().collect::<Vec<_>>(), 2) { f64::NEG_INFINITY } else { self.now };
             }
-            let sound = self.since.concat();
-            let (mut better, other) = self.hear_again(&sound);
+            // only the small one heard it, and the others nobody else's name: written as the everyday word it leaves the question to whoever reads it
+            // "Hey Dave" and "Hey Diane" are no less likely what they said
+            let greets = re!(r"(?i)^\W*(?:hey|hi|ok|okay|yo|hello)\b").is_match(&better).unwrap_or(false);
+            let like = !names.is_empty() && big.is_some() && greets && dive_words::intent::strip_wake(&better).0;
+            let after = |n: usize| better.split_whitespace().skip(n).collect::<Vec<_>>().join(" ");
+            if std::env::var_os("DIVE_EARS").is_some() && self.named.is_empty() && (before || like || has(&seen, &names)) { eprintln!("  DOUBT seen {seen:?} better {better:?} others {others:?}") }
+            // every model wrote the same other name, which they do not do for "Hey Dive": "Hey Dad", "Hey Dan" and "Hey Di" are what comes out of that
+            // But one who says "Dive" like "Dad" would never be heard, so an order that began so is put to whoever sees the screen
+            let order = || has(&seen, &names) && dive_words::intent::requests(&after(2));
+            if self.named.is_empty() && !written && judge::somebody_else(&std::iter::once(&better).chain(&others).chain([&seen]).cloned().collect::<Vec<_>>(), 3) && !order() {
+            } else if self.named.is_empty() && like && self.settled.is_empty() && words(&better) < 3 && !has(&better, &names) {
+                better = after(1);
+            } else if self.named.is_empty() && (before || like || has(&seen, &names)) && self.settled.is_empty() && words(&better) > 2 && !has(&better, &names) {
+                self.shared.doubtful.store(true, Relaxed);
+                if greets {
+                    others.insert(0, better.clone());
+                    better = after(2);
+                }
+                let name = names[0].split_whitespace().last().unwrap_or("");
+                // "He died, the new budgets are on"
+                let rest = if nearly(&better, &names) { with_name(&better, &names[0], &seen).get(names[0].len()..).map(|r| r.trim_start_matches([',', ' ']).to_string()) } else { None };
+                if before && !greets { for l in std::mem::take(&mut self.lone).iter().take(2) { others.insert(0, format!("{l} {better}")) } }
+                let rest = rest.filter(|r| !r.is_empty()).unwrap_or(better);
+                better = format!("{name} {rest}");
+                // "dive for the sales in order": what is left of the words would make an ordinary word of it
+                if !dive_words::intent::strip_wake(&better).0 { better = format!("{}, {rest}", names[0]) }
+            }
+            if big.is_some() && self.named.is_empty() && has(&better, &names) { self.shared.doubtful.store(true, Relaxed) } // "Hey Diane" can come out like that
+            if !self.named.is_empty() && self.settled.is_empty() && !better.is_empty() && !has(&better, &names) { better = with_name(&better, &names[0], &self.named) }
+            // "hey, dive in, the water's lovely"
+            if !self.named.is_empty() && self.settled.is_empty() && others.iter().any(|o| re!(r"(?i)^\W*(?:hey|hi|ok|okay)?\W*(?:dive in|diving|divin\w*)\b").is_match(o).unwrap_or(false)) { self.shared.doubtful.store(true, Relaxed) }
+            // "Head died, which hero image": what is there of the name is no name of somebody
+            if !self.named.is_empty() && self.settled.is_empty() { for o in others.iter_mut().filter(|o| !has(o, &names) && nearly(o, &names)) { *o = with_name(o, &names[0], &self.named) } }
+            if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  ALL {better:?} {others:?} {seen:?}") }
+            // out of the noise of a room the careful models often make a "Yeah." or a "Thank you." that no other hears
+            if self.raw.is_empty() && seen.is_empty() && words(&better) < 4 && look && named.is_empty() { better.clear() }
             // unless the rest came after the pause and is kept for the next sentence
-            if self.after.is_empty() && stopped_early(&better, &self.raw) {
+            let more = left_out(&better, &self.theirs);
+            if !more.is_empty() { better = format!("{} {more}", better.trim_end_matches(['.', ',', '?'])) }
+            if self.after.is_empty() && !self.skipped && stopped_early(&better, &self.raw) {
                 better.clone_from(&self.raw);
             }
             if !better.is_empty() { // an empty answer means it only heard noise; the streamed words stay
-                let other = if other.is_empty() { &self.raw } else { &other };
-                *self.shared.other.lock() = format!("{} {other}", self.settled).trim().to_string();
+                if others.is_empty() { others.push(self.raw.clone()) }
+                if has(&seen, &names) { others.push(seen.clone()) } else if before { others.push(format!("{}. {better}", names[0])) }
+                *self.shared.others.lock() = others.iter().map(|o| format!("{} {o}", self.settled).trim().to_string()).collect();
                 self.better = format!("{} {better}", self.settled).trim().to_string();
                 (self.replaced, self.again) = (words(&self.raw), true);
                 if sound.len() > SEGMENT * RATE {
@@ -585,24 +1009,6 @@ impl Listener {
             }
         }
         self.words()
-    }
-    /// (words, other hearing)
-    pub fn hear_again(&self, sound: &[f32]) -> (String, String) {
-        let names = spell(&(self.calls.hints)(), &self.known);
-        let got = self.both(sound, &names);
-        if names.is_empty() || !swamped(&got.0, &self.raw) {
-            return got;
-        }
-        let without = self.both(sound, "");
-        if !self.raw.is_empty() && like(&self.raw, &without.0) < like(&self.raw, &got.0) { got } else { without }
-    }
-    fn both(&self, sound: &[f32], names: &str) -> (String, String) {
-        let Some(Big { careful: [first, second], .. }) = &self.big else { return Default::default() };
-        let (first, second) = thread::scope(|s| {
-            let other = s.spawn(|| hear(second, sound, names));
-            (hear(first, sound, names), other.join().unwrap_or_default())
-        });
-        settle(first, second)
     }
 
     /// Nobody speaks: hands back what the models do not need now. Doing nothing at all is the rest of it.
@@ -619,6 +1025,7 @@ impl Listener {
     }
 
     fn finish(&mut self) {
+        if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  {:?} {:.2} END text={:?} raw={:?} quiet={:.2} needed={:.2} done={:.2} another={} after={} alike={:?} new={:?}", std::thread::current().id(), self.now, self.text, self.raw, self.quiet, self.needed(), self.done, self.another, self.after.len(), self.compared, self.raw.split_whitespace().count().saturating_sub(self.own_words(self.after.len()).split_whitespace().count())) }
         let (mut text, forced) = (std::mem::take(&mut self.text), self.forced);
         let mut keep = vec![];
         if self.flushed { // the next sentence may already have begun
@@ -626,7 +1033,7 @@ impl Listener {
             let from = first.min(self.after.len().saturating_sub(4)).saturating_sub(12);
             keep = self.after.split_off(from);
         } else {
-            self.feed(&silence(FLUSH));
+            self.feed(&self.hush(FLUSH));
             if self.light { self.at_once() }
             text = self.improve();
         }
@@ -639,6 +1046,10 @@ impl Listener {
             (self.light, self.look) = (true, f64::INFINITY);
             speech::rest(&folders()); // their room is worth more to the others than they are
         }
+        // a few words much quieter than what they just said are somebody else in the room
+        let loud = level(last(&self.loud, 160));
+        if !forced && self.raw.is_empty() && self.named.is_empty() && words(&text) < 4 && self.now - self.ended < 15.0 && loud < self.own - FARTHER { text.clear() }
+        else if !text.is_empty() && (forced || self.again) { self.own = loud }
         self.reset(keep);
         if short {
             self.begin();
@@ -684,6 +1095,11 @@ impl Listener {
         (self.judge)(&sound)
     }
 
+    /// The words there were so many blocks ago. The streaming model writes a word up to half a second after it was said.
+    fn own_words(&self, ago: usize) -> String {
+        let own = self.grew.iter().rev().find(|g| g.0 <= self.loud.len().saturating_sub(ago) + 16).map_or(0, |g| g.1);
+        self.raw.split_whitespace().take(own).collect::<Vec<_>>().join(" ")
+    }
     /// How many of the last blocks came after their own words, while another voice goes on. 0 when it is still them.
     fn somebody_else(&mut self) -> usize {
         let n = self.loud.len();
@@ -695,6 +1111,8 @@ impl Listener {
             let (own, other) = (level(before), level(now));
             let from = n.saturating_sub(2 * blocks);
             let at = (from..n - blocks * 3 / 4).rev().find(|i| self.loud[*i] >= own - 6.0).unwrap_or(n - blocks) + 4; // and a soft last sound
+            // a word or two are too short to know a voice by, and a loud "Hey Dive" is often followed by calmer words
+            if voiced(before) < 25 && (!self.named.is_empty() || own - other < less + 6.0) { continue }
             let (fell, sounded) = match self.fell {
                 Some(f) if f.0.abs_diff(at) <= 12 => f,
                 _ => (at, self.sounded(n - at)),
@@ -703,6 +1121,12 @@ impl Listener {
             if sounded < 0.5 && (n - fell) as f64 * STEP < HOLDS {
                 return 0;
             }
+            // in the middle of a sentence it takes more to be somebody else
+            if self.same_voice(fell, if sounded < 0.6 { SAME / 2.0 } else { SAME }, sounded < 0.9 && n - fell < 62) { return 0 }
+            // "the Nimbus charges keep landing under office" asks for nothing yet
+            if n - fell < 62 && !dive_words::intent::requests(&dive_words::intent::strip_wake(&self.own_words(n - fell)).1) { return 0 }
+            // "and drop the", and then softly "fan to forty percent": the words themselves say that it goes on
+            if n - fell < 125 && dive_words::intent::unfinished(&self.own_words(n - fell)) { return 0 }
             self.another = own - other;
             self.set_done(sounded);
             return n - fell;
@@ -722,6 +1146,24 @@ impl Listener {
             self.stuck = 0.0;
         }
         0
+    }
+    /// The voice between two blocks of this sentence, as far back as it is kept.
+    fn part(&self, from: usize, upto: usize) -> Vec<f32> {
+        let start = self.loud.len() - self.tail.len();
+        self.tail.iter().zip(&self.loud[start..]).take(upto.saturating_sub(start)).skip(from.saturating_sub(start)).filter(|b| !b.1.is_nan()).flat_map(|b| b.0.iter().copied()).collect()
+    }
+    /// Whether the last blocks, from there on, are the person who spoke before. unsure: the answer when that person has said too little to be told apart.
+    fn same_voice(&mut self, from: usize, enough: f64, unsure: bool) -> bool {
+        let n = self.loud.len();
+        if let Some((at, upto, like)) = self.compared && at.abs_diff(from) <= 12 && n - upto < 10 { return like >= enough }
+        let Some(voice) = &self.voice else { return false };
+        // people trail off, "what's the ... password", so a soft end is theirs until there is enough of it to tell the voice
+        let Some(b) = voice.print(&self.part(from, n)) else { return true };
+        let Some(a) = voice.print(&self.part(0, from)) else { return unsure };
+        let like = voice::alike(&a, &b);
+        if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  {:.2} voices alike {like:.2} at {from} of {n}", self.now) }
+        self.compared = Some((from, n, like));
+        like >= enough
     }
     fn after_loud(&self, n: usize) -> Vec<f64> {
         last(&self.after, n).iter().map(|b| b.1).collect()
@@ -750,14 +1192,33 @@ impl Listener {
     }
     /// Somebody near the microphone begins to talk over a video or people further away. What came before was not for Dive, so it is left out.
     fn new_voice(&mut self) -> bool {
-        let (now, before) = (last(&self.loud, 12), last(but_last(&self.loud, 12), 160));
-        if voiced(before) < 32 || voiced(now) < 9 || level(now) - level(before) < LOUDER {
-            return false;
+        let n = self.loud.len();
+        if self.louder.is_none_or(|l| l.0 >= n) {
+            let (now, before) = (last(&self.loud, 12), last(but_last(&self.loud, 12), 160));
+            if voiced(before) < 32 || voiced(now) < 9 || level(now) - level(before) < LOUDER {
+                self.louder = None;
+                return false;
+            }
+            let (over, mut perhaps) = (level(before) + LOUDER / 2.0, false);
+            if self.named.is_empty() {
+                let (sound, own) = (last(&self.since, OPENING).concat(), OnceLock::new());
+                let found = glance(&self.ask, self.big.as_ref(), &sound, &(self.calls.name)(), &self.raw, || own.get_or_init(|| self.big.as_ref().and_then(|b| b.careful.listen(&sound).ok())).as_ref());
+                if (self.calls.name)().contains(&found.named) { (self.first, self.begins) = (format!("{},", found.named), self.since.len().saturating_sub(OPENING) + found.at) }
+                perhaps = found.named.is_empty() && has(&found.seen, &(self.calls.name)());
+                self.named = found.named;
+            }
+            let follows = self.follows();
+            if perhaps { self.maybe = self.now } // what comes may still be for Dive
+            self.louder = Some((n - 12, over, !self.named.is_empty() || follows || !self.raw.is_empty() && (self.calls.worth)(&self.words(), false)));
         }
-        let over = level(before) + LOUDER / 2.0;
-        if !self.raw.is_empty() && (self.calls.worth)(&self.words(), false) { // may be them all along: every word stays, only the measure is new
-            let from = self.loud.len() - 12;
-            self.loud[..from].fill(f64::NAN);
+        let Some((at, over, theirs)) = self.louder else { return false };
+        // people lean in, or get to the part that matters. A second of it tells whether it is the same voice, a pause does not wait for that
+        if !theirs && voiced(&self.loud[at..]) < 28 && voiced(last(&self.loud, 4)) > 0 { return false }
+        self.louder = None;
+        let like = self.voice.as_ref().and_then(|v| Some(voice::alike(&v.print(&self.part(0, at))?, &v.print(&self.part(at, n))?)));
+        if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  {:.2} louder at {at} of {n}, alike {like:?}", self.now) }
+        if theirs || like.is_some_and(|l| l >= SAME) { // may be them all along: every word stays, only the measure is new
+            self.loud[..at].fill(f64::NAN);
             return false;
         }
         let recent: Vec<Block> = self.tail.iter().cloned().zip(last(&self.loud, self.tail.len()).iter().copied()).collect();
@@ -767,18 +1228,37 @@ impl Listener {
             first -= 1;
         }
         first += near[first..].iter().position(|n| *n).unwrap_or(0);
+        // a "Hey Dive" in the same breath may have been calmer
+        let loudest = first;
+        let breath = (first.saturating_sub(40)..first).rev().take_while(|i| !recent[*i].1.is_nan()).last();
+        first = breath.unwrap_or(first);
         let nothing: Arc<[f32]> = silence(BLOCK).into();
         let mut keep = vec![(nothing, f64::NAN); 3];
-        keep.extend_from_slice(&recent[first.saturating_sub(3)..]);
+        // the calmer part is kept without its loudness: it is no measure for what comes
+        keep.extend(recent.iter().enumerate().skip(first.saturating_sub(3)).map(|(i, b)| (b.0.clone(), if i < loudest { f64::NAN } else { b.1 })));
+        if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  {:.2} NEW VOICE dropped {:?}", self.now, self.raw) }
         self.reset(keep);
         true
     }
 
+    fn gain(&mut self, chunk: &[f32]) -> f32 {
+        let loud = loudness(chunk);
+        // whoever was loud has stopped, and the next one may sit at the other end of the room
+        self.below = if loud > self.top - 12.0 { 0 } else { self.below + 1 };
+        self.top = (self.top - if self.below > 47 { 0.12 } else { 0.03 }).max(loud);
+        if self.lately.len() >= 94 { self.lately.pop_front(); }
+        self.lately.push_back(loud);
+        let mut v: Vec<f64> = self.lately.iter().copied().collect();
+        let tenth = v.len() / 10;
+        let floor = *v.select_nth_unstable_by(tenth, f64::total_cmp).1;
+        10f64.powf((GAIN.0 - self.top).min(GAIN.1 - floor).clamp(0.0, GAIN.2) / 20.0) as f32
+    }
     /// One 32 ms block. Separate from the microphone so recordings can be tested. now: the time in seconds.
     pub fn process(&mut self, chunk: &[f32], now: f64) {
         self.now = now;
         (self.calls.on_level)((strength(chunk) * 9.0).min(1.0));
-        self.vad.accept_waveform(chunk);
+        let gain = self.gain(chunk);
+        if gain > 1.05 { self.vad.accept_waveform(&chunk.iter().map(|s| (s * gain).clamp(-1.0, 1.0)).collect::<Vec<_>>()) } else { self.vad.accept_waveform(chunk) }
         let mut voice = self.vad.detected();
         while !self.vad.is_empty() {
             self.vad.pop();
@@ -787,6 +1267,15 @@ impl Listener {
         let (held, sound): (bool, Arc<[f32]>) = (self.shared.held.load(Relaxed), chunk.into());
         if voice && voiced(&self.loud) >= 6 && loud < level(last(&self.loud, 160)) - SILENT {
             (loud, voice) = (f64::NAN, self.forced); // the detector lags a little behind the end of a word
+        }
+        if heard {
+            self.quiet_yet.clear();
+        } else {
+            self.quiet_yet.push_back(sound.clone());
+            if self.quiet_yet.len() > 16 && let Some(of) = self.quiet_yet.pop_front() {
+                if self.room.len() >= FLUSH / BLOCK { self.room.pop_front(); }
+                self.room.push_back(of);
+            }
         }
         let mut blocks = vec![(sound, loud)];
         if held && !self.forced {
@@ -838,10 +1327,10 @@ impl Listener {
                 self.stretch(&blocks);
             }
             self.since.extend(blocks.iter().map(|b| b.0.clone()));
-            let ago = if voice && !self.forced { self.somebody_else() } else { 0 };
+            let mut ago = if voice && !self.forced { self.somebody_else() } else { 0 };
             let paused = ago > 0 || !voice && self.quiet >= PAUSE;
-            let before = words(&self.raw);
-            let nothing = silence(if paused { FLUSH } else { 0 });
+            let (before, was) = (words(&self.raw), self.raw.len()); // a long number is one word that grows
+            let nothing = if paused { self.hush(FLUSH) } else { vec![] };
             let mut sound: Vec<&[f32]> = new.as_ref().unwrap_or(&blocks).iter().map(|b| &*b.0).collect();
             if paused {
                 sound.push(&nothing);
@@ -850,10 +1339,17 @@ impl Listener {
             if paused && self.raw.is_empty() { // a single short word such as "no" needs a longer push
                 self.feed(&nothing);
             }
-            self.still = if voice && !self.light && words(&self.raw) == before { self.still + 1 } else { 0 };
+            if words(&self.raw) > before { self.grew.push((self.loud.len(), words(&self.raw))) }
+            if self.raw.len() > was {
+                // no words for a while, and the push brought some: the model was only behind, and they are still talking
+                if ago > 0 && self.another == NOT_WORDS && self.behind < 3 { (ago, self.another, self.stuck, self.behind) = (0, 0.0, 0.0, self.behind + 1) }
+            }
+            self.theirs.clear();
+            self.still = if voice && !self.light && self.raw.len() == was { self.still + 1 } else { 0 };
             if ago > 0 { // the end of the sentence was a moment ago. What came since is kept apart, in case it was them after all
                 ended = self.another == NOT_WORDS;
                 let from = self.tail.len().saturating_sub(ago);
+                self.theirs = self.own_words(ago);
                 self.after = self.tail.drain(from..).zip(last(&self.loud, ago).iter().copied()).collect();
                 self.since.truncate(self.since.len().saturating_sub(ago));
                 self.loud.truncate(self.loud.len().saturating_sub(ago));
@@ -861,7 +1357,8 @@ impl Listener {
             }
             if self.light && (paused || self.since.len() * BLOCK > EVERY * RATE) { self.at_once() }
             let text = if !paused {
-                if self.light && self.since.len() * BLOCK > EVERY * RATE { self.improve() } else { self.words() }
+                if self.light && self.since.len() * BLOCK > EVERY * RATE { self.improve_a_little() } // while they talk on it has no time for more
+                self.words()
             } else if ago == 0 && !self.forced && (!self.raw.is_empty() || self.shared.expecting.load(Relaxed)) {
                 // the voice is judged while the words are heard again
                 let (judge, sound) = (self.judge.clone(), self.before(0));
@@ -885,6 +1382,7 @@ impl Listener {
                 self.text.clone_from(&text);
                 (self.calls.on_partial)(&text, self.forced);
             }
+            if paused && std::env::var_os("DIVE_EARS").is_some() { eprintln!("  {:.2} pause raw={:?} better={:?} text={:?} ago={ago} another={}", self.now, self.raw, self.better, self.text, self.another) }
             if paused {
                 self.flushed = true;
                 self.wait = if text.is_empty() { None } else { (self.calls.on_pause)(&text, self.forced) };
@@ -915,6 +1413,8 @@ struct Inbox {
     lost: bool,
     /// something other than sound changed
     woken: bool,
+    /// somebody else sits in another room now
+    anew: bool,
     close: bool,
 }
 type Door = Arc<(Mutex<Inbox>, Condvar)>;
@@ -936,7 +1436,7 @@ impl Ears {
     pub fn new(mic: Option<String>, calls: Calls) -> Result<Self> {
         let listener = Listener::new(calls)?;
         let (shared, known) = (listener.shared.clone(), listener.known.clone());
-        let inbox = Inbox { audio: VecDeque::new(), last: Instant::now(), open: false, mic, lost: false, woken: false, close: false };
+        let inbox = Inbox { audio: VecDeque::new(), last: Instant::now(), open: false, mic, lost: false, woken: false, anew: false, close: false };
         let door: Door = Arc::new((Mutex::new(inbox), Condvar::new()));
         let inside = door.clone();
         let thread = thread::Builder::new().name("ears".into()).spawn(move || listen(listener, &inside)).map_err(speech::fault)?;
@@ -967,11 +1467,19 @@ impl Ears {
     }
     /// How the last words sounded the second time, for the model to compare. Where the two differ, one of them may make more sense.
     pub fn other(&self) -> String {
-        self.shared.other.lock().clone()
+        self.shared.others.lock().first().cloned().unwrap_or_default()
+    }
+    /// All the other hearings, the likeliest first.
+    pub fn others(&self) -> Vec<String> {
+        self.shared.others.lock().clone()
     }
     /// How finished the voice sounded at the last pause, 0 to 1.
     pub fn done(&self) -> f64 {
         f64::from_bits(self.shared.done.load(Relaxed))
+    }
+    /// The name at the beginning of the last words may have been something else, such as "Hey Dave".
+    pub fn doubtful(&self) -> bool {
+        self.shared.doubtful.load(Relaxed)
     }
     /// Speaker voice the last words were.
     pub fn speaker(&self) -> Speaker {
@@ -981,10 +1489,25 @@ impl Ears {
     pub fn learn(&self) {
         self.shared.learn();
     }
+    /// Whoever said the last words called Dive, so it answers to them now.
+    pub fn called(&self) {
+        self.shared.called();
+    }
+    /// Whoever said the last words may have called Dive. It turns out later, when others may have spoken since: did_call.
+    pub fn perhaps_called(&self) {
+        *self.shared.perhaps.lock() = self.shared.last.lock().clone().filter(|l| l.1 >= 1.5);
+    }
+    pub fn did_call(&self) {
+        if let Some(voice) = self.shared.perhaps.lock().take() { *self.shared.caller.lock() = Some(voice) }
+    }
     /// Where the prints of their voice are kept. None: nowhere, and what was known is forgotten.
     pub fn keep_voice(&self, file: Option<PathBuf>) {
         let mut mine = self.shared.mine.lock();
         match file { Some(f) => *mine = Mine::open(f), None => mine.forget() }
+    }
+    /// As if Dive had just been started: nothing is known of the room and of who speaks in it.
+    pub fn begin_anew(&self) {
+        self.wake(|i| { i.anew = true; i.audio.clear() });
     }
     /// Sound from somewhere else than the microphone, 16 kHz mono in blocks of BLOCK, for tests.
     pub fn play(&self, block: Vec<f32>) {
@@ -1029,6 +1552,7 @@ fn listen(mut l: Listener, door: &Door) {
             if inbox.close {
                 return;
             }
+            if std::mem::take(&mut inbox.anew) { l.forget() }
             let lost = std::mem::take(&mut inbox.lost) || inbox.last.elapsed() > STALE;
             (inbox.open, inbox.mic.clone(), lost)
         };

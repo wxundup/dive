@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
-use dive_ears::get_models::{Item, MODELS, Step, fonts, lacks, models};
+use dive_ears::get_models::{Item, MODELS, Step, fonts, lacks, models, rest};
+use dive_ears::speech::Speed;
 use dive_types::Fault;
 use sha2::{Digest, Sha256};
 
@@ -117,12 +118,16 @@ fn a_font_stops_nothing_and_the_user_stops_everything() {
     assert!(!dir.0.join("a.onnx").exists());
 }
 #[test]
-fn a_full_disk_gets_the_small_model() {
+fn a_full_disk_gets_fewer_models() {
     let dir = Folder::new("full");
     let big: u64 = MODELS[7..].iter().map(|m| m.3).sum();
     assert!(MODELS[6].0.starts_with("parakeet-tdt-110m") && !MODELS[7].0.starts_with("parakeet-tdt-110m"));
     let gb = |n: u64| n << 30;
-    assert_eq!([gb(1), big, big + gb(1), 0].map(|free| lacks(&dir.0, free)), [Some(big.div_ceil(gb(1))), Some(1), None, None]);
+    assert_eq!([gb(1), big, big + gb(1), 0].map(|free| lacks(rest(Speed::Fast), &dir.0, free)), [Some(big.div_ceil(gb(1))), Some(1), None, None]);
+    // the one that hears best alone fits where all of them do not
+    let one: u64 = rest(Speed::Fair).iter().map(|m| m.3).sum();
+    assert!(rest(Speed::Fair).iter().all(|m| m.0.starts_with("cohere")) && rest(Speed::Slow).is_empty());
+    assert_eq!([one, one + gb(1)].map(|free| lacks(rest(Speed::Fair), &dir.0, free)), [Some(1), None]);
 }
 /// An address without a fixed version is one that somebody else can change under us.
 #[test]

@@ -66,11 +66,11 @@ T('board-square-circle', 'shapes', 1, "put a blue square on there and a green ci
   {'board.html': "setColor('blue');V.sel=[];addShape('rect',300,250,120,120);V.sel=[];setColor('green');addShape('ellipse',520,250,120,120);"})
 
 T('board-traffic-light', 'shapes', 2, "draw a traffic light, you know, the box with the three lights in it, proper colours",
-  [('one box with red, yellow and green circles inside, top to bottom', f"(r=>e=>r.length===1&&e.length===3&&(s=>s[0].color==='red'&&['yellow','orange'].includes(s[1].color)&&s[2].color==='green'&&s.every({round_})&&s.every(c=>inside(r[0],c.x+c.w/2,c.y+c.h/2))&&{apart}(s))([...e].sort((a,b)=>a.y-b.y)))({rects})({ell})")],
+  [('one box with red, yellow and green circles inside, top to bottom', f"(r=>e=>r.length>=1&&e.length===3&&(s=>s[0].color==='red'&&['yellow','orange'].includes(s[1].color)&&s[2].color==='green'&&s.every({round_})&&r.some(b=>s.every(c=>inside(b,c.x+c.w/2,c.y+c.h/2)))&&{apart}(s))([...e].sort((a,b)=>a.y-b.y)))({rects})({ell})")], # a post under the box is welcome
   {'board.html': "addShape('rect',450,100,140,400);V.sel=[];['red','yellow','green'].forEach((c,i)=>{setColor(c);addShape('ellipse',470,120+i*125,100,100);V.sel=[];});"})
 
 T('board-snowman', 'shapes', 2, "make a snowman out of circles, three of them, little one on top",
-  [('three stacked circles growing downwards', f"(s=>s.length===3&&s.every({round_})&&s[0].w<s[1].w&&s[1].w<s[2].w&&s.every(c=>Math.abs((c.x+c.w/2)-(s[0].x+s[0].w/2))<30)&&s[1].y+s[1].h/2>s[0].y+s[0].h/2+s[0].h/3&&s[2].y+s[2].h/2>s[1].y+s[1].h/2+s[1].h/3&&s[1].y<=s[0].y+s[0].h+20&&s[2].y<=s[1].y+s[1].h+20)([...{ell}].sort((a,b)=>a.y-b.y))")],
+  [('three stacked circles growing downwards', f"(s=>s.length===3&&s.every({round_})&&s[0].w<s[1].w&&s[1].w<s[2].w&&s.every(c=>Math.abs((c.x+c.w/2)-(s[0].x+s[0].w/2))<30)&&s[1].y+s[1].h/2>s[0].y+s[0].h/2+s[0].h/3&&s[2].y+s[2].h/2>s[1].y+s[1].h/2+s[1].h/3&&s[1].y<=s[0].y+s[0].h+20&&s[2].y<=s[1].y+s[1].h+20)([...{ell}].sort((a,b)=>b.w-a.w).filter((c,i,a)=>i<3||c.w>a[2].w/3).sort((a,b)=>a.y-b.y))")], # eyes and buttons are welcome
   {'board.html': "addShape('ellipse',475,90,80,80);addShape('ellipse',455,168,120,120);addShape('ellipse',430,285,170,170);"})
 
 mess = {'items': [rect('r1', 120, 120, 90, 90, color='red'), rect('r2', 320, 150, 100, 100, color='blue', type='ellipse'), rect('r3', 560, 120, 90, 90, color='red', type='diamond'),

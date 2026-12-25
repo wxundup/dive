@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use dive_ears::voice::Speaker;
 use dive_models::decide::{self as deciding, Reading};
-use dive_types::difflib::Matcher;
+use dive_types::difflib::{Matcher, ratio};
 use dive_types::{MIC_ALLOWED, MIC_BLOCKED, Value, View, json, py, re};
 use dive_words::intent::{self, ADDS, COMMAND, FIX, FIX_COMING, PLAINLY, STOP, approval, hailed, instructs, interrupts, requests, silence_needed, someone_else, step_end, strip_wake, unfinished};
 use dive_words::judge::{self, Context, For};
@@ -11,7 +11,7 @@ use dive_words::lanes::{asks_model, wants_mouse};
 use dive_words::repair::{mend, note, takes_back};
 use dive_words::{persona, plain, wake};
 
-use crate::core::{AFTER_NAME, AFTER_QUESTION, Core, EVER, State, dive_title, hit};
+use crate::core::{AFTER_NAME, AFTER_QUESTION, Core, EVER, ForWhom, State, dive_title, hit};
 use crate::quiet::MAYBE;
 
 /// seconds in which more speech continues the last command
@@ -20,6 +20,8 @@ pub const CONTINUES: f64 = 1.8;
 pub const ONE_WORD: f64 = 0.75;
 /// seconds a loose end such as "open the" waits for the rest
 pub const CARRY: f64 = 3.0;
+/// Whether more has to come before anything is done. So many words are an order without the last ones too, and those are often somebody else's, who talks on: then it would wait for ever.
+fn waits(rest: &str) -> bool { rest.split_whitespace().count() < 16 && unfinished(rest) }
 /// seconds without a task after which being called by name may bring up what was left open
 pub const NEW_TALK: f64 = 1800.0;
 /// how sure the decision model has to be about who the words were for. Its no counts at once, its yes only when the judge says nothing: "turn your music down" sounds like Dive's to it
@@ -40,6 +42,10 @@ const MOVED_ON: u32 = 3;
 const CUT: f64 = 4.0;
 /// seconds in which a yes, or the name alone, answers "Was that for me?"
 const UNSURE: f64 = 8.0;
+/// seconds after a task in which words without the name are looked at twice before they are dropped
+const CLOSE: f64 = 30.0;
+/// seconds from the end of a sentence that may have begun with the name to the end of the one that belongs to it
+const SECOND: f64 = 7.0;
 /// how loud the others on a call have to be to count as somebody speaking
 const SPEAKS: f32 = 0.004;
 const UNDO: &str = "They take back what they asked just before. If it is already done, undo exactly that: empty the field, close what you opened, switch it back or press ctrl+z. Do nothing else.";
@@ -62,9 +68,9 @@ pub fn needs_thought(text: &str) -> bool {
 }
 /// Done with one step or two, whatever it is called: "open my email" needs no thought, "answer my email" does.
 pub fn plainly_small(rest: &str) -> bool {
-    let small = re!(concat!(r"(?i)^(?:(?:please|now|okay|ok|so|and|then|can you|could you|would you|will you|go ahead and)[, ]+)*(?:open|close|play|pause|skip|go (?:to|back)|scroll|click|double click|right click|press|hit|select|copy|paste|undo|redo|save|switch|show(?! me how)|hide|minimi[sz]e|maximi[sz]e|",
-        r"mute|unmute|turn|start|launch|stop|next|previous|refresh|reload|new tab|zoom|type|send|search|google|louder|quieter|volume|yes|no|do (?:it|that)|again)\b"));
-    rest.split_whitespace().count() <= 12 && hit(small, rest) && !needs_thought(rest)
+    let small = re!(concat!(r"(?i)^(?:(?:please|now|okay|ok|so|and|then|can you|could you|would you|will you|go ahead and)[, ]+)*(?:open|close|play|pause|skip|go (?:to|back)|scroll|click|double click|right click|press|hit|copy|paste|undo|redo|save|switch (?:to|back)|show(?! me how)|hide|minimi[sz]e|maximi[sz]e|",
+        r"(?:mute|unmute|turn(?: (?:up|down|off|on))?|send|select)(?: (?:the|my|all|this|that))?(?: (?:it|that|this|all|everything|sound|audio|volume|music|song|video|speakers?|pc|computer|mic|microphone|again|on|off|up|down))+(?=\W*$)|start|launch|stop|next|previous|refresh|reload|new tab|zoom|type|search|google|louder|quieter|volume|yes|no|do (?:it|that)|again|make (?:it|that|this) (?:a (?:bit|little) )?(?:louder|quieter|softer|bigger|smaller|brighter|darker)(?=\W*$)|write (?!(?:a|an|the|me|my|up|some|to|back|down|it|that)\b))\b"));
+    rest.split_whitespace().count() <= 8 && hit(small, rest) && !needs_thought(rest)
 }
 
 /// Where position `at` between the old words lies between the new ones.
@@ -143,6 +149,9 @@ struct Around {
     others: Option<f64>,
 }
 
+/// A loose end and the words that complete it. With the name it is a sentence of its own.
+fn joined(before: &str, text: &str) -> String { if before.is_empty() || strip_wake(text).0 { text.into() } else { format!("{before} {text}") } }
+
 impl Core {
     /// The words of this sentence, after the loose end they complete.
     fn whole(&self, text: &str) -> String {
@@ -156,20 +165,28 @@ impl Core {
             }
             s.before.0.clone()
         });
-        if before.is_empty() || strip_wake(text).0 { text.into() } else { format!("{before} {text}") }
+        joined(&before, text)
     }
 
     fn decide(&self, text: &str, forced: bool) -> (&'static str, String) {
         let now = self.now();
-        let (named, rest) = hailed(text);
+        let (mut named, rest) = hailed(text);
+        if named == 2 && self.doubtful() { named = 1 }
+        // "Hey Dave" in every hearing is Dave, unless it goes on with an order. Whether that is about something on the screen is looked up in asks_whose()
+        if (named == 1 || named == 2 && judge::calls_another(text)) && let Some(ears) = self.ears() && judge::somebody_else(&[vec![text.to_string()], ears.others()].concat(), 3) && !(self.doubtful() && requests(&rest)) {
+            self.set(|s| (s.everyday, s.sure) = (String::new(), false));
+            return ("ignore", rest);
+        }
+        // a long sentence that began while they had its ear is for Dive at its end too
+        let at = self.get(|s| if s.talking { s.began.min(now) } else { now });
         struct Known { invited: bool, window: bool, same: bool, before: bool, sure: bool, running: bool, asking: bool, question: bool, mode: String }
         let k = self.get(|s| Known {
-            invited: forced || s.named && now < s.window_until, window: s.open(now), same: s.same_thought, before: !s.before.0.is_empty(), sure: s.before.1 || s.upto > 0 || !s.vouched.is_empty(),
+            invited: forced || s.named && at < s.window_until, window: s.open(at) || s.deciding > 0 || at - s.heard_at < CUT, same: s.same_thought, before: !s.before.0.is_empty(), sure: s.before.1 || s.upto > 0 || !s.vouched.is_empty(),
             running: s.at_work(), asking: s.asking, question: s.question || s.just_spoke(), mode: s.cfg("mode").into(),
         });
         let writing = self.about_writing(&rest).is_some();
         // "What should I write?" What comes right after that is the text. On a call it may be for the others, so there the judge is asked
-        let dictates = k.window && !k.running && rest.split_whitespace().nth(1).is_some() && !someone_else(text) && self.get(|s| now - s.ended_at < AFTER_QUESTION && judge::wants_words(&s.asked(now))) && !self.calls();
+        let dictates = k.window && !k.running && rest.split_whitespace().nth(1).is_some() && !someone_else(text) && self.get(|s| at - s.ended_at < AFTER_QUESTION && judge::wants_words(&s.asked(at))) && !self.calls();
         let sure = writing || dictates || self.answers(&rest) || k.invited || k.same && then(&rest) && instructs(&rest) || k.sure || named == 2 || (k.running || k.window) && self.names_a_thing(&rest) || self.sides.is_some() && (k.running && wants_mouse(&rest) || named > 0 && asks_model(&rest));
         self.set(|s| {
             s.everyday = if named == 1 { text.into() } else { String::new() }; // begins with the name, but it may be just the ordinary word
@@ -178,8 +195,10 @@ impl Core {
         let forced = writing || dictates || k.invited || (k.same || k.before) && !someone_else(text);
         let (kind, rest) = intent::decide(text, intent::State { mode: &k.mode, forced, running: k.running, asking: k.asking, window: k.window, question: k.question });
         // long after the question, a "no" may be for anybody
-        if kind == "no" && !sure && !k.asking && self.get(|s| s.linger > 0.0 && now >= s.window_until - s.linger) { ("command", rest) } else { (kind, rest) }
+        if kind == "no" && !sure && !k.asking && self.get(|s| s.linger > 0.0 && at >= s.window_until - s.linger) { ("command", rest) } else { (kind, rest) }
     }
+
+    pub(crate) fn doubtful(&self) -> bool { self.ears().is_some_and(|e| e.doubtful()) }
 
     /// A plain yes or no to the question Dive ended with, such as "Want me to try again?", when one is open.
     pub(crate) fn answers(&self, rest: &str) -> bool {
@@ -280,18 +299,42 @@ impl Core {
         if forced { Speaker::Theirs } else if self.get(|s| s.on("my_voice")) { self.ears().map_or(Speaker::Unknown, |e| e.speaker()) } else { Speaker::Unknown }
     }
 
+    /// Whether those are somebody else's words, going by the voice. A short sentence says little about that: "actually make it one fifty" right after a task got 0.12 where 0.45 is
+    /// certain. So what comes soon after one and goes on from it or puts it right is left to the judge, who is told of the voice.
+    fn elses(&self, speaker: Speaker, kind: &str, words: &str) -> bool {
+        let soon = || { let now = self.now(); kind == "command" && { let words = re!(r"(?i)^(?:(?:ok|okay|right|alright|so|oh|uh|um|now|well)[, ]+)+").replace(words, ""); FIX.is_match(&words) || ADDS.is_match(&words) || then(&words) || self.get(|s| s.told.last().is_some_and(|t| dive_words::lanes::follows(&words, t))) } && !self.calls() && self.get(|s| !s.asking && (s.running || s.ended_at != 0.0 && now - s.ended_at < CLOSE)) };
+        speaker == Speaker::Another || speaker == Speaker::NotCaller && !soon()
+    }
+
     /// Ask, once for the same words. Nothing waits here.
     fn who_for(&self, rest: &str) {
-        let now = self.now();
         self.calls();
-        let a = self.around(now);
+        let (words, rest, strange) = (rest, rest.to_string(), matches!(self.speaker(false), Speaker::Unsure | Speaker::NotCaller));
+        let (whole, before) = self.get(|s| (s.upto == 0, s.before.0.clone()));
+        let heard: Vec<String> = if whole { self.ears().map(|e| e.others().iter().filter(|o| !o.is_empty()).map(|o| joined(&before, o)).collect()).unwrap_or_default() } else { vec![] };
+        let Some(me) = self.me.upgrade() else { return };
+        let around = self.around(self.now());
+        self.judge.ask(words, self.asking(Box::new(move || me.asks_whose(&rest, &heard, strange, around))));
+        self.consider(words);
+    }
+    /// The question whose words these are, with the window they are looking at.
+    /// a: how things were when they said it. By now the next sentence may have begun.
+    fn asks_whose(&self, rest: &str, heard: &[String], strange: bool, mut a: Around) -> ForWhom {
+        let now = self.now();
+        if self.get(|s| s.view.is_none() || now - s.view_at > 5.0) && let Ok(view) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.eyes.look(0.35, None, &[]))) {
+            let now = self.now();
+            self.set(|s| (s.view, s.view_at) = (Some(Arc::new(view)), now));
+            a.view = self.get(|s| s.view.clone());
+        }
         let names = judge::telling(rest, a.view.iter().flat_map(|v| &v.elements).map(|e| e.name.as_str()));
         let (called, notes) = (wake::called(), self.kept_there());
         let context = Context {
-            told: &a.told, running: a.running, asked: &a.asked, window: a.view.as_ref().map_or("", |v| &v.title), names: &names, aside: a.aside, call: a.call, since: a.since, called: called.as_deref(), everyday: !a.everyday.is_empty(), others: a.others, strange: self.speaker(false) == Speaker::Unsure, notes: &notes,
+            heard, told: &a.told, running: a.running, asked: &a.asked, window: a.view.as_ref().map_or("", |v| &v.title), names: &names, aside: a.aside, call: a.call, since: a.since, called: called.as_deref(), everyday: !a.everyday.is_empty(), others: a.others, strange, notes: &notes,
         };
-        self.judge.ask(rest, self.asking(judge::question(if a.everyday.is_empty() { rest } else { &a.everyday }, context)));
-        self.consider(rest);
+        let person = !a.everyday.is_empty() && judge::somebody_else(heard, 3);
+        let question = judge::question(if a.everyday.is_empty() { rest } else { &a.everyday }, context);
+        if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  ASKED {}", dive_types::json!(question)) }
+        ForWhom { text: question, close: !a.everyday.is_empty() && called.is_none() || a.running || a.since.is_some_and(|s| s < CLOSE), no: person && !judge::is_there(rest, &names) }
     }
 
     // --- the decision model: who, how hard, and whether out of their way -----------
@@ -313,23 +356,41 @@ impl Core {
         self.readings.answer(rest, 0.0)
     }
 
-    /// How much thought it needs, which decides between Haiku, Sonnet and Opus. What is plainly small is not asked about.
+    /// How much thought it needs, which decides between Haiku, Sonnet and Opus. Haiku only gets what is plainly small: on 180 spoken tasks Sonnet answered as fast, 1.9 s, and
+    /// did 94 of 100 right where what began with Haiku got 62. The decision model is only waited for when it may be one for Opus.
     pub fn level(&self, rest: &str) -> String {
-        if self.get(|s| s.cfg("model") != "auto") || plainly_small(rest) {
+        let small = plainly_small(rest);
+        if self.get(|s| s.cfg("model") != "auto") || small && !self.unclear(rest) {
             return "quick".into();
         }
+        if small { return "careful".into() }
         if !instructs(rest) && rest.split_whitespace().count() > 2 {
             // talk, not an order. Sonnet is the better colleague and answers almost as fast
             let got = if self.decider.on() { self.readings.answer(rest, 0.0) } else { None };
             return if got.is_some_and(|g| g.level == "deep") { "deep" } else { "careful" }.into();
         }
-        self.reading(rest).map_or_else(|| if hard(rest) { "careful" } else { "quick" }.into(), |g| g.level)
+        let got = if hard(rest) { self.reading(rest) } else if self.decider.on() { self.readings.answer(rest, 0.0) } else { None };
+        if got.is_some_and(|g| g.level == "deep") { "deep" } else { "careful" }.into()
+    }
+
+    /// The models heard it quite differently, or were not even sure of the name. Then it takes more thought to know what they said than to do it.
+    fn unclear(&self, rest: &str) -> bool {
+        let Some(ears) = self.ears() else { return false };
+        let others: Vec<f64> = ears.others().iter().map(|o| judge::plain(&strip_wake(o).1)).filter(|o| !o.is_empty()).map(|o| ratio(&o, &judge::plain(rest))).collect();
+        ears.doubtful() || !others.is_empty() && others.iter().sum::<f64>() / (others.len() as f64) < 0.8
+    }
+
+    /// Whether it is put like something for Dive, for when no model answers.
+    fn by_rules(&self, rest: &str) -> bool {
+        COMMAND.is_match(rest) || PLAINLY.is_match(rest) || self.get(|s| s.running) && interrupts(rest, &self.get(|s| s.command.clone()))
     }
 
     /// Was that for Dive? The judge decides, unless the decision model is sure sooner that it was not. None without an answer.
     pub fn meant(&self, rest: &str) -> Option<For> {
         let mut said = None;
-        self.until(self.now() + judge::LONGEST, || {
+        let (began, by_rules) = (self.now(), self.by_rules(rest) && !self.doubtful());
+        self.until(began + judge::PATIENCE, || {
+            if by_rules && self.now() - began > judge::LONGEST { return true }
             said = self.judge.answer(rest, 0.0);
             if said.is_none() && self.readings.answer(rest, 0.0).is_some_and(|g| g.dive < 1.0 - CERTAIN) {
                 said = Some(For::Other);
@@ -360,15 +421,16 @@ impl Core {
     }
 
     /// One ear up: it hears someone, and does not take it as meant for it.
-    fn prick(&self, on: bool) {
+    pub(crate) fn prick(&self, on: bool) {
         if self.set(|s| std::mem::replace(&mut s.pricked, on) != on) {
             self.send(json!({"type": "overhear", "on": on}));
         }
     }
 
     /// The sentence is over and did not carry Dive's name. Finds out on a thread of its own whether it was for Dive, and only then carries it out.
-    pub(crate) fn settle(&self, rest: String, then: String, along: bool) {
+    pub(crate) fn settle(&self, mut rest: String, then: String, along: bool) {
         self.who_for(&rest);
+        let doubtful = !along && self.get(|s| !s.everyday.is_empty());
         let (began, mended) = (self.now(), self.agent.mended());
         let turn = self.set(|s| {
             s.deciding += 1;
@@ -384,7 +446,7 @@ impl Core {
                         s.deciding -= 1;
                         s.turn.1 += 1;
                     });
-                    c.prick(false);
+                    if c.set(|s| { if !s.running { s.quietly.clear() } s.quietly.is_empty() }) { c.prick(false) }
                     c.release();
                     if self.1 {
                         c.agent.speaking(false);
@@ -393,11 +455,20 @@ impl Core {
             }
             c.until(EVER, || c.get(|s| s.turn.1 == turn));
             let _done = Done(c, along);
+            // the name was not clear and the first sentence alone was for nobody: "we're nearly out of the flea stuff. Get another twenty in"
+            let half = c.set(|s| std::mem::take(&mut s.half));
+            if !along && !doubtful && !half.0.is_empty() && began - half.1 < SECOND {
+                rest = format!("{}. {rest}", half.0.trim_end_matches(['.', ' ']));
+                c.set(|s| s.everyday.clone_from(&rest));
+                c.who_for(&rest);
+                c.set(|s| s.everyday.clear());
+            }
             let said = c.meant(&rest);
+            if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  JUDGED {rest:?} {said:?}") }
             let (yes, by_model) = match said {
                 Some(who) => (who == For::Dive, true),
                 // no answer: go by how it was put, and let the model look again
-                None => (COMMAND.is_match(&rest) || PLAINLY.is_match(&rest) || c.get(|s| s.running) && interrupts(&rest, &c.get(|s| s.command.clone())), false),
+                None => (c.by_rules(&rest), false),
             };
             if c.closed() || c.get(|s| s.called_off > began) {
                 return;
@@ -409,13 +480,20 @@ impl Core {
                     (s.strikes, s.window_until, s.question) = (0, 0.0, false);
                 }
             });
-            if !yes { c.agent.overhear(&rest) }
+            if !yes {
+                c.agent.overhear(&rest);
+                if doubtful { c.set(|s| s.half = (rest.clone(), began)) }
+            }
             if said == Some(For::Unsure) && !along && c.free() {
                 let now = c.now();
                 c.set(|s| (s.unnamed, s.unsure_until) = ((rest.clone(), now), now + UNSURE));
                 c.show("say", "Was that for me?", "", 5.0, &[("small", json!(true))]);
             }
             if yes {
+                if doubtful {
+                    if let Some(ears) = c.ears() { ears.did_call() }
+                    c.set(|s| if !s.running { s.quietly.clone_from(&rest) });
+                }
                 c.agent.set_named(by_model);
                 c.agent.set_by_name(false);
                 c.agent.set_again(&then);
@@ -585,7 +663,7 @@ impl Core {
     /// How sure it is that these words are for Dive, and what they sounded like the other time.
     fn tell_agent(&self) {
         let other = match self.ears() {
-            Some(ears) if self.get(|s| s.upto == 0) => strip_wake(&self.whole(&ears.other())).1,
+            Some(ears) if self.get(|s| s.upto == 0) => ears.others().iter().map(|o| strip_wake(&self.whole(o)).1).filter(|o| !o.is_empty()).collect::<Vec<_>>().join(dive_agent::patterns::OR),
             _ => String::new(),
         };
         let (sure, by_name) = self.get(|s| (s.sure, s.sure && s.vouched.is_empty()));
@@ -602,7 +680,7 @@ impl Core {
         }
         let (kind, words) = self.words(text, forced);
         // somebody else's words begin nothing
-        if self.speaker(forced) == Speaker::Another && !matches!(kind, "stop" | "no") && self.get(|s| s.upto == 0) && !strip_wake(text).0 {
+        if self.elses(self.speaker(forced), kind, &join(&words)) && !matches!(kind, "stop" | "no") && self.get(|s| s.upto == 0) && !strip_wake(text).0 {
             return None;
         }
         let (upto, asking, running, sure, listens) = self.set(|s| {
@@ -712,8 +790,10 @@ impl Core {
         });
         let (mut kind, words) = self.words(text, forced);
         let (named, speaker) = (strip_wake(text).0, self.speaker(forced));
+        if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  HEARD {text:?} {kind} {speaker:?} upto {}", self.get(|s| s.upto)) }
         let ends = matches!(kind, "stop" | "no") || STOP.is_match(&join(&words)); // anybody may stop it
-        if speaker == Speaker::Another && !ends && self.get(|s| s.upto == 0) {
+        if named && kind != "ignore" && !(speaker == Speaker::Another && self.calls()) && let Some(ears) = self.ears() { if self.get(|s| s.everyday.is_empty()) { ears.called() } else { ears.perhaps_called() } }
+        if (speaker == Speaker::Another || !named && self.elses(speaker, kind, &join(&words))) && !ends && self.get(|s| s.upto == 0) {
             if self.get(|s| s.asking) {
                 self.set(State::begin_anew);
                 return self.ask_view("", Some("That didn’t sound like you"));
@@ -723,7 +803,7 @@ impl Core {
                 if named { self.on_the_side("That didn’t sound like you") }
                 kind = "ignore";
             }
-        } else if (forced || named) && kind != "ignore" && let Some(ears) = self.ears().filter(|_| self.get(|s| s.on("my_voice"))) {
+        } else if (forced || named && !self.doubtful()) && kind != "ignore" && let Some(ears) = self.ears().filter(|_| self.get(|s| s.on("my_voice"))) {
             ears.learn();
         }
         if self.set(|s| {
@@ -744,11 +824,13 @@ impl Core {
         if kind == "ignore" && !rest.is_empty() { self.agent.overhear(&rest) }
         // "Was that for me?" "Yes." On a call a mere yes is for the others there
         if self.get(|s| now < s.unsure_until) {
-            let yes = kind == "wake" || speaker != Speaker::Another && (for_dive(text) || matches!(approval(&strip_wake(text).1), Some("yes" | "weak")) && (named || !self.calls()));
+            let yes = kind == "wake" || !matches!(speaker, Speaker::Another | Speaker::NotCaller) && (for_dive(text) || matches!(approval(&strip_wake(text).1), Some("yes" | "weak")) && (named || !self.calls()));
             let no = !yes && approval(&strip_wake(text).1) == Some("no");
             let meant = self.set(|s| { if yes || no || kind == "command" { s.unsure_until = 0.0 } s.sure |= yes; std::mem::take(&mut s.unnamed.0) });
             if yes && !meant.is_empty() { (kind, rest) = ("command", meant) } else if no { kind = "ignore" } else { self.set(|s| s.unnamed.0 = meant) }
         }
+        // it goes on from a sentence that may have begun with the name
+        if kind == "ignore" && !named && !rest.is_empty() && !along && speaker != Speaker::Another && self.get(|s| !s.half.0.is_empty() && now - s.half.1 < SECOND) { kind = "command" }
         if kind == "ignore" && requests(&rest) {
             self.set(|s| s.unnamed = (rest.clone(), now));
         } else if kind == "wake" && let Some(late) = self.set(|s| {
@@ -796,7 +878,7 @@ impl Core {
             s.vouched.clear();
             s.sure
         }) && !(along && !rest.is_empty() && !(instructs(&rest) || FIX.is_match(&rest) || ADDS.is_match(&rest)));
-        if kind == "command" && !rest.is_empty() && !sure && !forced && !STOP.is_match(&rest) && (along || !unfinished(&rest)) && !self.answers(&rest) {
+        if kind == "command" && !rest.is_empty() && !sure && !forced && !STOP.is_match(&rest) && (along || !waits(&rest)) && !self.answers(&rest) {
             self.set(State::begin_anew);
             return self.settle(rest, self.agent.again(), along);
         }
@@ -810,7 +892,7 @@ impl Core {
     /// something else, and "yes, they are" would be for somebody in the room.
     fn for_a_message(&self, text: &str, kind: &str, words: &str, forced: bool) -> bool {
         let (now, sure) = (self.now(), forced || strip_wake(text).0);
-        if words.is_empty() || matches!(kind, "wake" | "stop") || !self.get(|s| s.question && now < s.window_until && s.upto == 0 && !s.dropped && !s.running) { return false }
+        if words.is_empty() || matches!(kind, "wake" | "stop") || !self.get(|s| s.question && if s.talking { s.began.min(now) } else { now } < s.window_until && s.upto == 0 && !s.dropped && !s.running) { return false }
         let (by_key, orders) = (self.get(|s| s.cfg("mode") == "key"), instructs(words));
         // on a call, a mere "yes, that's fine" is for the others there
         if !sure && (by_key || intent::someone_else(words) || !orders && (self.pc.on_a_call)()) || !self.post.hears(words, sure, kind == "command") { return false }
@@ -865,7 +947,7 @@ impl Core {
                 }
                 self.idle();
             }
-            "command" if !rest.is_empty() && !forced && !along && unfinished(rest) && !self.answers(rest) => {
+            "command" if !rest.is_empty() && !forced && !along && waits(rest) && !self.answers(rest) => {
                 if self.set(|s| {
                     (s.carry, s.carry_until) = (Some((rest.into(), s.sure)), now + CARRY);
                     s.sure
@@ -953,7 +1035,7 @@ impl Core {
     /// Nothing followed a loose end. Enough of a command is carried out as it is; the rest is dropped.
     pub(crate) fn let_go(&self) {
         let Some((rest, sure)) = self.set(|s| s.carry.take()) else { return };
-        if rest.split_whitespace().count() > 2 && instructs(&rest) || intent::NO_WORDS_YET.is_match(&rest) {
+        if rest.split_whitespace().count() > if sure { 5 } else { usize::MAX } || rest.split_whitespace().count() > 2 && instructs(&rest) || intent::NO_WORDS_YET.is_match(&rest) {
             if !sure {
                 return self.settle(rest, String::new(), false);
             }

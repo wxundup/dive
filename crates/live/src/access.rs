@@ -120,9 +120,10 @@ impl Heard {
             on_pause: back!(|c, text, forced| { let begun = Instant::now(); let wait = c.on_pause(text, forced); pause(begun, true); wait }, None),
             on_early: back!(|c, text, forced| { early.lock().push(text.to_string()); c.on_early(text, forced) }, ()),
             hints: back!(|c| c.names(), vec![]),
+            name: Box::new(dive_words::wake::says),
             worth: back!(|c, text, forced| c.worth(text, forced), false),
             ..Default::default()
-        }, Some(false)).unwrap();
+        }, Some(dive_ears::speech::Speed::Fast)).unwrap();
         let side = Arc::new(Ear(l.side(), l.known.clone()));
         Self { l, core, side, mine, streamed }
     }

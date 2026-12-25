@@ -25,6 +25,7 @@ Reply "other" if they are for a person, or only a remark, a reaction, a laugh, t
 
 When you are told what Dive just said, first read that and the newest words as two lines of one talk. If the second is what somebody would say back to the first, it is for Dive, also when it is short and no instruction: an opinion, a doubt, a reason, a detail, a memory that belongs to it, "that makes sense", "why though", "a friend of mine said that too". A word that both share, such as "the letters" after Dive spoke of letters, or "is that a lot" after a number, settles it. Complaints that say "you" and are about a task, "you didn't do it", "that's not what I asked", "it didn't work", are for Dive too.
 After a task, words that name a thing in the window or in an app and leave out the verb go on with it: "the second page", "his picture", "the one from Tuesday", "I need to see the other one".
+People also tell Dive a fact and leave it to Dive what to do about it. When the window in front is where such a thing is kept, set, noted or put right, the fact is for Dive, though it asks for nothing and names people: who came, left, paid, rang, is ill, brought or forgot something, how they do it these days, when somebody is there, a new day or time, what is too bright, too loud, too dry, empty or broken. In a shop's till "she paid with the blue card" and in a calendar "we never meet before ten now" are for Dive. The same goes for "sorry, ...", "actually ..." and "oh and ..." with a fact. A fact that nothing in that window has to do with, such as what is for dinner, stays with the people around them, and so does one told to somebody by name or as "dad" or "mate", or about what a person on the call does just now, or what they say they are doing themselves: "I'm fixing it for him".
 Otherwise picture the scene and ask one thing: could this be done in the window in front, or in another app? An instruction that fits there is for Dive. Names in it are usually things in that window: "the kitchen" can be a channel in a chat app, "Friday's one" a message or a file, "the double booking" an entry in a calendar, "the wide shot" a clip in a video editor. Straight after a task, "and ...", "oh and ...", "now ..." and "no wait, ..." followed by such an instruction go on with it, also with "would you", a reason or a complaint around it: "hang on, I'm away then, write Monday", "and hide that panel would you, it's always in the way". Passing on a message, as in "tell him I'm running late", is for Dive when a chat or mail is open. Keeping a record, as in "note that she rang", "log it" or "put down that we met", is for Dive too: only the first words count then, whatever people or plans the rest is about.
 If instead it is about a body, a room, the weather, an object or a person's life, a verb like open, close, play, turn, move or save means the real thing, as in "open the door", "shut the window I'm cold", "play nice", "check this out", "tell me about it" or "go on then".
 Short words that only make sense as a change to Dive's last task are for Dive: "the other one", "a bit lower", "no, Friday", "again", "now the second one".
@@ -42,8 +43,10 @@ apart   a question or an order that has nothing to do with this step, which the 
 other   it is not for the assistant: talk with somebody else, a remark, a video playing nearby
 Nothing may happen that they did not clearly allow: when you are between yes and anything else, do not reply yes. The words come from a speech recogniser and may be slightly wrong."#;
 
-/// seconds; after that the local rules decide
+/// seconds; after that the local rules may say yes
 pub const LONGEST: f64 = 1.6;
+/// seconds; what they say no to waits this long for the answer. On a busy PC it comes late, and dropping what somebody asked for is worse than a moment more
+pub const PATIENCE: f64 = 5.0;
 
 /// Whether Dive waits for the text of a message: "What should I write?", "Tell me what to post".
 pub fn wants_words(asked: &str) -> bool {
@@ -69,6 +72,8 @@ pub struct Context<'a> {
     pub others: Option<f64>,
     /// it may be somebody else's voice
     pub strange: bool,
+    /// other ways the newest words were heard
+    pub heard: &'a [String],
 }
 
 /// str() of a list of strings
@@ -83,6 +88,13 @@ pub fn telling<'a>(words: &str, names: impl Iterator<Item = &'a str>) -> Vec<Str
     let (mut named, others): (Vec<&str>, Vec<&str>) = names.filter(|n| !n.is_empty()).partition(|n| of(n).iter().any(|w| said.contains(w)));
     named.extend(others);
     named.into_iter().take(24).map(String::from).collect()
+}
+
+/// Whether an order is about something that is in the window: "put a total line at the bottom of the budget", with a sheet called Budget there.
+pub fn is_there(words: &str, names: &[String]) -> bool {
+    let of = |text: &str| text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() > 3 && !crate::alike::common(w)).map(String::from).collect::<Vec<_>>();
+    let said = of(crate::intent::COMMAND.find(words).map_or(words, |m| &words[m.end()..]));
+    names.iter().any(|n| of(n).iter().any(|w| said.contains(w)))
 }
 
 /// Everything that helps to tell, as text.
@@ -123,13 +135,39 @@ pub fn question(words: &str, c: Context) -> String {
     if let Some(name) = c.called.filter(|n| !n.is_empty()) {
         let also = if c.everyday { " The newest words begin with that, but it is an ordinary word too: they may just be talking about one." } else { "" };
         out.push(format!("They call Dive {}.{also}", repr(name)));
+    } else if let Some(who) = c.heard.iter().filter(|h| calls_another(h)).nth(1).filter(|_| c.everyday) {
+        out.push(format!("They began with a call that sounds like \"Hey Dive\", but it was heard as {} too, so it may as well have been a person. For Dive is what an assistant on this PC does and nobody would ask of a person in the room: a chart, a sum, a setting, something in the window in front. For others is what one asks or tells a person: to come along, to pick somebody up, to pass or send or close something, whether they saw or got something.", repr(&who.split_whitespace().take(2).collect::<Vec<_>>().join(" "))));
+    } else if c.everyday {
+        out.push("Something like \"Hey Dive\" was heard at the beginning of the newest words, but not clearly. Ask yourself what Dive could do about them in the window in front or another app. Is there something, then they are for Dive, also when they only complain or state a fact that belongs there: what is cold or dark or broken, who came, what runs out. Is there nothing, as with an opinion, a story, small talk or \"dive\" as an ordinary word, then they are for others.".into());
     }
     out.push(format!("Newest words: {}", repr(words)));
+    let mut heard: Vec<&String> = vec![];
+    // the same with what they took back is no other hearing, the same with the name is
+    let new = |h: &str| !plain(h).contains(&plain(words)) || plain(h) != plain(words) && c.called.is_some_and(|n| !n.is_empty() && plain(h).contains(&plain(n)));
+    for h in c.heard { if !h.is_empty() && new(h) && !heard.iter().any(|x| plain(x) == plain(h)) { heard.push(h) } }
+    if !heard.is_empty() { out.push(format!("In the noise they were also heard as: {}. One of them may have it right, also whether it began by calling Dive.", heard.iter().map(|h| repr(h)).collect::<Vec<_>>().join(" or "))) }
     // measured: on such sentences the short answer comes out wrong half as often with this
     if c.since.is_some() && p!(r"(?i)^(?:oh|and|now|also|then)\b").is_match(words) {
-        out.push("Look at the newest words only: is it a step for the window in front or another app, going on from the last task, or something that takes a body, a room or another person?".into());
+        out.push("Look at the newest words only: is it a step for the window in front or another app, or a fact that belongs in there, going on from the last task, or something that takes a body, a room or another person?".into());
     }
     out.join("\n")
+}
+
+/// "Hey Dad" and "Hey Diane", which is also how some models write "Hey Dive".
+pub fn calls_another(heard: &str) -> bool {
+    p!(r"(?i)^\W*(?:hey|hi|ok|okay|yo|hello)\W+(?:dad|daddy|dan|danny|dana|dave|davey|dean|di|dee|diana|diane|dianne|dylan|david|daisy|ty|guy|guys|babe|man|mom|mum|mate|there|everyone|all)\b").is_match(heard)
+}
+
+/// So many of these hearings begin with a call of the same person, and none of another. "Dan" and "Diane" count as one, and two of those are enough when nobody
+/// else was heard: "Hey Dive" comes out as "Hey Dave" or "Hey guys" twice, and as "Hey Dan" twice only next to a "Hey Dad" or a "He died".
+pub fn somebody_else(heard: &[String], least: usize) -> bool {
+    let one = |w: &str| if ["dan", "danny", "dana", "diane", "dianne", "diana"].contains(&w) { "dan".to_string() } else { w.to_string() };
+    let who: Vec<String> = heard.iter().filter(|h| calls_another(h)).filter_map(|h| plain(h).split(' ').nth(1).map(one)).collect();
+    let first = who.first().map_or("", |w| w.as_str());
+    // whoever says "Hey guys" is never heard as "Hey Dive" by the model that listens for it, and "Hey Dive" is what the others often take for "Hey guys"
+    if first.starts_with("guy") && heard.iter().any(|h| crate::intent::hailed(h).0 == 2) { return false }
+    let least = if first == "dan" { least.min(2) } else { least };
+    who.len() >= least && who.iter().all(|w| *w == who[0])
 }
 
 /// The question for ALLOWED.

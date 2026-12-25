@@ -598,8 +598,10 @@ impl Hearing for FakeEars {
     fn set_mic(&self, mic: Option<String>) { self.w.note("ears", &[json!("mic"), json!(mic)]) }
     fn set_expecting(&self, on: bool) { self.w.note("ears", &[json!("expecting"), json!(on)]) }
     fn other(&self) -> String { self.other.lock().clone() }
-    fn speaker(&self) -> Speaker { match self.w.at("speaker").as_str() { Some("another") => Speaker::Another, Some("theirs") => Speaker::Theirs, Some("unsure") => Speaker::Unsure, _ => Speaker::Unknown } }
+    fn speaker(&self) -> Speaker { match self.w.at("speaker").as_str() { Some("another") => Speaker::Another, Some("theirs") => Speaker::Theirs, Some("unsure") => Speaker::Unsure, Some("not caller") => Speaker::NotCaller, _ => Speaker::Unknown } }
     fn done(&self) -> f64 { self.w.num("done") }
+    fn doubtful(&self) -> bool { self.w.at("doubtful") == true }
+    fn others(&self) -> Vec<String> { let one = self.other.lock().clone(); self.w.at("others").as_array().map_or(vec![one], |a| a.iter().filter_map(|o| o.as_str().map(String::from)).collect()) }
     fn knows(&self, word: &str) -> bool { ["dive", "computer", "hello", "friday"].contains(&word) }
 }
 

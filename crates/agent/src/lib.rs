@@ -200,6 +200,8 @@ struct State {
     told: String,
     hint: String,
     said: String,
+    /// an answer they had hardly read when they asked the next thing: the next answer comes after it, not in its place
+    first_answer: String,
     log: Vec<(f64, Value)>,
     t0: f64,
     fixing: bool,
@@ -299,6 +301,8 @@ pub struct Agent {
     st: Mutex<State>,
     /// for everything that starts, parks or ends a conversation
     refilling: Mutex<()>,
+    /// see WARM
+    warm: std::sync::atomic::AtomicUsize,
     guessing: Mutex<Option<talks::Guess>>,
     bell: Bell,
     on_step: OnStep,
@@ -320,7 +324,7 @@ impl Agent {
         let agent = Arc::new_cyclic(|me| Agent {
             papers,
             trace: Some(folder.join("data").join("trace.jsonl")).filter(|f| f.is_file()),
-            commands: commands.unwrap_or_else(|| Arc::new(Commands::new(&folder))), hands, eyes, me: me.clone(), st: Mutex::new(st), refilling: Mutex::default(), guessing: Mutex::default(), bell: Bell::default(),
+            commands: commands.unwrap_or_else(|| Arc::new(Commands::new(&folder))), hands, eyes, me: me.clone(), st: Mutex::new(st), refilling: Mutex::default(), warm: pure::WARM.into(), guessing: Mutex::default(), bell: Bell::default(),
             on_step, confirm, on_cue, on_limits, brains, pc, single,
         });
         agent.refill(false);

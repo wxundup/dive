@@ -12,7 +12,11 @@ fn all<'a>(texts: &[&'a str], want: &'a str) -> Vec<(&'a str, &'a str)> {
 
 #[test]
 fn the_name_is_needed_when_idle() {
-    for (text, kind, rest) in [("Hey Dive, open Notepad.", "command", "open Notepad"), ("Dive, scroll down", "command", "scroll down"), ("Hey Dave, open Notepad", "command", "open Notepad"), ("Sorry about that. Hey Dive, next tab", "command", "next tab")] {
+    for (text, kind, rest) in [("Hey Dive, open Notepad.", "command", "open Notepad"), ("Dive, scroll down", "command", "scroll down"), ("Hey Dave, open Notepad", "command", "open Notepad"), ("Sorry about that. Hey Dive, next tab", "command", "next tab"),
+        ("Hey Dive, right.", "wake", ""),
+        ("Hey Dive, okay so", "wake", ""),
+        ("Hey Dive, right click on it", "command", "right click on it"),
+    ] {
         assert_eq!(decide(text, State::default()), (kind, rest.to_string()), "{text:?}");
     }
     check(&[("Hey Dive.", "wake"), ("Open Notepad", "ignore"), ("I was talking to Dave about the drive yesterday", "ignore"), ("Dave open the door", "ignore"), ("We should dive into it", "ignore"), ("", "ignore")], State::default());
@@ -41,12 +45,32 @@ fn talk_after_a_task_is_not_a_command() {
 
 #[test]
 fn a_loose_end_is_not_a_command_yet() {
+    for t in ["two signs for the twentieth, P O J", "Two signs for the 20th. P O Juniper H", "the code is A F", "put it down as K E B"] { assert!(unfinished(t), "{t}") }
+    for t in ["Hey Dive, heads up", "head up", "hey dive, quick question", "one more thing", "guess what", "just one last thing"] { assert!(unfinished(t), "{t}") }
+    for t in ["the last one", "other one", "look it up", "that thing there", "clear column C", "go with plan B", "the PO is JU-8001", "order number 4471", "open the PO", "the postcode is AF3 9QT", "put it on the TV"] { assert!(!unfinished(t), "{t}") }
     for t in ["And", "And then", "I have", "Open the", "go to", "So I", "okay", "type in", "Hey Dive, put", "can you open a new thread and see", "open the chat and click on", "can you tell Paula", "say in the group chat", "tell my sister that", "ask him", "we were looking at", "put the notes I wrote in"] {
         assert!(unfinished(t), "{t}");
     }
     for t in ["turn it on", "zoom in", "scroll down", "undo", "open Notepad", "turn that on", "the blue one", "close it", "tell me more", "tell Ana I am late", "say that in the chat", "tell him hello", "ping Omar", "let me see", "reopen that document we were brainstorming in", "go back to the game I was working on", "open the file I told you about"] {
         assert!(!unfinished(t), "{t}");
     }
+}
+
+#[test]
+fn what_to_write_often_comes_after_a_breath() {
+    for t in ["Hey Dive, send one mail to Lena, Marco and Dana, our clients.", "send Priya a message", "write a note", "email Sam.", "could you text my brother", "drop a quick message to the design team"] { assert!(silence_needed(t, Some(0.98)) > 1.2 && !unfinished(t), "{t}") }
+    for t in ["send a mail to Lena saying we are late.", "text Mira I'm running late.", "email Sam about the invoice.", "send the message.", "send it.", "reply to Lena and say yes.", "message Priya that I'm late.", "ping Omar.", "send me a note."] { assert!(silence_needed(t, Some(0.98)) < 1.0, "{t}") }
+}
+
+#[test]
+fn a_new_thing_without_a_word_about_it_goes_on() {
+    for t in ["hey dive, add someone", "set a timer", "book a meeting", "can you create a new event"] { assert_eq!(silence_needed(t, Some(0.95)), 1.2, "{t}") }
+    for t in ["add someone to the CRM", "set a timer for ten minutes", "open a new tab", "draw a circle", "make it a bit bigger", "add a row at the top"] { assert!(silence_needed(t, Some(0.95)) < 1.0, "{t}") }
+}
+#[test]
+fn a_long_number_comes_in_groups() {
+    for t in ["Hey Dive, Rafael's office number changed. It's one six.", "It's 01632", "it's 01632 960", "oh seven seven double oh", "her number is 77009 0061", "the code is four one"] { assert!(silence_needed(t, Some(0.98)) > 1.2, "{t}") }
+    for t in ["It's 01632 960441.", "oh one six three two nine six oh four four one.", "set it to 25.", "order number 4471.", "make it one fifty.", "the second one.", "open chapter two.", "a budget of 24000."] { assert!(silence_needed(t, Some(0.98)) < 1.0, "{t}") }
 }
 
 #[test]

@@ -411,6 +411,55 @@ fn somebody_else_starts_nothing() {
     });
 }
 #[test]
+fn it_goes_on_with_whoever_called_it_last() {
+    with(free(), |s| {
+        said(s, "hey dive open the calculator");
+        becomes(s, "speaker", json!("not caller"));
+        said(s, "open the notes");
+        assert_eq!(s.ran().len(), 1, "somebody else's words are not for Dive");
+        said(s, "hey dive open the notes");
+        assert_eq!(s.ran().len(), 2, "until they call it themselves");
+        becomes(s, "speaker", json!("unknown"));
+        said(s, "open the calculator again");
+        assert_eq!(s.ran().len(), 3);
+    });
+}
+#[test]
+fn a_name_that_was_not_clear_leaves_no_trace_unless_something_is_done() {
+    let seen = |s: &Stage| s.w.log.lock().iter().filter(|e| e[1] == "send" && e[2]["type"] == "state" && ["working", "say", "done"].contains(&e[2]["phase"].as_str().unwrap_or(""))).count();
+    for (plan, shown) in [(json!([["ignored"]]), false), (json!([["do", 0.1, "Click Save", "click"], ["end", "Done"]]), true)] {
+        with(json!({"plan": plan, "doubtful": true, "judge": [["water", "dive"]]}), |s| {
+            said(s, "hey dive, the water's low");
+            assert_eq!((s.ran().len(), seen(s) > 0), (1, shown));
+        });
+    }
+    // "Hey Dad" in every hearing, and an order: for Dive only when it is about something on the screen, and then the judge has the last word
+    let dad = json!(["Hey Dad, put a total line at the bottom of the budget", "Hey Dad, put a total line at the bottom of the budget", "Hey Dad, a total line", "Hey Dive, a total line"]);
+    for (tab, runs) in [("Budget", 1), ("Notes", 0)] {
+        with(json!({"plan": [["end", "Done"]], "doubtful": true, "others": dad, "front": ["Books", [["tab", tab, ""]]], "judge": [["total", "dive"]]}), |s| {
+            said(s, "Dive put a total line at the bottom of the budget");
+            assert_eq!(s.ran().len(), runs, "{tab}");
+        });
+    }
+    // every hearing has the same other name
+    with(json!({"plan": [["end", "Done"]], "others": ["Hey Dave, can you send that over", "hey dave can you send that over"]}), |s| {
+        said(s, "hey dave, can you send that over");
+        assert_eq!((s.ran().len(), seen(s)), (0, 0));
+    });
+}
+#[test]
+fn a_word_about_what_was_just_done_is_judged_by_what_it_says() {
+    // a short sentence says little about whose voice it is
+    with(json!({"judge": [["softer", "dive"], ["yours", "other"]]}), |s| {
+        said(s, "hey dive slide the headline in from the left");
+        becomes(s, "speaker", json!("not caller"));
+        said(s, "make it land softer");
+        assert_eq!(s.ran().len(), 2);
+        said(s, "make it yours");
+        assert_eq!(s.ran().len(), 2, "that was for somebody else");
+    });
+}
+#[test]
 fn somebody_else_cannot_say_yes_but_can_say_stop() {
     with(json!({"plan": [["ask", "send it", ""], ["end", "It is sent."]]}), |s| {
         let result = || s.core.get(|s| s.history.first().map(|h| h["status"].clone()));
@@ -720,6 +769,36 @@ fn a_number_passes_its_limit() {
         assert_eq!(s.all("agent", "who_for").len(), 0, "no model was asked");
     });
 }
+/// The price is gone again before the others in the room are done talking.
+#[test]
+fn others_talking_hold_up_nothing_that_was_ordered() {
+    with(json!({"screen": "Exporting 40%", "true": "finished"}), |s| {
+        s.core.quiet.when(EXPORT, "close the window", 1, "Editor").unwrap();
+        s.wait(2.0);
+        s.w.now.lock()["screen"] = json!("Export finished");
+        for n in 1..12 {
+            s.core.on_partial(&"so we went to the lake and it was lovely there I must say".split(' ').take(n).collect::<Vec<_>>().join(" "), false);
+            s.wait(0.5);
+        }
+        assert_eq!(s.ran(), ["close the window"]);
+    });
+}
+/// Eight seconds after "Hey Dive" nobody needs the name any more, and a long sentence that began within them ends after them.
+#[test]
+fn a_long_sentence_is_for_dive_when_it_began_in_time() {
+    with(free(), |s| {
+        said(s, "hey dive");
+        let long = "somebody in the channel said that Dana has a new job title and number so put that in";
+        let words: Vec<&str> = long.split(' ').collect();
+        for n in 1..=words.len() {
+            s.core.on_partial(&words[..n].join(" "), false);
+            s.wait(0.6);
+        }
+        s.core.on_heard(long, false);
+        s.wait(1.5);
+        assert_eq!(s.ran().len(), 1, "{:?}", s.ran());
+    });
+}
 #[test]
 fn an_old_message_is_no_answer() {
     let old = "You: coming?\nSam: hello, 3 days ago";
@@ -773,7 +852,7 @@ fn small_is_what_needs_no_thought() {
     for text in ["open my email", "open the code editor", "scroll down a bit", "type hello there", "can you pause the music"] {
         assert!(hear::plainly_small(text), "{text}");
     }
-    for text in ["make me a budget for next month", "refactor this function and add tests", "open my notes and rewrite them", "write a reply to Mira", "why is this red"] {
+    for text in ["make me a budget for next month", "refactor this function and add tests", "open my notes and rewrite them", "write a reply to Mira", "why is this red", "mute the lounge", "switch the porch to eco"] {
         assert!(!hear::plainly_small(text), "{text}");
     }
     with(free(), |s| {

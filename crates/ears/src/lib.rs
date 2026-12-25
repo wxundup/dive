@@ -3,6 +3,7 @@ pub mod call;
 pub mod ears;
 pub mod get_models;
 pub mod mic;
+pub mod nano;
 pub mod speech;
 pub mod turn;
 pub mod voice;

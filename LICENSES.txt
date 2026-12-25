@@ -11,7 +11,8 @@ In dive.exe:
 
 Not in this project, but downloaded from where their makers publish them:
 - General Sans, the font: Fontshare, ITF Free Font License. It may be used by everyone and passed on by nobody, so each copy of Dive gets its own.
-- Parakeet TDT 0.6B v2 and v3, speech recognition: NVIDIA, CC-BY-4.0. Converted for sherpa-onnx by k2-fsa, Apache-2.0.
+- Cohere Transcribe 2 nano, speech recognition: Cohere Labs, Apache-2.0. Converted by the authors of sherpa-onnx, Apache-2.0.
+- Parakeet TDT 0.6B v3, speech recognition: NVIDIA, CC-BY-4.0. Converted for sherpa-onnx by k2-fsa, Apache-2.0.
 - Nemotron Speech Streaming 0.6B, speech recognition: NVIDIA, under the license on its model page.
 - Parakeet TDT 110M, speech recognition for slow PCs: NVIDIA, CC-BY-4.0. Converted for sherpa-onnx by k2-fsa, Apache-2.0.
 - TitaNet Large, who speaks: NVIDIA, CC-BY-4.0.

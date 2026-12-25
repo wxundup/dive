@@ -73,7 +73,7 @@ function Install-Dive {
         throw "$dir already holds something that is not an installed Dive. Move it away, or choose another place with -Folder."
     }
     $room = try { (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($dir))).AvailableFreeSpace / 1GB } catch { 99 }
-    $needs = if ($NoModels -or (Test-Path -LiteralPath (Join-Path $dir 'models\parakeet-tdt-0.6b-v2'))) { 0.3 } else { 1 }
+    $needs = if ($NoModels -or (Test-Path -LiteralPath (Join-Path $dir 'models\cohere-transcribe-2.0-nano'))) { 0.3 } else { 1 }
     if ($room -lt $needs) { throw ('Dive needs {0} GB of free disk space there, and {1:N1} GB are left.' -f $needs, $room) }
 
     $new = Join-Path ([IO.Path]::GetTempPath()) ('dive_new_' + [Guid]::NewGuid().ToString('N'))
@@ -104,7 +104,7 @@ function Install-Dive {
     } finally { Remove-Item -LiteralPath $new -Recurse -Force -ErrorAction SilentlyContinue }
 
     if (-not $NoModels) {
-        Say 'Getting the speech models, up to 2 GB the first time. This is the long part'
+        Say 'Getting the speech models, up to 2.6 GB the first time. This is the long part'
         $p = Start-Process -FilePath $exe -ArgumentList '--get-models' -NoNewWindow -Wait -PassThru
         if ($p.ExitCode) { throw 'The speech models did not arrive. The lines above say why. Run the installer again to go on from here.' }
     }

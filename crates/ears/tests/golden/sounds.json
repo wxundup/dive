@@ -1,1 +1,916 @@
-[{"name":"after","parts":[["after",1],[2.0,1]],"blocks":172,"level":0.250599,"judged":[[12416,0.9466100931167603],[32384,0.16053375601768494],[31744,0.11031565070152283],[49792,0.7357640266418457],[49152,0.7201674580574036]],"log":[[17,"worth","No",false],[17,"early","No",false],[17,"hints"],[17,"partial","No.",false],[17,"pause","No.",false,"No.",0.94661,true],[51,"partial","No I meant medium",false],[56,"worth","No I meant medium",false],[56,"early","No I meant medium",false],[56,"hints"],[56,"partial","No, I meant medium.",false],[56,"pause","No, I meant medium.",false,"No, I meant medium.",0.160534,true],[90,"worth","No, I meant medium Not large",false],[90,"early","No, I meant medium Not large",false],[90,"hints"],[90,"partial","No, I meant medium, not large.",false],[90,"pause","No, I meant medium, not large.",false,"No, I meant medium, not large.",0.735764,true],[106,"heard","No, I meant medium, not large.",false,"No, I meant medium, not large.",0.720167,true]]},{"name":"change","parts":[["change",1],[2.0,1]],"blocks":365,"level":0.438232,"judged":[[16000,0.9673051834106445],[46208,0.834087073802948],[45568,0.8732463121414185],[40576,0.9357357025146484],[18048,0.9380639791488647],[39040,0.9589470624923706],[29824,0.9697068929672241]],"log":[[24,"worth","Hey dive",false],[24,"early","Hey dive",false],[24,"hints"],[24,"partial","Hey dive",false],[24,"pause","Hey dive",false,"Hey dive.",0.967305,true],[53,"partial","Hey dive Turn on the",false],[85,"worth","Hey dive Turn on the weekly newsletter",false],[85,"early","Hey dive Turn on the weekly newsletter",false],[85,"hints"],[85,"partial","Hey Dive, turn on the weekly newsletter.",false],[85,"pause","Hey Dive, turn on the weekly newsletter.",false,"Hey Dive, turn on the weekly newsletter.",0.834087,true],[91,"heard","Hey Dive, turn on the weekly newsletter.",false,"Hey Dive, turn on the weekly newsletter.",0.873246,true],[124,"partial","And then write Lis",false],[158,"worth","And then write Lisbon in the city field",false],[158,"early","And then write Lisbon in the city field",false],[158,"hints"],[158,"partial","And then write Lisbon in the city field.",false],[158,"pause","And then write Lisbon in the city field.",false,"And then right Lisbon in the city field.",0.935736,true],[164,"heard","And then write Lisbon in the city field.",false,"And then right Lisbon in the city field.",0.935736,true],[187,"worth","No wait,",false],[187,"early","No wait,",false],[187,"hints"],[187,"partial","No wait.",false],[187,"pause","No wait.",false,"No wait.",0.938064,true],[212,"partial","No wait make that",false],[230,"worth","No wait make that Oslo",false],[230,"early","No wait make that Oslo",false],[230,"hints"],[230,"partial","No wait, make that Oslo.",false],[230,"pause","No wait, make that Oslo.",false,"No wait, make that Oslo.",0.958947,true],[236,"heard","No wait, make that Oslo.",false,"No wait, make that Oslo.",0.958947,true],[269,"partial","And leave the",false],[282,"worth","And leave the size alone",false],[282,"early","And leave the size alone",false],[282,"hints"],[282,"partial","And leave the size alone.",false],[282,"pause","And leave the size alone.",false,"And leave the size alone.",0.969707,true],[288,"heard","And leave the size alone.",false,"And leave the size alone.",0.969707,true]]},{"name":"chat","parts":[["chat",1],[2.0,1]],"blocks":228,"level":0.396584,"judged":[[47232,0.9255857467651367],[32896,0.9007586240768433]],"log":[[38,"partial","Was talking",false],[73,"partial","Was talking to Dave about the drive yes",false],[85,"worth","Was talking to Dave about the drive yes",false],[85,"early","Was talking to Dave about the drive yes",false],[85,"hints"],[85,"partial","I was talking to Dave about the drive yesterday.",false],[85,"pause","I was talking to Dave about the drive yesterday.",false,"I was talking to Dave about the drive yesterday.",0.925586,true],[91,"heard","I was talking to Dave about the drive yesterday.",false,"I was talking to Dave about the drive yesterday.",0.925586,true],[124,"partial","And we might open",false],[143,"worth","And we might open a new shop",false],[143,"early","And we might open a new shop",false],[143,"hints"],[143,"partial","And we might open a new shop.",false],[143,"pause","And we might open a new shop.",false,"And we might open a new shop.",0.900759,true],[149,"heard","And we might open a new shop.",false,"And we might open a new shop.",0.900759,true]]},{"name":"danger","parts":[["danger",1],[2.0,1]],"blocks":292,"level":0.358593,"judged":[[16000,0.9740077257156372],[36992,0.9848582744598389],[22656,0.9673051834106445],[40064,0.59721440076828],[39424,0.6344650983810425],[75392,0.9673051834106445]],"log":[[24,"worth","Hey dive",false],[24,"early","Hey dive",false],[24,"hints"],[24,"partial","Hey dive",false],[24,"pause","Hey dive",false,"Hey dive.",0.974008,true],[53,"partial","Hey dive Delete the",false],[67,"worth","Hey dive Delete the account",false],[67,"early","Hey dive Delete the account",false],[67,"hints"],[67,"partial","Hey dive, delete the account.",false],[67,"pause","Hey dive, delete the account.",false,"Hey dive, delete the account.",0.984858,true],[73,"heard","Hey dive, delete the account.",false,"Hey dive, delete the account.",0.984858,true],[105,"worth","Actually no,",false],[105,"early","Actually no,",false],[105,"hints"],[105,"partial","Actually no.",false],[105,"pause","Actually no.",false,"Actually no.",0.967305,true],[119,"partial","Actually no don't",false],[139,"worth","Actually no don't delete it",false],[139,"early","Actually no don't delete it",false],[139,"hints"],[139,"partial","Actually no, don't delete it.",false],[139,"pause","Actually no, don't delete it.",false,"Actually no, don't delete it.",0.597214,true],[168,"partial","Actually no, don't delete it Just turn",false],[203,"partial","Actually no, don't delete it Just turn on the weekly newsletter",false],[209,"worth","Actually no, don't delete it Just turn on the weekly newsletter",false],[209,"early","Actually no, don't delete it Just turn on the weekly newsletter",false],[209,"hints"],[209,"partial","Actually no, don't delete it, just turn on the weekly newsletter.",false],[209,"pause","Actually no, don't delete it, just turn on the weekly newsletter.",false,"Actually no, don't delete it, just turn on the weekly newsletter.",0.967305,true],[215,"heard","Actually no, don't delete it, just turn on the weekly newsletter.",false,"Actually no, don't delete it, just turn on the weekly newsletter.",0.967305,true]]},{"name":"del","parts":[["del",1],[2.0,1]],"blocks":150,"level":0.200997,"judged":[[16000,0.975929319858551],[38016,0.9893293380737305]],"log":[[24,"worth","Hey dive",false],[24,"early","Hey dive",false],[24,"hints"],[24,"partial","Hey dive",false],[24,"pause","Hey dive",false,"Hey dive.",0.975929,true],[52,"partial","Hey dive Delete the",false],[68,"worth","Hey dive Delete the account",false],[68,"early","Hey dive Delete the account",false],[68,"hints"],[68,"partial","Hey dive, delete the account.",false],[68,"pause","Hey dive, delete the account.",false,"Hey dive, delete the account.",0.989329,true],[74,"heard","Hey dive, delete the account.",false,"Hey dive, delete the account.",0.989329,true]]},{"name":"fill","parts":[["fill",1],[2.0,1]],"blocks":243,"level":0.375478,"judged":[[16000,0.9793655872344971],[49280,0.8971817493438721],[36992,0.9901295900344849]],"log":[[24,"worth","Hey dive",false],[24,"early","Hey dive",false],[24,"hints"],[24,"partial","Hey dive",false],[24,"pause","Hey dive",false,"Hey Dive",0.979366,true],[56,"partial","Hey dive Put",false],[91,"partial","Hey dive Put Anna Smith in the name field",false],[94,"worth","Hey dive Put Anna Smith in the name field",false],[94,"early","Hey dive Put Anna Smith in the name field",false],[94,"hints"],[94,"partial","Hey dive, put Anna Smith in the name field.",false],[94,"pause","Hey dive, put Anna Smith in the name field.",false,"Hey dive, put Anna Smith in the name field.",0.897182,true],[100,"heard","Hey dive, put Anna Smith in the name field.",false,"Hey dive, put Anna Smith in the name field.",0.897182,true],[133,"partial","Then turn on the",false],[160,"worth","Then turn on the weekly newsletter",false],[160,"early","Then turn on the weekly newsletter",false],[160,"hints"],[160,"partial","Then turn on the weekly newsletter.",false],[160,"pause","Then turn on the weekly newsletter.",false,"Then turn on the weekly newsletter.",0.99013,true],[166,"heard","Then turn on the weekly newsletter.",false,"Then turn on the weekly newsletter.",0.99013,true]]},{"name":"fix","parts":[["fix",1],[2.0,1]],"blocks":192,"level":0.295086,"judged":[[12416,0.9589470624923706],[36480,0.9816229343414307],[25216,0.4122953414916992],[24576,0.7201674580574036]],"log":[[17,"worth","No",false],[17,"early","No",false],[17,"hints"],[17,"partial","No.",false],[17,"pause","No.",false,"No.",0.958947,true],[51,"partial","No Make the city",false],[64,"worth","No Make the city Oslo",false],[64,"early","No Make the city Oslo",false],[64,"hints"],[64,"partial","No, make the city Oslo.",false],[64,"pause","No, make the city Oslo.",false,"No, make the city Oslo.",0.981623,true],[70,"heard","No, make the city Oslo.",false,"No, make the city Oslo.",0.981623,true],[103,"partial","And do not save",false],[107,"worth","And do not save",false],[107,"early","And do not save",false],[107,"hints"],[107,"partial","And do not save it.",false],[107,"pause","And do not save it.",false,"And do not save it.",0.412295,true],[123,"heard","And do not save it.",false,"And do not save it.",0.720167,true]]},{"name":"list","parts":[["list",1],[2.0,1]],"blocks":419,"level":0.453222,"judged":[[16000,0.9719371795654297],[49792,0.8228970766067505],[49152,0.5781289935112],[80000,0.13117775321006775],[79360,0.08601978421211243],[116864,0.5196834206581116],[116224,0.20764753222465515],[131200,0.4606940746307373],[130560,0.24920794367790222],[22144,0.7580885291099548],[21504,0.6160098910331726]],"log":[[24,"worth","Hey dive",false],[24,"early","Hey dive",false],[24,"hints"],[24,"partial","Hey dive",false],[24,"pause","Hey dive",false,"Hey Dive",0.971937,true],[55,"partial","Hey dive Put",false],[90,"partial","Hey dive Put Anna Smith in the name field",false],[94,"worth","Hey dive Put Anna Smith in the name field",false],[94,"early","Hey dive Put Anna Smith in the name field",false],[94,"hints"],[94,"partial","Hey dive, put Anna Smith in the name field.",false],[94,"pause","Hey dive, put Anna Smith in the name field.",false,"Hey dive, put Anna Smith in the name field.",0.822897,true],[139,"partial","Hey dive, put Anna Smith in the name field Then set the size to",false],[154,"worth","Hey dive, put Anna Smith in the name field Then set the size to large",false],[154,"early","Hey dive, put Anna Smith in the name field Then set the size to large",false],[154,"hints"],[154,"partial","Hey dive, put Anna Smith in the name field, then set the size to large.",false],[154,"pause","Hey dive, put Anna Smith in the name field, then set the size to large.",false,"Hey dive, put Anna Smith in the name field, then set the size to large.",0.131178,true],[187,"partial","Hey dive, put Anna Smith in the name field, then set the size to large And then",false],[222,"partial","Hey dive, put Anna Smith in the name field, then set the size to large And then write Lisbon in the city field",false],[226,"worth","Hey dive, put Anna Smith in the name field, then set the size to large And then write Lisbon in the city field",false],[226,"early","Hey dive, put Anna Smith in the name field, then set the size to large And then write Lisbon in the city field",false],[226,"hints"],[226,"partial","Hey dive, put Anna Smith in the name field, then set the size to large, and then write Lisbon in the city field.",false],[226,"pause","Hey dive, put Anna Smith in the name field, then set the size to large, and then write Lisbon in the city field.",false,"Hey dive, put Anna Smith in the name field, then set the size to large, and then write Lisbon in the city field.",0.519683,true],[271,"partial","Hey dive, put Anna Smith in the name field, then set the size to large, and then write Lisbon in the city field And turn on the",false],[293,"worth","Hey dive, put Anna Smith in the name field, then set the size to large, and then write Lisbon in the city field And turn on the weekly newsletter",false],[293,"early","Hey dive, put Anna Smith in the name field, then set the size to large, and then write Lisbon in the city field And turn on the weekly newsletter",false],[293,"hints"],[293,"partial","Hey dive, put Anna Smith in the name field, then set the size to large, and then write Lisbon in the city field, and turn on the weekly newsletter.",false],[293,"pause","Hey dive, put Anna Smith in the name field, then set the size to large, and then write Lisbon in the city field, and turn on the weekly newsletter.",false,"Hey dive, put Anna Smith in the name field, then set the size to large, and then write Lisbon in the city field, and turn on the weekly newsletter.",0.460694,true],[309,"heard","Hey dive, put Anna Smith in the name field, then set the size to large, and then write Lisbon in the city field, and turn on the weekly newsletter.",false,"Hey dive, put Anna Smith in the name field, then set the size to large, and then write Lisbon in the city field, and turn on the weekly newsletter.",0.249208,true],[334,"worth","But don't save it",false],[334,"early","But don't save it",false],[334,"hints"],[334,"partial","But don't save it.",false],[334,"pause","But don't save it.",false,"But don't save it.",0.758089,true],[350,"heard","But don't save it.",false,"But don't save it.",0.61601,true]]},{"name":"long","parts":[["long",1],[2.0,1]],"blocks":276,"level":0.36635,"judged":[[16000,0.9777120351791382],[42624,0.970842719078064],[34944,0.9228270053863525],[30336,0.8547587990760803]],"log":[[24,"worth","Hey dive",false],[24,"early","Hey dive",false],[24,"hints"],[24,"partial","Hey dive",false],[24,"pause","Hey dive",false,"Hey Dive",0.977712,true],[53,"partial","Hey dive Set the",false],[78,"worth","Hey dive Set the size to large",false],[78,"early","Hey dive Set the size to large",false],[78,"hints"],[78,"partial","Hey dive, set the size to large.",false],[78,"pause","Hey dive, set the size to large.",false,"Hey dive, set the size to large.",0.970843,true],[84,"heard","Hey dive, set the size to large.",false,"Hey dive, set the size to large.",0.970843,true],[117,"partial","Put Lisbon in the",false],[140,"worth","Put Lisbon in the city field",false],[140,"early","Put Lisbon in the city field",false],[140,"hints"],[140,"partial","Put Lisbon in the city field.",false],[140,"pause","Put Lisbon in the city field.",false,"Put Lisbon in the city field.",0.922827,true],[146,"heard","Put Lisbon in the city field.",false,"Put Lisbon in the city field.",0.922827,true],[179,"partial","And then save the",false],[193,"worth","And then save the draft",false],[193,"early","And then save the draft",false],[193,"hints"],[193,"partial","And then save the draft.",false],[193,"pause","And then save the draft.",false,"And then save the draft.",0.854759,true],[199,"heard","And then save the draft.",false,"And then save the draft.",0.854759,true]]},{"name":"no","parts":[["no",1],[2.0,1]],"blocks":97,"level":0.058939,"judged":[[11776,0.9619386196136475]],"log":[[50,"heard","",false,"",0.961939,false]]},{"name":"stop","parts":[["stop",1],[2.0,1]],"blocks":105,"level":0.068316,"judged":[[14976,0.9801466464996338]],"log":[[22,"worth","Stop",false],[22,"early","Stop",false],[22,"hints"],[22,"partial","Stop.",false],[22,"pause","Stop.",false,"Stop.",0.980147,true],[28,"heard","Stop.",false,"Stop.",0.980147,true]]},{"name":"story","parts":[["story",1],[2.0,1]],"blocks":375,"level":0.449272,"judged":[[17024,0.9836374521255493],[55936,0.6788204908370972],[55296,0.7923524379730225],[81024,0.4122953414916992],[80384,0.12245771288871765],[111744,0.06916707754135132],[111104,0.03806141018867493],[131200,0.5588073134422302],[130560,0.5295060873031616]],"log":[[26,"worth","Hey dive",false],[26,"early","Hey dive",false],[26,"hints"],[26,"partial","Hey dive",false],[26,"pause","Hey dive",false,"Hey dive.",0.983637,true],[51,"partial","Hey dive I'm",false],[86,"partial","Hey dive I'm filling in this form for my",false],[102,"worth","Hey dive I'm filling in this form for my sister",false],[102,"early","Hey dive I'm filling in this form for my sister",false],[102,"hints"],[102,"partial","Hey dive, I'm filling in this form for my sister.",false],[102,"pause","Hey dive, I'm filling in this form for my sister.",false,"Hey dive. I'm filling in this form for my sister.",0.67882,true],[135,"partial","Hey dive, I'm filling in this form for my sister Her name is",false],[152,"worth","Hey dive, I'm filling in this form for my sister Her name is Anna Smith",false],[152,"early","Hey dive, I'm filling in this form for my sister Her name is Anna Smith",false],[152,"hints"],[152,"partial","Hey Dive, I'm filling in this form for my sister, her name is Anna Smith.",false],[152,"pause","Hey Dive, I'm filling in this form for my sister, her name is Anna Smith.",false,"Hey Dive, I'm filling in this form for my sister, her name is Anna Smith.",0.412295,true],[187,"partial","Hey Dive, I'm filling in this form for my sister, her name is Anna Smith So put that",false],[216,"worth","Hey Dive, I'm filling in this form for my sister, her name is Anna Smith So put that in the name field",false],[216,"early","Hey Dive, I'm filling in this form for my sister, her name is Anna Smith So put that in the name field",false],[216,"hints"],[216,"partial","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field.",false],[216,"pause","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field.",false,"Hey dive! I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field.",0.069167,true],[236,"partial","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field And",false],[271,"partial","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field And leave everything else the",false],[292,"worth","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field And leave everything else the way it is",false],[292,"early","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field And leave everything else the way it is",false],[292,"hints"],[292,"partial","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",false],[292,"pause","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",false,"Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",0.558807,true],[308,"heard","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",false,"Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",0.529506,true]]},{"name":"tab","parts":[["tab",1],[2.0,1]],"blocks":142,"level":0.166413,"judged":[[16000,0.9619386196136475],[33408,0.9749865531921387]],"log":[[24,"worth","Hey dive",false],[24,"early","Hey dive",false],[24,"hints"],[24,"partial","Hey dive",false],[24,"pause","Hey dive",false,"Hey dive.",0.961939,true],[52,"partial","Hey dive Next",false],[59,"worth","Hey dive Next",false],[59,"early","Hey dive Next",false],[59,"hints"],[59,"partial","Hey dive, next tab.",false],[59,"pause","Hey dive, next tab.",false,"Hey dive. Next tab.",0.974987,true],[65,"heard","Hey dive, next tab.",false,"Hey dive. Next tab.",0.974987,true]]},{"name":"names","parts":[["fill",1],[2.0,1]],"with":{"hints":["Anna Smith","Weekly Newsletter","Notepad","Lisbon"]},"blocks":243,"level":0.375478,"judged":[[16000,0.9793655872344971],[49280,0.8971817493438721],[36992,0.9901295900344849]],"log":[[24,"worth","Hey dive",false],[24,"early","Hey dive",false],[24,"hints"],[24,"partial","Hey dive",false],[24,"pause","Hey dive",false,"Hey Dive",0.979366,true],[56,"partial","Hey dive Put",false],[91,"partial","Hey dive Put Anna Smith in the name field",false],[94,"worth","Hey dive Put Anna Smith in the name field",false],[94,"early","Hey dive Put Anna Smith in the name field",false],[94,"hints"],[94,"partial","Hey dive, put Anna Smith in the name field.",false],[94,"pause","Hey dive, put Anna Smith in the name field.",false,"Hey dive, put Anna Smith in the name field.",0.897182,true],[100,"heard","Hey dive, put Anna Smith in the name field.",false,"Hey dive, put Anna Smith in the name field.",0.897182,true],[133,"partial","Then turn on the",false],[160,"worth","Then turn on the weekly newsletter",false],[160,"early","Then turn on the weekly newsletter",false],[160,"hints"],[160,"partial","Then turn on the Weekly Newsletter.",false],[160,"pause","Then turn on the Weekly Newsletter.",false,"Then turn on the Weekly Newsletter.",0.99013,true],[166,"heard","Then turn on the Weekly Newsletter.",false,"Then turn on the Weekly Newsletter.",0.99013,true]]},{"name":"wrong names","parts":[["fill",1],[2.0,1],["chat",1],[2.0,1]],"with":{"hints":["Hannah Smyth","Weakly News Letter","Dave Grohl"]},"blocks":472,"level":0.386989,"judged":[[16000,0.9793655872344971],[49280,0.8971817493438721],[36992,0.9901295900344849],[51328,0.8447034358978271],[50688,0.8817123174667358],[32384,0.9108326435089111]],"log":[[24,"worth","Hey dive",false],[24,"early","Hey dive",false],[24,"hints"],[24,"partial","Hey dive",false],[24,"pause","Hey dive",false,"Hey Dive",0.979366,true],[56,"partial","Hey dive Put",false],[91,"partial","Hey dive Put Anna Smith in the name field",false],[94,"worth","Hey dive Put Anna Smith in the name field",false],[94,"early","Hey dive Put Anna Smith in the name field",false],[94,"hints"],[94,"partial","Hey dive, put Anna Smith in the name field.",false],[94,"pause","Hey dive, put Anna Smith in the name field.",false,"Hey dive, put Anna Smith in the name field.",0.897182,true],[100,"heard","Hey dive, put Anna Smith in the name field.",false,"Hey dive, put Anna Smith in the name field.",0.897182,true],[133,"partial","Then turn on the",false],[160,"worth","Then turn on the weekly newsletter",false],[160,"early","Then turn on the weekly newsletter",false],[160,"hints"],[160,"partial","Then turn on the weekly newsletter.",false],[160,"pause","Then turn on the weekly newsletter.",false,"Then turn on the weekly newsletter.",0.99013,true],[166,"heard","Then turn on the weekly newsletter.",false,"Then turn on the weekly newsletter.",0.99013,true],[274,"partial","I was talking to",false],[309,"partial","I was talking to Dave about the",false],[329,"worth","I was talking to Dave about the drive yesterday",false],[329,"early","I was talking to Dave about the drive yesterday",false],[329,"hints"],[329,"partial","I was talking to Dave about the drive yesterday.",false],[329,"pause","I was talking to Dave about the drive yesterday.",false,"I was talking to Dave about the drive yesterday.",0.844703,true],[335,"heard","I was talking to Dave about the drive yesterday.",false,"I was talking to Dave about the drive yesterday.",0.881712,true],[368,"partial","And we might open",false],[386,"worth","And we might open a new shop",false],[386,"early","And we might open a new shop",false],[386,"hints"],[386,"partial","And we might open a new shop.",false],[386,"pause","And we might open a new shop.",false,"And we might open a new shop.",0.910833,true],[392,"heard","And we might open a new shop.",false,"And we might open a new shop.",0.910833,true]]},{"name":"not for Dive","parts":[["chat",1],[2.0,1],["story",1],[2.0,1]],"with":{"worth":false},"blocks":603,"level":0.429107,"judged":[[47232,0.9255857467651367],[76928,0.6344650983810425],[76288,0.6614095568656921],[20096,0.9859892129898071],[58496,0.6525336503982544],[57856,0.42187100648880005],[84096,0.15019965171813965],[83456,0.13117775321006775],[114816,0.05541592836380005],[114176,0.07174640893936157],[131200,0.4411926567554474],[130560,0.6066516041755676]],"log":[[38,"partial","Was talking",false],[73,"partial","Was talking to Dave about the drive yes",false],[85,"worth","Was talking to Dave about the drive yes",false],[85,"pause","Was talking to Dave about the drive yes",false,"",0.925586,false],[98,"partial","Was talking to Dave about the drive yesterday",false],[121,"partial","Was talking to Dave about the drive yesterday. And we might open",false],[143,"worth","Was talking to Dave about the drive yesterday. And we might open a new shop",false],[143,"partial","Was talking to Dave about the drive yesterday. And we might open a new shop",false],[143,"pause","Was talking to Dave about the drive yesterday. And we might open a new shop",false,"",0.634465,false],[159,"heard","Was talking to Dave about the drive yesterday. And we might open a new shop",false,"",0.66141,false],[255,"worth","Hey dive",false],[255,"partial","Hey dive",false],[255,"pause","Hey dive",false,"",0.985989,false],[274,"partial","Hey dive! I'm",false],[309,"partial","Hey dive! I'm filling in this form for my",false],[330,"worth","Hey dive! I'm filling in this form for my sister",false],[330,"partial","Hey dive! I'm filling in this form for my sister",false],[330,"pause","Hey dive! I'm filling in this form for my sister",false,"",0.652534,false],[358,"partial","Hey dive! I'm filling in this form for my sister. Her name is",false],[381,"worth","Hey dive! I'm filling in this form for my sister. Her name is Anna Smith",false],[381,"partial","Hey dive! I'm filling in this form for my sister. Her name is Anna Smith",false],[381,"pause","Hey dive! I'm filling in this form for my sister. Her name is Anna Smith",false,"",0.1502,false],[410,"partial","Hey dive! I'm filling in this form for my sister. Her name is Anna Smith. So put",false],[445,"worth","Hey dive! I'm filling in this form for my sister. Her name is Anna Smith. So put that in the name field",false],[445,"partial","Hey dive! I'm filling in this form for my sister. Her name is Anna Smith. So put that in the name field",false],[445,"pause","Hey dive! I'm filling in this form for my sister. Her name is Anna Smith. So put that in the name field",false,"",0.055416,false],[460,"partial","Hey dive! I'm filling in this form for my sister. Her name is Anna Smith. So put that in the name field.",false],[494,"partial","Hey dive! I'm filling in this form for my sister. Her name is Anna Smith. So put that in the name field. And leave everything else",false],[521,"worth","Hey dive! I'm filling in this form for my sister. Her name is Anna Smith. So put that in the name field. And leave everything else the way it is",false],[521,"partial","Hey dive! I'm filling in this form for my sister. Her name is Anna Smith. So put that in the name field. And leave everything else the way it is",false],[521,"pause","Hey dive! I'm filling in this form for my sister. Her name is Anna Smith. So put that in the name field. And leave everything else the way it is",false,"",0.441193,false],[537,"heard","Hey dive! I'm filling in this form for my sister. Her name is Anna Smith. So put that in the name field. And leave everything else the way it is",false,"",0.606652,false]]},{"name":"only with its name","parts":[["chat",1],[1.0,1],["tab",1],[1.0,1],["no",1],[2.0,1]],"with":{"worth_if":"dive"},"blocks":406,"level":0.29635,"judged":[[47232,0.9255857467651367],[76928,0.6344650983810425],[76288,0.6614095568656921],[19584,0.9604700207710266],[37504,0.9403132200241089],[16000,0.9403132200241089]],"log":[[38,"partial","Was talking",false],[73,"partial","Was talking to Dave about the drive yes",false],[85,"worth","Was talking to Dave about the drive yes",false],[85,"pause","Was talking to Dave about the drive yes",false,"",0.925586,false],[98,"partial","Was talking to Dave about the drive yesterday",false],[121,"partial","Was talking to Dave about the drive yesterday. And we might open",false],[143,"worth","Was talking to Dave about the drive yesterday. And we might open a new shop",false],[143,"partial","Was talking to Dave about the drive yesterday. And we might open a new shop",false],[143,"pause","Was talking to Dave about the drive yesterday. And we might open a new shop",false,"",0.634465,false],[159,"heard","Was talking to Dave about the drive yesterday. And we might open a new shop",false,"",0.66141,false],[222,"worth","Hey dive",false],[222,"early","Hey dive",false],[222,"hints"],[222,"partial","Hey dive",false],[222,"pause","Hey dive",false,"Hey dive.",0.96047,true],[242,"partial","Hey dive next",false],[257,"worth","Hey dive next tab",false],[257,"early","Hey dive next tab",false],[257,"hints"],[257,"partial","Hey dive, next tab.",false],[257,"pause","Hey dive, next tab.",false,"Hey dive. Next tab.",0.940313,true],[263,"heard","Hey dive, next tab.",false,"Hey dive. Next tab.",0.940313,true],[325,"worth","No",false],[325,"partial","No",false],[325,"pause","No",false,"",0.940313,false],[358,"heard","No",false,"",0.940313,false]]},{"name":"key","parts":[[0.5,1],["change",1],[2.0,1]],"with":{"hold":[[8,170]]},"blocks":381,"level":0.417921,"judged":[[5120,0.9777120351791382],[19584,0.9445840716362],[41088,0.9308329224586487],[29312,0.9740077257156372]],"log":[[39,"partial","Hey dive",true],[43,"worth","Hey dive",true],[43,"early","Hey dive",true],[43,"hints"],[43,"pause","Hey dive",true,"Hey dive.",0.0,true],[87,"partial","Hey dive turn on the weekly news",true],[102,"worth","Hey dive turn on the weekly newsletter",true],[102,"early","Hey dive turn on the weekly newsletter",true],[102,"hints"],[102,"partial","Hey Dive, turn on the weekly newsletter.",true],[102,"pause","Hey Dive, turn on the weekly newsletter.",true,"Hey dive! Turn on the weekly newsletter.",0.0,true],[135,"partial","Hey Dive, turn on the weekly newsletter and then",true],[170,"partial","Hey Dive, turn on the weekly newsletter and then write Lisbon in the city field",true],[170,"worth","Hey Dive, turn on the weekly newsletter and then write Lisbon in the city field",true],[170,"early","Hey Dive, turn on the weekly newsletter and then write Lisbon in the city field",true],[170,"hints"],[170,"heard","Hey dive, turn on the weekly newsletter, and then write Lisbon in the city field.",true,"Hey dive, turn on the weekly newsletter, and then write Lisbon in the city field.",0.0,true],[200,"partial","No",false],[202,"worth","No",false],[202,"early","No",false],[202,"hints"],[202,"partial","No wait.",false],[202,"pause","No wait.",false,"No wait.",0.944584,true],[217,"partial","No wait wait",false],[246,"worth","No wait wait make that Oslo",false],[246,"early","No wait wait make that Oslo",false],[246,"hints"],[246,"partial","No wait, make that Oslo.",false],[246,"pause","No wait, make that Oslo.",false,"No wait, make that Uslo.",0.930833,true],[252,"heard","No wait, make that Oslo.",false,"No wait, make that Uslo.",0.930833,true],[285,"partial","And leave the",false],[297,"worth","And leave the",false],[297,"early","And leave the",false],[297,"hints"],[297,"partial","And leave the size alone.",false],[297,"pause","And leave the size alone.",false,"And leave the size alone.",0.974008,true],[303,"heard","And leave the size alone.",false,"And leave the size alone.",0.974008,true]]},{"name":"key in silence","parts":[[2.0,1]],"with":{"hold":[[10,30]]},"blocks":62,"level":0.0,"judged":[],"log":[[30,"heard","",true,"",0.0,false]]},{"name":"key let go early","parts":[["list",1],[2.0,1]],"with":{"hold":[[20,90]]},"blocks":419,"level":0.453222,"judged":[[5632,0.9801466464996338],[32896,0.9308329224586487],[69760,0.6344650983810425],[69120,0.8228970766067505],[103552,0.3839901089668274],[102912,0.828564465045929],[22144,0.7580885291099548],[21504,0.6160098910331726]],"log":[[27,"worth","Hey dive",true],[27,"early","Hey dive",true],[27,"hints"],[27,"partial","Hey dive",true],[27,"pause","Hey dive",true,"Hey dive.",0.0,true],[52,"partial","Hey dive Put",true],[87,"partial","Hey dive Put Anna Smith in the name f",true],[90,"worth","Hey dive Put Anna Smith in the name f",true],[90,"early","Hey dive Put Anna Smith in the name f",true],[90,"hints"],[90,"heard","Hey dive, put Anna Smith in the name field.",true,"Hey dive, put Anna Smith in the name field.",0.0,true],[96,"hints"],[96,"partial","Yeah.",false],[96,"pause","Yeah.",false,"",0.0,true],[102,"heard","Yeah.",false,"",0.980147,true],[135,"partial","Then set the size",false],[154,"worth","Then set the size to large",false],[154,"early","Then set the size to large",false],[154,"hints"],[154,"partial","Then set the size to large and",false],[154,"pause","Then set the size to large and",false,"Then set the size to large.",0.930833,true],[183,"partial","Then set the size to large and and then",false],[218,"partial","Then set the size to large and and then write Lisbon in the city",false],[226,"worth","Then set the size to large and and then write Lisbon in the city",false],[226,"early","Then set the size to large and and then write Lisbon in the city",false],[226,"hints"],[226,"partial","then set the size to large, and then write Lisbon in the city field,",false],[226,"pause","then set the size to large, and then write Lisbon in the city field,",false,"then set the size to large, and then write Lisbon in the city field.",0.634465,true],[240,"partial","then set the size to large, and then write Lisbon in the city field, field",false],[267,"partial","then set the size to large, and then write Lisbon in the city field, field and turn on the",false],[293,"worth","then set the size to large, and then write Lisbon in the city field, field and turn on the weekly newsletter",false],[293,"early","then set the size to large, and then write Lisbon in the city field, field and turn on the weekly newsletter",false],[293,"hints"],[293,"partial","then set the size to large, and then write Lisbon in the city field, and turn on the weekly newsletter.",false],[293,"pause","then set the size to large, and then write Lisbon in the city field, and turn on the weekly newsletter.",false,"Then set the size to large, and then write Lisbon in the city field, and turn on the weekly newsletter.",0.38399,true],[309,"heard","then set the size to large, and then write Lisbon in the city field, and turn on the weekly newsletter.",false,"Then set the size to large, and then write Lisbon in the city field, and turn on the weekly newsletter.",0.828564,true],[334,"worth","But don't save it",false],[334,"early","But don't save it",false],[334,"hints"],[334,"partial","But don't save it.",false],[334,"pause","But don't save it.",false,"But don't save it.",0.758089,true],[350,"heard","But don't save it.",false,"But don't save it.",0.61601,true]]},{"name":"key twice","parts":[["no",1],[0.3,1],["stop",1],[1.0,1],["tab",1],[1.5,1]],"with":{"hold":[[0,40],[60,100]]},"blocks":245,"level":0.149488,"judged":[[19072,0.9749865531921387],[36992,0.9719371795654297]],"log":[[17,"worth","No",true],[17,"early","No",true],[17,"hints"],[17,"partial","No.",true],[17,"pause","No.",true,"No.",0.0,true],[40,"heard","No.",true,"No.",0.0,true],[65,"worth","Stop",true],[65,"early","Stop",true],[65,"hints"],[65,"partial","Stop.",true],[65,"pause","Stop.",true,"Stop.",0.0,true],[100,"heard","Stop.",true,"Stop.",0.0,true],[143,"worth","Hey dive",false],[143,"early","Hey dive",false],[143,"hints"],[143,"partial","Hey dive",false],[143,"pause","Hey dive",false,"Hey dive.",0.974987,true],[165,"partial","Hey dive Next",false],[179,"worth","Hey dive Next tab",false],[179,"early","Hey dive Next tab",false],[179,"hints"],[179,"partial","Hey dive, next tab.",false],[179,"pause","Hey dive, next tab.",false,"Hey dive, next tab.",0.971937,true],[185,"heard","Hey dive, next tab.",false,"Hey dive, next tab.",0.971937,true]]},{"name":"yes or no","parts":[["no",1],[1.5,1],["stop",1],[1.5,1]],"with":{"expecting":true},"blocks":172,"level":0.07422,"judged":[[12416,0.963354766368866],[16512,0.9740077257156372]],"log":[[17,"worth","",false],[17,"hints"],[17,"partial","No.",false],[17,"pause","No.",false,"No.",0.963355,true],[50,"heard","No.",false,"No.",0.963355,true],[104,"worth","Stop",false],[104,"early","Stop",false],[104,"hints"],[104,"partial","Stop.",false],[104,"pause","Stop.",false,"Stop.",0.974008,true],[110,"heard","Stop.",false,"Stop.",0.974008,true]]},{"name":"waits longer","parts":[["tab",1],[1.0,1],["stop",1],[3.0,1]],"with":{"wait":1.5},"blocks":248,"level":0.124206,"judged":[[16000,0.9619386196136475],[33408,0.9749865531921387],[16512,0.9729918241500854]],"log":[[24,"worth","Hey dive",false],[24,"early","Hey dive",false],[24,"hints"],[24,"partial","Hey dive",false],[24,"pause","Hey dive",false,"Hey dive.",0.961939,true],[52,"partial","Hey dive Next",false],[59,"worth","Hey dive Next",false],[59,"early","Hey dive Next",false],[59,"hints"],[59,"partial","Hey dive, next tab.",false],[59,"pause","Hey dive, next tab.",false,"Hey dive. Next tab.",0.974987,true],[101,"heard","Hey dive, next tab.",false,"Hey dive. Next tab.",0.974987,true],[133,"worth","Stop",false],[133,"early","Stop",false],[133,"hints"],[133,"partial","Stop.",false],[133,"pause","Stop.",false,"Stop.",0.972992,true],[175,"heard","Stop.",false,"Stop.",0.972992,true]]},{"name":"waits shorter","parts":[["fill",1],[2.0,1]],"with":{"wait":0.2},"blocks":243,"level":0.375478,"judged":[[16000,0.9793655872344971],[38528,0.9333261251449585],[36992,0.9901295900344849]],"log":[[24,"worth","Hey dive",false],[24,"early","Hey dive",false],[24,"hints"],[24,"partial","Hey dive",false],[24,"pause","Hey dive",false,"Hey Dive",0.979366,true],[26,"heard","Hey dive",false,"Hey Dive",0.979366,true],[64,"partial","Put Anna Smith",false],[94,"worth","Put Anna Smith in the name field",false],[94,"early","Put Anna Smith in the name field",false],[94,"hints"],[94,"partial","Put Anna Smith in the name field.",false],[94,"pause","Put Anna Smith in the name field.",false,"Put Anna Smith in the name field.",0.933326,true],[96,"heard","Put Anna Smith in the name field.",false,"Put Anna Smith in the name field.",0.933326,true],[133,"partial","Then turn on the",false],[160,"worth","Then turn on the weekly newsletter",false],[160,"early","Then turn on the weekly newsletter",false],[160,"hints"],[160,"partial","Then turn on the weekly newsletter.",false],[160,"pause","Then turn on the weekly newsletter.",false,"Then turn on the weekly newsletter.",0.99013,true],[162,"heard","Then turn on the weekly newsletter.",false,"Then turn on the weekly newsletter.",0.99013,true]]},{"name":"waits for nothing","parts":[["list",1],[2.0,1]],"with":{"wait":0.0},"blocks":419,"level":0.453222,"judged":[[16000,0.9719371795654297],[38528,0.9308329224586487],[33920,0.9540347456932068],[40064,0.7357640266418457],[37504,0.9801466464996338],[22144,0.7580885291099548]],"log":[[24,"worth","Hey dive",false],[24,"early","Hey dive",false],[24,"hints"],[24,"partial","Hey dive",false],[24,"pause","Hey dive",false,"Hey Dive",0.971937,true],[24,"heard","Hey dive",false,"Hey Dive",0.971937,true],[55,"partial","Put",false],[90,"partial","Put Anna Smith in the name field",false],[94,"worth","Put Anna Smith in the name field",false],[94,"early","Put Anna Smith in the name field",false],[94,"hints"],[94,"partial","Put Anna Smith in the name field.",false],[94,"pause","Put Anna Smith in the name field.",false,"Put Anna Smith in the name field.",0.930833,true],[94,"heard","Put Anna Smith in the name field.",false,"Put Anna Smith in the name field.",0.930833,true],[133,"partial","Then set the",false],[154,"worth","Then set the size to large",false],[154,"early","Then set the size to large",false],[154,"hints"],[154,"partial","Then set the size to large and",false],[154,"pause","Then set the size to large and",false,"Then set the size to large.",0.954035,true],[154,"heard","Then set the size to large and",false,"Then set the size to large.",0.954035,true],[184,"partial","And then",false],[219,"partial","And then write Lisbon in the city",false],[226,"worth","And then write Lisbon in the city",false],[226,"early","And then write Lisbon in the city",false],[226,"hints"],[226,"partial","and then write Lisbon in the city field.",false],[226,"pause","and then write Lisbon in the city field.",false,"And then right Lisbon in the city field,",0.735764,true],[226,"heard","and then write Lisbon in the city field.",false,"And then right Lisbon in the city field,",0.735764,true],[265,"partial","And turn on the",false],[293,"worth","And turn on the weekly newsletter",false],[293,"early","And turn on the weekly newsletter",false],[293,"hints"],[293,"partial","And turn on the weekly newsletter.",false],[293,"pause","And turn on the weekly newsletter.",false,"and turn on the weekly newsletter,",0.980147,true],[293,"heard","And turn on the weekly newsletter.",false,"and turn on the weekly newsletter,",0.980147,true],[334,"worth","But don't save it",false],[334,"early","But don't save it",false],[334,"hints"],[334,"partial","But don't save it.",false],[334,"pause","But don't save it.",false,"But don't save it.",0.758089,true],[334,"heard","But don't save it.",false,"But don't save it.",0.758089,true]]},{"name":"on and on","parts":[["fill",1],[0.25,1],["long",1],[0.3,1],["story",1],[0.2,1],["after",1],[2.0,1]],"blocks":903,"level":0.44661,"judged":[[16000,0.9793655872344971],[49280,0.8971817493438721],[36992,0.9901295900344849],[19072,0.9685282111167908],[45696,0.975929319858551],[34944,0.9697068929672241],[30336,0.6788204908370972],[29696,0.8547587990760803],[19584,0.9793655872344971],[58496,0.834087073802948],[57856,0.6066516041755676],[83584,0.09241843223571777],[82944,0.09924137592315674],[114304,0.12245771288871765],[113664,0.06193605065345764],[131200,0.7507920265197754],[130560,0.9170267581939697],[16512,0.9685282111167908],[36480,0.32117950916290283],[35840,0.24191147089004517],[53888,0.6788204908370972],[53248,0.8050150871276855]],"log":[[24,"worth","Hey dive",false],[24,"early","Hey dive",false],[24,"hints"],[24,"partial","Hey dive",false],[24,"pause","Hey dive",false,"Hey Dive",0.979366,true],[56,"partial","Hey dive Put",false],[91,"partial","Hey dive Put Anna Smith in the name field",false],[94,"worth","Hey dive Put Anna Smith in the name field",false],[94,"early","Hey dive Put Anna Smith in the name field",false],[94,"hints"],[94,"partial","Hey dive, put Anna Smith in the name field.",false],[94,"pause","Hey dive, put Anna Smith in the name field.",false,"Hey dive, put Anna Smith in the name field.",0.897182,true],[100,"heard","Hey dive, put Anna Smith in the name field.",false,"Hey dive, put Anna Smith in the name field.",0.897182,true],[133,"partial","Then turn on the",false],[160,"worth","Then turn on the weekly newsletter",false],[160,"early","Then turn on the weekly newsletter",false],[160,"hints"],[160,"partial","Then turn on the weekly newsletter.",false],[160,"pause","Then turn on the weekly newsletter.",false,"Then turn on the weekly newsletter.",0.99013,true],[166,"heard","Then turn on the weekly newsletter.",false,"Then turn on the weekly newsletter.",0.99013,true],[213,"worth","Hey dive",false],[213,"early","Hey dive",false],[213,"hints"],[213,"partial","Hey Dive",false],[213,"pause","Hey Dive",false,"Hey dive.",0.968528,true],[236,"partial","Hey Dive set the",false],[267,"worth","Hey Dive set the size to large",false],[267,"early","Hey Dive set the size to large",false],[267,"hints"],[267,"partial","Hey dive, set the size to large.",false],[267,"pause","Hey dive, set the size to large.",false,"Hey dive, set the size to large.",0.975929,true],[273,"heard","Hey dive, set the size to large.",false,"Hey dive, set the size to large.",0.975929,true],[306,"partial","Put Lisbon in the",false],[329,"worth","Put Lisbon in the city field",false],[329,"early","Put Lisbon in the city field",false],[329,"hints"],[329,"partial","Put Lisbon in the city field.",false],[329,"pause","Put Lisbon in the city field.",false,"Put Lisbon in the city field.",0.969707,true],[335,"heard","Put Lisbon in the city field.",false,"Put Lisbon in the city field.",0.969707,true],[368,"partial","And then save the",false],[382,"worth","And then save the draft",false],[382,"early","And then save the draft",false],[382,"hints"],[382,"partial","And then save the draft.",false],[382,"pause","And then save the draft.",false,"And then save the draft.",0.67882,true],[388,"heard","And then save the draft.",false,"And then save the draft.",0.854759,true],[437,"worth","Hey dive",false],[437,"early","Hey dive",false],[437,"hints"],[437,"partial","Hey dive",false],[437,"pause","Hey dive",false,"Hey Dive",0.979366,true],[457,"partial","Hey dive I'm",false],[492,"partial","Hey dive I'm filling in this form for my",false],[513,"worth","Hey dive I'm filling in this form for my sister",false],[513,"early","Hey dive I'm filling in this form for my sister",false],[513,"hints"],[513,"partial","Hey dive, I'm filling in this form for my sister.",false],[513,"pause","Hey dive, I'm filling in this form for my sister.",false,"Hey dive. I'm filling in this form for my sister.",0.834087,true],[542,"partial","Hey dive, I'm filling in this form for my sister Her name is",false],[564,"worth","Hey dive, I'm filling in this form for my sister Her name is Anna Smith",false],[564,"early","Hey dive, I'm filling in this form for my sister Her name is Anna Smith",false],[564,"hints"],[564,"partial","Hey dive, I'm filling in this form for my sister, her name is Anna Smith.",false],[564,"pause","Hey dive, I'm filling in this form for my sister, her name is Anna Smith.",false,"Hey Dive, I'm filling in this form for my sister, her name is Anna Smith.",0.092418,true],[594,"partial","Hey dive, I'm filling in this form for my sister, her name is Anna Smith So put",false],[628,"worth","Hey dive, I'm filling in this form for my sister, her name is Anna Smith So put that in the name field",false],[628,"early","Hey dive, I'm filling in this form for my sister, her name is Anna Smith So put that in the name field",false],[628,"hints"],[628,"partial","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field.",false],[628,"pause","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field.",false,"Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field.",0.122458,true],[678,"partial","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field And leave everything else",false],[704,"worth","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field And leave everything else the way it is",false],[704,"early","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field And leave everything else the way it is",false],[704,"hints"],[704,"partial","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",false],[704,"pause","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",false,"Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",0.750792,true],[710,"heard","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",false,"Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",0.917027,true],[748,"worth","No",false],[748,"early","No",false],[748,"hints"],[748,"partial","No?",false],[748,"pause","No?",false,"No.",0.968528,true],[774,"partial","No? I meant",false],[787,"worth","No? I meant medium",false],[787,"early","No? I meant medium",false],[787,"hints"],[787,"partial","No, I meant medium.",false],[787,"pause","No, I meant medium.",false,"No, I meant medium.",0.32118,true],[821,"worth","No, I meant medium Not large",false],[821,"early","No, I meant medium Not large",false],[821,"hints"],[821,"partial","No, I meant medium, not large.",false],[821,"pause","No, I meant medium, not large.",false,"No, I meant medium, not large.",0.67882,true],[837,"heard","No, I meant medium, not large.",false,"No, I meant medium, not large.",0.805015,true]]},{"name":"somebody else after","parts":[["tab",1],[0.35,1],["chat",0.2],["story",0.2],[2.0,1]],"blocks":632,"level":0.135339,"judged":[[16000,0.9619386196136475],[33408,0.9749865531921387],[50816,0.9647200703620911],[32896,0.7722399234771729],[32256,0.8896843194961548],[19584,0.9801466464996338],[58496,0.6525336503982544],[57856,0.7357640266418457],[83584,0.33859044313430786],[82944,0.10650888085365295],[114816,0.08297324180603027],[114176,0.02700820565223694],[131200,0.5781289935112],[130560,0.87754225730896]],"log":[[24,"worth","Hey dive",false],[24,"early","Hey dive",false],[24,"hints"],[24,"partial","Hey dive",false],[24,"pause","Hey dive",false,"Hey dive.",0.961939,true],[52,"partial","Hey dive Next",false],[59,"worth","Hey dive Next",false],[59,"early","Hey dive Next",false],[59,"hints"],[59,"partial","Hey dive, next tab.",false],[59,"pause","Hey dive, next tab.",false,"Hey dive. Next tab.",0.974987,true],[65,"heard","Hey dive, next tab.",false,"Hey dive. Next tab.",0.974987,true],[122,"partial","I was talking to",false],[157,"partial","I was talking to Dave about the",false],[176,"worth","I was talking to Dave about the drive yesterday",false],[176,"early","I was talking to Dave about the drive yesterday",false],[176,"hints"],[176,"partial","I was talking to Dave about the drive yesterday.",false],[176,"pause","I was talking to Dave about the drive yesterday.",false,"I was talking to Dave about the drive yesterday.",0.96472,true],[182,"heard","I was talking to Dave about the drive yesterday.",false,"I was talking to Dave about the drive yesterday.",0.96472,true],[215,"partial","And we might open",false],[234,"worth","And we might open a new shop",false],[234,"early","And we might open a new shop",false],[234,"hints"],[234,"partial","And we might open a new shop.",false],[234,"pause","And we might open a new shop.",false,"And we might open a new shop.",0.77224,true],[240,"heard","And we might open a new shop.",false,"And we might open a new shop.",0.889684,true],[282,"worth","Hey dive",false],[282,"early","Hey dive",false],[282,"hints"],[282,"partial","Hey dive.",false],[282,"pause","Hey dive.",false,"Hey Dive.",0.980147,true],[302,"partial","Hey dive I'm",false],[337,"partial","Hey dive I'm filling in this form for",false],[358,"worth","Hey dive I'm filling in this form for my sister",false],[358,"early","Hey dive I'm filling in this form for my sister",false],[358,"hints"],[358,"partial","Hey dive, I'm filling in this form for my sister.",false],[358,"pause","Hey dive, I'm filling in this form for my sister.",false,"Hey dive, I'm filling in this form for my sister.",0.652534,true],[387,"partial","Hey dive, I'm filling in this form for my sister Her name is",false],[409,"worth","Hey dive, I'm filling in this form for my sister Her name is Anna Smith",false],[409,"early","Hey dive, I'm filling in this form for my sister Her name is Anna Smith",false],[409,"hints"],[409,"partial","Hey dive, I'm filling in this form for my sister, her name is Anna Smith.",false],[409,"pause","Hey dive, I'm filling in this form for my sister, her name is Anna Smith.",false,"Hey Dive, I'm filling in this form for my sister, her name is Anna Smith.",0.33859,true],[438,"partial","Hey dive, I'm filling in this form for my sister, her name is Anna Smith So put",false],[473,"worth","Hey dive, I'm filling in this form for my sister, her name is Anna Smith So put that in the name field",false],[473,"early","Hey dive, I'm filling in this form for my sister, her name is Anna Smith So put that in the name field",false],[473,"hints"],[473,"partial","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field.",false],[473,"pause","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field.",false,"Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field.",0.082973,true],[522,"partial","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field And leave everything else",false],[549,"worth","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field And leave everything else the way it is",false],[549,"early","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field And leave everything else the way it is",false],[549,"hints"],[549,"partial","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",false],[549,"pause","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",false,"Hey Dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",0.578129,true],[555,"heard","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",false,"Hey Dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",0.877542,true]]},{"name":"somebody else at once","parts":[["del",1],["chat",0.12],["story",0.12],[2.0,1]],"blocks":629,"level":0.107084,"judged":[[16000,0.975929319858551],[38016,0.9893293380737305],[51328,0.9557313919067383],[32384,0.7580885291099548],[31744,0.8934911489486694],[20096,0.978554368019104],[59008,0.6160098910331726],[58368,0.9042243957519531],[28800,0.9485659599304199],[35968,0.9445840716362],[42112,0.7357640266418457],[41472,0.5781289935112]],"log":[[24,"worth","Hey dive",false],[24,"early","Hey dive",false],[24,"hints"],[24,"partial","Hey dive",false],[24,"pause","Hey dive",false,"Hey dive.",0.975929,true],[52,"partial","Hey dive Delete the",false],[68,"worth","Hey dive Delete the account",false],[68,"early","Hey dive Delete the account",false],[68,"hints"],[68,"partial","Hey dive, delete the account.",false],[68,"pause","Hey dive, delete the account.",false,"Hey dive, delete the account.",0.989329,true],[74,"heard","Hey dive, delete the account.",false,"Hey dive, delete the account.",0.989329,true],[119,"partial","I was talking to",false],[154,"partial","I was talking to Dave about the",false],[174,"worth","I was talking to Dave about the drive yesterday",false],[174,"early","I was talking to Dave about the drive yesterday",false],[174,"hints"],[174,"partial","I was talking to Dave about the drive yesterday.",false],[174,"pause","I was talking to Dave about the drive yesterday.",false,"I was talking to Dave about the drive yesterday.",0.955731,true],[180,"heard","I was talking to Dave about the drive yesterday.",false,"I was talking to Dave about the drive yesterday.",0.955731,true],[213,"partial","And we might open",false],[231,"worth","And we might open a new shop",false],[231,"early","And we might open a new shop",false],[231,"hints"],[231,"partial","And we might open a new shop.",false],[231,"pause","And we might open a new shop.",false,"And we might open a new shop.",0.758089,true],[237,"heard","And we might open a new shop.",false,"And we might open a new shop.",0.893491,true],[280,"worth","Hey dive",false],[280,"early","Hey dive",false],[280,"hints"],[280,"partial","Hey dive.",false],[280,"pause","Hey dive.",false,"Hey dive.",0.978554,true],[299,"partial","Hey dive I'm",false],[334,"partial","Hey dive I'm filling in this form for",false],[356,"worth","Hey dive I'm filling in this form for my sister",false],[356,"early","Hey dive I'm filling in this form for my sister",false],[356,"hints"],[356,"partial","Hey dive, I'm filling in this form for my sister.",false],[356,"pause","Hey dive, I'm filling in this form for my sister.",false,"Hey dive. I'm filling in this form for my sister.",0.61601,true],[362,"heard","Hey dive, I'm filling in this form for my sister.",false,"Hey dive. I'm filling in this form for my sister.",0.904224,true],[395,"partial","Her name is",false],[406,"worth","Her name is",false],[406,"early","Her name is",false],[406,"hints"],[406,"partial","Her name is Anna Smith.",false],[406,"pause","Her name is Anna Smith.",false,"Her name is Anna Smith.",0.948566,true],[412,"heard","Her name is Anna Smith.",false,"Her name is Anna Smith.",0.948566,true],[446,"partial","So put that in the",false],[471,"worth","So put that in the name field",false],[471,"early","So put that in the name field",false],[471,"hints"],[471,"partial","So put that in the name field.",false],[471,"pause","So put that in the name field.",false,"So put that in the name field.",0.944584,true],[477,"heard","So put that in the name field.",false,"So put that in the name field.",0.944584,true],[510,"partial","And leave everything",false],[545,"partial","And leave everything else the way it is",false],[547,"worth","And leave everything else the way it is",false],[547,"early","And leave everything else the way it is",false],[547,"hints"],[547,"partial","And leave everything else the way it is.",false],[547,"pause","And leave everything else the way it is.",false,"and leave everything else the way it is.",0.735764,true],[563,"heard","And leave everything else the way it is.",false,"and leave everything else the way it is.",0.578129,true]]},{"name":"somebody a little quieter","parts":[["fill",1],[0.2,1],["story",0.5],[2.0,1]],"blocks":562,"level":0.337844,"judged":[[16000,0.9793655872344971],[49280,0.8971817493438721],[36992,0.9901295900344849],[20096,0.9793655872344971],[59008,0.8642676472663879],[28800,0.9380639791488647],[35456,0.9589470624923706],[42624,0.8050150871276855],[41984,0.4509245455265045]],"log":[[24,"worth","Hey dive",false],[24,"early","Hey dive",false],[24,"hints"],[24,"partial","Hey dive",false],[24,"pause","Hey dive",false,"Hey Dive",0.979366,true],[56,"partial","Hey dive Put",false],[91,"partial","Hey dive Put Anna Smith in the name field",false],[94,"worth","Hey dive Put Anna Smith in the name field",false],[94,"early","Hey dive Put Anna Smith in the name field",false],[94,"hints"],[94,"partial","Hey dive, put Anna Smith in the name field.",false],[94,"pause","Hey dive, put Anna Smith in the name field.",false,"Hey dive, put Anna Smith in the name field.",0.897182,true],[100,"heard","Hey dive, put Anna Smith in the name field.",false,"Hey dive, put Anna Smith in the name field.",0.897182,true],[133,"partial","Then turn on the",false],[160,"worth","Then turn on the weekly newsletter",false],[160,"early","Then turn on the weekly newsletter",false],[160,"hints"],[160,"partial","Then turn on the weekly newsletter.",false],[160,"pause","Then turn on the weekly newsletter.",false,"Then turn on the weekly newsletter.",0.99013,true],[166,"heard","Then turn on the weekly newsletter.",false,"Then turn on the weekly newsletter.",0.99013,true],[213,"worth","Hey dive",false],[213,"early","Hey dive",false],[213,"hints"],[213,"partial","Hey dive",false],[213,"pause","Hey dive",false,"Hey dive.",0.979366,true],[232,"partial","Hey dive I'm",false],[267,"partial","Hey dive I'm filling in this form for my",false],[289,"worth","Hey dive I'm filling in this form for my sister",false],[289,"early","Hey dive I'm filling in this form for my sister",false],[289,"hints"],[289,"partial","Hey dive, I'm filling in this form for my sister.",false],[289,"pause","Hey dive, I'm filling in this form for my sister.",false,"Hey dive, I'm filling in this form for my sister.",0.864268,true],[295,"heard","Hey dive, I'm filling in this form for my sister.",false,"Hey dive, I'm filling in this form for my sister.",0.864268,true],[328,"partial","Her name is",false],[339,"worth","Her name is",false],[339,"early","Her name is",false],[339,"hints"],[339,"partial","Her name is Anna Smith.",false],[339,"pause","Her name is Anna Smith.",false,"Her name is Anna Smith.",0.938064,true],[345,"heard","Her name is Anna Smith.",false,"Her name is Anna Smith.",0.938064,true],[379,"partial","So put that in the",false],[403,"worth","So put that in the name field",false],[403,"early","So put that in the name field",false],[403,"hints"],[403,"partial","So put that in the name field.",false],[403,"pause","So put that in the name field.",false,"So put that in the name field.",0.958947,true],[409,"heard","So put that in the name field.",false,"So put that in the name field.",0.958947,true],[442,"partial","And leave everything",false],[477,"partial","And leave everything else the way it is",false],[480,"worth","And leave everything else the way it is",false],[480,"early","And leave everything else the way it is",false],[480,"hints"],[480,"partial","and leave everything else the way it is.",false],[480,"pause","and leave everything else the way it is.",false,"And leave everything else the way it is.",0.805015,true],[496,"heard","and leave everything else the way it is.",false,"And leave everything else the way it is.",0.450925,true]]},{"name":"near after far","parts":[["story",0.08],[0.1,1],["tab",1],[2.0,1]],"blocks":457,"level":0.086983,"judged":[[16384,0.9829913973808289],[55936,0.7580885291099548],[55296,0.7201674580574036],[81536,0.22090676426887512],[80896,0.23476183414459229],[114304,0.14524120092391968],[113664,0.044268637895584106],[131200,0.6160098910331726],[130560,0.7507920265197754],[12800,0.9842595458030701],[27264,0.9557313919067383],[44672,0.963354766368866]],"log":[[64,"partial","I'm filling in this",false],[99,"partial","I'm filling in this form for my sister",false],[102,"worth","I'm filling in this form for my sister",false],[102,"early","I'm filling in this form for my sister",false],[102,"hints"],[102,"partial","Hey dive, I'm filling in this form for my sister.",false],[102,"pause","Hey dive, I'm filling in this form for my sister.",false,"Hey dive. I'm filling in this form for my sister.",0.758089,true],[147,"partial","Hey dive, I'm filling in this form for my sister Her name is Anna",false],[152,"worth","Hey dive, I'm filling in this form for my sister Her name is Anna",false],[152,"early","Hey dive, I'm filling in this form for my sister Her name is Anna",false],[152,"hints"],[152,"partial","Hey dive, I'm filling in this form for my sister. Her name is Anna Smith.",false],[152,"pause","Hey dive, I'm filling in this form for my sister. Her name is Anna Smith.",false,"Hey Dive, I'm filling in this form for my sister. Her name is Anna Smith.",0.220907,true],[169,"partial","Hey dive, I'm filling in this form for my sister. Her name is Anna Smith Smith.",false],[195,"partial","Hey dive, I'm filling in this form for my sister. Her name is Anna Smith Smith. So put that in the",false],[216,"worth","Hey dive, I'm filling in this form for my sister. Her name is Anna Smith Smith. So put that in the name field",false],[216,"early","Hey dive, I'm filling in this form for my sister. Her name is Anna Smith Smith. So put that in the name field",false],[216,"hints"],[216,"partial","Hey dive, I'm filling in this form for my sister. Her name is Anna Smith, so put that in the name field.",false],[216,"pause","Hey dive, I'm filling in this form for my sister. Her name is Anna Smith, so put that in the name field.",false,"Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field.",0.145241,true],[243,"partial","Hey dive, I'm filling in this form for my sister. Her name is Anna Smith, so put that in the name field And leave",false],[278,"partial","Hey dive, I'm filling in this form for my sister. Her name is Anna Smith, so put that in the name field And leave everything else the way it",false],[292,"worth","Hey dive, I'm filling in this form for my sister. Her name is Anna Smith, so put that in the name field And leave everything else the way it is",false],[292,"early","Hey dive, I'm filling in this form for my sister. Her name is Anna Smith, so put that in the name field And leave everything else the way it is",false],[292,"hints"],[292,"partial","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",false],[292,"pause","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",false,"Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",0.61601,true],[308,"heard","Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",false,"Hey dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",0.750792,true],[340,"worth","Hey dive",false],[340,"early","Hey dive",false],[340,"hints"],[340,"partial","Hey dive.",false],[340,"pause","Hey dive.",false,"Hey Dive",0.955731,true],[372,"partial","Hey dive Next tab",false],[375,"worth","Hey dive Next tab",false],[375,"early","Hey dive Next tab",false],[375,"hints"],[375,"partial","Hey dive, next tab.",false],[375,"pause","Hey dive, next tab.",false,"Hey dive, next tab.",0.963355,true],[381,"heard","Hey dive, next tab.",false,"Hey dive, next tab.",0.963355,true]]},{"name":"near after far, may be them","parts":[["fill",0.08],[0.1,1],["tab",1],[2.0,1]],"blocks":326,"level":0.09944,"judged":[[15360,0.9768373966217041],[51840,0.8688222169876099],[36992,0.9901295900344849],[25216,0.963354766368866],[43136,0.9673051834106445]],"log":[[64,"partial","Put Anna Smith",false],[94,"worth","Put Anna Smith in the name field",false],[94,"early","Put Anna Smith in the name field",false],[94,"hints"],[94,"partial","Hey dive, put Anna Smith in the name field.",false],[94,"pause","Hey dive, put Anna Smith in the name field.",false,"Hey dive! Put Anna Smith in the name field.",0.868822,true],[100,"heard","Hey dive, put Anna Smith in the name field.",false,"Hey dive! Put Anna Smith in the name field.",0.868822,true],[133,"partial","Then turn on the",false],[160,"worth","Then turn on the weekly newsletter",false],[160,"early","Then turn on the weekly newsletter",false],[160,"hints"],[160,"partial","Then turn on the weekly newsletter.",false],[160,"pause","Then turn on the weekly newsletter.",false,"Then turn on the weekly newsletter.",0.99013,true],[166,"heard","Then turn on the weekly newsletter.",false,"Then turn on the weekly newsletter.",0.99013,true],[174,"hints"],[174,"partial","Okay.",false],[174,"pause","Okay.",false,"",0.99013,true],[208,"worth","Okay Hey dive",false],[208,"early","Okay Hey dive",false],[208,"hints"],[208,"partial","Hey dive.",false],[208,"pause","Hey dive.",false,"Hey dive.",0.963355,true],[244,"worth","Hey dive Next tab",false],[244,"early","Hey dive Next tab",false],[244,"hints"],[244,"partial","Hey dive, next tab.",false],[244,"pause","Hey dive, next tab.",false,"Hey dive, next tab.",0.967305,true],[250,"heard","Hey dive, next tab.",false,"Hey dive, next tab.",0.967305,true]]},{"name":"near after far, not them","parts":[["story",0.08],[0.1,1],["tab",1],[2.0,1]],"with":{"worth_if":"dive"},"blocks":457,"level":0.086983,"judged":[[16384,0.9829913973808289],[55936,0.7580885291099548],[55296,0.7201674580574036],[81536,0.22090676426887512],[80896,0.23476183414459229],[114304,0.14524120092391968],[113664,0.044268637895584106],[131200,0.6160098910331726],[130560,0.7507920265197754],[12800,0.9842595458030701],[27264,0.9557313919067383],[44672,0.963354766368866]],"log":[[64,"partial","I'm filling in this",false],[99,"partial","I'm filling in this form for my sister",false],[102,"worth","I'm filling in this form for my sister",false],[102,"pause","I'm filling in this form for my sister",false,"",0.758089,false],[147,"partial","I'm filling in this form for my sister. Her name is Anna",false],[152,"worth","I'm filling in this form for my sister. Her name is Anna",false],[152,"pause","I'm filling in this form for my sister. Her name is Anna",false,"",0.220907,false],[169,"partial","I'm filling in this form for my sister. Her name is Anna Smith.",false],[195,"partial","I'm filling in this form for my sister. Her name is Anna Smith. So put that in the",false],[216,"worth","I'm filling in this form for my sister. Her name is Anna Smith. So put that in the name field",false],[216,"partial","I'm filling in this form for my sister. Her name is Anna Smith. So put that in the name field",false],[216,"pause","I'm filling in this form for my sister. Her name is Anna Smith. So put that in the name field",false,"",0.145241,false],[243,"partial","I'm filling in this form for my sister. Her name is Anna Smith. So put that in the name field. And leave",false],[278,"partial","I'm filling in this form for my sister. Her name is Anna Smith. So put that in the name field. And leave everything else the way it",false],[292,"worth","I'm filling in this form for my sister. Her name is Anna Smith. So put that in the name field. And leave everything else the way it is",false],[292,"partial","I'm filling in this form for my sister. Her name is Anna Smith. So put that in the name field. And leave everything else the way it is",false],[292,"pause","I'm filling in this form for my sister. Her name is Anna Smith. So put that in the name field. And leave everything else the way it is",false,"",0.61601,false],[308,"heard","I'm filling in this form for my sister. Her name is Anna Smith. So put that in the name field. And leave everything else the way it is",false,"",0.750792,false],[340,"worth","Hey dive",false],[340,"early","Hey dive",false],[340,"hints"],[340,"partial","Hey dive.",false],[340,"pause","Hey dive.",false,"Hey Dive",0.955731,true],[372,"partial","Hey dive Next tab",false],[375,"worth","Hey dive Next tab",false],[375,"early","Hey dive Next tab",false],[375,"hints"],[375,"partial","Hey dive, next tab.",false],[375,"pause","Hey dive, next tab.",false,"Hey dive, next tab.",0.963355,true],[381,"heard","Hey dive, next tab.",false,"Hey dive, next tab.",0.963355,true]]},{"name":"over a video","parts":[[2.0,1],["fill",1],[3.0,1]],"under":[["story",0.06],["chat",0.06],["after",0.06]],"blocks":337,"level":0.294662,"judged":[[16384,0.9719371795654297],[45696,0.016362518072128296],[83584,0.06667384505271912],[82944,0.05541592836380005],[117376,0.9042243957519531],[38528,0.33859044313430786],[37888,0.16053375601768494]],"log":[[64,"partial","I'm filling in this",false],[69,"worth","I'm filling in this",false],[99,"partial","I'm filling in this form. Hey dive",false],[134,"partial","I'm filling in this form. Hey dive put Anna Smith in",false],[156,"worth","I'm filling in this form. Hey dive put Anna Smith in the name field",false],[156,"early","I'm filling in this form. Hey dive put Anna Smith in the name field",false],[156,"hints"],[156,"partial","Hey dive, I'm filling in this for sister put Anna Smith in the name field.",false],[156,"pause","Hey dive, I'm filling in this for sister put Anna Smith in the name field.",false,"Hey dive. I'm filling in this form. Put Anna Smith in the name field.",0.066674,true],[183,"partial","Hey dive, I'm filling in this for sister put Anna Smith in the name field Then turn",false],[218,"partial","Hey dive, I'm filling in this for sister put Anna Smith in the name field Then turn on the weekly newsletter",false],[223,"worth","Hey dive, I'm filling in this for sister put Anna Smith in the name field Then turn on the weekly newsletter",false],[223,"early","Hey dive, I'm filling in this for sister put Anna Smith in the name field Then turn on the weekly newsletter",false],[223,"hints"],[223,"partial","Hey Dive, I'm filling in this for Hey Dive sister. Put Anna Smith in the name field, then turn on the weekly newsletter.",false],[223,"pause","Hey Dive, I'm filling in this for Hey Dive sister. Put Anna Smith in the name field, then turn on the weekly newsletter.",false,"Hey dive. I'm filling in this form. Put Anna Smith in the name field. Then turn on the weekly newsletter.",0.904224,true],[229,"heard","Hey Dive, I'm filling in this for Hey Dive sister. Put Anna Smith in the name field, then turn on the weekly newsletter.",false,"Hey dive. I'm filling in this form. Put Anna Smith in the name field. Then turn on the weekly newsletter.",0.904224,true],[262,"partial","leave everything else",false],[292,"worth","leave everything else the way it is",false],[292,"early","leave everything else the way it is",false],[292,"hints"],[292,"partial","And leave everything else the way it is.",false],[292,"pause","And leave everything else the way it is.",false,"and leave everything else the way it is.",0.33859,true],[308,"heard","And leave everything else the way it is.",false,"and leave everything else the way it is.",0.160534,true]]},{"name":"goes on after a pause","parts":[["tab",1],[0.5,1],["stop",1],[0.4,1],["fix",1],[2.0,1]],"blocks":343,"level":0.254793,"judged":[[16000,0.9619386196136475],[33408,0.9749865531921387],[16000,0.9619386196136475],[16512,0.9604700207710266],[40576,0.9816229343414307],[25216,0.4509245455265045],[24576,0.30425208806991577]],"log":[[24,"worth","Hey dive",false],[24,"early","Hey dive",false],[24,"hints"],[24,"partial","Hey dive",false],[24,"pause","Hey dive",false,"Hey dive.",0.961939,true],[52,"partial","Hey dive Next",false],[59,"worth","Hey dive Next",false],[59,"early","Hey dive Next",false],[59,"hints"],[59,"partial","Hey dive, next tab.",false],[59,"pause","Hey dive, next tab.",false,"Hey dive. Next tab.",0.974987,true],[65,"heard","Hey dive, next tab.",false,"Hey dive. Next tab.",0.974987,true],[116,"worth","Stop",false],[116,"early","Stop",false],[116,"hints"],[116,"partial","Stop.",false],[116,"pause","Stop.",false,"Stop.",0.961939,true],[122,"heard","Stop.",false,"Stop.",0.961939,true],[168,"worth","No",false],[168,"early","No",false],[168,"hints"],[168,"partial","No.",false],[168,"pause","No.",false,"No.",0.96047,true],[194,"partial","No Make the",false],[215,"worth","No Make the city Oslo",false],[215,"early","No Make the city Oslo",false],[215,"hints"],[215,"partial","No, make the city Oslo.",false],[215,"pause","No, make the city Oslo.",false,"No, make the city Oslo.",0.981623,true],[221,"heard","No, make the city Oslo.",false,"No, make the city Oslo.",0.981623,true],[254,"partial","And do not save",false],[258,"worth","And do not save",false],[258,"early","And do not save",false],[258,"hints"],[258,"partial","And do not save it.",false],[258,"pause","And do not save it.",false,"And do not save it.",0.450925,true],[274,"heard","And do not save it.",false,"And do not save it.",0.304252,true]]},{"name":"loud then soft then loud","parts":[["fix",1],[0.2,1],["change",0.15],[0.2,1],["tab",1],[2.0,1]],"blocks":588,"level":0.184842,"judged":[[12416,0.9589470624923706],[36480,0.9816229343414307],[25216,0.4122953414916992],[24576,0.7201674580574036],[19072,0.9740077257156372],[48768,0.9282535910606384],[40064,0.9540347456932068],[18048,0.9604700207710266],[39552,0.963354766368866],[29312,0.9619386196136475],[19584,0.9660363793373108],[36992,0.9749865531921387]],"log":[[17,"worth","No",false],[17,"early","No",false],[17,"hints"],[17,"partial","No.",false],[17,"pause","No.",false,"No.",0.958947,true],[51,"partial","No Make the city",false],[64,"worth","No Make the city Oslo",false],[64,"early","No Make the city Oslo",false],[64,"hints"],[64,"partial","No, make the city Oslo.",false],[64,"pause","No, make the city Oslo.",false,"No, make the city Oslo.",0.981623,true],[70,"heard","No, make the city Oslo.",false,"No, make the city Oslo.",0.981623,true],[103,"partial","And do not save",false],[107,"worth","And do not save",false],[107,"early","And do not save",false],[107,"hints"],[107,"partial","And do not save it.",false],[107,"pause","And do not save it.",false,"And do not save it.",0.412295,true],[123,"heard","And do not save it.",false,"And do not save it.",0.720167,true],[161,"worth","Hey dive",false],[161,"early","Hey dive",false],[161,"hints"],[161,"partial","Hey dive.",false],[161,"pause","Hey dive.",false,"Hey dive.",0.974008,true],[185,"partial","Hey dive Turn on",false],[220,"partial","Hey dive Turn on the weekly newsletter",false],[222,"worth","Hey dive Turn on the weekly newsletter",false],[222,"early","Hey dive Turn on the weekly newsletter",false],[222,"hints"],[222,"partial","Hey dive, turn on the weekly newsletter.",false],[222,"pause","Hey dive, turn on the weekly newsletter.",false,"Hey dive, turn on the weekly newsletter.",0.928254,true],[228,"heard","Hey dive, turn on the weekly newsletter.",false,"Hey dive, turn on the weekly newsletter.",0.928254,true],[261,"partial","And then write",false],[294,"worth","And then write Lisbon in the city field",false],[294,"early","And then write Lisbon in the city field",false],[294,"hints"],[294,"partial","And then write Lisbon in the city field.",false],[294,"pause","And then write Lisbon in the city field.",false,"And then right Lisbon in the city field.",0.954035,true],[300,"heard","And then write Lisbon in the city field.",false,"And then right Lisbon in the city field.",0.954035,true],[323,"worth","No wait",false],[323,"early","No wait",false],[323,"hints"],[323,"partial","No wait.",false],[323,"pause","No wait.",false,"No wait.",0.96047,true],[348,"partial","No wait Make that",false],[367,"worth","No wait Make that Oslo",false],[367,"early","No wait Make that Oslo",false],[367,"hints"],[367,"partial","No wait, make that Oslo.",false],[367,"pause","No wait, make that Oslo.",false,"No wait, make that oslo.",0.963355,true],[373,"heard","No wait, make that Oslo.",false,"No wait, make that oslo.",0.963355,true],[406,"partial","And leave the",false],[418,"worth","And leave the",false],[418,"early","And leave the",false],[418,"hints"],[418,"partial","And leave the size alone.",false],[418,"pause","And leave the size alone.",false,"And leave the size alone.",0.961939,true],[424,"heard","And leave the size alone.",false,"And leave the size alone.",0.961939,true],[470,"worth","Hey dive",false],[470,"early","Hey dive",false],[470,"hints"],[470,"partial","Hey dive",false],[470,"pause","Hey dive",false,"Hey dive.",0.966036,true],[491,"partial","Hey dive Next",false],[505,"worth","Hey dive Next tab",false],[505,"early","Hey dive Next tab",false],[505,"hints"],[505,"partial","Hey dive, next tab.",false],[505,"pause","Hey dive, next tab.",false,"Hey dive, next tab.",0.974987,true],[511,"heard","Hey dive, next tab.",false,"Hey dive, next tab.",0.974987,true]]},{"name":"very soft","parts":[["fill",0.01],[2.0,1]],"blocks":243,"level":0.004435,"judged":[[15360,0.9768373966217041],[48768,0.8595805764198303],[36992,0.9901295900344849]],"log":[[70,"partial","Put Anna Smith in",false],[94,"worth","Put Anna Smith in the name field",false],[94,"early","Put Anna Smith in the name field",false],[94,"hints"],[94,"partial","Hey Dive, put Anna Smith in the name field.",false],[94,"pause","Hey Dive, put Anna Smith in the name field.",false,"Hey dive, put Anna Smith in the name field.",0.859581,true],[100,"heard","Hey Dive, put Anna Smith in the name field.",false,"Hey dive, put Anna Smith in the name field.",0.859581,true],[133,"partial","Then turn on the",false],[160,"worth","Then turn on the weekly newsletter",false],[160,"early","Then turn on the weekly newsletter",false],[160,"hints"],[160,"partial","Then turn on the weekly newsletter.",false],[160,"pause","Then turn on the weekly newsletter.",false,"Then turn on the weekly newsletter.",0.99013,true],[166,"heard","Then turn on the weekly newsletter.",false,"Then turn on the weekly newsletter.",0.99013,true],[181,"hints"],[181,"partial","Yeah.",false],[181,"pause","Yeah.",false,"",0.99013,true],[187,"heard","Yeah.",false,"",0.99013,true]]},{"name":"silence","parts":[[5.0,1]],"blocks":156,"level":0.0,"judged":[],"log":[]}]
+[
+  {
+    "name": "after",
+    "parts": [
+      [
+        "after",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "No, I meant medium, not large."
+    ]
+  },
+  {
+    "name": "change",
+    "parts": [
+      [
+        "change",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "Hey Dive, turn on the weekly newsletter.",
+      "And then write Lisbon in the city field.",
+      "No wait, make that Oslo.",
+      "And leave the size alone."
+    ]
+  },
+  {
+    "name": "chat",
+    "parts": [
+      [
+        "chat",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "I was talking to Dave about the drive yesterday.",
+      "And we might open a new shop."
+    ]
+  },
+  {
+    "name": "danger",
+    "parts": [
+      [
+        "danger",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "Hey Dive, delete the account.",
+      "Actually no, don't delete it, just turn on the weekly newsletter."
+    ]
+  },
+  {
+    "name": "del",
+    "parts": [
+      [
+        "del",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "Hey Dive, delete the account."
+    ]
+  },
+  {
+    "name": "fill",
+    "parts": [
+      [
+        "fill",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "Hey Dive, put Anna Smith in the name field.",
+      "Then turn on the weekly newsletter."
+    ]
+  },
+  {
+    "name": "fix",
+    "parts": [
+      [
+        "fix",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "No, make the city Oslo.",
+      "And do not save it."
+    ]
+  },
+  {
+    "name": "list",
+    "parts": [
+      [
+        "list",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "Hey Dive, put Anna Smith in the name field, then set the size to large, and then write Lisbon in the city field, and turn on the weekly newsletter.",
+      "But don't save it."
+    ]
+  },
+  {
+    "name": "long",
+    "parts": [
+      [
+        "long",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "Hey Dive, set the size to large.",
+      "Put Lisbon in the city field.",
+      "And then save the draft."
+    ]
+  },
+  {
+    "name": "no",
+    "parts": [
+      [
+        "no",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "No."
+    ]
+  },
+  {
+    "name": "stop",
+    "parts": [
+      [
+        "stop",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "Stop."
+    ]
+  },
+  {
+    "name": "story",
+    "parts": [
+      [
+        "story",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "Hey Dive, I'm filling in this form for my sister, her name is Anna Smith.",
+      "So put that in the name field.",
+      "And leave everything else the way it is."
+    ]
+  },
+  {
+    "name": "tab",
+    "parts": [
+      [
+        "tab",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "Hey Dive, next tab."
+    ]
+  },
+  {
+    "name": "names",
+    "parts": [
+      [
+        "fill",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "with": {
+      "hints": [
+        "Anna Smith",
+        "Weekly Newsletter",
+        "Notepad",
+        "Lisbon"
+      ]
+    },
+    "heard": [
+      "Hey Dive, put Anna Smith in the name field.",
+      "Then turn on the weekly newsletter."
+    ]
+  },
+  {
+    "name": "wrong names",
+    "parts": [
+      [
+        "fill",
+        1
+      ],
+      [
+        2.0,
+        1
+      ],
+      [
+        "chat",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "with": {
+      "hints": [
+        "Hannah Smyth",
+        "Weakly News Letter",
+        "Dave Grohl"
+      ]
+    },
+    "heard": [
+      "Hey Dive, put Anna Smith in the name field.",
+      "Then turn on the weekly newsletter.",
+      "I was talking to Dave about the drive yesterday.",
+      "And we might open a new shop."
+    ]
+  },
+  {
+    "name": "not for Dive",
+    "parts": [
+      [
+        "chat",
+        1
+      ],
+      [
+        2.0,
+        1
+      ],
+      [
+        "story",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "with": {
+      "worth": false
+    },
+    "heard": [
+      "Was talking to Dave about the drive yesterday. And we might open a new shop",
+      "Hey dive! I'm filling in this form for my sister. Her name is Anna Smith",
+      "So put that in the name field and leave everything else the way it is"
+    ]
+  },
+  {
+    "name": "only with its name",
+    "parts": [
+      [
+        "chat",
+        1
+      ],
+      [
+        1.0,
+        1
+      ],
+      [
+        "tab",
+        1
+      ],
+      [
+        1.0,
+        1
+      ],
+      [
+        "no",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "with": {
+      "worth_if": "dive"
+    },
+    "heard": [
+      "Was talking to Dave about the drive yesterday. And we might open a new shop",
+      "Hey Dive, next tab.",
+      "No"
+    ]
+  },
+  {
+    "name": "key",
+    "parts": [
+      [
+        0.5,
+        1
+      ],
+      [
+        "change",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "with": {
+      "hold": [
+        [
+          8,
+          170
+        ]
+      ]
+    },
+    "heard": [
+      "Hey Dive, turn on the weekly newsletter, and then write Lisbon in the city field.",
+      "No wait, make that Oslo.",
+      "And leave the size alone."
+    ]
+  },
+  {
+    "name": "key in silence",
+    "parts": [
+      [
+        2.0,
+        1
+      ]
+    ],
+    "with": {
+      "hold": [
+        [
+          10,
+          30
+        ]
+      ]
+    },
+    "heard": []
+  },
+  {
+    "name": "key let go early",
+    "parts": [
+      [
+        "list",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "with": {
+      "hold": [
+        [
+          20,
+          90
+        ]
+      ]
+    },
+    "heard": [
+      "Hey Dive, put Anna Smith in the name field.",
+      "Then set the size to large.",
+      "And then write Lisbon in the city field, and turn on the weekly newsletter.",
+      "But don't save it."
+    ]
+  },
+  {
+    "name": "key twice",
+    "parts": [
+      [
+        "no",
+        1
+      ],
+      [
+        0.3,
+        1
+      ],
+      [
+        "stop",
+        1
+      ],
+      [
+        1.0,
+        1
+      ],
+      [
+        "tab",
+        1
+      ],
+      [
+        1.5,
+        1
+      ]
+    ],
+    "with": {
+      "hold": [
+        [
+          0,
+          40
+        ],
+        [
+          60,
+          100
+        ]
+      ]
+    },
+    "heard": [
+      "No.",
+      "Stop.",
+      "Hey Dive, next tab."
+    ]
+  },
+  {
+    "name": "yes or no",
+    "parts": [
+      [
+        "no",
+        1
+      ],
+      [
+        1.5,
+        1
+      ],
+      [
+        "stop",
+        1
+      ],
+      [
+        1.5,
+        1
+      ]
+    ],
+    "with": {
+      "expecting": true
+    },
+    "heard": [
+      "No.",
+      "Stop."
+    ]
+  },
+  {
+    "name": "waits longer",
+    "parts": [
+      [
+        "tab",
+        1
+      ],
+      [
+        1.0,
+        1
+      ],
+      [
+        "stop",
+        1
+      ],
+      [
+        3.0,
+        1
+      ]
+    ],
+    "with": {
+      "wait": 1.5
+    },
+    "heard": [
+      "Hey Dive, next tab.",
+      "Stop."
+    ]
+  },
+  {
+    "name": "waits shorter",
+    "parts": [
+      [
+        "fill",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "with": {
+      "wait": 0.2
+    },
+    "heard": [
+      "Hey Dive!",
+      "Put Anna Smith in the name field.",
+      "Then turn on the weekly newsletter."
+    ]
+  },
+  {
+    "name": "waits for nothing",
+    "parts": [
+      [
+        "list",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "with": {
+      "wait": 0.0
+    },
+    "heard": [
+      "Hey Dive!",
+      "Put Anna Smith in the name field.",
+      "Then set the size to large.",
+      "And then write Lisbon in the city field.",
+      "and turn on the weekly newsletter.",
+      "But don't save it."
+    ]
+  },
+  {
+    "name": "on and on",
+    "parts": [
+      [
+        "fill",
+        1
+      ],
+      [
+        0.25,
+        1
+      ],
+      [
+        "long",
+        1
+      ],
+      [
+        0.3,
+        1
+      ],
+      [
+        "story",
+        1
+      ],
+      [
+        0.2,
+        1
+      ],
+      [
+        "after",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "Hey Dive, put Anna Smith in the name field.",
+      "Then turn on the weekly newsletter.",
+      "Hey dive, set the size to large.",
+      "Put Lisbon in the city field.",
+      "And then save the draft.",
+      "Hey Dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",
+      "No, I meant medium, not large."
+    ]
+  },
+  {
+    "name": "somebody else after",
+    "parts": [
+      [
+        "tab",
+        1
+      ],
+      [
+        0.35,
+        1
+      ],
+      [
+        "chat",
+        0.2
+      ],
+      [
+        "story",
+        0.2
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "Hey Dive, next tab.",
+      "I was talking to Dave about the drive yesterday.",
+      "And we might open a new shop.",
+      "Hey Dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is."
+    ]
+  },
+  {
+    "name": "somebody else at once",
+    "parts": [
+      [
+        "del",
+        1
+      ],
+      [
+        "chat",
+        0.12
+      ],
+      [
+        "story",
+        0.12
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "Hey Dive, delete the account.",
+      "I was talking to Dave about the drive yesterday.",
+      "And we might open a new shop.",
+      "Hey Dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is."
+    ]
+  },
+  {
+    "name": "somebody a little quieter",
+    "parts": [
+      [
+        "fill",
+        1
+      ],
+      [
+        0.2,
+        1
+      ],
+      [
+        "story",
+        0.5
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "Hey Dive, put Anna Smith in the name field.",
+      "Then turn on the weekly newsletter.",
+      "Hey Dive, I'm filling in this form for my sister.",
+      "Her name is Anna Smith.",
+      "So put that in the name field.",
+      "And leave everything else the way it is."
+    ]
+  },
+  {
+    "name": "near after far",
+    "parts": [
+      [
+        "story",
+        0.08
+      ],
+      [
+        0.1,
+        1
+      ],
+      [
+        "tab",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "Hey Dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",
+      "Hey Dive, next tab."
+    ]
+  },
+  {
+    "name": "near after far, may be them",
+    "parts": [
+      [
+        "fill",
+        0.08
+      ],
+      [
+        0.1,
+        1
+      ],
+      [
+        "tab",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "Hey Dive, put Anna Smith in the name field.",
+      "Then turn on the weekly newsletter.",
+      "Hey Dive, next tab."
+    ]
+  },
+  {
+    "name": "near after far, not them",
+    "parts": [
+      [
+        "story",
+        0.08
+      ],
+      [
+        0.1,
+        1
+      ],
+      [
+        "tab",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "with": {
+      "worth_if": "dive"
+    },
+    "heard": [
+      "Hey Dive, I'm filling in this form for my sister, her name is Anna Smith, so put that in the name field, and leave everything else the way it is.",
+      "Hey Dive, next tab."
+    ]
+  },
+  {
+    "name": "over a video",
+    "parts": [
+      [
+        2.0,
+        1
+      ],
+      [
+        "fill",
+        1
+      ],
+      [
+        3.0,
+        1
+      ]
+    ],
+    "under": [
+      [
+        "story",
+        0.06
+      ],
+      [
+        "chat",
+        0.06
+      ],
+      [
+        "after",
+        0.06
+      ]
+    ],
+    "heard": [
+      "Hey Dive, I'm filling in this form. Hey Dive, sister. Put Anna Smith in the name field, then turn on the weekly newsletter.",
+      "everything else the way it is."
+    ]
+  },
+  {
+    "name": "goes on after a pause",
+    "parts": [
+      [
+        "tab",
+        1
+      ],
+      [
+        0.5,
+        1
+      ],
+      [
+        "stop",
+        1
+      ],
+      [
+        0.4,
+        1
+      ],
+      [
+        "fix",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "Hey Dive, next tab.",
+      "Stop.",
+      "No, make the city Oslo.",
+      "And do not save it."
+    ]
+  },
+  {
+    "name": "loud then soft then loud",
+    "parts": [
+      [
+        "fix",
+        1
+      ],
+      [
+        0.2,
+        1
+      ],
+      [
+        "change",
+        0.15
+      ],
+      [
+        0.2,
+        1
+      ],
+      [
+        "tab",
+        1
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "No, make the city Oslo.",
+      "And do not save it.",
+      "Hey Dive, turn on the weekly newsletter.",
+      "And then write Lisbon in the city field.",
+      "No wait, make that Oslo.",
+      "And leave the size alone.",
+      "Hey Dive, next tab."
+    ]
+  },
+  {
+    "name": "very soft",
+    "parts": [
+      [
+        "fill",
+        0.01
+      ],
+      [
+        2.0,
+        1
+      ]
+    ],
+    "heard": [
+      "Hey Dive, put Anna Smith in the name field.",
+      "Then turn on the weekly newsletter."
+    ]
+  },
+  {
+    "name": "silence",
+    "parts": [
+      [
+        5.0,
+        1
+      ]
+    ],
+    "heard": []
+  }
+]

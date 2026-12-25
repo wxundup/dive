@@ -2627,8 +2627,17 @@
     "say\\\r\n　|.*(oslo|weather)́": true
   },
   "silence_needed": {
+    "Hey call. can reports? otters rather reddit. open, eighty? for some three, oh?": 1.4,
+    "Message Mira": 1.4,
+    "Message Tomasz": 1.4,
+    "Message Tomasz_": 1.4,
+    "Start a new email": 1.2,
     "Sure! Here is the summary you asked for.": 0.65,
-    "Sure! Hereा is the summary you asked for.\n": 0.65
+    "Sure! Hereा is the summary you asked for.\n": 0.65,
+    "amazon. if? last? four one": 1.4,
+    "a‿mazon. if? last? four one": 1.4,
+    "text calculate": 1.4,
+    "twenty oh five": 1.4
   },
   "split": {
     "Put 25 kg of soy wax in the Brambleworks basket. Say yes to buy.": [

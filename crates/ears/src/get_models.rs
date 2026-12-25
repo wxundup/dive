@@ -1,5 +1,5 @@
-//! Downloads the speech models into models/, about 2 GB, or 280 MB for a slow PC, and the font. Skips what is already there, and goes on where a download was cut off. Every file is
-//! checked before it is used. At the end the big ones are prepared for this PC, see speech.rs, which takes another 3.6 GB on the disk.
+//! Downloads the speech models into models/, about 2.6 GB, or 280 MB for a slow PC, and the font. Skips what is already there, and goes on where a download was cut off. Every file is
+//! checked before it is used. At the end the big ones are prepared for this PC, see speech.rs, which takes another 3.7 GB on the disk.
 use std::fs::{self, File};
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -9,14 +9,14 @@ use std::time::Duration;
 use dive_types::{Fault, Result, failed, home};
 use sha2::{Digest, Sha256};
 
-use crate::speech::{self, fault};
+use crate::speech::{self, Speed, fault};
 
 pub const NEEDED: [&str; 4] = ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"];
 /// file, address, SHA-256, bytes
 pub type Item = (&'static str, &'static str, &'static str, u64);
 /// Every address names one version that cannot change. The archives at the sherpa-onnx releases do: two of them were replaced on 25 December 2026, and from
 /// then on no new Dive could be installed. Smart Turn is by Daily, BSD-2-Clause
-pub const MODELS: [Item; 19] = [
+pub const MODELS: [Item; 18] = [
     ("smart-turn-v3.2-cpu.onnx", "https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/smart-turn-v3.2-cpu.onnx", "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f", 8679182),
     ("wespeaker-resnet34-lm.onnx", "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/7829dca2f727a909e19d85983779c16db91a8f98/wespeaker_en_voxceleb_resnet34_LM.onnx", "ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b", 26530589),
     ("titanet-large.onnx", "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/7829dca2f727a909e19d85983779c16db91a8f98/nemo_en_titanet_large.onnx", "d51abcf31717ef28162f26acb9d44dd4127c3d44c9b8624f699f3425daca8e77", 101405493),
@@ -32,10 +32,9 @@ pub const MODELS: [Item; 19] = [
     ("parakeet-tdt-0.6b-v3/joiner.int8.onnx", "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/47ae16ffe8296c615b38407145d645adf5f9e8c0/joiner.int8.onnx", "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98", 6355277),
     ("parakeet-tdt-0.6b-v3/decoder.int8.onnx", "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/47ae16ffe8296c615b38407145d645adf5f9e8c0/decoder.int8.onnx", "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5", 11845274),
     ("parakeet-tdt-0.6b-v3/encoder.int8.onnx", "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/47ae16ffe8296c615b38407145d645adf5f9e8c0/encoder.int8.onnx", "269c3819b33395c9a85b68afa6378d76cb52ccb2f38cb9e657285c23e0a1ebe8", 653312901),
-    ("parakeet-tdt-0.6b-v2/tokens.txt", "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/84b478d541cdbf0c296a7ab5f1e20a6f8f998114/tokens.txt", "ec182b70dd42113aff6c5372c75cac58c952443eb22322f57bbd7f53977d497d", 9384),
-    ("parakeet-tdt-0.6b-v2/joiner.int8.onnx", "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/84b478d541cdbf0c296a7ab5f1e20a6f8f998114/joiner.int8.onnx", "77a29f3e5ac7d37074e0af465391b80f314015d5b97f0f90c6c7767f1d56f428", 1739080),
-    ("parakeet-tdt-0.6b-v2/decoder.int8.onnx", "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/84b478d541cdbf0c296a7ab5f1e20a6f8f998114/decoder.int8.onnx", "4d097bae3bac5c96018d5293ba39f1b657296102b142affda40378f38b020f41", 7257753),
-    ("parakeet-tdt-0.6b-v2/encoder.int8.onnx", "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/84b478d541cdbf0c296a7ab5f1e20a6f8f998114/encoder.int8.onnx", "92a10bd9c23936ea0566c29f963bc57c2a5df4261b6a8921c39abea66557ca8b", 652282309),
+    ("cohere-transcribe-2.0-nano/tokens.txt", "https://huggingface.co/csukuangfj/sherpa-onnx-cohere-transcribe-2.0-nano-int8/resolve/e8087fbfca7657daa7b26e19b91f4c4ce4f366ac/tokens.txt", "21ab6cd6f8e45f78021764f2e904e66434ff3a82508463a7f0a218eada320899", 207432),
+    ("cohere-transcribe-2.0-nano/decoder.int8.onnx", "https://huggingface.co/csukuangfj/sherpa-onnx-cohere-transcribe-2.0-nano-int8/resolve/e8087fbfca7657daa7b26e19b91f4c4ce4f366ac/cohere-decoder.int8.onnx", "2cf352c3c11f894d5bee528a5adbaa66751dd541655996085e3fb0d7a52ed706", 199935724),
+    ("cohere-transcribe-2.0-nano/encoder.int8.onnx", "https://huggingface.co/csukuangfj/sherpa-onnx-cohere-transcribe-2.0-nano-int8/resolve/e8087fbfca7657daa7b26e19b91f4c4ce4f366ac/cohere-encoder.int8.onnx", "7625f9d004119645e2060e4838ac89eeece62b7908d69b210a4d33af56723104", 754558826),
 ];
 /// So many of them every PC needs. The rest is for those that are fast enough
 pub const FIRST: usize = 7;
@@ -78,7 +77,7 @@ fn dropped(e: impl std::fmt::Display) -> Trouble {
 }
 fn long(p: &Path) -> u64 { fs::metadata(p).map_or(0, |m| m.len()) }
 
-/// Gets one file. It gives up after three tries in a row that brought nothing, because the largest is 650 MB and some connections drop every few minutes.
+/// Gets one file. It gives up after three tries in a row that brought nothing, because the largest is 750 MB and some connections drop every few minutes.
 /// before: what has arrived of the others, size: of all of them.
 fn fetch((name, address, digest, bytes): Item, to: &Path, (before, size): (u64, u64), say: Say) -> Result {
     let part = to.with_added_extension("part");
@@ -163,17 +162,20 @@ pub fn models(items: &[Item], folder: &Path, say: Say) -> Result {
 pub fn get(folder: &Path, say: Say) -> Result {
     models(&MODELS[..FIRST], folder, say)?;
     if !folder.join(SILERO.0).is_file() { fs::write(folder.join(SILERO.0), SILERO.1).map_err(fault)? }
-    let (slow, room) = (speech::slow(folder), lacks(folder, speech::free(folder)));
-    speech::mark(folder, slow || room.is_some());
-    if slow || room.is_some() {
+    let mut speed = speech::look(folder);
+    let room = lacks(rest(speed), folder, speech::free(folder));
+    if room.is_some() { speed = if speed == Speed::Fast && lacks(rest(Speed::Fair), folder, speech::free(folder)).is_none() { Speed::Fair } else { Speed::Slow } }
+    speech::mark(folder, speed);
+    if speed != Speed::Fast {
+        let gets = if speed == Speed::Fair { "two of the four speech models" } else { "the small speech model" };
         say(Step::Note { text: match room {
-            Some(gb) if !slow => format!("This PC gets the small speech model. For the big ones, which hear better, free {gb} GB more on the disk and run the installer again"),
-            _ => "This PC gets the small speech model. The big ones would hear better, but answer seconds late here".into(),
+            Some(gb) => format!("This PC gets {gets}. For the others, which hear better, free {gb} GB more on the disk and run the installer again"),
+            _ => format!("This PC gets {gets}. With the others it would answer seconds late"),
         } })?;
-        return say(Step::Ready);
     }
-    models(&MODELS[FIRST..], folder, say)?;
-    for name in MODELS[FIRST..].iter().filter_map(|m| m.0.strip_suffix("/tokens.txt")) {
+    let more = rest(speed);
+    models(more, folder, say)?;
+    for name in more.iter().filter_map(|m| m.0.strip_suffix("/tokens.txt")) {
         if !speech::prepared(&folder.join(name)) {
             say(Step::Preparing { name: name.into() })?;
             if let Err(e) = speech::prepare(&folder.join(name)) {
@@ -181,17 +183,23 @@ pub fn get(folder: &Path, say: Say) -> Result {
             }
         }
     }
+    if speed != Speed::Fast { return say(Step::Ready) }
+    // what earlier versions of Dive heard with
+    let _ = fs::remove_dir_all(folder.join("parakeet-tdt-0.6b-v2"));
     say(Step::Ready)
 }
-/// How many GB the disk lacks for the big models that are not there yet. They leave one free. 0: Windows does not say how much there is.
-pub fn lacks(folder: &Path, free: u64) -> Option<u64> {
-    let missing: u64 = MODELS[FIRST..].iter().filter(|m| !folder.join(m.0).is_file()).map(|m| m.3).sum();
+/// The big ones for a PC like this. The one of Cohere stands at the end of the list.
+pub fn rest(speed: Speed) -> &'static [Item] {
+    match speed { Speed::Fast => &MODELS[FIRST..], Speed::Fair => &MODELS[MODELS.len() - 3..], Speed::Slow => &[] }
+}
+/// How many GB the disk lacks for those of these models that are not there yet. They leave one free. 0: Windows does not say how much there is.
+pub fn lacks(items: &[Item], folder: &Path, free: u64) -> Option<u64> {
+    let missing: u64 = items.iter().filter(|m| !folder.join(m.0).is_file()).map(|m| m.3).sum();
     (missing > 0 && free > 0 && free < missing + (1 << 30)).then(|| (missing + (1 << 30) - free).div_ceil(1 << 30))
 }
 /// Whether all models are there that this PC needs.
 pub fn complete(folder: &Path) -> bool {
-    let need = if speech::marked(folder) { &MODELS[..FIRST] } else { &MODELS[..] };
-    need.iter().map(|m| m.0).chain([SILERO.0]).all(|m| folder.join(m).is_file())
+    MODELS[..FIRST].iter().chain(rest(speech::marked(folder))).map(|m| m.0).chain([SILERO.0]).all(|m| folder.join(m).is_file())
 }
 
 /// Without them Dive shows its text in the font of Windows, so a failure here stops nothing.
@@ -224,7 +232,7 @@ pub fn print(step: Step) -> Result {
 /// get_models [folder] [--only-font]. Returns the exit code.
 pub fn main(args: &[String]) -> i32 {
     if args.iter().any(|a| a == "-h" || a == "--help") {
-        println!("get_models [folder] [--only-font]\n\nDownloads the speech models, about 2 GB, or 280 MB for a slow PC, and the font. Skips what is already there.\n\nfolder       where the models go\n--only-font  leaves out the speech models");
+        println!("get_models [folder] [--only-font]\n\nDownloads the speech models, about 2.6 GB, or 280 MB for a slow PC, and the font. Skips what is already there.\n\nfolder       where the models go\n--only-font  leaves out the speech models");
         return 0;
     }
     if let Some(odd) = args.iter().find(|a| a.starts_with('-') && *a != "--only-font").or(args.iter().filter(|a| !a.starts_with('-')).nth(1)) {

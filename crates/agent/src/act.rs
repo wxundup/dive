@@ -16,7 +16,7 @@ use crate::comes::{Comes, LOOK};
 use crate::patterns::*;
 use crate::pc::Watch;
 use crate::run::GLANCE;
-use crate::pure::{RICH, describe, element, names, only_message, pat, same, with};
+use crate::pure::{RICH, a_chip, describe, element, names, only_message, pat, repeats, same, with};
 use crate::py::{E, R, dumps, full, int, items, kind_of, list, need, num, one_line, or_empty, place, repr, round2, run, some, split, str_, strip, text, val, valued, word};
 
 const NO_WINDOW: &str = "no open window with that title";
@@ -218,7 +218,9 @@ impl Agent {
         let write = |then: &str| -> R {
             let _together = Together::new(h);
             h.click(x, y, "left", 1, None)?;
-            if role == "combobox" { h.pause(0.05)? } else { self.into_field((x, y))?; h.keys("ctrl+a")? }
+            if role != "combobox" { self.into_field((x, y))? } else { h.pause(0.05)? }
+            // a field with suggestions keeps what stands in it, a list to choose from has nothing to mark
+            if role != "combobox" || self.eyes.takes_text(x as i32, y as i32) { h.keys("ctrl+a")? }
             h.type_text(value.trim_end_matches('%'))?;
             if !then.is_empty() { h.keys(then)? }
             Ok(())
@@ -330,7 +332,7 @@ impl Agent {
         // they have said yes to just this, and it did nothing yet. Or they told Dive to send it
         if !label.is_empty() && !no {
             let text = self.written();
-            if self.st(|s| s.allowed.iter().any(|(l, t)| *l == label && *t == text)) || SENDS.is_match(label.trim()) && self.ordered(&text) { return Ok(None) }
+            if self.st(|s| s.allowed.iter().any(|(l, t)| *l == label && *t == text)) || SENDS.is_match(label.trim()) && self.ordered(&text) && !full(a, "risk").is_some_and(|r| self.to_another(&str_(r))) { return Ok(None) }
         }
         // the button that belongs to what they asked for: "finish this quiz" is the yes to every Submit in it. When the model says that this one deletes, sends or costs something, it is asked about
         let covered = !label.is_empty() && !no && !full(a, "risk").is_some_and(|r| dive_words::asked::heavy(&str_(r))) && view.as_ref().is_some_and(|v| dive_words::asked::moves_along(&asked, &label, &v.title));
@@ -347,7 +349,7 @@ impl Agent {
         }
         if kind == "click" && point.is_some() && let Some(view) = &view {
             let sure = ONE_YES.is_match(&label) && !EACH_YES.is_match(&label) && self.st(|s| s.sure.contains(&label));
-            if !covered && !sure && RISKY.is_match(&label) && !NAMED.is_match(&label) { return Ok(Some(format!("Click “{label}”"))) }
+            if !covered && !sure && RISKY.is_match(&label) && !NAMED.is_match(&label) && !a_chip(&label, view) { return Ok(Some(format!("Click “{label}”"))) }
             if let Some(harmful) = self.st(|s| s.harmful.clone())
                 && !label.is_empty()
                 && (MAY_COST.is_match(&label) || COSTLY_PLACE.is_match(&view.title))
@@ -377,6 +379,20 @@ impl Agent {
         Ok(None)
     }
 
+    /// Whether this step hands what was written in this command to other people.
+    pub(crate) fn about_to_send(&self, a: &Value) -> bool {
+        if !self.messaging() || self.assistant() || self.written().trim().is_empty() { return false }
+        match word(a, "a").as_str() {
+            "key" => ["enter", "ctrl+enter"].contains(&word(a, "k").to_lowercase().as_str()) && !self.in_a_small_field(),
+            "click" => some(a, "id").is_some_and(|id| self.st(|s| s.view.clone()).is_some_and(|v| element(&v, id).is_ok_and(|e| SENDS.is_match(e.name.trim())))),
+            _ => false,
+        }
+    }
+    /// It says itself that this goes to somebody whose name was in none of the hearings: they said "tell Tim", and it goes to Tom.
+    fn to_another(&self, risk: &str) -> bool {
+        let heard = self.st(|s| format!("{} {}", s.asked, s.again));
+        crate::pure::unheard(risk, &heard)
+    }
     /// What was typed last in this command.
     fn written(&self) -> String { self.st(|s| if s.typed.1 == s.t0 { s.typed.0.clone() } else { String::new() }) }
     /// Whether sending this needs no yes any more: the words are theirs, they gave the order to send it, or it goes to an assistant of theirs and not to people.
@@ -440,6 +456,14 @@ impl Agent {
             self.hands.pause(LOOK)?;
         }
     }
+    /// Whether the sign they wait for can be there: a page that never keeps still changes all the time, and the thing they mean has not come yet.
+    /// A window that tells little about itself may show it all the same.
+    fn is_shown(&self, sign: &str) -> bool {
+        let sign = sign.trim().to_lowercase();
+        if sign.is_empty() { return true }
+        let there = self.eyes.look(GLANCE, None, &[]).elements;
+        there.len() < 8 || there.iter().any(|e| e.name.to_lowercase().contains(&sign) || e.state.to_lowercase().contains(&sign))
+    }
     /// "Play it" in an editor is about its own timeline. Not while something is written there, where it would be a space.
     fn plays_by_space(&self) -> bool {
         let front = self.eyes.front();
@@ -459,7 +483,8 @@ impl Agent {
         if !waited {
             let here = self.name_at(p).unwrap_or_default();
             let here = here.trim();
-            if here.is_empty() || here.contains(name) || name.contains(here) { return Ok(p) }
+            let known = here.is_empty() && !name.is_empty() && meant.role == "button"; // nothing is there now, and there was a button
+            if here.is_empty() && !known || !here.is_empty() && (here.contains(name) || name.contains(here)) { return Ok(p) }
         }
         let now = self.eyes.look(GLANCE, Some(view.screen), &self.hands.windows());
         if now.hwnd != view.hwnd || now.elements.is_empty() { return Ok(p) }
@@ -467,7 +492,14 @@ impl Agent {
         let (then, there) = (same(&view), same(&now));
         let nth = then.iter().position(|e| e.area() == meant.area()).unwrap_or(0);
         if there.len() == then.len() || there.len() == 1 { return Ok(if there[0..].get(nth).or(there.first()).is_some_and(|e| holds(e, p)) { p } else { spot(there.get(nth).unwrap_or(&there[0])) }) }
-        if !waited { return Ok(p) }
+        if !waited {
+            // it was there for a moment only. Another one in its place is the same one that says something else now, such as "Pause" for "Play"
+            let another = now.elements.iter().any(|e| ["button", "link", "menuitem", "checkbox", "tab", "radio", "listitem", "option", "item", "switch"].contains(&e.role.as_str()) && holds(e, p));
+            if there.is_empty() && meant.role == "button" && now.elements.len() > 7 && !another {
+                return run(format!("“{name}” is not there any more, so nothing was pressed. If it comes and goes by itself, wait for the next one with when and \"shows\":{}. Otherwise do it with what is there now", repr(&json!(name))));
+            }
+            return Ok(p);
+        }
         run(if there.is_empty() { format!("“{name}” is not there any more, so nothing was pressed. They have said yes, so do not ask again: look whether it has happened already, and otherwise do it with what is there now") } else { format!("there are {} times “{name}” now, so nothing was pressed. They have said yes to the one you meant: take that one, without asking again", there.len()) })
     }
 
@@ -943,7 +975,7 @@ impl Agent {
             }
             "say" => {
                 let line = plainer(&str_(need(a, "text")?));
-                self.st(|s| s.said = line);
+                self.st(|s| s.said = match std::mem::take(&mut s.first_answer) { k if k.is_empty() || repeats(&line, &k) => line, k => format!("{} {line}", k.trim_end()) });
             }
             "mark" => self.mark(a)?,
             "overlay" => self.write(a)?,
@@ -959,10 +991,11 @@ impl Agent {
                     return val("when needs \"then\": in words, what to do once it is true, or \"tell them\"");
                 }
                 // an app that is just coming up is waited for right here, and the task goes on in it
-                if hwnd == self.eyes.front() && !then.is_empty() && self.within(&what) && self.comes_up(hwnd)? {
+                let shows = one_line(&or_empty(a, "shows"));
+                if hwnd == self.eyes.front() && !then.is_empty() && self.within(&what) && self.comes_up(hwnd)? && self.is_shown(&shows) {
                     return run(format!("what you waited for has probably come: the screen has changed or is ready. Do it now, in this reply: {then}. Only if it plainly still loads, send the same when again"));
                 }
-                on_when(py::head(&what, 300), py::head(&then, 600), hwnd, &self.eyes.title(hwnd), crate::Sign { shows: py::head(&one_line(&or_empty(a, "shows")), 80), now: py::head(&one_line(&or_empty(a, "now")), 40) })?;
+                on_when(py::head(&what, 300), py::head(&then, 600), hwnd, &self.eyes.title(hwnd), crate::Sign { shows: py::head(&shows, 80), now: py::head(&one_line(&or_empty(a, "now")), 40) })?;
                 self.st(|s| {
                     let asked = s.waits.iter().rev().find(|w| w.0 == s.asked).map_or_else(|| s.asked.clone(), |w| w.1.clone()); // a second wait goes on from the first
                     s.waits.push((py::head(&then, 600).into(), asked));
@@ -1021,8 +1054,10 @@ impl Agent {
             }
             "board" => self.change_board(a)?,
             "show" => {
-                let card = valued(sketch::card(a))?;
+                let mut card = valued(sketch::card(a))?;
                 self.st(|s| {
+                    // two questions in one breath: the first may have been answered in words already, and this takes their place
+                    if let (Some(line), first) = (full(&card, "text").map(str_), std::mem::take(&mut s.first_answer)) && !first.is_empty() && !repeats(&line, &first) { card["text"] = json!(format!("{} {line}", first.trim_end())) }
                     s.said = ["text", "title"].iter().find_map(|k| full(&card, k)).map_or("Here it is".into(), str_);
                     s.kept_for = s.asked.clone();
                     s.card = Some(card);

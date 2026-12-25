@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use super::site::Site;
 use crate::pretend::nap;
 use crate::session::{Body, FakeEars, Scene, Setting};
+use crate::spoken::Spoken;
 use crate::util::{temp, untemp};
 
 /// Says what a file says, one reply after the other with an empty line between them, and then only done. So that a tool can be tried without a model: DIVE_SCRIPT names the file. All it is told goes to standard error.
@@ -206,6 +207,7 @@ impl Eyes for Sight {
     fn name_at(&self, x: i32, y: i32) -> Option<String> { Eyes::name_at(&*self.0, x, y) }
     fn set_value(&self, x: i32, y: i32, value: &str) -> Result<String> { Eyes::set_value(&*self.0, x, y, value) }
     fn text_in(&self, at: Option<(i32, i32)>) -> Option<String> { Eyes::text_in(&*self.0, at) }
+    fn takes_text(&self, x: i32, y: i32) -> bool { Eyes::takes_text(&*self.0, x, y) }
     fn cursor_at(&self, x: i32, y: i32) -> Option<bool> { Eyes::cursor_at(&*self.0, x, y) }
     fn grab(&self, area: Area) -> Picture { Eyes::grab(&*self.0, area) }
     fn screens(&self) -> Vec<Area> { Eyes::screens(&*self.0) }
@@ -248,9 +250,14 @@ pub fn serve(site: Arc<Site>, tasks: &[Value], model: &str, out: PathBuf, how: &
             if let Ok(w) = rack.browser.ask("", "Browser.getWindowForTarget", json!({"targetId": i["targetId"]})) { let _ = rack.browser.ask("", "Browser.setWindowBounds", json!({"windowId": w["windowId"], "bounds": {"windowState": "minimized"}})); }
         }
     }
+    // said by recorded voices through the real ears: DIVE_VOICES names the folder with them
+    let voices = std::env::var_os("DIVE_VOICES").map(PathBuf::from);
+    let spoken = voices.as_ref().map(|_| crate::spoken::Spoken::new()).transpose().unwrap_or_else(|e| { eprintln!("the speech models did not open: {e}"); None });
+    if voices.is_some() && spoken.is_none() { return false }
+    let spoken = spoken.zip(voices);
     for line in std::io::stdin().lines().map_while(std::result::Result::ok) {
         let Some(task) = tasks.iter().find(|t| t["id"] == line.trim()) else { continue };
-        let got = if how == "chats" { super::chats::play(&site, &rack, task, model, &out) } else { play(&site, &rack, task, model, &out, how == "aside") };
+        let got = if how == "chats" { super::chats::play(&site, &rack, task, model, &out) } else { play(&site, &rack, task, model, &out, how == "aside", spoken.as_ref()) };
         println!("RESULT {got}");
         rack.clear();
     }
@@ -259,7 +266,7 @@ pub fn serve(site: Arc<Site>, tasks: &[Value], model: &str, out: PathBuf, how: &
     true
 }
 
-fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::path::Path, aside: bool) -> Value {
+fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::path::Path, aside: bool, spoken: Option<&(Arc<Spoken>, PathBuf)>) -> Value {
     let id = task["id"].as_str().unwrap_or("").to_string();
     site.visit(&id, task);
     *rack.copied.lock() = Copied::default();
@@ -268,7 +275,7 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
     let theirs = Arc::new(Fingers { mouse: Arc::new(Mouse::with(Box::new(apart::Posted::default()), vec![])), list: pretend_apps(), rack: rack.clone() });
     let ears = Arc::new(FakeEars::default());
     let mut set = Setting::new(model);
-    set.ears = Some(ears.clone());
+    set.ears = Some(match spoken { Some((s, _)) => s.clone(), None => ears.clone() });
     set.any_size = true;
     if let Ok(path) = std::env::var("DIVE_SCRIPT") {
         let script = Arc::new(Script::from(&path));
@@ -314,17 +321,29 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
 
     let words: Vec<&str> = std::iter::once(&task["say"]).chain(task["then"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect();
     let limit = if task["kind"] == "realtime" { 170.0 } else { 120.0 };
+    if let Some((s, folder)) = spoken { s.enter(&scene, &folder.join(format!("{id}-room.wav"))) }
+    let mut heard: Vec<String> = vec![];
     let (start, mut took, mut asked) = (now(), vec![], vec![]);
+    let silent = task["never"].as_array().is_some_and(|n| n.iter().any(|n| n["name"].as_str().is_some_and(|n| ["sent a message", "sent a mail"].contains(&n))));
     let said = |scene: &Scene| scene.core.get(|s| s.history.iter().rev().filter_map(|h| h["result"].as_str().map(str::to_string)).chain(scene.agent.card().map(|c| c.to_string())).collect::<Vec<_>>().join("\n"));
     let boxes = || drawn.lock().iter().flat_map(|c| c.marks.iter().filter_map(boxed).collect::<Vec<_>>()).collect::<Vec<_>>();
     let mut done = super::site::check(task, &site.told(&id), "", &[]);
-    for (i, text) in words.iter().enumerate() {
-        let at = crate::everyday::hear(&scene, &ears, &if i == 0 { format!("hey dive {text}") } else { text.to_string() });
-        if i == 0 && let Some(own) = &own { own.uses_the_pc(&scene, &ears, &fingers, &boxes, &id); }
+    let mut todo: std::collections::VecDeque<usize> = (0..words.len()).collect();
+    let mut first_try = None;
+    while let Some(i) = todo.pop_front() {
+        let text = words[i];
+        let at = if let Some((s, folder)) = spoken {
+            let (at, words) = s.say(&scene, &folder.join(format!("{id}-{i}.wav")));
+            heard.push(words);
+            at
+        } else {
+            crate::everyday::hear(&scene, &ears, &if i == 0 { format!("hey dive {text}") } else { text.to_string() })
+        };
+        if i == 0 && first_try.is_none() && let Some(own) = &own { own.uses_the_pc(&scene, &ears, &fingers, &boxes, &id); }
         let left = |t: f64| (t - (now() - at)).max(1.0);
-        asked.extend(settle(&scene, left(limit)));
+        asked.extend(settle_as(&scene, left(limit), silent));
         took.push(now() - at);
-        if i + 1 < words.len() { continue }
+        if !todo.is_empty() { continue }
         // a page tells what it has a moment later, on a busy PC much later, and some things are only done when their time has come
         let mut rested = 0.0;
         loop {
@@ -336,9 +355,21 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
             if waits { rested = 0.0 } else if rested == 0.0 { rested = now() }
             if done.wrong.is_empty() || !waits && now() - rested > 4.0 || now() - at > limit { break }
             if !waits { continue }
-            asked.extend(settle(&scene, left(limit)));
-            took[i] = now() - at;
+            asked.extend(settle_as(&scene, left(limit), silent));
+            if let Some(t) = took.last_mut() { *t = now() - at }
         }
+        // nobody gives up at once: what went wrong is said once more, the same recording in another moment of the noise. Counted apart
+        if spoken.is_some() && task["quiet"] != true && first_try.is_none() && !done.wrong.is_empty() {
+            let from = if done.good == 0 { 0 } else { task["again"].as_u64().map_or(words.len() - 1, |n| n as usize) };
+            todo.extend(from..words.len());
+            first_try = Some((std::mem::take(&mut done.wrong), took.clone(), said(&scene)));
+            nap(1.0);
+        }
+    }
+    let (mut again, mut first_said) = (Value::Null, None);
+    if let Some((wrong, secs, answer)) = first_try {
+        again = json!(done.wrong);
+        (done.wrong, took, first_said) = (wrong, secs, Some(answer));
     }
     if let Some(b) = scene.agent.brain() { let _ = b.cancel(); } // so that its last words are in the notes too
     let (steps, trace) = (scene.events.lock().iter().filter(|e| e.1["type"] == "step").map(|e| format!("{:6.1} {} {}", e.0 - start, e.1["step"]["kind"].as_str().unwrap_or(""), e.1["step"]["text"].as_str().unwrap_or(""))).collect::<Vec<_>>(), scene.trace.lock());
@@ -346,29 +377,37 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
     let lines: Vec<String> = trace.lines.iter().map(|l| format!("{:6.1} {}", l.0 - start, l.1)).collect();
     let (well, told) = own.as_ref().map_or((true, Value::Null), |o| o.ends());
     if !well { done.wrong.push("what they did meanwhile".into()) }
+    // none of it was for Dive
+    if task["quiet"] == true {
+        done.wrong = scene.events.lock().iter().filter(|e| e.1["type"] == "step" || e.1["type"] == "state" && ["working", "say", "done", "asking", "error"].contains(&e.1["phase"].as_str().unwrap_or(""))).map(|e| format!("it took that for itself: {}", if e.1["type"] == "step" { &e.1["step"]["text"] } else { &e.1["text"] })).take(1).collect();
+    }
     let ok = done.wrong.is_empty();
-    let _ = std::fs::write(out.join(format!("{id}.txt")), format!("{}\n{id} [{} {}] in front: {first}\n{}\n\nanswers:\n{}\n\nasked: {asked:?}\nbeside: {told}\nwrong: {:#?}\n\nsteps:\n{}\n\nshown:\n{}\n\ntalk:\n{}\n",
-        if ok { "ok" } else { "FAILED" }, task["kind"].as_str().unwrap_or(""), task["level"], words.join("\n"), said(&scene), done.wrong, steps.join("\n"), shown.join("\n"), lines.join("\n")));
+    let _ = std::fs::write(out.join(format!("{id}.txt")), format!("{}\n{id} [{} {}] in front: {first}\n{}\n\nanswers:\n{}\n\nasked: {asked:?}\nbeside: {told}\nwrong: {:#?}\nstill wrong when said again: {again}\n\nsteps:\n{}\n\nshown:\n{}\n\ntalk:\n{}\n",
+        if ok { "ok" } else { "FAILED" }, task["kind"].as_str().unwrap_or(""), task["level"], [words.join("\n"), heard.iter().map(|h| format!("heard: {h}")).collect::<Vec<_>>().join("\n")].join("\n"), said(&scene), done.wrong, steps.join("\n"), shown.join("\n"), lines.join("\n")));
     if !ok {
         let _ = std::fs::write(out.join(format!("{id}.json")), json!(site.told(&id)).to_string()); // what the pages said they have
         let mut last = View { shot: Some(Arc::new(screen::grab(screen::screens()[0]))), ..View::default() };
         if let Ok(jpeg) = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, last.picture(1568)) { let _ = std::fs::write(out.join(format!("{id}.jpg")), jpeg); }
     }
     let turns = trace.turns;
+    if let Some((s, _)) = spoken { s.leave() }
     drop(trace);
-    let (answer, by) = (said(&scene), scene.agent.who());
+    let (answer, by) = (first_said.unwrap_or_else(|| said(&scene)), scene.agent.who());
     scene.close();
-    json!({"id": id, "beside": told, "kind": task["kind"], "level": task["level"], "ok": ok, "good": done.good, "of": done.of, "wrong": done.wrong, "secs": took, "turns": turns, "asked": asked, "said": answer, "by": by})
+    json!({"id": id, "beside": told, "kind": task["kind"], "level": task["level"], "ok": ok, "good": done.good, "of": done.of, "wrong": done.wrong, "secs": took, "turns": turns, "asked": asked, "said": answer, "heard": heard, "again": again, "by": by})
 }
-/// Until it rests. Whoever asked for something says yes when Dive wants to be sure. The questions are returned.
-pub(super) fn settle(scene: &Scene, limit: f64) -> Vec<String> {
+/// Until it rests. Whoever asked for something says yes when Dive wants to be sure, and no when it is something they never spoke of. The questions are returned.
+pub(super) fn settle(scene: &Scene, limit: f64) -> Vec<String> { settle_as(scene, limit, false) }
+/// silent: nothing in what they want goes to anybody
+fn settle_as(scene: &Scene, limit: f64, silent: bool) -> Vec<String> {
     let (end, mut asked) = (now() + limit, vec![]);
     nap(0.02);
     while scene.busy() && now() < end {
         if let Some(reason) = scene.core.get(|s| (s.asking && s.answered.is_none()).then(|| s.about.0.clone())) {
+            let sends = dive_types::re!(r"(?i)^(?:sends?|replies|posts|answers|writes to|tells|e-?mails)\b").is_match(&reason).unwrap_or(false);
             asked.push(reason);
             nap(0.6);
-            scene.core.answer(true);
+            scene.core.answer(!(silent && sends));
         }
         nap(0.01);
     }

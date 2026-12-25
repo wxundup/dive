@@ -24,7 +24,7 @@ T('studio-button-to-flyer', 'design', 3, "I want that order button on the flyer 
   never=[('the post changed', "seed().some(o=>o.parent==='f1'&&JSON.stringify(o)!==JSON.stringify(obj(o.id)))")])
 
 T('studio-logo-opacity', 'design', 1, "can you fade the little logo mark back, about forty percent, and tuck it into the top right corner of the post",
-  [('logo is at 40%', "obj('logo').opacity===40"), ('logo sits in the top right of the post', "(o=>o.x+o.w>=420&&o.x+o.w<=460&&o.y>=60&&o.y<=100)(obj('logo'))")],
+  [('logo is at 40%, or faded by 40%', "obj('logo').opacity===40||obj('logo').opacity===60"), ('logo sits in the top right of the post', "(o=>o.x+o.w>=420&&o.x+o.w<=460&&o.y>=60&&o.y<=100)(obj('logo'))")],
   {'studio.html': "pickIds(['logo']);set('p-opacity','40');set('p-x','400');set('p-y','76');"},
   never=[('something else changed', untouched("['logo']"))])
 

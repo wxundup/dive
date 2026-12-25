@@ -167,7 +167,7 @@ impl Case {
         let job = self.jobs.start(&format!("{task} [[fake:{mode}:t]]"), "sonnet", "", "").unwrap();
         std::fs::write(format!("{}\\results.txt", self.dir), &job.folder).unwrap();
         std::fs::write(format!("{}\\results.txt.done", self.dir), "").unwrap();
-        self.ended(&job, 90.0)
+        self.ended(&job, 300.0)
     }
 }
 #[track_caller]

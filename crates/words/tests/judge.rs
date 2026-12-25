@@ -41,6 +41,19 @@ fn without_an_answer_the_local_rules_decide() {
     assert!(before.elapsed() < Duration::from_millis(400) && j.busy("b"));
 }
 
+/// "Hey Dive" comes out as "Hey Dave" and "Hey guys" now and then, but not with an n at the end twice.
+#[test]
+fn who_was_called_shows_in_how_many_heard_it() {
+    let of = |h: &[&str], least| judge::somebody_else(&h.iter().map(|t| t.to_string()).collect::<Vec<_>>(), least);
+    assert!(of(&["Hey Dive, could you close the window?", "Hey Diane, could you close the window?", "Hey, Dan, could you close the window?", "Could you close the window"], 3));
+    assert!(of(&["Hey Dave, did you get it?", "Hey, Dave, did you get it?", "hey dave did you get it"], 3));
+    assert!(!of(&["Hey Dave, did you get it?", "Hey, Dave, did you get it?", "Hey Dive, did you get it?"], 3));
+    assert!(!of(&["Hey Dad, draw a chart", "Hey Dan, draw a chart", "Hey Dan, your chart", "He died, your chart"], 3));
+    assert!(of(&["Hey guys, sorry I'm late", "Hey, guys, sorry I'm late", "hey guys sorry I'm late"], 3));
+    assert!(!of(&["Hey guys, can you see it", "Hey, guys, can you see it", "hey guys can you see it", "Hey Dive, can you see"], 3));
+    assert!(!of(&["Hey Dan, next slide", "Hey Dave, next slide", "Hey guys, next slide"], 3));
+}
+
 #[test]
 fn reading_a_call_does_not_fail() {
     let _ = judge::on_a_call();

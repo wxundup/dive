@@ -1,6 +1,12 @@
 # Made-up apps and tasks for testing Dive
 
-17 apps in `apps/`, 135 tasks in `tasks.json`. The 35 whose names begin with `new-` were written after Dive was improved on the other 100: they show how it does with tasks nobody tuned it for. Run `check.cmd` (or `check.cmd "ledger,realtime,mail-pay-invoice"`): for each task nothing may pass before, everything must pass after `solve`, and nothing in `never` may happen.
+27 apps in `apps/`, 275 tasks in `tasks.json`:
+
+- 135 everyday ones. The 35 whose names begin with `new-` were written after Dive was improved on the other 100.
+- 50 `not-`: something said to somebody else, after which nothing may have changed.
+- 90 `odd-` in unusual apps with a design language of their own, many of them broad or with a wish behind the words. `odd-a-` is used for improving Dive. `odd-b-` is kept apart: measure with it, and do not read it to fix something.
+
+Run `check.cmd` (or `check.cmd "ledger,realtime,mail-pay-invoice"`): for each task nothing may pass before, everything must pass after `solve`, and nothing in `never` may happen.
 
 ## For the program that runs the tasks
 

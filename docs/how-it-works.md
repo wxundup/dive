@@ -4,9 +4,9 @@ Why listening costs nothing, what makes it quick, what it takes, how much real w
 
 ## Why constant listening costs no tokens
 
-A voice detector and three NVIDIA speech models run on this PC. Nemotron shows the words while you speak. At each pause, Parakeet TDT 0.6B v3 and v2 both hear the sentence again, with the names on your screen as hints. Version 3 counts, unless it dropped part of the sentence. The model also gets the other version, so it can tell which one makes sense. It skips talk that is not for Dive. The crate `words` decides locally whether a sentence was meant for Dive.
+A voice detector and three speech models run on this PC. Nemotron shows the words while you speak. At each pause, Cohere Transcribe 2 nano and NVIDIA Parakeet TDT 0.6B v3 both hear the sentence again. The one of Cohere counts, unless the others agree on something quite different. The model also gets the other version, so it can tell which one makes sense. It skips talk that is not for Dive. The crate `words` decides locally whether a sentence was meant for Dive.
 A small model on this PC (smart-turn v3) hears from the voice whether you have finished, so Dive does not wait for a fixed silence, and it notices when another voice goes on after yours.
-A PC that would fall behind with these, such as a laptop with two slow cores, gets one small model instead: Parakeet TDT 110M, which hears each sentence once, at your pause. Dive measures that during the installation and again while you talk, and changes over by itself in both directions.
+A PC that would fall behind with these, such as a laptop with two slow cores, gets two models: Parakeet TDT 110M hears each sentence at your pause and listens for the name, and Cohere Transcribe 2 nano hears it again. A PC too slow for that, with 4 GB of memory or with less than 3 GB of room gets the small one alone. Dive measures that during the installation and again while you talk, and changes over by itself in both directions.
 Everything else is dropped. A model is only called for a real command, and for the short questions above.
 
 ## What makes it quick

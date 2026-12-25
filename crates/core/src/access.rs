@@ -399,9 +399,14 @@ impl Core {
             grid: !h.grid.is_empty(), going: h.goes(), held: h.holds(), moved: h.moved.as_ref().is_some_and(|m| now - m.1 < MOVED), dictating: h.dictating, spelling: h.spelling.is_some(), asleep: h.asleep, typed: h.text.all.clone(), names, windows: h.windows.1.clone(),
         })
     }
+    /// Whether these words call Dive. Not for certain when it may have been "Hey Diane": nothing closes at once on that.
+    fn called(&self, text: &str) -> (u8, String) {
+        let (named, rest) = hailed(text);
+        (if self.doubtful() { named.min(1) } else { named }, rest)
+    }
     /// Deaf to this.
     fn deaf(&self, text: &str, forced: bool) -> bool {
-        !forced && self.asleep() && hailed(text).0 < 2
+        !forced && self.asleep() && self.called(text).0 < 2
     }
     /// The sentence, if it belongs here. None: it goes the way of any other. so_far: they are still talking.
     fn hears(&self, text: &str, forced: bool, so_far: bool) -> Option<Heard> {
@@ -417,7 +422,7 @@ impl Core {
         if asking || begun || self.here(|h| h.asleep || h.off) {
             return None;
         }
-        let (named, called) = hailed(text);
+        let (named, called) = self.called(text);
         let invited = free || mode || open || named == 2;
         if !invited && !shown && carry.is_none() {
             return None;
@@ -573,7 +578,7 @@ impl Core {
     fn takes(&self, text: &str, forced: bool) -> bool {
         let (early, pauses, asleep, streamed) = self.here(|h| (h.early.take(), std::mem::take(&mut h.pauses), h.asleep, std::mem::take(&mut h.streamed)));
         if asleep {
-            let (named, rest) = hailed(text);
+            let (named, rest) = self.called(text);
             let woken = understand(if named > 0 { &rest } else { text }, &Around { asleep: true, ..Default::default() }).acts == [Do::Wake];
             if !forced && named < 2 && !woken {
                 self.set(State::begin_anew);

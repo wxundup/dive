@@ -59,7 +59,7 @@ pats! {
     pub CALLS_OFF = r"(?i)never ?mind|forget|chang\w+ my mind|start (?:over|again)|^(?:\W|no|wait|actually|oh|hold on|hang on)+$";
     pub NAMED_OTHER = r"(?is)^(?:hey|yo|hi|oi)[, ]+(\w+)[, ]+(.+)$";
     pub FREE = r"(?i)^(?:please |can you |could you )*(?:search|find|look up|google|play|write|type|send|reply|text|message|email|tell|say|research|translate)\b";
-    pub OPENER = r"(?i)^(?:no|nope|not that|actually|wait|instead|sorry|oh|okay|ok|so|well|um|uh|please|i mean|i meant|hey)$";
+    pub OPENER = r"(?i)^(?:no|nope|not that|actually|wait|instead|sorry|oh|okay|ok|so|well|um|uh|please|i mean|i meant|hey|heads? up|guess what|by the way|fyi|just so you know|you know what|here'?s the thing|(?:just )?(?:a |one |another )?(?:(?:quick|small|little|last|more|other) )?(?:question|thing|favou?r)|a quick one)$";
     pub LONE_VERB = concat!(r"(?i)^(?:please )?(?:put|open|close|search|find|look up|go|click|type|write|press|hit|select|switch|show|turn|start|launch|send|reply|delete|move|",
         r"rename|create|make|add|set|check|read|tell me|fill|put|enter|download|answer)$");
     /// "open Notepad and write"
@@ -67,6 +67,12 @@ pats! {
     /// "can you tell Catarina", "say in the group chat": whom or where, and not yet what
     pub NO_WORDS_YET = concat!(r"(?i)^(?:(?:please|now|okay|ok|so|and|then|just|also|um|uh|(?:can|could|would|will) you)[, ]+)*(?:(?:tell|ask|let|say to|reply to|write to|respond to)(?: (?:my|the|our))? (?!me\b|us\b|it\b|this\b|that\b)\w+(?: (?:that|to|if|about|know))?",
         r"|(?:say|write|type|post|send)(?: a message)? (?:in|to|into)(?: (?:the|my|our|this|that))?(?: \w+)? (?:chat|group|channel|dms?|server|call)(?: chat)?)$");
+    /// "send one mail to Lena, Marco and Dana, our clients": it could be all, but most people take a breath here and then say what to write
+    pub WRITES_TO = concat!(r"(?i)^(?:(?:please|now|okay|ok|so|and|then|just|also|um|uh|(?:can|could|would|will) you)[, ]+)*(?:(?:send|write|shoot|drop|fire off|draft)(?: (?:my|the|our))?(?: (?!me\b|us\b|an?\b|one\b|another\b)\w+)? (?:an?|one|another)(?: (?:new|quick|short|little|nice|group|private|direct))? (?:e-?mail|mail|message|text|note|dm|reply)",
+        r"(?: (?:to|for) (?:(?!\b(?:say|saying|says|ask|asking|tell|telling|let|that|about|with|if|whether|when|because)\b)[^.?!:;])+)?",
+        r"|(?:e-?mail|text|message|dm|reply to|respond to) (?!it\b|this\b|that\b|me\b)(?:(?:my|the|our) )?\w+(?: and \w+)?)$");
+    /// "add someone", "set a timer": what it is about is still to come
+    pub BARE = r"(?i)^(?:(?:please|now|okay|ok|so|and|then|just|also|um|uh|(?:can|could|would|will) you)[, ]+)*(?:add|create|book|schedule|set|set up|log|put in|start|make|register|invite)(?: (?:me|us))? (?:(?:an?|some|another|one)(?: new)? (?!bit\b|little\b|copy\b|screenshot\b)\w+|someone|somebody|something|a new one)$";
     pub PHRASAL = r"(?i)\b(?:turn|switch|log|sign|zoom|carry|keep|move|put|hold|hang|get|come|bring|hop|plug)\b.*\b(?:on|in)$";
     pub SUBJECT = r"(?i)^(?:(?:and|so|but|then|oh|okay|well)[, ]+)*(?:i|you|he|she|it|we|they|there|this|that)(?:'\w+| have| am| is| was| want| need| will| can| think| just)?$";
     /// the right words come next
@@ -313,6 +319,10 @@ pub fn decide(text: &str, state: State) -> (&'static str, String) {
     if rest.is_empty() {
         return (if named { "wake" } else { "ignore" }, rest);
     }
+    // "Hey Dive, right." and then a breath: the request is still to come
+    if named && !asking && !running && !question && p!(r"(?i)^\W*(?:right|okay|ok|so|um+|uh+m?|well|now|alright|all right|listen|look|could you|can you|I need you to|I want you to)(?:\W+(?:so|then|um+|uh+m?|now|okay|ok))*\W*$").is_match(&rest) {
+        return ("wake", String::new());
+    }
     if asking {
         if let Some(said) = approval(&rest) {
             return (said, rest);
@@ -374,7 +384,26 @@ pub fn dangles(rest: &str) -> bool {
     let whole = p!(r"(?i)\b(?:that|the|those|these|this|my|our|a|an|what|which|who|everything|anything)\b.*\b(?:i|we|you|they|he|she)(?:'m|'re|'s|\s+(?:am|are|is|was|were|have been|had been|just|both|last)\b)*\s+(?:\w+ing|work(?:ed)?|talk(?:ed)?|asked|look(?:ed)?|told (?:you|me)|heard|play(?:ed)?)\s+(?:in|on|with|about|at|for|from|to)$");
     // "put it in" is whole, "put the notes I wrote in" goes on
     let phrasal = PHRASAL.is_match(rest) && !p!(r"(?i)\b(?:i|we|you|they|he|she)\s+\w+\s+(?:on|in)$").is_match(rest);
-    DANGLING.is_match(rest) && !phrasal && !whole.is_match(rest) && !(ASKS.is_match(rest) && !p!(r"(?i)\b(?:and then|and|the|a|an|or|but|my|your|some)$|,$").is_match(rest))
+    spelling(rest) || DANGLING.is_match(rest) && !phrasal && !whole.is_match(rest) && !(ASKS.is_match(rest) && !p!(r"(?i)\b(?:and then|and|the|a|an|or|but|my|your|some)$|,$").is_match(rest))
+}
+
+/// In the middle of a code that is spelled out: "for the twentieth, P O J", where "U 8001" is still to come. Those come with long gaps.
+/// "Plan B" and "column C" are whole.
+fn spelling(rest: &str) -> bool {
+    p!(r"\b(?:P\.? ?O\.?|(?i:order number|reference|ref|serial(?: number)?|postcode|post code|zip code|part number|sku|code(?: is)?))(?:(?i:\W+(?:number|is|it's)))?(?:\W+[A-Z]\w{0,8}){0,2}?\W+[A-Z]{1,3}\W*$").is_match(rest)
+        || p!(r"\b(?:[A-Z]\W+){2,}[A-Z]\W*$").is_match(rest) && !p!(r"(?i)\b(?:letters?|spells?|type|write|press|keys?)\b").is_match(rest)
+}
+
+/// In the middle of a phone number or another long one: "it's oh one six three two", where two more groups follow after a breath each.
+fn reads_out(rest: &str) -> bool {
+    const ONES: [&str; 13] = ["zero", "oh", "o", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "double"];
+    let (mut digits, mut spoken, mut first) = (0, 0, "");
+    for w in rest.split(|c: char| c.is_whitespace() || ",-;".contains(c)).map(|w| w.trim_end_matches(['.', '?', '!'])).filter(|w| !w.is_empty()).rev() {
+        if ONES.contains(&w.to_lowercase().as_str()) { (digits, spoken) = (digits + 1, spoken + 1) } else if w.trim_start_matches('+').chars().all(|c| c.is_ascii_digit()) { digits += w.len() } else { break }
+        first = w;
+    }
+    let nought = ["zero", "oh", "o"].contains(&first.to_lowercase().as_str()) || first.starts_with(['0', '+']);
+    (2..10).contains(&digits) && (spoken > 1 || nought && digits > 1 || digits > 4 && p!(r"(?i)\b(?:phone|mobile|cell|landline|office|home|work|his|her|their|my|'s) number\b").is_match(rest))
 }
 
 /// A loose end: words that say nothing without the ones that follow, such as "and", "open the" or "I have".
@@ -397,6 +426,8 @@ pub fn silence_needed(text: &str, done: Option<f64>) -> f64 {
     if CORRECTING.is_match(&rest) && !QUESTION.is_match(&rest) || HUMMING.is_match(&rest) || loose(&rest) {
         return if done.is_some_and(|d| d < 0.5 || HUMMING.is_match(&rest) || dangles(&rest)) { 1.8 } else { 1.2 };
     }
+    if WRITES_TO.is_match(&rest) || reads_out(&rest) { return 1.4 }
+    if BARE.is_match(&rest) { return 1.2 }
     let Some(done) = done.filter(|d| !(0.15..0.85).contains(d)) else { return 0.65 };
     if done < 0.15 {
         1.4

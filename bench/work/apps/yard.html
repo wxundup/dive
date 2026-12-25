@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><title>Skerry Yard</title>
+<style>
+/*<kit-css>*/
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--ac:#2563c9;--bg:#fff;--bg2:#f3f4f5;--bg3:#e9ebed;--ln:#d5d8dc;--fg:#1b1e22;--mut:#5d646d;--sel:#dbe7fb;--bad:#b42318;--good:#1a7f43;--warn:#8a5a00}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font:13px/1.4 "Segoe UI",system-ui,sans-serif}
+#app{height:100vh;display:flex;flex-direction:column;min-width:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--bg);border:1px solid var(--ln);border-radius:4px;padding:3px 10px;cursor:default;white-space:nowrap;display:inline-flex;align-items:center;gap:5px;min-height:26px}
+button:hover{background:var(--bg3)}
+[hidden]{display:none!important}
+button.pri{background:var(--ac);border-color:var(--ac);color:#fff}
+button.flat{border-color:transparent;background:transparent}
+button.flat:hover{background:var(--bg3)}
+button.on{background:var(--sel);border-color:var(--ac)}
+button:disabled{opacity:.45}
+input,select,textarea{border:1px solid var(--ln);border-radius:4px;padding:3px 7px;background:var(--bg);min-height:26px;min-width:0}
+input[type=checkbox],input[type=radio]{min-height:0;width:14px;height:14px;accent-color:var(--ac)}
+input[type=range]{padding:0;border:0;accent-color:var(--ac)}
+input[type=color]{width:40px;padding:1px}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.invalid{border-color:var(--bad)!important;background:#fdf0ef}
+.err{color:var(--bad);font-size:12px}
+.mut{color:var(--mut)}
+.row{display:flex;align-items:center;gap:6px;min-width:0}
+.col{display:flex;flex-direction:column;min-width:0;min-height:0}
+.fill{flex:1;min-width:0;min-height:0}
+.scroll{overflow:auto;min-height:0}
+.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.top{display:flex;align-items:center;gap:2px;padding:2px 8px;border-bottom:1px solid var(--ln);background:var(--bg2);flex:none}
+.top b{margin-right:10px}
+.tool{display:flex;align-items:center;gap:4px;padding:4px 8px;border-bottom:1px solid var(--ln);flex:none;min-height:36px}
+.sep{width:1px;height:18px;background:var(--ln);margin:0 4px;flex:none}
+.sp{flex:1}
+.status{display:flex;gap:14px;padding:2px 10px;border-top:1px solid var(--ln);background:var(--bg2);color:var(--mut);font-size:12px;flex:none}
+h2{font-size:16px;font-weight:600}
+h3{font-size:13px;font-weight:600}
+table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid var(--ln);padding:4px 8px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:320px}
+th{background:var(--bg2);position:sticky;top:0;font-weight:600;font-size:12px;z-index:1}
+th[data-act]{cursor:default}
+tr.sel td,.item.sel{background:var(--sel)}
+tbody tr:hover td{background:var(--bg3)}
+.item{display:flex;align-items:center;gap:8px;padding:4px 10px;min-height:28px;cursor:default;user-select:none}
+.item:hover{background:var(--bg3)}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--ln);padding:0 8px;flex:none}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:6px 10px}
+.tabs button[aria-selected=true]{border-bottom-color:var(--ac);font-weight:600}
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.av{width:30px;height:30px;border-radius:50%;flex:none;display:grid;place-items:center;color:#fff;font-weight:600;font-size:12px}
+.menu{position:fixed;background:var(--bg);color:var(--fg);border:1px solid var(--ln);border-radius:6px;box-shadow:0 6px 24px #0003;padding:4px;min-width:190px;z-index:60;max-height:80vh;overflow:auto}
+.menu button{display:flex;width:100%;border:0;background:none;justify-content:space-between;gap:24px;text-align:left}
+.menu button:hover{background:var(--sel)}
+.menu hr{border:0;border-top:1px solid var(--ln);margin:4px}
+.veil{position:fixed;inset:0;background:#0f172a55;z-index:40;display:grid;place-items:center}
+.dlg{background:var(--bg);color:var(--fg);border-radius:8px;box-shadow:0 16px 48px #0005;min-width:380px;max-width:760px;max-height:86vh;display:flex;flex-direction:column}
+.dlg>header{display:flex;align-items:center;padding:10px 14px;border-bottom:1px solid var(--ln)}
+.dlg>section{padding:14px;overflow:auto}
+.dlg>footer{display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid var(--ln)}
+.form{display:grid;grid-template-columns:max-content 1fr;gap:8px 12px;align-items:center}
+.form>.err{grid-column:2;margin-top:-6px}
+#toasts{position:fixed;right:14px;bottom:30px;z-index:70;display:flex;flex-direction:column;gap:6px}
+.toast{background:#202429;color:#fff;border-radius:6px;padding:8px 12px;display:flex;gap:12px;align-items:center;box-shadow:0 4px 16px #0004}
+.toast button{background:none;color:#9cc2ff;border:0;min-height:0;padding:0}
+canvas{display:block;user-select:none}
+/*</kit-css>*/
+:root{--ac:#0f5e72;--bg:#fff;--bg2:#e6edf0;--bg3:#d5e2e7;--ln:#9fb3bc;--fg:#0f2730;--sel:#cbe6ee;--mut:#46626e}
+html,body{font:14px/1.4 "Franklin Gothic Medium","Franklin Gothic",Bahnschrift,sans-serif}
+.mast{display:flex;align-items:stretch;background:#0f2730;color:#fff;flex:none;padding:0 14px;gap:2px}
+.mast b{font-size:19px;padding:10px 24px 10px 0}
+.mast button{background:none;border:0;border-radius:0;color:#cfe3ea;padding:0 18px}
+.mast button.on{background:#fff;color:#0f2730}
+.warn{background:#ffd23f;color:#201800;padding:6px 16px;flex:none}
+.shell{display:flex;flex:1;min-height:0}
+.tree{width:270px;border-right:2px solid var(--ln);background:var(--bg2);overflow:auto;padding:6px 0;flex:none}
+.tree .item{gap:4px}.tree .leaf{padding-left:34px}
+.main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.pane{flex:1;overflow:auto;padding:12px 16px;min-height:0}
+.week{table-layout:fixed}.week th,.week td{border:1px solid var(--ln);vertical-align:top;white-space:normal;height:76px;padding:4px}
+.week th{height:auto;text-align:center}.week th:first-child,.week td:first-child{width:90px}
+.bk{display:flex;width:100%;text-align:left;background:#0f5e72;color:#fff;border:0;border-radius:2px;padding:4px 6px;white-space:normal;flex-direction:column;align-items:flex-start;gap:0}
+.bk:hover{background:#0a4555}
+.slot{width:100%;height:100%;min-height:62px;background:none;border:1px dashed transparent;justify-content:center;color:transparent}
+.slot:hover{border-color:var(--ac);color:var(--ac);background:#eef7fa}
+.steps{display:flex;gap:18px;margin-bottom:12px}.steps span{color:var(--mut);border-bottom:3px solid var(--ln);padding:2px 0}.steps span[aria-current]{color:var(--fg);border-color:var(--ac)}
+.card{max-width:620px}
+</style>
+<body>
+<script>
+/*<kit-js>*/
+'use strict';
+window.__errs=[];addEventListener('error',e=>window.__errs.push(e.message));
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const norm=s=>String(s??'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const clone=x=>JSON.parse(JSON.stringify(x));
+const money=(n,c='$')=>(n<0?'-':'')+c+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const rng=seed=>()=>(seed=(seed*48271)%2147483647)/2147483647;
+const pick=(r,a)=>a[Math.floor(r()*a.length)];
+const hue=s=>`hsl(${[...String(s)].reduce((a,c)=>a*31+c.charCodeAt(0),7)%360} 45% 42%)`;
+const avatar=n=>`<span class="av" style="background:${hue(n)}" aria-hidden="true">${esc(n.split(' ').map(w=>w.replace(/[^\p{L}\p{N}]/gu,'')[0]).filter(Boolean).slice(0,2).join(''))}</span>`;
+const plain=o=>o&&typeof o==='object'&&!Array.isArray(o);
+function merge(a,b){
+  if(b===undefined)return a;
+  if(Array.isArray(a)&&plain(b)){let r=a.slice();if(b.patch)r=r.map(x=>b.patch[x.id]?merge(x,b.patch[x.id]):x);if(b['-'])r=r.filter(x=>!b['-'].includes(x.id));return r.concat(b['+']||[]);}
+  if(plain(a)&&plain(b)){const r={...a};for(const k in b)r[k]=merge(a[k],b[k]);return r;}
+  return b;
+}
+const START=(()=>{const h=location.hash;if(!h.startsWith('#start='))return{};try{return JSON.parse(decodeURIComponent(h.slice(7)));}catch(e){console.error(e);return{};}})();
+const P={search:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5',plus:'M12 5v14M5 12h14',x:'M6 6l12 12M18 6L6 18',trash:'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',reply:'M10 6l-6 6 6 6M4 12h10a6 6 0 0 1 6 6',forward:'M14 6l6 6-6 6M20 12H10a6 6 0 0 0-6 6',archive:'M3 4h18v5H3zM5 9v11h14V9M10 13h4',star:'M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2-5.6-3.2-5.6 3.2 1.3-6.2L3 9.5l6.3-.7z',clip:'M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.5a1.6 1.6 0 0 1-2.3-2.3L14 8',send:'M4 4l17 8-17 8 3-8zM7 12h8',tag:'M3 3h8l10 10-8 8L3 11zM8 8h.01',more:'M5 12h.01M12 12h.01M19 12h.01',down:'M6 9l6 6 6-6',right:'M9 6l6 6-6 6',left:'M15 6l-6 6 6 6',gear:'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2',undo:'M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6',redo:'M15 7l5 5-5 5M20 12H10a6 6 0 0 0-6 6',copy:'M9 9h11v11H9zM5 15H4V4h11v1',download:'M12 4v11M7 11l5 5 5-5M5 20h14',filter:'M3 5h18l-7 8v6l-4-2v-4z',sort:'M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4',play:'M7 4l13 8-13 8z',pause:'M7 4v16M17 4v16',cut:'M6 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 14a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM8.5 8.5L20 19M8.5 15.5L20 5',cursor:'M5 3l14 7-6 2-2 7z',square:'M4 5h16v14H4z',circle:'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z',diamond:'M12 3l9 9-9 9-9-9z',arrow:'M5 19L19 5M9 5h10v10',text:'M5 6V4h14v2M12 4v16M9 20h6',pencil:'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',zin:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5M8 11h6M11 8v6',zout:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5M8 11h6',group:'M3 3h10v10H3zM11 11h10v10H11z',lock:'M6 11h12v10H6zM8 11V8a4 4 0 0 1 8 0v3',eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',bell:'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',phone:'M5 4h4l2 5-3 2a11 11 0 0 0 5 5l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 6a2 2 0 0 1 2-2z',video:'M3 6h12v12H3zM15 10l6-4v12l-6-4',smile:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 14a5 5 0 0 0 8 0M9 9h.01M15 9h.01',check:'M4 12l5 5L20 6',hash:'M9 3L7 21M17 3l-2 18M4 8h17M3 16h17',users:'M9 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM2 21a7 7 0 0 1 14 0M17 5a3.5 3.5 0 0 1 0 7M18 15a6 6 0 0 1 4 6',al:'M4 3v18M8 7h12M8 16h7',ac:'M12 3v18M5 7h14M8 16h8',ar:'M20 3v18M4 7h12M9 16h7',at:'M3 4h18M7 8v12M16 8v7',am:'M3 12h18M7 5v14M16 8v8',ab:'M3 20h18M7 4v12M16 9v7',dh:'M3 3v18M21 3v18M10 7h4v10h-4z',dv:'M3 3h18M3 21h18M7 10h10v4H7z'};
+const ic=n=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]||''}"/></svg>`;
+const ib=(icon,act,title,extra='')=>`<button class="flat" data-act="${act}" title="${title}" ${extra}>${ic(icon)}</button>`;
+let D={}, V={}, APP=null, UNDO=[], REDO=[], SEQ=0;
+const uid=p=>p+(++SEQ)+'u';   // never reused, also after a delete or an undo
+function app(o){
+  APP=o; D=merge(clone(o.data),START); V=merge(o.ui||{},START.ui);
+  window.dive={name:o.name,state:()=>clone(o.state?o.state():D)};
+  for(const id of ['app','layer','toasts'])if(!document.getElementById(id))document.body.insertAdjacentHTML('beforeend',`<div id="${id}"></div>`);
+  render();
+}
+function render(){
+  const root=$('#app'), keep={}; $$('[data-scroll]',root).forEach(e=>keep[e.dataset.scroll]=[e.scrollLeft,e.scrollTop]);
+  const f=document.activeElement, fid=f&&root.contains(f)&&f.id, s=fid&&f.selectionStart, t=fid&&f.selectionEnd;
+  root.innerHTML=APP.view();
+  $$('[data-scroll]',root).forEach(e=>{const k=keep[e.dataset.scroll];if(k){e.scrollLeft=k[0];e.scrollTop=k[1];}});
+  if(fid){const e=document.getElementById(fid);if(e){e.focus({preventScroll:true});try{e.setSelectionRange(s,t);}catch{}}}
+  document.title=APP.name+(APP.title?' | '+APP.title():'');
+  APP.after&&APP.after();
+}
+function commit(fn){UNDO.push(JSON.stringify(D));if(UNDO.length>100)UNDO.shift();REDO=[];fn&&fn(D);render();}
+function undo(){if(!UNDO.length)return;REDO.push(JSON.stringify(D));D=JSON.parse(UNDO.pop());render();}
+function redo(){if(!REDO.length)return;UNDO.push(JSON.stringify(D));D=JSON.parse(REDO.pop());render();}
+function file(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text]));a.download=name;a.click();}
+function toast(msg,undoable){const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.innerHTML=`<span>${esc(msg)}</span>`+(undoable?'<button>Undo</button>':'');if(undoable)t.lastChild.onclick=()=>{undo();t.remove();};$('#toasts').append(t);setTimeout(()=>t.remove(),5000);}
+let DLG=null;
+function dialog(o){
+  DLG=o; closeMenu();
+  $('#layer').innerHTML=`<div class="veil"><div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(o.title)}" ${o.width?`style="width:${o.width}px"`:''}><header><h2>${esc(o.title)}</h2><span class="sp"></span>${ib('x','closeDlg','Close')}</header><section>${o.body}</section>${o.ok||o.cancel!==null?`<footer>${o.extra||''}${o.cancel===null?'':`<button data-act="closeDlg">${o.cancel||'Cancel'}</button>`}${o.ok?`<button class="pri" data-act="dlgOk">${o.ok}</button>`:''}</footer>`:''}</div></div>`;
+  const first=$('#layer input:not([type=checkbox]),#layer textarea,#layer select'); first&&first.focus(); o.after&&o.after();
+}
+function closeDlg(){DLG=null;$('#layer').innerHTML='';}
+function dlgOk(){if(!DLG)return;const d=DLG;if(d.on&&d.on()===false)return;if(DLG===d)closeDlg();}
+const confirmDlg=(title,msg,ok,fn)=>dialog({title,body:`<p>${esc(msg)}</p>`,ok,on:fn});
+const val=id=>{const e=document.getElementById(id);return e?(e.type==='checkbox'?e.checked:e.value):undefined;};
+function set(id,v){const e=document.getElementById(id);if(!e)throw new Error('no field '+id);if(e.type==='checkbox')e.checked=!!v;else e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}
+function invalid(id,msg){const e=document.getElementById(id);if(!e)return false;e.classList.add('invalid');let n=e.parentElement.querySelector(`.err[data-for="${id}"]`);if(!n){n=document.createElement('div');n.className='err';n.dataset.for=id;e.after(n);}n.textContent=msg;return false;}
+let MENU=null;
+function menu(x,y,items){
+  closeMenu(); const m=document.createElement('div'); m.className='menu'; m.setAttribute('role','menu');
+  items.filter(Boolean).forEach(it=>{if(it==='-'){m.append(document.createElement('hr'));return;}const [label,fn,key,off]=it;const b=document.createElement('button');b.setAttribute('role','menuitem');b.innerHTML=`<span>${esc(label)}</span><span class="mut">${esc(key||'')}</span>`;b.disabled=!!off;b.onclick=()=>{closeMenu();fn();};m.append(b);});
+  document.body.append(m); m.style.left=Math.min(x,innerWidth-m.offsetWidth-4)+'px'; m.style.top=Math.min(y,innerHeight-m.offsetHeight-4)+'px'; MENU=m;
+}
+function closeMenu(){MENU&&MENU.remove();MENU=null;}
+function menubar(name,e,el){const r=el.getBoundingClientRect();menu(r.left,r.bottom+2,APP.menus[name]());}
+const menuBar=brand=>`<div class="top" role="menubar"><b>${brand}</b>${Object.keys(APP.menus).map(m=>`<button class="flat" role="menuitem" data-act="menubar:${m}">${m}</button>`).join('')}<span class="sp"></span>${APP.right?APP.right():''}</div>`;
+function run(spec,e,el){const i=spec.indexOf(':');const fn=window[i<0?spec:spec.slice(0,i)];if(fn)fn(i<0?el.value:spec.slice(i+1),e,el);else console.error('no action '+spec);}
+function on(type,attr,pre){document.addEventListener(type,e=>{const el=e.target.closest&&e.target.closest(`[data-${attr}]`);if(!el||el.disabled)return;if(pre)e.preventDefault();run(el.dataset[attr],e,el);});}
+on('click','act');on('dblclick','dbl');on('contextmenu','ctx',true);on('input','in');on('change','change');on('mousedown','down');
+document.addEventListener('contextmenu',e=>{if(!e.target.closest('input,textarea'))e.preventDefault();});
+document.addEventListener('mousedown',e=>{if(MENU&&!MENU.contains(e.target))closeMenu();},true);
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){if(MENU)return closeMenu();if(DLG)return closeDlg();}
+  const typing=e.target.matches('input,textarea,select,[contenteditable]')&&!['checkbox','radio','range','color'].includes(e.target.type);
+  if(e.key==='Enter'&&e.target.dataset.enter&&!e.shiftKey){e.preventDefault();return run(e.target.dataset.enter,e,e.target);}
+  if(e.key==='Enter'&&DLG&&e.target.matches('input')){e.preventDefault();return dlgOk();}
+  const k=(e.ctrlKey||e.metaKey?'ctrl+':'')+(e.shiftKey?'shift+':'')+(e.altKey?'alt+':'')+(e.key===' '?'space':e.key.toLowerCase());
+  const f=APP&&APP.keys&&APP.keys[k];
+  if(f&&(!typing||k==='ctrl+enter'||k==='ctrl+s'||k==='ctrl+k')&&!(DLG&&k!=='ctrl+enter')){e.preventDefault();f(e);}
+  else if(!typing&&!DLG&&(k==='ctrl+z'||k==='ctrl+y'||k==='ctrl+shift+z')){e.preventDefault();k==='ctrl+z'?undo():redo();}
+});
+addEventListener('resize',()=>APP&&APP.after&&APP.after());
+function drag(e,move,up){const sx=e.clientX,sy=e.clientY;const m=ev=>{if(!(ev.buttons&1))return u(ev);move&&move(ev.clientX-sx,ev.clientY-sy,ev);};const u=ev=>{removeEventListener('mousemove',m);removeEventListener('mouseup',u);up&&up(ev.clientX-sx,ev.clientY-sy,ev);};addEventListener('mousemove',m);addEventListener('mouseup',u);}
+function cvs(id){const c=document.getElementById(id);if(!c)return null;const w=c.clientWidth,h=c.clientHeight,r=devicePixelRatio||1;c.width=w*r;c.height=h*r;const g=c.getContext('2d');g.scale(r,r);g.font='12px "Segoe UI",sans-serif';return{c,g,w,h};}
+const at=(e,el)=>{const r=el.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top];};
+const rect=el=>{if(!el)return null;const r=el.getBoundingClientRect();return r.width&&r.bottom>0&&r.top<innerHeight?{x:r.left,y:r.top,w:r.width,h:r.height}:null;};
+const rects=(sel)=>$$(sel).map(rect).filter(Boolean);
+/*</kit-js>*/
+const DAYS=[['2026-03-11','Wed 11'],['2026-03-12','Thu 12'],['2026-03-13','Fri 13'],['2026-03-16','Mon 16'],['2026-03-17','Tue 17']];
+const SLOTS=['08:00','10:00','13:00','15:00'];
+const AREAS={hoist:'Travel hoist',slip:'Slipway',crane:'Mast crane'};
+const JOBS={hoist:['Lift out','Launch','Lift and hold in slings'],slip:['Haul up','Launch'],crane:['Step mast','Unstep mast']};
+function seed(){
+  const B=(id,name,type,len,draught,owner,phone,berth,where,notes='')=>({id,name,type,len,draught,owner,phone,berth,where,notes});
+  const boats=[B('b1','Wren','Sailing yacht',8.2,1.4,'Hal Pemberton','01632 960021','A-3','Afloat'),B('b2','Wren II','Motor cruiser',9.6,0.9,'Carys Loxton','01632 960044','B-1','Afloat'),B('b3','Marigold','Sailing yacht',10.4,1.8,'Devi Raman','01632 960058','A-1','Afloat'),
+    B('b4','Puffin','Fishing launch',6.5,0.7,'Sandy Moffat','01632 960063','Yard row 2','Ashore'),B('b5','Second Wind','Sailing yacht',11.2,2.1,'Theo Arkwright','01632 960079','C-2','Afloat'),B('b6','Tern','Sailing yacht',7.6,1.2,'Ruth Abara','01632 960085','Yard row 1','Ashore'),B('b7','Kittiwake','Motor cruiser',8.8,1.0,'Owen Pryce','01632 960092','B-4','Afloat')];
+  const K=(id,area,date,time,boat,job,o={})=>({id,area,date,time,boat,job,wash:false,cradle:false,told:true,note:'',...o});
+  const bookings=[K('k1','hoist','2026-03-11','10:00','b7','Lift out',{wash:true}),K('k2','hoist','2026-03-12','08:00','b1','Lift out',{wash:true,cradle:true}),K('k3','hoist','2026-03-12','13:00','b5','Lift and hold in slings'),K('k4','hoist','2026-03-13','13:00','b2','Lift out'),K('k5','crane','2026-03-16','10:00','b3','Unstep mast'),K('k6','slip','2026-03-13','10:00','b6','Launch',{told:false})];
+  const jobs=[['w1','b4','Outboard engine service','In hand'],['w2','b5','Replace stern gland','Waiting'],['w3','b6','Antifoul hull','Done'],['w4','b6','Rewire navigation lights','In hand'],['w5','b1','Osmosis inspection','Waiting'],['w6','b3','Renew standing rigging','Waiting'],['w7','b2','Anode change','Waiting']].map(([id,boat,title,status])=>({id,boat,title,status}));
+  return {boats,bookings,jobs,cancelled:[]};
+}
+const boat=id=>D.boats.find(b=>b.id===id);
+const dayName=d=>(DAYS.find(x=>x[0]===d)||[d,d])[1];
+function view(){
+  const piers=['A','B','C','Yard'];
+  const tree=piers.map(p=>{const l=D.boats.filter(b=>b.berth.startsWith(p));return `<div class="item" role="button" tabindex="0" aria-expanded="${!!V.openP[p]}" data-act="pier:${p}">${ic(V.openP[p]?'down':'right')}${p==='Yard'?'Ashore in the yard':'Pontoon '+p} (${l.length})</div>${V.openP[p]?l.map(b=>`<div class="item leaf ${V.boat===b.id?'sel':''}" role="button" tabindex="0" data-act="openBoat:${b.id}" data-ctx="boatMenu:${b.id}">${esc(b.name)}<span class="sp"></span><span class="mut">${b.berth}</span></div>`).join(''):''}`;}).join('');
+  return `<header class="mast"><b>Skerry Boatyard</b>${[['sched','Schedule'],['boat','Boat file'],['jobs','Work orders']].map(([k,l])=>`<button class="${V.tab===k?'on':''}" data-act="tab:${k}">${l}</button>`).join('')}<span class="sp"></span><button data-act="wizard">New booking</button></header>
+<div class="warn" role="alert">Harbour forecast: gales Thursday 12 March, gusting 48 knots from late Wednesday night until Thursday evening. Calm from Friday.</div>
+<div class="shell"><nav class="tree" aria-label="Fleet" data-scroll="tree">${tree}</nav><div class="main">${({sched:schedView,boat:boatView,jobs:jobsView})[V.tab]()}</div></div>`;
+}
+function schedView(){
+  return `<div class="tabs" role="tablist">${Object.entries(AREAS).map(([k,l])=>`<button role="tab" aria-selected="${V.area===k}" data-act="area:${k}">${l}</button>`).join('')}</div><div class="pane" data-scroll="sched">
+<table class="week"><thead><tr><th>Time</th>${DAYS.map(d=>`<th>${d[1]} Mar</th>`).join('')}</tr></thead><tbody>${SLOTS.map(s=>`<tr><td>${s}</td>${DAYS.map(([d,l])=>{const k=D.bookings.find(x=>x.area===V.area&&x.date===d&&x.time===s);return `<td>${k?`<button class="bk" data-act="openBooking:${k.id}" data-ctx="bookingMenu:${k.id}"><b>${esc(boat(k.boat).name)}</b><span>${k.job}${k.wash?' + wash':''}</span></button>`:`<button class="slot" data-act="wizard:${d}|${s}" aria-label="Book ${l} at ${s}">Book</button>`}</td>`;}).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function boatView(){
+  const b=boat(V.boat);if(!b)return '<div class="pane"><p>Choose a boat from the fleet list on the left.</p></div>';
+  const mine=D.bookings.filter(k=>k.boat===b.id);
+  return `<div class="pane"><h2>${esc(b.name)}</h2><p>${b.type}, ${b.len} m, draws ${b.draught} m</p><p>Owner ${esc(b.owner)}, ${b.phone}. Berth ${b.berth}, ${b.where.toLowerCase()}.</p>
+<h3 style="margin-top:16px">Bookings</h3>${mine.map(k=>`<p><button class="flat" data-act="openBooking:${k.id}">${dayName(k.date)} Mar ${k.time}, ${AREAS[k.area]}: ${k.job}</button></p>`).join('')||'<p>None.</p>'}
+<h3 style="margin-top:16px"><label for="bnotes">Notes on this boat</label></h3><textarea id="bnotes" rows="5" style="width:520px" data-in="noteDraft">${esc(V.note??b.notes)}</textarea><div class="row" style="margin-top:8px"><button class="pri" data-act="saveNote" ${V.note!==null&&V.note!==b.notes?'':'disabled'}>Save note</button><button data-act="dropNote" ${V.note!==null?'':'disabled'}>Discard</button></div></div>`;
+}
+function jobsView(){
+  return `<div class="pane"><table><thead><tr><th>Boat</th><th>Job</th><th>State</th></tr></thead><tbody>${D.jobs.map(j=>`<tr><td>${esc(boat(j.boat).name)}</td><td>${esc(j.title)}</td><td><select aria-label="State of ${esc(j.title)}" data-change="pickState" data-id="${j.id}" id="js-${j.id}">${['Waiting','In hand','Held for parts','Done'].map(s=>`<option ${j.status===s?'selected':''}>${s}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>`;
+}
+function jobState(id,v){commit(d=>d.jobs.find(j=>j.id===id).status=v);toast('Work order updated',true);}
+function pickState(v,e,el){jobState(el.dataset.id,v);}
+function guard(then){
+  const b=boat(V.boat);
+  if(V.note===null||!b||V.note===b.notes){V.note=null;then();return;}
+  V.next=then;dialog({title:'Unsaved note',body:`<p>Your note on ${esc(b.name)} has not been saved.</p>`,ok:'Save it',cancel:'Keep editing',extra:'<button data-act="dropThen">Throw it away</button>',on:()=>{saveNote();V.next();}});
+}
+function dropThen(){V.note=null;closeDlg();V.next();}
+function tab(t){guard(()=>{V.tab=t;render();});}
+function area(a){V.area=a;render();}
+function pier(p){V.openP[p]=!V.openP[p];render();}
+function openBoat(id){guard(()=>{V.boat=id;V.tab='boat';render();});}
+function noteDraft(v){V.note=v;const b=boat(V.boat);$('[data-act=saveNote]').disabled=v===b.notes;$('[data-act=dropNote]').disabled=false;}
+function saveNote(){if(V.note===null)return;const t=V.note;commit(d=>d.boats.find(b=>b.id===V.boat).notes=t);V.note=null;render();toast('Note saved',true);}
+function dropNote(){V.note=null;render();}
+function problem(w,skip){
+  const b=boat(w.boat);if(!b)return 'Choose a boat.';
+  if(!w.job)return 'Choose what is to be done.';
+  return '';
+}
+function slotProblem(w,skip){
+  if(!w.date)return 'Choose a day.';if(!w.time)return 'Choose a time.';
+  if(D.bookings.some(k=>k.id!==skip&&k.area===w.area&&k.date===w.date&&k.time===w.time))return 'That slot is already taken.';
+  if(w.date==='2026-03-12'&&w.area!=='slip')return 'No lifting on Thursday: wind over the limit.';
+  return '';
+}
+function wizard(preset){
+  const [date,time]=preset?preset.split('|'):['',''];
+  V.w={step:1,area:V.area,boat:V.tab==='boat'?V.boat:'',job:'',date,time,wash:false,cradle:false,told:false};showStep();
+}
+function showStep(){
+  const w=V.w,opt=(v,l,cur)=>`<option value="${v}" ${cur===v?'selected':''}>${l}</option>`;
+  const steps=`<div class="steps">${['1. Boat and job','2. Day and time','3. Extras'].map((t,i)=>`<span ${w.step===i+1?'aria-current="step"':''}>${t}</span>`).join('')}</div>`;
+  const body=w.step===1?`<div class="form"><label for="w-boat">Boat</label><select id="w-boat">${opt('','Choose a boat',w.boat)}${D.boats.map(b=>opt(b.id,esc(b.name)+' ('+b.berth+')',w.boat)).join('')}</select><label for="w-area">Equipment</label><select id="w-area" data-change="wArea">${Object.entries(AREAS).map(([k,l])=>opt(k,l,w.area)).join('')}</select><label for="w-job">Job</label><select id="w-job">${opt('','Choose a job',w.job)}${JOBS[w.area].map(j=>opt(j,j,w.job)).join('')}</select></div>`
+   :w.step===2?`<div class="form"><label for="w-date">Day</label><select id="w-date">${opt('','Choose a day',w.date)}${DAYS.map(d=>opt(d[0],d[1]+' March',w.date)).join('')}</select><label for="w-time">Time</label><select id="w-time">${opt('','Choose a time',w.time)}${SLOTS.map(s=>opt(s,s,w.time)).join('')}</select></div>`
+   :`<div class="col" style="gap:8px"><label class="row"><input type="checkbox" id="w-wash" ${w.wash?'checked':''}> Pressure wash the hull</label><label class="row"><input type="checkbox" id="w-cradle" ${w.cradle?'checked':''}> Set up a cradle ashore</label><label class="row"><input type="checkbox" id="w-told" ${w.told?'checked':''}> Owner has been told</label></div>`;
+  dialog({title:'New booking',width:520,body:steps+body,ok:w.step<3?'Next':'Review booking',extra:w.step>1?'<button data-act="wBack">Back</button>':'',on:next});
+}
+function wRead(){const w=V.w;for(const k of ['boat','area','job','date','time','wash','cradle','told']){const v=val('w-'+k);if(v!==undefined)w[k]=v;}}
+function wArea(v){wRead();V.w.job='';showStep();}
+function wBack(){wRead();V.w.step--;showStep();}
+function next(){
+  wRead();const w=V.w;
+  if(w.step===1){const p=problem(w);if(p){invalid(boat(w.boat)?'w-job':'w-boat',p);return false;}w.step=2;showStep();return false;}
+  if(w.step===2){const p=slotProblem(w);if(p){invalid('w-time',p);return false;}w.step=3;showStep();return false;}
+  dialog({title:'Confirm booking',body:`<p><b>${esc(boat(w.boat).name)}</b>, ${w.job} on the ${AREAS[w.area].toLowerCase()}, ${dayName(w.date)} March at ${w.time}.</p><p>${[w.wash&&'pressure wash',w.cradle&&'cradle',w.told&&'owner told'].filter(Boolean).join(', ')||'No extras'}</p>`,ok:'Confirm booking',cancel:'Abandon',on:()=>{const {step,...k}=V.w;commit(d=>d.bookings.push({id:uid('k'),note:'',...k}));V.area=k.area;V.tab='sched';render();toast('Booked',true);}});
+  return false;
+}
+function openBooking(id){
+  const k=D.bookings.find(x=>x.id===id),b=boat(k.boat);
+  dialog({title:`${b.name}: ${k.job}`,width:520,body:`<p>${AREAS[k.area]}, owner ${esc(b.owner)}</p><div class="form" style="margin-top:8px"><label for="e-date">Day</label><select id="e-date">${DAYS.map(d=>`<option value="${d[0]}" ${k.date===d[0]?'selected':''}>${d[1]} March</option>`).join('')}</select><label for="e-time">Time</label><select id="e-time">${SLOTS.map(s=>`<option ${k.time===s?'selected':''}>${s}</option>`).join('')}</select><label for="e-wash">Wash</label><span class="row"><input type="checkbox" id="e-wash" ${k.wash?'checked':''}> Pressure wash the hull</span><label for="e-note">Booking note</label><input id="e-note" value="${esc(k.note)}"></div>`,ok:'Save changes',cancel:'Close',extra:`<button data-act="cancelBooking:${id}" style="margin-right:auto">Cancel booking</button>`,on:()=>{const n={...k,date:val('e-date'),time:val('e-time'),wash:val('e-wash'),note:val('e-note')};if(n.date!==k.date||n.time!==k.time){const p=slotProblem(n,id);if(p){invalid('e-time',p);return false;}}commit(d=>Object.assign(d.bookings.find(x=>x.id===id),n));toast('Booking saved',true);}});
+}
+function cancelBooking(id){const k=D.bookings.find(x=>x.id===id);confirmDlg('Cancel booking',`Remove ${boat(k.boat).name}, ${k.job}, ${dayName(k.date)} March ${k.time}? The slot becomes free.`,'Remove booking',()=>{commit(d=>{d.bookings=d.bookings.filter(x=>x.id!==id);d.cancelled.push(k);});toast('Booking removed',true);});}
+function bookingMenu(id,e){menu(e.clientX,e.clientY,[['Open',()=>openBooking(id)],['Open boat file',()=>openBoat(D.bookings.find(k=>k.id===id).boat)],'-',['Cancel booking...',()=>cancelBooking(id)]]);}
+function boatMenu(id,e){menu(e.clientX,e.clientY,[['Open boat file',()=>openBoat(id)],['New booking for this boat',()=>{V.boat=id;wizard();V.w.boat=id;showStep();}]]);}
+app({name:'Skerry Yard',data:seed(),ui:{tab:'sched',area:'hoist',openP:{A:true},boat:'',note:null,w:null},view});
+</script>

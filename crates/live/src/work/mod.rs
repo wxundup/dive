@@ -75,7 +75,7 @@ fn line(r: &Value) -> String {
     let asked = r["asked"].as_array().map_or(0, Vec::len);
     let beside = r["beside"].as_str().map_or(String::new(), |b| format!("{b}. "));
     format!("{} {:28} {:>6} s {beside}{}{}{}", if r["ok"] == true { "ok    " } else { "FAILED" }, r["id"].as_str().unwrap_or(""), secs.join("+"), if asked > 0 { format!("asked {asked}. ") } else { String::new() }, wrong.join("; "),
-        if r["ok"] == true { String::new() } else { format!(" | {}", py::head(r["said"].as_str().unwrap_or(r["error"].as_str().unwrap_or("")), 160).replace('\n', " / ")) })
+        if r["ok"] == true { String::new() } else { format!("{} | {}", r["again"].as_array().map_or("", |a| if a.is_empty() { " | right when said again" } else { " | and again" }), py::head(r["said"].as_str().unwrap_or(r["error"].as_str().unwrap_or("")), 160).replace('\n', " / ")) })
 }
 fn report(all: &[Value], took: f64) {
     let mut kinds: BTreeMap<&str, (usize, usize, Vec<f64>)> = BTreeMap::new();
@@ -89,6 +89,8 @@ fn report(all: &[Value], took: f64) {
     for (kind, (ok, of, secs)) in &kinds { println!("{kind:14} {ok:3} of {of:3}   {:5.1} s", median(secs)) }
     let secs: Vec<f64> = kinds.values().flat_map(|k| k.2.clone()).collect();
     println!("{:14} {:3} of {:3}   {:5.1} s each, {} questions, {:.0} s in all", "all", all.iter().filter(|r| r["ok"] == true).count(), all.len(), median(&secs), all.iter().map(|r| r["asked"].as_array().map_or(0, Vec::len)).sum::<usize>(), took);
+    let again = |r: &Value| r["again"].as_array().is_some_and(Vec::is_empty);
+    if all.iter().any(|r| !r["again"].is_null()) { println!("{:14} {:3} of {:3}   when they said it once more", "", all.iter().filter(|r| r["ok"] == true || again(r)).count(), all.len()) }
 }
 
 /// Every lane is this program again, on a desktop of its own. It gets the next task when it is done with one.

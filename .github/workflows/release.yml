@@ -28,7 +28,7 @@ jobs:
           $dir = "$env:LOCALAPPDATA\Programs\Dive"
           if (-not (Test-Path "$([Environment]::GetFolderPath('Programs'))\Dive.lnk")) { throw 'no Start menu entry' }
           # a slow machine gets the small one alone, and says so in the file `light`
-          $want = if (Test-Path "$dir\models\light") { @('parakeet-tdt-110m') } else { 'parakeet-tdt-110m', 'nemotron-speech-streaming-en-0.6b', 'parakeet-tdt-0.6b-v3', 'parakeet-tdt-0.6b-v2' }
+          $want = if (Test-Path "$dir\models\light") { @('parakeet-tdt-110m') } else { 'parakeet-tdt-110m', 'nemotron-speech-streaming-en-0.6b', 'parakeet-tdt-0.6b-v3', 'cohere-transcribe-2.0-nano' }
           foreach ($m in $want) { if (-not (Test-Path "$dir\models\$m")) { throw "no $m" } }
       - name: The installed speech models hear the recordings
         shell: powershell

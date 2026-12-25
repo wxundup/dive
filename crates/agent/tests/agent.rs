@@ -99,6 +99,39 @@ fn risky_clicks_need_a_yes_even_if_the_model_does_not_say_so() {
     assert_eq!(asked(two.clone(), None, json!({"a": "click", "x": 50, "y": 20})).len(), 1);
     assert!(asked(two, None, json!({"a": "click", "id": 1})).is_empty());
 }
+/// The cross on a filter is put back as easily as it is taken away. The bin at the end of a line is not.
+#[test]
+fn a_chip_goes_without_a_question() {
+    let chip = json!([["text", "Kent", 100, 0, 140, 20, ""], ["button", "Remove Kent", 144, 0, 162, 18, ""]]);
+    assert!(asked(chip, None, json!({"a": "click", "id": 1})).is_empty());
+    let row = json!([["text", "Ana Bell", 100, 0, 160, 20, ""], ["button", "Remove Ana Bell", 700, 0, 720, 20, ""]]);
+    assert_eq!(asked(row, None, json!({"a": "click", "id": 1})).len(), 1);
+    let big = json!([["button", "Remove account", 100, 0, 260, 40, ""]]);
+    assert_eq!(asked(big, None, json!({"a": "click", "id": 0})).len(), 1);
+}
+/// What was heard as Tim is not sent to Tom before they have seen the name.
+#[test]
+fn somebody_nobody_named_is_asked_about() {
+    use dive_agent::pure::unheard;
+    assert!(unheard("Forwards invoice 2291 to Tom Becker", "tell Tim about that important voice / tell Tim about that inquiry"));
+    for (risk, heard) in [("Sends the reply to Samira", "right back to samira about the 27th"), ("Sends it to Mum", "tell mom yeah"), ("Sends it to Sarah Lind", "write to Sara"), ("Sends this reply in Sam's thread", "tell them"), ("Posts it to the channel", "tell the others")] {
+        assert!(!unheard(risk, heard), "{risk}");
+    }
+}
+/// A question with one harmless thing in it is no question.
+#[test]
+fn what_it_could_just_do_is_not_asked() {
+    use dive_agent::pure::offers;
+    for t in ["The message names Omar Haddad, not Oscar. Update Omar?", "Should I put it on Thursday?", "Want me to open the second one?", "Shall I turn the lamp down?"] { assert!(offers(t), "{t}") }
+    for t in ["Which Sam do you mean?", "Saturday or Sunday?", "Should I send it to Omar?", "Delete the old one?", "Done. Anything else?", "Is he in the office?", "What should I write?", "It is on Thursday."] { assert!(!offers(t), "{t}") }
+}
+#[test]
+fn two_answers_are_not_said_twice() {
+    use dive_agent::pure::repeats;
+    assert!(!repeats("Until 6.", "£58, for a new chain and brake pads."));
+    assert!(repeats("£58, and they're open until 6.", "£58, for a new chain and brake pads."));
+    assert!(!repeats("Marco, he is on the late shift.", "Your train goes at 14:05."));
+}
 #[test]
 fn the_live_name_wins_over_the_last_look() {
     let (delete, sort) = (json!([["button", "Delete forever", 0, 0, 100, 40, ""]]), json!([["button", "Sort", 0, 0, 100, 40, ""]]));
@@ -510,6 +543,16 @@ fn whoever_is_named_is_picked_from_the_list_of_the_app() {
     assert!(!lost.contains(&"keys enter".to_string()) && lost.contains(&"press backspace".to_string()), "{lost:?}");
 }
 #[test]
+fn nobody_is_written_to_unless_they_asked_for_it() {
+    let send = "{\"a\":\"type\",\"id\":0,\"text\":\"👍\"}\n{\"a\":\"key\",\"k\":\"enter\",\"risk\":\"Sends 👍\"}\n{\"a\":\"done\"}";
+    let again = "{\"a\":\"key\",\"k\":\"enter\",\"risk\":\"Sends 👍\"}\n{\"a\":\"done\"}";
+    let sent = |said: &str, replies: Value| { let all = whole(den(json!([])), replies, json!([said])); (of(&all, "confirm").len(), of(&all, "keys").len() + of(&all, "key").len()) };
+    let done = "{\"a\":\"done\"}";
+    assert_eq!(sent("opals on monday, put it in my calendar", json!([send, done, done])), (0, 0));
+    assert_eq!(sent("opals on monday, put it in my calendar", json!([send, again, done])).0, 1, "it may be sure of it, and then they are asked");
+    for said in ["count me in for monday", "offer to take that off him", "I'm running late for that", "thank them"] { assert_eq!(sent(said, json!([send, done, done])).0, 1, "{said}") }
+}
+#[test]
 fn only_their_own_words_go_out_without_a_question() {
     let asks = |text: &str, said: Value| {
         let replies = |n: usize| (0..n).map(|_| json!(format!("{{\"a\":\"type\",\"text\":\"{text}\"}}\n{{\"a\":\"key\",\"k\":\"enter\"}}\n{{\"a\":\"done\"}}"))).collect::<Vec<_>>();
@@ -518,7 +561,7 @@ fn only_their_own_words_go_out_without_a_question() {
     assert_eq!(asks("I am ten minutes late", json!(["tell them i am ten minutes late"])), 0);
     assert_eq!(asks("Sorry, the bus broke down and I cannot make it today", json!(["tell them something nice"])), 1, "Dive made these words up");
     assert_eq!(asks("I am ten minutes late", json!(["write i am ten minutes late but don't send it yet"])), 1);
-    assert_eq!(asks("I am ten minutes late", json!(["is it raining"])), 1);
+    assert_eq!(asks("I am ten minutes late", json!(["is it raining"])), 0, "nobody asked to tell anybody anything, so it does not even come to the question");
     assert_eq!(asks("You can't lend me a paperback novel, because it's standing on your shelf.", json!(["First delete the text in this second tell Katarina that she can't lend me a paper back novel because it's standing on her shelf"])), 0, "only the persons changed");
     assert_eq!(asks("You can send me money because it's standing on your shelf.", json!(["tell Katarina that she can't lend me a paper back novel because it's standing on her shelf"])), 1);
     // the words came first, and then where they go
@@ -595,6 +638,34 @@ fn what_it_just_opened_is_what_they_mean() {
     assert!(said.contains("they had you go to 'Orchard'"), "{said}");
 }
 #[test]
+fn a_detail_that_comes_late_is_worked_in() {
+    let notes = |later: &str| {
+        let first = json!([{"hear": later}, "{\"a\":\"click\",\"id\":0}\n{\"a\":\"look\"}"]);
+        let all = whole(call(json!({})), json!([first, "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["export it as bluefin final"]));
+        all.iter().filter(|t| t[0] == "ask").filter_map(|t| t[3].as_str().map(String::from)).collect::<Vec<_>>()
+    };
+    assert!(notes("ten eighty")[1].contains("they went on: 'ten eighty'"), "{:?}", notes("ten eighty"));
+    // a step of its own comes after it, as ever
+    assert!(!notes("and then open the folder").iter().any(|n| n.contains("they went on")));
+}
+#[test]
+fn both_of_two_questions_are_answered() {
+    let first = json!([{"hear": "and how late are they open?"}, "{\"a\":\"say\",\"text\":\"58 pounds, for a new chain.\"}"]);
+    let then = |reply: Value| {
+        let all = whole(call(json!({})), json!([first, reply.to_string(), "{\"a\":\"done\"}"]), json!(["what do I owe the bike shop?"]));
+        all.iter().find(|t| t[0] == "result").unwrap_or_else(|| panic!("{all:?}"))[1].as_str().unwrap().to_string()
+    };
+    assert_eq!(then(json!({"a": "say", "text": "Until 6."})), "58 pounds, for a new chain. Until 6.");
+    assert_eq!(then(json!({"a": "show", "text": "Until 6.", "view": {"kind": "clock", "to": "18:00"}})), "58 pounds, for a new chain. Until 6.");
+    // it has both already
+    assert_eq!(then(json!({"a": "show", "text": "58 pounds, and they are open until 6.", "view": {"kind": "clock", "to": "18:00"}})), "58 pounds, and they are open until 6.");
+}
+#[test]
+fn what_was_not_for_it_stays_unanswered() {
+    let asked = |by_name: bool| whole(call(json!({})), json!(["{\"a\":\"ignore\"}", "{\"a\":\"ignore\"}"]), json!([{"run": "but last, last like two or three", "by_name": by_name}])).iter().filter(|t| t[0] == "ask").count();
+    assert_eq!((asked(true), asked(false)), (2, 1));
+}
+#[test]
 fn do_that_again_is_no_complaint() {
     let turn = "{\"a\":\"click\",\"x\":10,\"y\":10}\n{\"a\":\"done\"}";
     let second = |said: &str| {
@@ -647,4 +718,17 @@ fn an_app_that_comes_up_is_waited_for_in_the_same_task() {
     // an export is no app that comes up
     let all = whole(world, json!(["{\"a\":\"when\",\"if\":\"the export is finished\",\"then\":\"close it\"}\n{\"a\":\"done\"}"]), json!(["close it when the export is finished"]));
     assert_eq!(has(&all, "when"), 1);
+}
+#[test]
+fn a_wrong_number_does_not_put_their_window_away() {
+    let world = || json!({"front": 1, "windows": [{"h": 1, "title": "Kestrel", "process": "thorium", "elements": [
+        ["button", "Store", 10, 40, 60, 60, ""], ["button", "Close", 80, 40, 120, 60, ""], ["button", "Minimize", 300, 5, 320, 20, ""], ["button", "Restore", 320, 5, 340, 20, ""], ["button", "Close", 340, 5, 360, 20, ""]]}]});
+    let clicks = |id: u8, said: &str| {
+        let first = format!("{{\"a\":\"click\",\"id\":{id}}}\n{{\"a\":\"done\"}}");
+        played(world(), json!([first, "{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!([said]), "click").iter().map(|c| c[3].clone()).collect::<Vec<_>>()
+    };
+    let (store, minimize) = (clicks(0, "keep this setup"), clicks(2, "minimize this"));
+    assert_ne!(store, minimize);
+    for id in [2, 4] { assert_eq!(clicks(id, "keep this setup"), store) }
+    assert_eq!(clicks(1, "keep this setup").len(), 1, "a Close on the page is no title bar");
 }

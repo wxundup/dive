@@ -322,6 +322,8 @@ pub trait Eyes: Send + Sync {
     fn set_value(&self, x: i32, y: i32, value: &str) -> Result<String>;
     /// The text a field at this place holds now, or without a place the one that has the cursor. None when the app does not say.
     fn text_in(&self, _at: Option<(i32, i32)>) -> Option<String> { None }
+    /// Whether what is there takes letters, as a field with suggestions does and a list to choose from does not.
+    fn takes_text(&self, _x: i32, _y: i32) -> bool { false }
     /// All the text in the field or document with the cursor, up to 100,000 characters.
     fn written(&self) -> Option<String> { self.text_in(None) }
     /// Whether the cursor is in the text field at this place. None when that cannot be told.

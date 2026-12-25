@@ -67,7 +67,16 @@ fn golden(name: &str) -> Value {
 
 #[test]
 fn functions() {
-    let g = golden("functions");
+    let mut g = golden("functions");
+    if std::env::var_os("RECORD").is_some() {
+        for x in g["lines"].as_array_mut().unwrap() {
+            let s = x[0].as_str().unwrap().to_string();
+            let new = (json!(hear::plainly_small(&s)), json!(hear::needs_thought(&s)));
+            if new != (x[4].clone(), x[5].clone()) { println!("small and needs thought are now {new:?}: {s:?}") }
+            (x[4], x[5]) = new;
+        }
+        std::fs::write(format!("{}/tests/golden/functions.json", env!("CARGO_MANIFEST_DIR")), g.to_string()).unwrap();
+    }
     let strings = |v: &Value| v.as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect::<Vec<_>>();
     let all = [&quiet::MAYBE, &quiet::PLAIN, &quiet::NOT_WORK, &quiet::MODE_ON, &quiet::MODE_OFF, &quiet::STOP_JOB, &quiet::HOW_JOB, &quiet::TELL_JOB, &quiet::TELL_ME, &quiet::CALLED_OFF, &quiet::NOT_ANY_MORE, &quiet::CHANGES, &quiet::CLOSES, &quiet::TIMED];
     for x in g["lines"].as_array().unwrap() {

@@ -159,6 +159,30 @@ impl<Q> Asking<Q> {
     }
 }
 
+/// A question for the judge, written on the thread that asks it. close: they may have called Dive, or it has only just finished something for them.
+pub struct ForWhom {
+    pub text: String,
+    pub close: bool,
+    /// it is certain already that they were not for Dive
+    pub no: bool,
+}
+pub type Later = Box<dyn FnOnce() -> ForWhom + Send>;
+/// seconds the better one may take longer than the quick one, before the answer of that counts
+const BETTER: std::time::Duration = std::time::Duration::from_millis(2500);
+/// Who the words were for, as the model puts it. Close to Dive the better one decides: of 92 sentences to others that began with something like the name it left 80 alone, the quick
+/// one 65, and of 200 said right after a task 178 and 169. What was for Dive both knew equally well.
+pub fn for_whom(mind: &Arc<dyn Mind>, q: &ForWhom) -> Result<String> {
+    if q.no { return Ok("other".into()) }
+    if !q.close { return mind.who_for(&q.text, judge::PROMPT) }
+    // both are asked at once, so there is an answer also when the better one is late or cannot be reached
+    let (tx, better) = std::sync::mpsc::channel();
+    let (well, text) = (mind.clone(), q.text.clone());
+    std::thread::spawn(move || { let _ = tx.send(well.who_well(&text, judge::PROMPT)); });
+    let first = mind.who_for(&q.text, judge::PROMPT);
+    let well = if first.is_ok() { better.recv_timeout(BETTER).ok() } else { better.recv().ok() };
+    well.and_then(|b| b.ok()).filter(|b| judge::meant_for(b).is_some()).map_or(first, Ok)
+}
+
 /// Research under way.
 #[derive(Clone)]
 pub struct Research {
@@ -241,6 +265,10 @@ pub struct State {
     pub said: Vec<String>,
     /// a request without the name, and when; when they last called everything off
     pub unnamed: (String, f64),
+    /// a sentence that may have begun with the name and was not taken as theirs, and when it ended
+    pub half: (String, f64),
+    /// what is carried out without a word about it until something is done, because the name was not clear
+    pub quietly: String,
     /// until when a yes, or the name alone, says that those words were for Dive after all
     pub unsure_until: f64,
     /// on a call: since when it is known whether the others speak, and when they last did
@@ -386,7 +414,7 @@ pub struct Core {
     pub memory: Arc<Memory>,
     pub account: Arc<Account>,
     pub(crate) decider: Decides,
-    pub judge: Judge<judge::For, Asking<String>>,
+    pub judge: Judge<judge::For, Asking<Later>>,
     pub(crate) readings: Judge<Reading, Asking<(Value, &'static Value)>>,
     pub(crate) replies: Judge<(String, String), Asking<String>>,
     pub quiet: Quiet,
@@ -514,7 +542,7 @@ impl Core {
             history, muted: false, mic_problem: None, limits: Value::Null, notes: Map::new(), gpts: vec![], state: json!({"type": "state", "phase": "starting", "text": "Starting", "hint": "", "running": false}), idle_at: None, steps: vec![], closed: false,
             jobs: vec![], used: vec![], halted: f64::NEG_INFINITY, reading: false, kept: None, kept_told: false, drawn: false, teaching: None, orders: 0,
             heard_at: 0.0, talking: false, same_thought: false, window_until: 0.0, strikes: 0, cut: false, linger: o.linger, question: false, named: false, carry: None, carry_until: 0.0, before: Default::default(), sure: true, everyday: String::new(), vouched: String::new(),
-            aside: false, deciding: 0, pricked: false, told: vec![], ended_at: 0.0, call: false, called_at: 0.0, said: vec![], unnamed: Default::default(), unsure_until: 0.0, others: (0.0, 0.0), called_off: 0.0, upto: 0, mark: 0, dropped: false, speech: String::new(), guesses: 0, early: 0,
+            aside: false, deciding: 0, pricked: false, told: vec![], ended_at: 0.0, call: false, called_at: 0.0, said: vec![], unnamed: Default::default(), half: Default::default(), quietly: String::new(), unsure_until: 0.0, others: (0.0, 0.0), called_off: 0.0, upto: 0, mark: 0, dropped: false, speech: String::new(), guesses: 0, early: 0,
             began: 0.0, view: None, view_at: 0.0, scout_on: false, turn: (0, 0), releases: vec![], keys: vec![], held: false, tapped: 0.0, pressed: None,
             running: false, handing: 0, ending: false, command: String::new(), started: 0.0, was_open: (0.0, false), task_at: 0.0, stepped_aside: false, lanes: vec![], lane_ids: 0, over: None, read_until: 0.0, unread: vec![], turns: vec![], set_apart: false, asker: 0, escaped: 0.0, lead: String::new(), turned_down: HashSet::new(),
             asking: false, answered: None, one_question: false, about: Default::default(), about_id: 0, ask_until: 0.0, asked_at: 0.0, note: String::new(), noted: false, weighing: 0, weighed: Map::new(), job: None, written: Written::default(), cfg,
@@ -541,6 +569,7 @@ impl Core {
                         b.on_change(back!(|c, hwnd| c.stepped_aside(hwnd), ()));
                     }
                     agent.commands.on_change(back!(|c| c.send(c.settings_event()), ()));
+                    if dive_ears::speech::memory() > 11.0 { agent.keep_warm(5) }
                     (agent.clone(), Some(agent))
                 }
             };
@@ -552,7 +581,7 @@ impl Core {
             let told = |me: Weak<Core>| move || if let Some(c) = me.upgrade() { c.clock.ring() };
             let (rang, asked) = (told(me.clone()), agent.clone());
             let judges = me.clone();
-            let judge = Judge::new(move |q: Asking<String>| asked.who_for(&q.begin(), judge::PROMPT), move |words, verdict: Option<judge::For>| {
+            let judge = Judge::new(move |q: Asking<Later>| for_whom(&asked, &(q.begin())()), move |words, verdict: Option<judge::For>| {
                 if let Some(c) = judges.upgrade() {
                     c.judged(words, verdict);
                 }
@@ -644,6 +673,7 @@ impl Core {
             on_pause: back!(|c, text, forced| c.on_pause(text, forced), None),
             on_early: back!(|c, text, forced| c.on_early(text, forced), ()),
             hints: back!(|c| c.names(), vec![]),
+            name: Box::new(dive_words::wake::says),
             worth: back!(|c, text, forced| c.worth(text, forced), false),
         };
         let (mic, mine) = self.get(|s| (s.cfg["microphone"].as_str().map(Into::into), s.on("my_voice")));
@@ -1319,7 +1349,8 @@ impl Core {
     /// Does it when nothing else is going on. hwnd: the window that "it" stands for, or 0.
     pub(crate) fn afterwards(&self, then: &str, hwnd: isize) {
         // with a question open, "send it" would count as the yes
-        if !self.until(self.now() + 600.0, || self.free()) {
+        // what others say in the room holds up nothing: the price that was to be sold at is gone by then
+        if !self.until(self.now() + 600.0, || self.get(|s| !(s.at_work() || s.asking || s.talking && s.sure))) {
             return if self.closed() { } else { self.say(&format!("Still to do: {then}"), 20.0) };
         }
         let there = hit(dive_types::re!(r"(?i)\b(?:it|this|that|there|the (?:window|tab|app|program|page|game))\b"), then);

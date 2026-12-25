@@ -23,7 +23,7 @@ mod typing;
 pub mod written;
 
 pub use access::{HOLDS, PATIENCE, patient};
-pub use crate::core::{Core, Options};
+pub use crate::core::{Core, ForWhom, Options, for_whom};
 pub use clock::Clock;
 pub use dive_agent::Brains;
 /// what Options::on_cue is given

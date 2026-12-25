@@ -11,7 +11,7 @@ All you see of it is one small orange shape. It rests as a dot in a corner, and 
 1. Unpack `dive.zip`: right-click it, **Extract All**.
 2. Double-click `Install.cmd` in the new folder. Windows may warn about a file from the internet: choose **More info**, **Run anyway**.
 
-You need 64-bit Windows 10 (version 1809 or newer) or 11 and 8 GB of free space, of which Dive keeps 5.8 GB, or half a GB on a slow PC or one with little room. The installer needs no administrator. Once, it downloads 2 GB of speech models, or 280 MB on a slow PC. When it is done, an orange dot appears in the lower right corner of your screen.
+You need 64-bit Windows 10 (version 1809 or newer) or 11 and 9 GB of free space, of which Dive keeps 6.5 GB. A slower PC, or one with less room, gets fewer speech models and keeps 3 GB or half a GB. The installer needs no administrator. Once, it downloads the speech models: 2.6 GB, 1.2 GB on a slower PC, or 280 MB on a very slow one. When it is done, an orange dot appears in the lower right corner of your screen.
 
 Then click the dot, open Settings and connect one of these:
 
@@ -162,7 +162,7 @@ The 400 MB are Dive's own while it is in use, and about 230 MB 45 seconds later.
 - The Claude part runs your own Claude Code. Anthropic has [rules](https://code.claude.com/docs/en/legal-and-compliance) about using Claude plans through other software, so read them before you build on it.
 - The ChatGPT sign-in has been tested against a stand-in for OpenAI, not yet widely with real accounts. If it fails, connect Claude or OpenRouter instead.
 - Answering messages has been tried on made-up chat apps only. Some services, Discord among them, forbid programs that use a personal account.
-- On a slow PC, such as a laptop with two cores and 4 GB, Dive notices that and hears with a smaller speech model. It then begins at your first pause instead of while you talk.
+- On a slow PC, such as a laptop with two cores and 4 GB, Dive notices that and hears with two of its four speech models, or with the smallest one alone. It then begins at your first pause instead of while you talk. With the smallest one alone it also mishears more in a noisy room.
 - Dive understands English. Windows blocks it from controlling apps that run as administrator.
 
 ## Work on it

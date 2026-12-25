@@ -44,6 +44,8 @@ pub trait Mind: Send + Sync {
     /// Whether there is a conversation.
     fn has_brain(&self) -> bool;
     fn who_for(&self, text: &str, prompt: &str) -> Result<String>;
+    /// The same by one who understands more, where there is one.
+    fn who_well(&self, _text: &str, _prompt: &str) -> Result<String> { dive_types::failed("There is no better one") }
     fn answer_to(&self, text: &str) -> Result<String>;
     fn ready_to_ask(&self);
     /// One question to a small model, outside of every conversation.
@@ -112,6 +114,7 @@ impl Mind for Agent {
     fn forget_small(&self) { self.set_small(None) }
     fn has_brain(&self) -> bool { self.brain().is_some() }
     fn who_for(&self, text: &str, prompt: &str) -> Result<String> { self.who_for(text, prompt) }
+    fn who_well(&self, text: &str, prompt: &str) -> Result<String> { self.who_well(text, prompt) }
     fn answer_to(&self, text: &str) -> Result<String> { self.answer_to(text) }
     fn ready_to_ask(&self) { self.ready_to_ask() }
     fn ask_once(&self, system: &str, text: &str) -> Result<String> { self.ask_once(system, text) }
@@ -163,12 +166,21 @@ pub trait Hearing: Send + Sync {
     fn set_expecting(&self, on: bool);
     /// How the last words sounded the second time.
     fn other(&self) -> String;
+    /// All the other hearings, the likeliest first.
+    fn others(&self) -> Vec<String> { vec![self.other()] }
     /// How finished the voice sounded at the last pause, 0 to 1.
     fn done(&self) -> f64;
+    /// The name at the beginning of the newest words may have been something else, such as "Hey Dave".
+    fn doubtful(&self) -> bool { false }
     /// Whose voice the last words were.
     fn speaker(&self) -> Speaker { Speaker::Unknown }
     /// Those words were theirs for certain.
     fn learn(&self) {}
+    /// Whoever said those words called Dive, so what they say next may be for it.
+    fn called(&self) {}
+    /// Whoever said those words may have called it, and then: they did.
+    fn perhaps_called(&self) {}
+    fn did_call(&self) {}
     /// Where to keep what is known of their voice. None forgets it.
     fn keep_voice(&self, _file: Option<std::path::PathBuf>) {}
     /// Whether the speech model knows this word without a hint.
@@ -183,9 +195,14 @@ impl Hearing for Ears {
     fn set_mic(&self, mic: Option<String>) { self.set_mic(mic) }
     fn set_expecting(&self, on: bool) { self.set_expecting(on) }
     fn other(&self) -> String { self.other() }
+    fn others(&self) -> Vec<String> { self.others() }
     fn done(&self) -> f64 { self.done() }
+    fn doubtful(&self) -> bool { self.doubtful() }
     fn speaker(&self) -> Speaker { self.speaker() }
     fn learn(&self) { self.learn() }
+    fn called(&self) { self.called() }
+    fn perhaps_called(&self) { self.perhaps_called() }
+    fn did_call(&self) { self.did_call() }
     fn keep_voice(&self, file: Option<std::path::PathBuf>) { self.keep_voice(file) }
     fn knows(&self, word: &str) -> bool { self.known.contains(word) }
 }

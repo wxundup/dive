@@ -12,7 +12,7 @@ use crate::py::{full, int, num, some, str_, strip};
 pub static SYSTEM: LazyLock<String> = LazyLock::new(|| format!("{}\n\n{PERSONA}", include_str!("system.txt").replace("\r\n", "\n")));
 /// Which size of Claude a command needs, with "auto".
 pub const LEVELS: [(&str, &str); 3] = [("quick", "haiku"), ("careful", "sonnet"), ("deep", "opus")];
-/// Programs of Claude Code at most, about 200 MB each.
+/// Programs of Claude Code at most, about 200 MB each. More where there is room for them, see Agent::keep_warm().
 pub const WARM: usize = 3;
 /// Looks and failed tries in a row, without anything done, until a task is given up. A task that gets somewhere has no limit.
 pub const FRUITLESS: usize = 10;
@@ -221,6 +221,15 @@ pub fn telling(command: &str) -> Vec<String> {
     re!(r"[a-z]{5,}").find_iter(&low).filter_map(|m| m.ok()).map(|m| m.as_str().to_string()).filter(|w| !EVERYDAY.contains(&w.as_str())).collect()
 }
 
+/// Whether the hearings of these words differ so much that most of them are wrong somewhere: measured, two thirds of the requests below this went wrong, and one in twenty above.
+pub fn hard_to_hear(command: &str, again: &str) -> bool {
+    let bare = |t: &str| dive_words::judge::plain(&dive_words::intent::strip_wake(t).1);
+    let like: Vec<f64> = again.split(OR).map(bare).filter(|o| !o.is_empty()).map(|o| dive_types::difflib::ratio(&o, &bare(command))).collect();
+    // two words are often a scrap of a sentence, and then the hearings have next to nothing in common
+    let least = if command.split_whitespace().nth(2).is_some() { 0.77 } else { 0.5 };
+    !like.is_empty() && like.iter().sum::<f64>() / (like.len() as f64) < least
+}
+
 /// Is a part of this an instruction? "February won't match the bank. Work out why and sort it" is, and so is "the line should drift up, make that happen".
 pub fn told(command: &str) -> bool {
     let work = |p: &str| dive_words::intent::instructs(p) || pat!(concat!(r"(?i)^(?:(?:please|now|just|also|can you|could you|would you|i want you to)\s+)*(?:accept|aim|align|archive|arrange|bill|bin|book|boost|bring|cancel|chase|crop|cut|decline|duplicate|ease|export|fade|flag|flip|get|give|group|increase|invite|label|line up|log|lower|",
@@ -251,11 +260,52 @@ fn line_below(command: &str, view: &View) -> Option<String> {
     Some(format!("\n\"{}\" is most likely {i} {}, even when it is not in the picture at this moment", said.as_str(), py::repr(e.name.trim())))
 }
 
+/// "It names Omar, not Oscar. Update Omar?": a question with one thing in it that Dive could just do, and that is easily put back.
+pub fn offers(said: &str) -> bool {
+    let Some(asks) = strip(said).strip_suffix('?') else { return false };
+    let last = asks.rsplit(['.', '!', '?', ':']).next().unwrap_or(asks);
+    !pat!(r"(?i)\b(?:or|which|what|who|whom|whose|where|when|why|how)\b|\b(?:else|more|again|anything|something)\s*$").is_match(last) && !dive_words::asked::heavy(&last.to_lowercase().replacen("update", "change", 1)) && pat!(r"(?i)\b(?:i|me)\b|^\W*(?:update|change|set|move|open|put|add|make|use|mark|rename|turn|switch|play|fix|take|go|book|edit|fill)\b").is_match(last)
+}
+
+/// "Sends the invoice to Tom Becker", when nobody by that name was in what was heard.
+pub fn unheard(risk: &str, heard: &str) -> bool {
+    let Some(who) = pat!(r"\bto ((?:\p{Lu}[\w'’-]+\s?)+)").captures(risk).map(|c| c[1].to_string()) else { return false };
+    let said: Vec<String> = dive_words::wake::words(heard);
+    !who.split_whitespace().any(|n| { let n = n.trim_end_matches("'s").trim_end_matches("’s"); said.iter().any(|w| w.eq_ignore_ascii_case(n) || n.chars().count() > 3 && dive_words::wake::like(w, n) >= 0.8 || ["mum", "mom", "mam"].contains(&w.as_str()) && ["Mum", "Mom", "Mam"].contains(&n)) })
+}
+
+/// The little cross on a filter, a tag or a field, called "Remove Kent": what it takes away is put back the way it came. A bin at the other end of the line of what it
+/// belongs to is something else.
+pub fn a_chip(label: &str, view: &View) -> bool {
+    let Some(what) = label.trim().strip_prefix("Remove ").map(str::trim) else { return false };
+    let Some(cross) = view.elements.iter().find(|e| e.role == "button" && e.name.trim() == label.trim()) else { return false };
+    let (l, t, r, b) = cross.area();
+    r - l <= 40 && b - t <= 40 && !view.elements.iter().any(|e| e.name.trim() == what && { let o = e.area(); o.1 < b && o.3 > t && (o.2 < l - 60 || o.0 > r + 60) })
+}
+
+/// Whether the new answer says what the one before it said as well, so that both together would say it twice.
+pub fn repeats(new: &str, before: &str) -> bool {
+    let new = new.to_lowercase();
+    let of: Vec<String> = before.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() > 3 || w.contains(|c: char| c.is_ascii_digit())).map(String::from).collect();
+    of.is_empty() || of.iter().filter(|w| new.contains(*w)).count() * 5 >= of.len() * 2 || of.iter().any(|w| w.contains(|c: char| c.is_ascii_digit()) && new.contains(w))
+}
+
 /// Whether a click by number goes to one of several controls that are called the same, such as the Accept of one of three invitations.
 pub fn several(action: &Value, view: &View) -> bool {
     let Some(e) = action["id"].as_u64().and_then(|i| view.elements.get(i as usize)) else { return false };
     let name = e.name.trim();
     !name.is_empty() && ["button", "link", "checkbox", "menuitem"].contains(&e.role.as_str()) && view.elements.iter().filter(|o| o.role == e.role && o.name.trim().eq_ignore_ascii_case(name) && !o.state.contains("disabled")).count() > 1
+}
+
+/// The button in the title bar that a click by number would press though nothing asks for it: the model took the wrong number, and their window would be gone.
+pub fn slipped<'a>(command: &str, action: &Value, view: &'a View) -> Option<&'a str> {
+    let bar = ["Minimize", "Maximize", "Restore", "Close"];
+    let at = action["id"].as_u64().filter(|_| action["a"] == "click")? as usize;
+    let of = |i: Option<usize>| i.and_then(|i| view.elements.get(i)).filter(|e| e.role == "button").and_then(|e| bar.iter().position(|b| *b == e.name));
+    let which = of(Some(at))?;
+    let beside = if which == 0 { of(at.checked_add(1)).is_some_and(|n| n > 0) } else { of(at.checked_sub(1)).is_some_and(|n| n < which) };
+    let meant = pat!(r"(?i)\b(?:minimi[sz]\w*|maximi[sz]\w*|restor\w*|clos\w*|exit|quit|hid\w*|shrink|full ?screen|windows?|apps?|small\w*|big\w*|away|down|desktop|rid|leave|done|finished|shut|kill|end|out|behind|clear|tidy)\b").is_match(command);
+    (beside && !meant).then(|| view.elements[at].name.as_str())
 }
 
 /// A long number in an answer, such as a phone or an account number, that is not on the screen like that while others of its length are: a digit was misread.

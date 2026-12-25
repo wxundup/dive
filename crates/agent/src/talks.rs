@@ -245,18 +245,24 @@ impl Agent {
         self.beside(|a| a.refill_now(true));
     }
     /// One small question beside the conversation, see judge.rs. It goes to whoever the user chose to answer them. Of the Claudes that is always Haiku, the quickest.
-    pub fn who_for(&self, text: &str, prompt: &str) -> Result<String> {
-        let kind = match self.model().as_str() { "chatgpt" => "chatgpt", m if is_claude(m) => "haiku", _ => "luna" };
+    pub fn who_for(&self, text: &str, prompt: &str) -> Result<String> { self.judges(text, prompt, "haiku") }
+    /// The same by Sonnet, which understands more and takes a second longer. An error where there is no better one.
+    pub fn who_well(&self, text: &str, prompt: &str) -> Result<String> {
+        if is_claude(&self.model()) { self.judges(text, prompt, "sonnet") } else { failed("There is no better one") }
+    }
+    fn judges(&self, text: &str, prompt: &str, claude: &str) -> Result<String> {
+        let kind = match self.model().as_str() { "chatgpt" => "chatgpt", m if is_claude(m) => claude, _ => "luna" };
         let mut b = self.st(|s| {
             let i = s.judges.iter().position(|b| b.asks == prompt && (b.brain.kind() == kind || b.brain.model() == kind))?;
             Some(s.judges.remove(i))
         });
-        if let Some(old) = b.take_if(|b| !b.brain.alive() || b.brain.turns() > 40) { old.brain.close() }
+        if let Some(old) = b.take_if(|b| !b.brain.alive()) { old.brain.close() }
         let new = b.is_none();
         let b = match b { Some(b) => b, None => self.make(kind, prompt, false, prompt)? };
-        let end = self.now() + judge::LONGEST + if prompt == judge::PROMPT { 1.0 } else { 3.0 };
+        let end = self.now() + judge::PATIENCE;
         let answer = whole(&*b.brain, text, &|| if self.now() > end { failed("too late") } else { Ok(()) });
-        self.st(|s| s.judges.push(b));
+        if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  JUDGE {kind} new={new} {:.2} s {:?}", self.now() + judge::PATIENCE - end, answer.as_deref().map(|a| py::head(a, 40).to_string())) }
+        if b.brain.turns() > 40 { self.end(b); self.refill_soon() } else { self.st(|s| s.judges.push(b)) }
         if new && kind == "haiku" {
             let asking = prompt == judge::ALLOWED;
             self.beside(move |a| a.refill_now(asking));
@@ -301,6 +307,11 @@ impl Agent {
     }
     fn refill_now(&self, asking: bool) {
         let _ = self.fill(asking); // a Claude that does not start says so when it is needed
+    }
+    /// So many programs of Claude Code may wait at once, from the start.
+    pub fn keep_warm(&self, programs: usize) {
+        self.warm.store(programs.max(WARM), SeqCst);
+        self.refill(false);
     }
     /// Has the right programs warm for next time, so that nobody waits for one to start: the size in use, or Haiku and Sonnet with "auto". asking: a question to the user is open.
     fn fill(&self, asking: bool) -> Result {
@@ -354,7 +365,7 @@ impl Agent {
             least.extend(others);
             let mut over = vec![];
             for b in least {
-                if count(s, &talks) + (wish.is_some() && is_allowed(&b)) as usize <= WARM { continue }
+                if count(s, &talks) + (wish.is_some() && is_allowed(&b)) as usize <= self.warm.load(SeqCst) { continue }
                 s.judges.retain(|x| !Arc::ptr_eq(x, &b));
                 s.spares.retain(|x| !Arc::ptr_eq(&x.1, &b));
                 if is(&opus, &b) {
@@ -366,8 +377,18 @@ impl Agent {
             over
         });
         over.into_iter().for_each(|b| self.end(b));
+        // whose words those were is asked of both, and a program that has to start first answers too late
+        if auto && claude && self.warm.load(SeqCst) > WARM {
+            for kind in ["haiku", "sonnet"] {
+                if self.st(|s| !s.judges.iter().any(|b| b.asks == judge::PROMPT && b.brain.kind() == kind)) {
+                    let b = self.make(kind, judge::PROMPT, false, judge::PROMPT)?;
+                    self.st(|s| s.judges.push(b));
+                }
+            }
+        }
+        if !claude { for b in self.st(|s| { let (tiers, rest) = std::mem::take(&mut s.judges).into_iter().partition::<Vec<_>, _>(|b| is_tier(b.brain.kind())); s.judges = rest; tiers }) { self.end(b) } }
         if let Some(kind) = wish
-            && self.st(|s| count(s, &talks)) < WARM
+            && self.st(|s| count(s, &talks)) < self.warm.load(SeqCst)
         {
             let b = self.claude(kind)?;
             self.st(|s| s.spares.push((kind.clone(), b)));

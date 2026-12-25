@@ -9,7 +9,7 @@ use dive_words::lanes::{asks_model, follows, stays_there, wants_mouse};
 use dive_words::persona;
 
 use crate::core::{AFTER_QUESTION, AFTER_TASK, Core, EVER, STEPS, hit, list, tenth};
-use crate::hear::{NEW_TALK, needs_thought};
+use crate::hear::{NEW_TALK, plainly_small};
 use crate::quiet;
 
 /// the button that completes a form
@@ -202,7 +202,7 @@ impl Core {
         if !self.agent.talking() {
             self.show("working", text, &command, 0.0, &[("kind", json!("you"))]);
         }
-        if along && !fix && self.get(|s| s.cfg("model") == "auto") && self.agent.level() == "quick" && needs_thought(text) {
+        if along && !fix && self.get(|s| s.cfg("model") == "auto") && self.agent.level() == "quick" && !plainly_small(text) {
             self.agent.push_later(""); // from here on a model that thinks more does it, once the small steps are done
         }
         if fix {
@@ -219,7 +219,11 @@ impl Core {
         self.labels(true);
     }
     fn runs(&self, text: String, view: Option<View>) {
-        if self.agent.talking() {
+        // the name was not clear: until there is something to do about it, an ear up is all they see. Often it was for somebody in the room after all
+        let quietly = self.set(|s| { if s.quietly != text { s.quietly.clear() } !s.quietly.is_empty() });
+        if quietly {
+            self.prick(true);
+        } else if self.agent.talking() {
             self.show("listening", &self.get(|s| s.speech.clone()), "", 0.0, &[]);
         } else {
             self.show("working", &text, "", 0.0, &[]);
@@ -253,6 +257,10 @@ impl Core {
             }
         };
         self.set(|s| s.running = false);
+        if quietly {
+            self.set(|s| s.quietly.clear());
+            self.prick(false);
+        }
         if self.closed() {
             return;
         }
@@ -336,7 +344,8 @@ impl Core {
             return None;
         }
         let (view, chat) = catch_unwind(AssertUnwindSafe(|| (self.eyes.look(0.35, None, &[]), self.agent.messaging()))).ok()?;
-        let sent = log.iter().any(|(_, a)| is(a, &["key"]) && a["k"].as_str().is_some_and(|k| k.to_lowercase().contains("enter")) || is(a, &["type"]) && a["text"].as_str().is_some_and(|t| t.contains('\n')));
+        let sent = log.iter().any(|(_, a)| is(a, &["key"]) && a["k"].as_str().is_some_and(|k| k.to_lowercase().contains("enter")) || is(a, &["type"]) && a["text"].as_str().is_some_and(|t| t.contains('\n'))
+            || a["risk"].as_str().is_some_and(|r| hit(re!(r"(?i)^(?:re-?)?(?:send|post|repl(?:y|ies)|answer|submit|publish|e?-?mail|message|tell|forward)"), r)));
         let button = view.elements.iter().find(|e| e.role == "button" && finishes(&e.name) && !e.state.contains("disabled")).map(|e| &e.name);
         let said = self.get(|s| s.command.clone());
         let lead = if chat && !sent {

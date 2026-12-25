@@ -487,6 +487,13 @@ impl Uia {
         }
     }
 
+    fn takes_text(&self, x: i32, y: i32, of: &[isize]) -> windows::core::Result<bool> {
+        unsafe {
+            let e = self.part(Some((x, y)), of)?;
+            Ok(e.CurrentControlType()? == UIA_EditControlTypeId || e.GetCurrentPattern(UIA_TextPatternId).is_ok_and(|p| p.cast::<IUIAutomationTextPattern>().is_ok()))
+        }
+    }
+
     /// All the text in the field or document with the cursor. An editor often only gives it as a range and not as a value.
     fn written(&self, of: &[isize]) -> windows::core::Result<String> {
         self.text_in(None, of).or_else(|_| unsafe {
@@ -670,6 +677,10 @@ impl Eyes {
         let (of, wait) = self.places(400);
         self.points.ask(move |u| u.text_in(at, &of)).recv_timeout(wait).ok()?.ok()
     }
+    pub fn takes_text(&self, x: i32, y: i32) -> bool {
+        let (of, wait) = self.places(400);
+        self.points.ask(move |u| u.takes_text(x, y, &of)).recv_timeout(wait).is_ok_and(|r| r.unwrap_or(false))
+    }
     pub fn written(&self) -> Option<String> {
         let (of, wait) = self.places(600);
         self.points.ask(move |u| u.written(&of)).recv_timeout(wait).ok()?.ok()
@@ -807,6 +818,7 @@ impl dive_types::Eyes for Eyes {
     fn name_at(&self, x: i32, y: i32) -> Option<String> { self.name_at(x, y) }
     fn set_value(&self, x: i32, y: i32, value: &str) -> Result<String> { self.set_value(x, y, value) }
     fn text_in(&self, at: Option<(i32, i32)>) -> Option<String> { self.text_in(at) }
+    fn takes_text(&self, x: i32, y: i32) -> bool { self.takes_text(x, y) }
     fn written(&self) -> Option<String> { self.written() }
     fn cursor_at(&self, x: i32, y: i32) -> Option<bool> { self.cursor_at(x, y) }
     fn grab(&self, area: Area) -> Picture { self.behind().map_or_else(|| grab(area), |b| b.picture(area)) }

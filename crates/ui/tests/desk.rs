@@ -96,7 +96,7 @@ fn on_its_own_desktop() {
     }
     let calls = Arc::new(Mutex::new(vec![]));
     let heard = calls.clone();
-    let ui = Ui::start(Arc::new(move |name: &str, v: Value| heard.lock().unwrap().push((name.to_string(), v))), Arc::new(|_: &str, _: Value| ()), Options { corner: Some((-6000, 80)), dpi: None });
+    let ui = Ui::start(Arc::new(move |name: &str, v: Value| heard.lock().unwrap().push((name.to_string(), v))), Arc::new(|_: &str, _: Value| ()), Options { corner: Some((-6000, 80)), dpi: None, ..Default::default() });
     let ran = |s: &str| calls.lock().unwrap().iter().any(|c| c.0 == "run" && c.1 == s);
     ui.send(settings(json!({})));
     ui.send(json!({"type": "state", "phase": "idle", "text": ""}));

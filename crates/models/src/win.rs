@@ -30,7 +30,8 @@ pub fn private_folder() -> PathBuf { PathBuf::from(std::env::var_os("LOCALAPPDAT
 pub fn claude(which: &dyn Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
     which("claude.exe").or_else(|| which("claude.cmd").and_then(|shim| Some(shim.parent()?.join("node_modules/@anthropic-ai/claude-code/bin/claude.exe"))))
 }
-pub fn usual_places() -> Vec<PathBuf> { vec![] }
+/// The installer of Claude Code puts it there, and a program that runs already does not hear of a new PATH.
+pub fn usual_places() -> Vec<PathBuf> { std::env::home_dir().into_iter().map(|h| h.join(".local").join("bin")).collect() }
 /// No console window of its own.
 pub fn apart(c: &mut Command) { c.creation_flags(CREATE_NO_WINDOW.0); }
 

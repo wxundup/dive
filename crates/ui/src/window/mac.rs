@@ -388,6 +388,12 @@ pub(super) fn show(h: Hand, front: bool, quiet: bool) {
     if !p.isVisible() { p.settle() }
     if front && !quiet { p.makeKeyAndOrderFront(None) } else { p.orderFrontRegardless() }
 }
+/// Whether it lies over the windows of all others.
+pub(super) fn lie_over(h: Hand, on: bool) {
+    if let Some(p) = pane(h) { p.setLevel(if on { NSFloatingWindowLevel } else { NSNormalWindowLevel }) }
+}
+/// Up from under the others, for one that does not lie over all of them.
+pub(super) fn raise(h: Hand) { show(h, true, false) }
 /// Takes these off the screen at once, from any thread. Whether one of them was there.
 pub(super) fn hidden(all: [isize; 3]) -> bool {
     let there = on_main(|_| {

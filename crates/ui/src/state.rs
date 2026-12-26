@@ -95,6 +95,26 @@ pub struct ChatGpt {
     pub models: Vec<(String, String)>,
     pub model: String,
 }
+/// Where Claude Code is on its way to being connected.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Claude {
+    #[default]
+    Unknown,
+    Checking,
+    /// bytes so far
+    Installing(u64),
+    /// waits for them in the browser
+    Signing,
+    Ready,
+    /// not signed in. Whether it is installed
+    Out(bool),
+    Failed(String),
+}
+impl Claude {
+    pub fn busy(&self) -> bool { matches!(self, Claude::Checking | Claude::Installing(_) | Claude::Signing) }
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum Install { Runs, Done, Failed(String) }
 /// How much of a plan is used up, 0 to 1, and when it starts again (seconds since 1970).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Used {
@@ -133,6 +153,11 @@ pub struct State {
     pub limits: Option<(Option<Used>, Option<Used>)>,
     pub cloud: bool,
     pub claude: bool,
+    pub claude_is: Claude,
+    /// Dive is new here, and its window begins with the setup
+    pub setup: bool,
+    /// Dive is being put on this computer: how that goes. This is the installer then, with nothing else behind it
+    pub install: Option<Install>,
     pub chatgpt: ChatGpt,
     pub notes: Map<String, Value>,
     pub commands: Vec<Saved>,
@@ -162,7 +187,7 @@ impl Default for State {
         let no = String::new;
         State {
             phase: "starting".into(), text: "Starting".into(), hint: no(), kind: no(), code: no(), heard: no(), began: None, running: false, command: no(), steps: vec![], tasks: vec![],
-            listening: true, wakes: false, problem: no(), loads: no(), limits: None, cloud: false, claude: false, chatgpt: ChatGpt::default(), notes: Map::new(), commands: vec![], keys: vec![], mics: vec![], overhear: false, teach: None,
+            listening: true, wakes: false, problem: no(), loads: no(), limits: None, cloud: false, claude: false, claude_is: Claude::Unknown, setup: false, install: None, chatgpt: ChatGpt::default(), notes: Map::new(), commands: vec![], keys: vec![], mics: vec![], overhear: false, teach: None,
             jobs: vec![], ink: false, fast_problem: no(), decider_problem: no(), allowed: Value::Null, screen_asked: false, screen_came: false, about: vec![], habits: vec![], recent: vec![], settings: settings.as_object().cloned().unwrap_or_default(), count: 0,
         }
     }
@@ -228,6 +253,17 @@ impl State {
             }).collect(),
             "listening" => (self.listening, self.problem, self.loads, self.wakes) = (yes(m.get("on")), text(m, "problem"), text(m, "loads"), yes(m.get("asleep"))),
             "teach" => self.teach = some(m, "say").map(|say| Teach { say, heard: words(m.get("heard")), of: number(m, "of") as i64 }),
+            "setup" => self.setup = yes(m.get("on")),
+            "install" => (self.setup, self.install) = (true, Some(match m["phase"].as_str() { Some("done") => Install::Done, Some("failed") => Install::Failed(text(m, "more")), _ => Install::Runs })),
+            "claude" => self.claude_is = match m["phase"].as_str().unwrap_or("") {
+                "checking" => Claude::Checking,
+                "installing" => Claude::Installing(m["more"].as_u64().unwrap_or(0)),
+                "signing" => Claude::Signing,
+                "ready" => Claude::Ready,
+                "out" => Claude::Out(m["more"] == true),
+                "failed" => Claude::Failed(text(m, "more")),
+                _ => return false,
+            },
             "ink" => self.ink = yes(m.get("on")),
             "overhear" => self.overhear = yes(m.get("on")),
             "limits" => {

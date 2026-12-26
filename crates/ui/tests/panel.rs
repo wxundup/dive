@@ -131,7 +131,14 @@ fn the_first_start_leads_to_a_model_and_to_hearing() {
     let words = all_words(&s);
     assert!(words.contains("speech models: 12 %") && words.contains("2.3 GB") && !words.contains("Say “"), "{words}");
     assert!(!names(&s).iter().any(|n| n.ends_with(" listening")), "nothing to switch before it can hear");
-    assert_eq!(presses(&mut s, "Get Claude Code"), [("browse", json!("claude"))]);
+    assert_eq!(presses(&mut s, "Get Claude Code"), [("claude_connect", Value::Null)], "it is installed for them");
+    s.send(json!({"type": "claude", "phase": "installing", "more": 48_300_000}));
+    s.go(600.0);
+    assert!(all_words(&s).contains("Installing Claude Code"));
+    s.app.set_open(false);
+    s.go(600.0);
+    s.calls();
+    opened(&mut s);
     assert_eq!(presses(&mut s, "Sign in"), [("sign_in", Value::Null)]);
     s.send(settings(json!({"cloud": false, "claude": false, "chatgpt": {"on": false, "busy": true}, "notes": {"chatgpt": "OpenAI did not answer"}})));
     s.go(300.0);

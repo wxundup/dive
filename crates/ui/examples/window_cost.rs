@@ -68,7 +68,7 @@ mod mac {
         drop(dive_ui::paint::Paint::new(false));
         println!("another {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
         drop(p);
-        let ui = Ui::start(Arc::new(|_: &str, _: Value| ()), Arc::new(|_: &str, _: Value| ()), Options { corner: Some((-9000, 80)), dpi: Some(192) });
+        let ui = Ui::start(Arc::new(|_: &str, _: Value| ()), Arc::new(|_: &str, _: Value| ()), Options { corner: Some((-9000, 80)), dpi: Some(192), ..Default::default() });
         let tasks: Vec<Value> = (0..200).map(|n| json!({"at": 1.7e9 - 700.0 * n as f64, "command": format!("Write shopping list number {n} in Notes"), "steps": [], "result": "Done", "status": "done", "secs": 3.1})).collect();
         ui.send(json!({"type": "settings", "settings": {"mode": "wake", "wake": [{"say": "Hey Dive", "heard": []}], "model": "glm"}, "cloud": true, "claude": true, "commands": [], "keys": [], "mics": [], "memory": {"about": [], "habits": [], "recent": []}}));
         ui.send(json!({"type": "history", "tasks": tasks}));

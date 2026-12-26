@@ -50,10 +50,23 @@ jobs:
           & "$env:RUNNER_TEMP\dive\install.ps1" -Uninstall
           if (Test-Path "$env:LOCALAPPDATA\Programs\Dive") { throw 'the folder is still there' }
           if (Test-Path "$([Environment]::GetFolderPath('Programs'))\Dive.lnk") { throw 'the Start menu entry is still there' }
+      - name: One double click installs it and begins the setup
+        shell: powershell
+        run: |
+          $dir = "$env:LOCALAPPDATA\Programs\Dive"
+          $setup = Start-Process .\dist\Dive-Setup.exe -PassThru
+          if (-not $setup.WaitForExit(120000)) { throw 'the installer does not end' }  # -Wait would also wait for the Dive that it starts
+          if (-not (Test-Path "$([Environment]::GetFolderPath('Programs'))\Dive.lnk")) { throw 'no Start menu entry' }
+          for ($i = 0; $i -lt 40 -and -not (Test-Path "$dir\data\setting-up"); $i++) { Start-Sleep -Milliseconds 500 }
+          if (-not (Test-Path "$dir\data\setting-up")) { throw 'the setup did not begin' }
+          $p = Start-Process "$dir\dive.exe" -ArgumentList '--quit' -Wait -PassThru
+          if ($p.ExitCode) { throw 'it does not quit' }
       - uses: actions/upload-artifact@v7
         with:
           name: dive
-          path: dist/dive.zip*
+          path: |
+            dist/dive.zip*
+            dist/Dive-Setup.exe*
           if-no-files-found: error
   build-mac:
     runs-on: macos-latest
@@ -117,4 +130,4 @@ jobs:
         run: |
           # v1.0.0-rc.1 is one to try, not the release itself
           case "$GITHUB_REF_NAME" in *-*) try=--prerelease;; *) try=;; esac
-          gh release create "$GITHUB_REF_NAME" dive.zip dive.zip.sha256 Dive.dmg Dive.dmg.sha256 --repo "$GITHUB_REPOSITORY" --title "Dive ${GITHUB_REF_NAME#v}" --generate-notes $try
+          gh release create "$GITHUB_REF_NAME" Dive-Setup.exe Dive-Setup.exe.sha256 dive.zip dive.zip.sha256 Dive.dmg Dive.dmg.sha256 --repo "$GITHUB_REPOSITORY" --title "Dive ${GITHUB_REF_NAME#v}" --generate-notes $try

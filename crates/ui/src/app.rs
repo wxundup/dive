@@ -4,6 +4,7 @@ use crate::boxes::{Id, Kind, Node, Run, Use, id};
 use crate::field::{Field, Move};
 use crate::paint::{Canvas, Color, EASE_OUT, Ease, Matrix3x2, Paint, Rect, SETTLE, rgb};
 use crate::panel::Panel;
+use crate::setup::{At, Setup};
 use crate::state::State;
 use accesskit::Role;
 use dive_types::{Value, json};
@@ -111,6 +112,8 @@ pub struct Held {
 /// How long the dot takes to become the window, and back, in milliseconds.
 const OPENS: f64 = 460.0;
 const CLOSES: f64 = 300.0;
+/// How long the usual window takes to come up after the setup.
+const COMES: f64 = 460.0;
 /// Leaves its place at once and settles long, and on the way back hurries at the end.
 const LEAVES: Ease = Ease(0.35, 0.0, 0.15, 1.0);
 /// The corners of the window, and of the ground that comes up in it.
@@ -163,6 +166,9 @@ pub struct App {
     /// time the caret shows and does not, 0: it does not blink
     pub blink: f64,
     pub root: Option<Node>,
+    pub setup: Option<Setup>,
+    /// when the setup was over and the usual window came up in its place
+    pub comes: f64,
     pub calls: Vec<(&'static str, Value)>,
     pub focus: Id,
     pub focus_seen: bool,
@@ -191,7 +197,7 @@ pub struct App {
 impl App {
     pub fn new(p: Rc<Paint>, inner: (f32, f32), now: f64, epoch: f64, calm: bool) -> App {
         App {
-            p, s: State::default(), l: LIGHT, open: false, way: Tween { from: 0.0, to: 0.0, began: now - CLOSES, ms: CLOSES, ease: LEAVES, seen: 0 }, dot: (inner.0 - 34.0, inner.1 - 34.0, 7.0), off: (0.0, 0.0), page: Page::History, panel: Panel::default(), inner, now, epoch0: epoch - now, calm, slides: false, active: false, blink: 530.0, root: None, calls: vec![],
+            p, s: State::default(), l: LIGHT, open: false, way: Tween { from: 0.0, to: 0.0, began: now - CLOSES, ms: CLOSES, ease: LEAVES, seen: 0 }, dot: (inner.0 - 34.0, inner.1 - 34.0, 7.0), off: (0.0, 0.0), page: Page::History, panel: Panel::default(), inner, now, epoch0: epoch - now, calm, slides: false, active: false, blink: 530.0, root: None, setup: None, comes: f64::NEG_INFINITY, calls: vec![],
             focus: 0, focus_seen: false, show: None, mark: None, tweens: HashMap::new(), count: 0, dirty: true, moving: false, living: false, next: 0.0, hot: vec![], down: None, drag: Drag::None, mouse: None,
             caret_since: now, scrolls: HashMap::new(), rests: (0, now), tip: None, caret_at: Rect::default(),
         }
@@ -257,10 +263,13 @@ impl App {
 
     /// One message of the core.
     pub fn message(&mut self, m: &Value) {
+        if m["type"] == "level" { return self.voice(m["value"].as_f64().unwrap_or(0.0) as f32) }
+        let ran = self.s.running;
         let (settings, hears) = (m["type"] == "settings", self.s.set("mode") != "key");
         if !self.s.take(m, self.now, self.epoch()) {
             return;
         }
+        if self.s.running && !ran { self.setup_sees_a_task() }
         if settings {
             self.panel.settings_came(&self.s);
             if hears && self.s.set("mode") == "key" && self.open && self.page == Page::Settings {
@@ -284,6 +293,8 @@ impl App {
             self.scrolls.clear();
             self.tweens.clear();
             self.focus_on(if self.s.phase == "asking" { crate::panel::YES } else { crate::panel::LINE }, false);
+            self.setup = None;
+            if self.s.setup { self.begin_setup(if self.s.install.is_some() { At::Install } else { At::Hello }) }
         } else {
             self.left_settings();
             (self.focus, self.focus_seen, self.mark, self.tip, self.down, self.drag) = (0, false, None, None, None, Drag::None);
@@ -346,7 +357,7 @@ impl App {
             let only_living = self.living && !self.dirty && !self.moving && !due;
             (self.dirty, self.moving, self.living, self.next) = (false, false, false, f64::INFINITY);
             self.count += 1;
-            self.moving = self.now < self.way.began + self.way.ms;
+            self.moving = self.now < self.way.began + self.way.ms || self.now < self.comes + COMES;
             if self.open { self.build() }
             let seen = self.count;
             self.tweens.retain(|_, t| t.seen == seen);
@@ -366,9 +377,10 @@ impl App {
         out
     }
     fn build(&mut self) {
-        let mut node = self.window_view();
+        let mut node = if self.sets_up() { self.setup_view() } else { self.window_view() };
         node.lay_out(&self.p, 0.0, 0.0, Some(self.inner.0));
         self.root = Some(node);
+        if self.sets_up() { self.setup_moves() }
         if !self.moving {
             // a list that got shorter has less to scroll
             let mut most = vec![];
@@ -400,6 +412,8 @@ impl App {
                 c.fill(Rect::new(shape.x, shape.y + 3.0, shape.w, shape.h).grow(by - 3.0), round + by, rgb(0x06181f).alpha(0.035 * far));
             });
         }
+        if self.sets_up() { self.draw_setup(c, shape, round); return self.draw_tip(c) }
+        let k = if self.calm { k } else { k.min(0.34 + 0.66 * SETTLE.at(((self.now - self.comes) / COMES).clamp(0.0, 1.0) as f32)) };
         // the ground comes up from the foot of it. Both are only drawn where they show, so that neither has an edge of the other
         let (up, there) = (part(k, 0.34, 1.0), part(k, 0.62, 1.0));
         let top = between(shape.bottom(), crate::panel::TOP, up);
@@ -419,6 +433,9 @@ impl App {
             };
             c.inside(shape, round, draw);
         }
+        self.draw_tip(c);
+    }
+    fn draw_tip(&self, c: &Canvas) {
         if let Some((t, r)) = &self.tip {
             c.fill(*r, 6.0, self.l.main);
             c.text(t, r.x + 8.0, r.y + 5.0, self.l.on_main);
@@ -438,6 +455,9 @@ impl App {
 
     // ---- the mouse ----
 
+    pub fn mouse_at(&self) -> Option<(f32, f32)> { self.mouse.filter(|_| self.open) }
+    /// The part at the top that carries the window, where nothing stands in it that can be clicked.
+    pub fn grip(&self) -> f32 { if self.sets_up() { crate::setup::GRIP } else { crate::panel::TOP } }
     fn node(&self) -> Option<&Node> {
         self.root.as_ref().filter(|_| self.open)
     }
@@ -553,7 +573,10 @@ impl App {
                 self.down = Some(id);
                 (self.focus, self.focus_seen) = (id, false);
             }
-            _ => (self.focus, self.focus_seen) = (0, false),
+            _ => {
+                (self.focus, self.focus_seen) = (0, false);
+                self.pokes(x, y);
+            }
         }
     }
     pub fn mouse_up(&mut self, x: f32, y: f32) {

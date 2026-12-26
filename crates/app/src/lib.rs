@@ -19,6 +19,8 @@ use say::{Teller, spot};
 const AGAIN: Duration = Duration::from_secs(20);
 /// How long the window may take to show a script, before the question is asked without its button.
 const OPENS: Duration = Duration::from_millis(700);
+/// How long the very first window may wait for the letters it is written with. They come later otherwise.
+const LETTERS: Duration = Duration::from_millis(1500);
 
 /// Everything that runs. Its parts call each other from their own threads, and the core comes last because it loads the longest.
 pub struct App {
@@ -27,11 +29,29 @@ pub struct App {
     core: OnceLock<Arc<Core>>,
     teller: Mutex<Teller>,
     quit: Box<dyn Fn(Option<&str>) + Send + Sync>,
+    /// there from the first start until Dive is set up, so that a restart in between goes on with it
+    new: OnceLock<PathBuf>,
+}
+/// Whether Dive was never set up here. Remembers it as well.
+fn is_new(folder: &std::path::Path, mark: &std::path::Path) -> bool {
+    if mark.exists() { return true }
+    // the settings are written with the first thing they change
+    if folder.join("config.json").exists() || folder.join("data").join("history.json").exists() { return false }
+    let _ = std::fs::create_dir_all(folder.join("data"));
+    std::fs::write(mark, "Dive shows its setup until this file is gone.").is_ok()
 }
 impl App {
     /// folder: with config.json and data. quit: called when they choose Quit, or with the reason when Dive cannot show itself.
     pub fn start(folder: PathBuf, options: dive_ui::Options, listen: bool, quit: impl Fn(Option<&str>) + Send + Sync + 'static) -> Arc<App> {
-        Self::start_with(folder, options, quit, |world| world, move |folder| Options { folder, listen, linger: 165.0, ..Default::default() })
+        let mark = folder.join("data").join("setting-up");
+        let new = is_new(&folder, &mark);
+        let app = Self::start_with(folder, options, quit, |world| world, move |folder| Options { folder, listen, linger: 165.0, ..Default::default() });
+        if new {
+            let _ = app.new.set(mark);
+            if let Some(ui) = app.ui.get() { ui.send(json!({"type": "setup", "on": true})) }
+            app.letters();
+        }
+        app
     }
     /// world: may change what the shape knows of the screen, for examples that have one of their own. with: what the core works with, made on a thread of its own while the shape is there already.
     pub fn start_with(folder: PathBuf, options: dive_ui::Options, quit: impl Fn(Option<&str>) + Send + Sync + 'static, world: impl FnOnce(World) -> World, with: impl FnOnce(PathBuf) -> Options + Send + 'static) -> Arc<App> {
@@ -52,7 +72,7 @@ impl App {
                 rests: Box::new(move || if let Some(app) = rests.upgrade() { app.rests() }),
                 ..World::new(dive_desk::screen::raw, |picture, words| Ok(dive_desk::sight::find(&dive_desk::sight::read(picture)?, words)))
             });
-            App { ui: OnceLock::new(), cues: Cues::new(world), core: OnceLock::new(), teller: Default::default(), quit: Box::new(quit) }
+            App { ui: OnceLock::new(), cues: Cues::new(world), core: OnceLock::new(), teller: Default::default(), quit: Box::new(quit), new: OnceLock::new() }
         });
         let (mine, soon) = (Arc::downgrade(&app), Arc::downgrade(&app));
         let _ = app.ui.set(Ui::start(
@@ -68,6 +88,16 @@ impl App {
         let mine = app.clone();
         let _ = thread::Builder::new().name("dive-load".into()).spawn(move || mine.load(folder, with)); // the shape appears at once, the speech models load behind it
         app
+    }
+    /// Gets the letters that Dive writes with before its first window opens, if that is quick.
+    fn letters(self: &Arc<Self>) {
+        let (tell, told) = std::sync::mpsc::channel();
+        let me = Arc::downgrade(self);
+        thread::spawn(move || {
+            if fonts() && let Some(app) = me.upgrade() && let Some(ui) = app.ui.get() { ui.send(json!({"type": "fonts"})) }
+            let _ = tell.send(());
+        });
+        let _ = told.recv_timeout(LETTERS);
     }
     pub fn core(&self) -> Option<&Arc<Core>> {
         self.core.get()
@@ -161,6 +191,7 @@ impl App {
                 });
                 if next.is_ok() { self.close(); (self.quit)(None) }
             }
+            "set_up" => if let Some(mark) = self.new.get() { let _ = std::fs::remove_file(mark); }
             "broken" => { self.close(); (self.quit)(Some(value.as_str().unwrap_or("unknown reason"))) }
             _ => if let Some(core) = self.core.get() { core.call(name, value); }
         }
@@ -199,11 +230,21 @@ impl App {
     }
 }
 
+/// Gets the letters that are missing. Whether some came.
+fn fonts() -> bool {
+    static ONE: Mutex<()> = Mutex::new(()); // two at once would write the same files
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let folder = dive_types::home().join("ui").join("fonts");
+    let there = || get_models::FONTS.iter().all(|f| folder.join(f.0).exists());
+    if there() { return false }
+    let _ = get_models::fonts(&get_models::FONTS, &folder, &|_| Ok(()));
+    there()
+}
 /// The first start: gets what is missing to hear them, and says how far it is. It goes on until all of it is there, because everything else works meanwhile.
 fn get_models(core: &Core) {
     let home = dive_types::home();
-    let (fonts, models) = (home.join("ui").join("fonts"), home.join("models"));
-    let _ = get_models::fonts(&get_models::FONTS, &fonts, &|_| Ok(()));
+    let models = home.join("models");
+    fonts();
     let way = Mutex::new(Way::default());
     while !get_models::complete(&models) {
         let tell = |step: Step| {
@@ -245,6 +286,20 @@ fn large(bytes: u64) -> String { if bytes < 1_000_000_000 { format!("{} MB", byt
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_setup_shows_until_it_is_done_and_never_to_those_who_have_settings() {
+        let folder = std::env::temp_dir().join(format!("dive_new_{}", std::process::id()));
+        let mark = folder.join("data").join("setting-up");
+        assert!(is_new(&folder, &mark), "nothing is there");
+        std::fs::write(folder.join("config.json"), "{}").unwrap();
+        assert!(is_new(&folder, &mark), "a restart in the middle goes on with it");
+        std::fs::remove_file(&mark).unwrap();
+        assert!(!is_new(&folder, &mark), "it was set up");
+        std::fs::remove_file(folder.join("config.json")).unwrap();
+        std::fs::write(folder.join("data").join("history.json"), "[]").unwrap();
+        assert!(!is_new(&folder, &mark), "a Dive from before, with settings as they came");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
     /// Without internet every try drops three times. That must not flicker, and the first piece that arrives says that it goes on.
     #[test]
     fn the_way_of_the_speech_models_in_words() {

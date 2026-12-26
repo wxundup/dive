@@ -7,7 +7,7 @@ use crate::hold::{Holds, Mouse, What};
 use crate::paint::{Paint, Rect, Result};
 use crate::panel::{KEY, YES};
 use crate::reader;
-use crate::state::State;
+use crate::state::{Claude, State};
 use crate::tray::{self, Face, Icon};
 use accesskit::ActionRequest;
 use dive_types::{MAC, Value, json};
@@ -57,6 +57,8 @@ type Call = Arc<dyn Fn(&str, Value) + Send + Sync>;
 pub struct Options {
     pub corner: Option<(i32, i32)>,
     pub dpi: Option<u32>,
+    /// no icon next to the clock, for the installer
+    pub bare: bool,
 }
 /// Where the shape is, as the glass tells it. All in screen pixels: left, top, right, bottom.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -212,6 +214,10 @@ struct Room {
     ends: f64,
     told: f64,
     ime: Option<bool>,
+    /// it was made for the setup, so its size is not theirs
+    sets_up: bool,
+    /// it lies over all other windows. While they set Dive up it does not, because a browser or the settings of the system come up then
+    lies: bool,
 }
 struct Window {
     post: Arc<Post>,
@@ -261,7 +267,7 @@ impl Window {
         };
         me.seen.handles = me.holds.all.map(number);
         me.publish();
-        if options.corner.is_none() {
+        if options.corner.is_none() && !options.bare {
             let post = me.post.clone();
             let to = Mutex::new(me.to.clone());
             me.icon = Some(Icon::start(Arc::new(move |name: &str, v: Value| if name == "open" { post.put(In::Open) } else {
@@ -344,6 +350,11 @@ impl Window {
         let Some(r) = &mut self.room else { return };
         if now >= r.ends { return self.shut() }
         let f = r.app.frame(now);
+        let lies = !r.app.sets_up();
+        if lies != r.lies {
+            r.lies = lies;
+            if self.options.corner.is_none() { lie_over(r.h, lies) }
+        }
         r.next = f.next;
         if r.app.open && !f.moves && r.whole != grown(r.panel, (SHADOW * r.scale).ceil() as i32) {
             // it is all there, so the window needs no more room than that
@@ -387,11 +398,23 @@ impl Window {
             if name == "panel" && value == json!(false) {
                 self.folds();
             }
+            if name == "set_up" { self.state.setup = false }
             // the next window has to know it too
             self.state.screen_asked |= name == "allow" && value == "screen";
             let _ = self.to.send((name.into(), value));
         }
         self.input_method();
+    }
+    /// The letters Dive writes with have come: from now on it does.
+    fn new_letters(&mut self) {
+        self.spare = None;
+        let Some(r) = &mut self.room else { return };
+        if let Ok(p) = Paint::new(false) {
+            r.glass = None;
+            r.glass = Glass::new(&p, r.h).ok();
+            r.app.renew(p);
+            (r.all, r.next) = (true, 0.0);
+        }
     }
     fn tray(&mut self) {
         let Some(icon) = &self.icon else { return };
@@ -403,11 +426,21 @@ impl Window {
         }
     }
     fn message(&mut self, m: Value) {
+        if m["type"] == "level" {
+            // twenty times a second, and only the setup shows it
+            if let Some(r) = self.room.as_mut().filter(|r| r.app.setup.is_some()) {
+                r.app.message(&m);
+                r.next = 0.0;
+            }
+            return;
+        }
+        if m["type"] == "fonts" { return self.new_letters() }
         if m["type"] == "window" {
             if m["open"] == true { self.open(true) } else if self.is_open() { self.close() }
             return;
         }
         let (epoch, now) = (epoch(), self.now());
+        let (connecting, chatgpt) = (self.state.claude_is.busy(), self.state.chatgpt.on);
         let (ran, asked, spot) = (self.state.running, self.state.phase == "asking", self.state.settings.get("spot").cloned());
         if !self.state.take(&m, now, epoch) {
             return;
@@ -415,6 +448,10 @@ impl Window {
         if let Some(r) = &mut self.room {
             r.app.message(&m);
             r.next = 0.0;
+        }
+        // they were in the browser for it, and are done there
+        if connecting && self.state.claude_is == Claude::Ready || self.state.chatgpt.on && !chatgpt {
+            if let Some(r) = self.room.as_ref().filter(|r| r.app.setup.is_some() && self.options.corner.is_none()) { raise(r.h) }
         }
         if m["type"] == "settings" && self.state.settings.get("spot") != spot.as_ref() && self.press.is_none() {
             self.home(self.screen);
@@ -602,7 +639,9 @@ impl Window {
         let (area, k) = (monitor(screen).1, self.pixels(screen));
         // the dot ends up in the corner of it that is nearest to the edge of the screen
         let (x, y, _) = self.rested.unwrap_or(((area.right as f32 - CORNER * k) as i32, (area.bottom as f32 - CORNER * k) as i32, 0.0));
-        let (size, edge, inside) = (self.was.unwrap_or(SIZE), (EDGE * k) as i32, (INSIDE * k) as i32);
+        let sets_up = self.state.setup;
+        let size = if sets_up { crate::setup::SIZE } else { self.was.unwrap_or(SIZE) };
+        let (edge, inside) = ((EDGE * k) as i32, (INSIDE * k) as i32);
         let place = |size: f32, dot: i32, from: i32, to: i32| {
             let long = ((size * k) as i32).min(to - from - edge * 2);
             let at = if dot > (from + to) / 2 { dot + inside - long } else { dot - inside };
@@ -610,8 +649,13 @@ impl Window {
         };
         let ((left, w), (top, h)) = (place(size.0, x, area.left, area.right), place(size.1, y, area.top, area.bottom));
         let mut panel = Area { left, top, right: left + w, bottom: top + h };
+        if sets_up {
+            // in the middle, where they look
+            (panel.left, panel.top) = ((area.left + area.right - w) / 2, (area.top + area.bottom - h) / 2);
+            (panel.right, panel.bottom) = (panel.left + w, panel.top + h);
+        }
         if let Some((left, top)) = self.options.corner {
-            panel = Area { left, top, right: left + (SIZE.0 * k) as i32, bottom: top + (SIZE.1 * k) as i32 };
+            panel = Area { left, top, right: left + (size.0 * k) as i32, bottom: top + (size.1 * k) as i32 };
         }
         let h = self.frame(panel, k)?;
         // the one that was kept may be of a graphics card that went away
@@ -619,7 +663,7 @@ impl Window {
         let (paint, glass) = match kept { Some(both) => both, None => { let p = Paint::new(false)?; let g = Glass::new(&p, h)?; (p, g) } };
         let mut app = App::new(paint, SIZE, self.now(), epoch(), calm());
         app.s = self.state.clone();
-        self.room = Some(Room { app, glass: Some(glass), h, scale: k, next: 0.0, panel, whole: Area::default(), all: true, pulled: None, ends: f64::INFINITY, told: f64::NEG_INFINITY, ime: None });
+        self.room = Some(Room { app, glass: Some(glass), h, scale: k, next: 0.0, panel, whole: Area::default(), all: true, pulled: None, ends: f64::INFINITY, told: f64::NEG_INFINITY, ime: None, sets_up, lies: true });
         self.dress();
         self.fit(true);
         if let Some(r) = &mut self.room {
@@ -707,7 +751,7 @@ impl Window {
     fn folds(&mut self) {
         let Some(r) = &mut self.room else { return };
         r.pulled = None;
-        self.was = Some(r.app.inner).filter(|_| self.options.corner.is_none());
+        self.was = if r.sets_up || self.options.corner.is_some() { self.was } else { Some(r.app.inner) };
         if front() == r.h && !self.back.is_invalid() && self.options.corner.is_none() {
             give_back(r.h, self.back);
         }
@@ -777,7 +821,7 @@ impl Window {
                 let (a, b) = own(x, y);
                 let edges = Self::edges(r, a, b);
                 // the orange head carries it, where nothing stands that can be clicked
-                if r.app.open && (edges != (0, 0) || b < crate::panel::TOP && r.app.at(a, b).is_none()) {
+                if r.app.open && (edges != (0, 0) || b < r.app.grip() && r.app.at(a, b).is_none()) {
                     r.pulled = Some((edges, (x + r.whole.left, y + r.whole.top), r.panel));
                     return;
                 }

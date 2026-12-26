@@ -236,7 +236,7 @@ impl App {
         n
     }
     /// A text field with what is written in it, the caret and the selection.
-    fn field_box(&mut self, id: Id, empty: &'static str, name: &'static str, send: Option<Node>) -> Node {
+    pub fn field_box(&mut self, id: Id, empty: &'static str, name: &'static str, send: Option<Node>) -> Node {
         let here = self.focus == id && self.active;
         let caret = here && self.caret_on();
         let (p, l) = (self.p.clone(), self.l);
@@ -779,7 +779,7 @@ impl App {
     fn model_box(&mut self) -> Node {
         let (l, busy) = (self.l, self.s.chatgpt.busy);
         let mut kids = vec![Node::text("Pick a model to start", ASKED, ALL, l.ink)];
-        let get = self.big_button(nth("first", "claude"), None, "Get Claude Code", false, |a| a.call("browse", json!("claude")));
+        let get = self.big_button(nth("first", "claude"), None, if self.s.claude { "Sign in" } else { "Get Claude Code" }, false, |a| a.connect_claude());
         kids.push(self.offer("Claude", "on your Claude plan", vec![get]));
         let sign = if busy { self.big_button(nth("first", "cancel"), None, "Cancel", false, |a| a.call("cancel_sign_in", Value::Null)) } else { self.big_button(nth("first", "chatgpt"), None, "Sign in", false, |a| a.call("sign_in", Value::Null)) };
         kids.push(self.offer("ChatGPT", if busy { "waiting for the browser" } else { "on the plan you already have" }, vec![sign]));
@@ -938,7 +938,7 @@ impl App {
         }
     }
     /// Where every window on a Mac has it. The cross comes with the mouse.
-    fn close_button(&mut self) -> Node {
+    pub fn close_button(&mut self) -> Node {
         let id = nth("form", "close");
         let near = self.ease(id, "near", if self.is_hot(id) { 1.0 } else { 0.0 }, 120.0, EASE_OUT);
         let n = Node::draw(22.0, 36.0, move |c, r| {

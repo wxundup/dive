@@ -143,11 +143,11 @@ fn date() -> String {
     chrono::Local::now().format("%A %d %B %Y, %H:%M").to_string()
 }
 
-/// Whether Claude Code is installed. Looked up at most once in 20 seconds.
+/// Whether Claude Code is installed. Looked up at most once in 20 seconds, and again after one while it is not there, because Dive may be installing it.
 pub fn has_claude() -> bool {
     static KNOWN: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
     if let Some((at, yes)) = *KNOWN.lock()
-        && at.elapsed() < Duration::from_secs(20)
+        && at.elapsed() < Duration::from_secs(if yes { 20 } else { 1 })
     {
         return yes;
     }

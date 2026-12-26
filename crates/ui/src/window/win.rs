@@ -370,6 +370,19 @@ pub(super) fn show(h: HWND, front: bool, quiet: bool) {
         }
     }
 }
+/// Whether it lies over the windows of all others.
+pub(super) fn lie_over(h: HWND, on: bool) {
+    unsafe {
+        let _ = SetWindowPos(h, Some(if on { HWND_TOPMOST } else { HWND_NOTOPMOST }), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+/// Up from under the others, for one that does not lie over all of them.
+pub(super) fn raise(h: HWND) {
+    // Windows lets nobody take the front, but everybody lie on top for a moment
+    lie_over(h, true);
+    lie_over(h, false);
+    show(h, true, false);
+}
 /// Takes these off the screen at once, from any thread. Whether one of them was there.
 pub(super) fn hidden(all: [isize; 3]) -> bool {
     let mut there = false;

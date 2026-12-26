@@ -960,3 +960,25 @@ fn stop_is_for_the_task_too() {
         assert!(!r.s.core.get(|s| s.running));
     });
 }
+
+// --- the setup --------------------------------------------------------------------------------------------------------------------------
+/// Looking for Claude Code tells what there is, and installs nothing.
+#[test]
+fn a_look_for_claude_code_changes_nothing() {
+    let _one = ONE.lock();
+    let r = Room::with(json!({}), None, |_, o| if let Some(pc) = &mut o.pc { pc.has_claude = Arc::new(|| false) });
+    {
+        let told = || r.s.w.log.lock().iter().filter(|e| e[2]["type"] == "claude").map(|e| (e[2]["phase"].clone(), e[2]["more"].clone())).collect::<Vec<_>>();
+        for _ in 0..2 {
+            let before = told().len();
+            r.s.core.call("claude_check", Value::Null);
+            r.wait(0.5);
+            assert_eq!(told()[before..], [(json!("checking"), Value::Null), (json!("out"), json!(false))]);
+        }
+        r.s.core.call("claude_cancel", Value::Null);
+        r.s.core.call("claude_page", Value::Null);
+        r.wait(0.5);
+        assert_eq!(told().len(), 4, "nothing to stop, and no page to open");
+    }
+    r.s.close();
+}

@@ -2,6 +2,7 @@
 //! All conversations are a `dive_types::Brain`.
 pub mod chatgpt;
 pub mod claude;
+pub mod claude_setup;
 pub mod cloud;
 pub mod decide;
 pub mod ease;

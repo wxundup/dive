@@ -6,6 +6,8 @@ use std::sync::{Arc, OnceLock, mpsc};
 use dive_core::{Core, Options};
 use dive_types::{Value, home};
 
+#[cfg(windows)]
+mod install;
 mod proxy;
 #[cfg_attr(windows, path = "win.rs")]
 #[cfg_attr(target_os = "macos", path = "mac.rs")]
@@ -23,6 +25,8 @@ fn begin() {
     if let [on, desk, _, ..] = &args[..] && on == "--on-desk" {
         std::process::exit(dive_desk::apart::run_on(desk, 3)); // a background job, on a desktop of its own
     }
+    #[cfg(windows)]
+    if args.is_empty() && install::is_one() { return install::run() }
     if !args.is_empty() {
         sys::console();
     }

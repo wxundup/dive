@@ -3,7 +3,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
@@ -22,6 +22,11 @@ dive --version";
 pub fn main(begin: fn()) {
     let shows = std::env::args().nth(1).is_none_or(|a| matches!(&*a, "--hidden" | "--after"));
     if shows && elsewhere() {
+        // whoever opens it where it came wants to have it: it moves in by itself
+        if let Some(there) = std::env::current_exe().ok().and_then(|exe| bundle(&exe)).and_then(|from| moves_in(&from)) {
+            // through the Finder's way, because macOS holds what is allowed to an app against whoever started it
+            if Command::new("/usr/bin/open").arg("-n").arg(&there).status().is_ok_and(|s| s.success()) { return }
+        }
         dive_mac::main_thread::run(|| {
             warn("Drag Dive into the Applications folder first, and open it there. What you allow it here would not last.");
             std::process::exit(0)
@@ -36,6 +41,33 @@ fn elsewhere() -> bool {
     // a second image that is open at the same time is called "Dive 1"
     let image = |name: &str| name.strip_prefix("Dive").is_some_and(|n| n.trim_start().chars().all(|c| c.is_ascii_digit()));
     exe.strip_prefix("/Volumes").is_ok_and(|e| e.iter().next().and_then(|n| n.to_str()).is_some_and(image)) || exe.iter().any(|c| c == "AppTranslocation")
+}
+/// The name macOS knows Dive by, as in Info.plist.
+const OURS: &str = "com.wxundup.dive";
+/// The app that a program is in.
+fn bundle(exe: &Path) -> Option<PathBuf> { exe.ancestors().find(|p| p.extension().is_some_and(|x| x == "app")).map(Path::to_path_buf) }
+/// Copies the app into the Applications folder, the one of this user where the other is not theirs to change. None: that did not work.
+fn moves_in(from: &Path) -> Option<PathBuf> {
+    let own = PathBuf::from(std::env::var_os("HOME")?).join("Applications");
+    [PathBuf::from("/Applications"), own].iter().find_map(|folder| moves_into(from, folder, &|| quit() == 0))
+}
+/// closes: ends the Dive that runs there.
+fn moves_into(from: &Path, folder: &Path, closes: &dyn Fn() -> bool) -> Option<PathBuf> {
+    let (there, new) = (folder.join("Dive.app"), folder.join(format!(".Dive-{}.app", std::process::id())));
+    let _ = std::fs::create_dir(folder);
+    let works = |c: &mut Command| c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+    let ours = |app: &Path| std::fs::read_to_string(app.join("Contents/Info.plist")).is_ok_and(|p| p.contains(OURS));
+    let done = (|| {
+        // something else of that name is not ours to replace
+        if !ours(from) || there.exists() && !ours(&there) { return false }
+        if !works(Command::new("/usr/bin/ditto").arg(from).arg(&new)) { return false }
+        // they have let macOS open it already. With the mark of a download it would be run from a hidden place again
+        works(Command::new("/usr/bin/xattr").args(["-dr", "com.apple.quarantine"]).arg(&new));
+        if there.exists() && (!closes() || std::fs::remove_dir_all(&there).is_err()) { return false }
+        std::fs::rename(&new, &there).is_ok()
+    })();
+    if !done { let _ = std::fs::remove_dir_all(&new); }
+    done.then_some(there)
 }
 /// A program that is started from the Finder does not know where the user keeps Claude Code and other tools. Their shell does. To be called before any other thread runs.
 fn their_path() {
@@ -152,6 +184,33 @@ pub fn uninstall() -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// From the disk image into the Applications folder, over an older Dive but never over anything else.
+    #[test]
+    fn it_moves_into_the_applications_folder() {
+        let folder = std::env::temp_dir().join(format!("dive_moves_{}", std::process::id()));
+        let app = |at: &Path, id: &str, says: &str| {
+            std::fs::create_dir_all(at.join("Contents/MacOS")).unwrap();
+            std::fs::write(at.join("Contents/Info.plist"), format!("<string>{id}</string>")).unwrap();
+            std::fs::write(at.join("Contents/MacOS/dive"), says).unwrap();
+        };
+        let (from, to) = (folder.join("image/Dive.app"), folder.join("Applications"));
+        app(&from, OURS, "new");
+        let there = to.join("Dive.app");
+        let says = || std::fs::read_to_string(there.join("Contents/MacOS/dive")).unwrap();
+        assert_eq!(bundle(&from.join("Contents/MacOS/dive")), Some(from.clone()));
+        assert_eq!(moves_into(&from, &to, &|| panic!("nothing runs there")), Some(there.clone()));
+        assert_eq!(says(), "new");
+        app(&there, OURS, "old");
+        assert_eq!(moves_into(&from, &to, &|| false), None, "the old one does not end");
+        assert_eq!(says(), "old");
+        assert_eq!(moves_into(&from, &to, &|| true), Some(there.clone()));
+        assert_eq!(says(), "new");
+        app(&there, "com.example.dive", "theirs");
+        assert_eq!(moves_into(&from, &to, &|| true), None);
+        assert_eq!(says(), "theirs");
+        assert_eq!(std::fs::read_dir(&to).unwrap().count(), 1, "nothing is left beside it");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
     /// The start files of a shell say things of their own, leave programs behind that never end, or never end themselves.
     #[test]
     fn any_shell_tells_its_path_in_time() {

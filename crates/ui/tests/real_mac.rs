@@ -54,7 +54,7 @@ mod mac {
     fn start(corner: (i32, i32), dpi: Option<u32>) -> (Ui, Calls, Calls) {
         let (calls, at_once): (Calls, Calls) = Default::default();
         let [a, b] = [&calls, &at_once].map(|c| { let c = c.clone(); Arc::new(move |name: &str, v: Value| c.lock().unwrap().push((name.to_string(), v))) });
-        let ui = Ui::start(a, b, Options { corner: Some(corner), dpi });
+        let ui = Ui::start(a, b, Options { corner: Some(corner), dpi, ..Default::default() });
         ui.send(settings(json!({})));
         until("the handles", || ui.seen().handles[0] != 0);
         behind();

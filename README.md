@@ -10,34 +10,32 @@ All you see of it is one small orange shape. It rests as a dot in a corner, and 
 
 **On Windows**, 10 (version 1809 or newer) or 11, 64-bit:
 
-1. Unpack `dive.zip`: right-click it, **Extract All**.
-2. Double-click `Install.cmd` in the new folder. Windows may warn about a file from the internet: choose **More info**, **Run anyway**.
-
-The installer needs no administrator.
+1. Double-click `Dive-Setup.exe`. Windows may warn about a file from the internet: choose **More info**, **Run anyway**. It needs no administrator.
+2. Dive's window opens. Click **Set up Dive** and choose who does the thinking.
 
 **On a Mac** with macOS 14 or newer:
 
-1. Open `Dive.dmg` and drag Dive to **Applications**.
-2. Open Dive from there. The first time, macOS may say that it cannot check it: open System Settings, **Privacy & Security**, scroll down and choose **Open Anyway**.
-3. Dive's window lists the three things macOS wants you to allow: the microphone, Accessibility (so that it can click and type) and Screen Recording (so that it can see). Press **Allow** beside each.
+1. Open `Dive.dmg` and double-click Dive. It moves to your Applications folder by itself. The first time, macOS may say that it cannot check it: open System Settings, **Privacy & Security**, scroll down and choose **Open Anyway**.
+2. Dive's window opens. Click **Set up Dive** and choose who does the thinking.
+3. Press **Allow** for each of the three things macOS keeps from Dive: the microphone, Accessibility (so that it can click and type) and Screen Recording (so that it can see). That last one needs a restart, and Dive goes on where it was.
 
-Dive then downloads its speech models once: 2.6 GB, 1.2 GB on a slower machine, or 280 MB on a very slow one. Have 9 GB free. It keeps 6.5 GB of them, or 3 GB or half a GB with fewer models. When it is ready, an orange dot sits in the lower right corner of your screen.
+Meanwhile Dive downloads its speech models once: 2.6 GB, 1.2 GB on a slower machine, or 280 MB on a very slow one. Have 9 GB free. It keeps 6.5 GB of them, or 3 GB or half a GB with fewer models. When it is ready, an orange dot sits in the lower right corner of your screen.
 
-You need not wait for that. Dive's window, which a click on the dot opens, shows how far it is. Connect one of these there:
+You need not wait for that. Choose **Type until then**, and a click on the dot shows how far it is. These can do the thinking:
 
 | | What you need | What it costs |
 | --- | --- | --- |
-| **Claude** | [Claude Code](https://code.claude.com/docs/en/setup), signed in | Counts against your Claude plan |
+| **Claude** | A Claude plan. Dive installs [Claude Code](https://code.claude.com/docs/en/setup) if it is missing and opens its sign-in | Counts against your Claude plan |
 | **ChatGPT** | Your ChatGPT account | Counts against your ChatGPT plan |
 | **OpenRouter** | An [API key](https://openrouter.ai/settings/keys) | $0.08 to $0.31 for 1,000 replies, or free with Nemotron |
 
-To update, do the same with a newer `dive.zip` or `Dive.dmg`. On a Mac, quit Dive first. Your settings stay.
+To update, do the same with a newer `Dive-Setup.exe` or `Dive.dmg`. Your settings stay.
 
 <details>
 <summary>Other ways to install, and how to remove it</summary>
 
 - **From the source:** see [Working on Dive](docs/development.md#build-and-run-it).
-- **To another place, on Windows:** open PowerShell in the unpacked folder and run `powershell -ExecutionPolicy Bypass -File install.ps1 -Folder D:\Dive`
+- **To another place, on Windows:** unpack `dive.zip`, open PowerShell in the new folder and run `powershell -ExecutionPolicy Bypass -File install.ps1 -Folder D:\Dive`
 - **On many Windows PCs:** run `install.ps1 -From https://your.server/dive` as the user who will talk to it. That folder holds `dive.zip` and `dive.zip.sha256`. PCs without internet work too: copy the `models` folder of an installed Dive into `%LOCALAPPDATA%\Programs\Dive` first.
 - **Remove it from Windows:** double-click `Uninstall.cmd` in `%LOCALAPPDATA%\Programs\Dive`. It shows what goes and asks first.
 - **Remove it from a Mac:** run `/Applications/Dive.app/Contents/MacOS/dive --uninstall` in the Terminal. It shows what goes and asks first.

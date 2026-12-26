@@ -14,6 +14,7 @@ use dive_memory::memory::Memory;
 use dive_memory::research;
 use dive_models::decide::{self as deciding, Answers, Decider, Reading};
 use dive_models::signin::{self, Account};
+use dive_models::claude_setup::{self, Step};
 use dive_models::{chatgpt, claude, cloud, keystore};
 #[cfg(target_os = "macos")]
 use dive_types::here::{FN, RIGHT_COMMAND};
@@ -408,8 +409,13 @@ impl State {
     }
 }
 
+/// Claude Code is being looked for, installed or signed in: whether that goes on, whether they stopped it, and the page they sign in on.
+#[derive(Default)]
+struct Connects { busy: bool, stop: bool, page: String }
+
 pub struct Core {
     pub(crate) me: Weak<Core>,
+    connects: Mutex<Connects>,
     pub clock: Arc<dyn Clock>,
     send: Send_,
     pub(crate) on_cue: OnCue,
@@ -618,7 +624,7 @@ impl Core {
             quiet.work.set_fast(fast);
             let folder = |name: &str| o.folder.join("data").join(name);
             Core {
-                me: me.clone(), clock: clock.clone(), send: o.send, on_cue: o.on_cue, config_path: o.folder.join("config.json"), history_path: folder("history.json"), reports: folder("research"), hands, eyes, theirs: agent.hands(), sides, starting: Mutex::new(()), made_of: (o.folder.clone(), o.brains.clone()), pc, agent, dive, memory, account,
+                me: me.clone(), connects: Default::default(), clock: clock.clone(), send: o.send, on_cue: o.on_cue, config_path: o.folder.join("config.json"), history_path: folder("history.json"), reports: folder("research"), hands, eyes, theirs: agent.hands(), sides, starting: Mutex::new(()), made_of: (o.folder.clone(), o.brains.clone()), pc, agent, dive, memory, account,
                 post: Post::new(me.clone()), made: if ours { PathBuf::from(dive_background::documents()).join("Dive") } else { o.folder.join("made") },
                 decider: decides, judge, readings, replies, quiet, access: Mutex::default(), ears: Mutex::new(o.ears), s: Mutex::new(state), level_at: Mutex::new(0.0), keys: Mutex::new(None), threads: AtomicUsize::new(0),
             }
@@ -943,6 +949,10 @@ impl Core {
             "forget" => { let _ = self.agent.forget_command(&text(&value)); }
             "save_key" => self.save_key(&text(&value)),
             "browse" => self.browse(&text(&value)),
+            "claude_check" => self.claude_is(false),
+            "claude_connect" => self.claude_is(true),
+            "claude_cancel" => self.connects.lock().stop = true,
+            "claude_page" => { let at = self.connects.lock().page.clone(); if claude_setup::ours(&at) { (self.pc.open_page)(&at) } }
             "new_wake" => self.new_wake(&text(&value)),
             "drop_wake" => self.drop_wake(&text(&value)),
             "teach" => self.teach(&text(&value)),
@@ -1221,6 +1231,46 @@ impl Core {
         keystore::remove();
         self.agent.forget_small();
         self.add_note("openrouter", None);
+    }
+    /// Looks whether Claude Code is there and signed in. connect: and otherwise installs it and lets them sign in.
+    fn claude_is(&self, connect: bool) {
+        {
+            let mut c = self.connects.lock();
+            if c.busy { return }
+            *c = Connects { busy: true, ..Default::default() };
+        }
+        self.go("claude", move |c| {
+            let tell = |phase: &str, more: Value| c.send(json!({"type": "claude", "phase": phase, "more": more}));
+            let stop = || c.connects.lock().stop || c.closed();
+            let step = |s: Step| match s {
+                Step::Installing(bytes) => tell("installing", json!(bytes)),
+                Step::SigningIn(page) => { c.connects.lock().page = page; tell("signing", Value::Null) }
+            };
+            tell("checking", Value::Null);
+            let there = (c.pc.has_claude)();
+            let run = || -> Result<bool> {
+                if !there {
+                    if !connect { return Ok(false) }
+                    claude_setup::install(&stop, &step)?;
+                }
+                let exe = claude::claude_exe()?;
+                if claude_setup::signed_in(&exe) { return Ok(true) }
+                if !connect { return Ok(false) }
+                claude_setup::sign_in(&exe, &stop, &step)?;
+                Ok(true)
+            };
+            let got = run();
+            c.connects.lock().busy = false;
+            match got {
+                Ok(true) => {
+                    if connect { c.change(Map::from_iter([("model".to_string(), json!("auto"))])) } else { c.send(c.settings_event()) }
+                    tell("ready", Value::Null);
+                }
+                Ok(false) => tell("out", json!(there)),
+                Err(Fault::Stopped) => tell("out", json!((c.pc.has_claude)())),
+                Err(e) => tell("failed", json!(e.to_string())),
+            }
+        });
     }
     pub fn browse(&self, page: &str) {
         match page {

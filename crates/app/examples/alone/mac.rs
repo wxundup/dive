@@ -53,7 +53,7 @@ pub fn run(name: &str, work: impl FnOnce(PathBuf) + Send + 'static) -> ! {
 }
 /// Where the window of Dive opens: on that screen, without the keyboard, the icon in the menu bar and the clipboard.
 pub fn window() -> dive_ui::Options {
-    dive_ui::Options { corner: Some((SCREEN.2 - 480, SCREEN.1 + 60)), dpi: Some(192) }
+    dive_ui::Options { corner: Some((SCREEN.2 - 480, SCREEN.1 + 60)), dpi: Some(192), ..Default::default() }
 }
 
 impl Alone {

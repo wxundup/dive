@@ -73,3 +73,10 @@ impl Door {
 pub fn warn(text: &str) {
     unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Dive"), MB_ICONERROR); }
 }
+/// False while another installer runs.
+pub fn only_installer() -> bool {
+    unsafe {
+        let _held = CreateMutexW(None, false, w!("DiveSetup")); // until the program ends
+        GetLastError() != ERROR_ALREADY_EXISTS
+    }
+}

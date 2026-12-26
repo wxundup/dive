@@ -401,6 +401,10 @@ impl Window {
         }
     }
     fn message(&mut self, m: Value) {
+        if m["type"] == "window" {
+            if m["open"] == true { self.open(true) } else if self.is_open() { self.close() }
+            return;
+        }
         let (epoch, now) = (epoch(), self.now());
         let (ran, asked, spot) = (self.state.running, self.state.phase == "asking", self.state.settings.get("spot").cloned());
         if !self.state.take(&m, now, epoch) {

@@ -153,7 +153,7 @@ You can use the whole PC without a mouse or a keyboard. Turn on Settings, **Hand
 | For | Say |
 |---|---|
 | Help | "what can I say": Dive writes the commands beside your work. While you dictate or numbers are shown, only the ones for that |
-| Rest | "go to sleep", "wake up" |
+| Dive itself | "open your settings", "close your settings", "go to sleep", "wake up" |
 | Something with a name | "click save", "double click invoice", "right click address book", "drag invoice to archive" |
 | Something without one | "show numbers", then "12", "double click 12", "right click 12", "drag 3 to 9", "set 5 to 40 percent", "hide numbers". Also "show numbers on the taskbar" and "on screen 2" |
 | Any spot at all | "show grid", then a number from 1 to 9 as often as you need, then "click" or "double click". To drag: "mark", go to the end, "drag here" |

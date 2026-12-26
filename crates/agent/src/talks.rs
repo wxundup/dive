@@ -261,7 +261,6 @@ impl Agent {
         let b = match b { Some(b) => b, None => self.make(kind, prompt, false, prompt)? };
         let end = self.now() + judge::PATIENCE;
         let answer = whole(&*b.brain, text, &|| if self.now() > end { failed("too late") } else { Ok(()) });
-        if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  JUDGE {kind} new={new} {:.2} s {:?}", self.now() + judge::PATIENCE - end, answer.as_deref().map(|a| py::head(a, 40).to_string())) }
         if b.brain.turns() > 40 { self.end(b); self.refill_soon() } else { self.st(|s| s.judges.push(b)) }
         if new && kind == "haiku" {
             let asking = prompt == judge::ALLOWED;

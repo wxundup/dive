@@ -333,7 +333,6 @@ impl Core {
         };
         let person = !a.everyday.is_empty() && judge::somebody_else(heard, 3);
         let question = judge::question(if a.everyday.is_empty() { rest } else { &a.everyday }, context);
-        if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  ASKED {}", dive_types::json!(question)) }
         ForWhom { text: question, close: !a.everyday.is_empty() && called.is_none() || a.running || a.since.is_some_and(|s| s < CLOSE), no: person && !judge::is_there(rest, &names) }
     }
 
@@ -464,7 +463,6 @@ impl Core {
                 c.set(|s| s.everyday.clear());
             }
             let said = c.meant(&rest);
-            if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  JUDGED {rest:?} {said:?}") }
             let (yes, by_model) = match said {
                 Some(who) => (who == For::Dive, true),
                 // no answer: go by how it was put, and let the model look again
@@ -791,7 +789,6 @@ impl Core {
         });
         let (mut kind, words) = self.words(text, forced);
         let (named, speaker) = (strip_wake(text).0, self.speaker(forced));
-        if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  HEARD {text:?} {kind} {speaker:?} upto {}", self.get(|s| s.upto)) }
         let ends = matches!(kind, "stop" | "no") || STOP.is_match(&join(&words)); // anybody may stop it
         if named && kind != "ignore" && !(speaker == Speaker::Another && self.calls()) && let Some(ears) = self.ears() { if self.get(|s| s.everyday.is_empty()) { ears.called() } else { ears.perhaps_called() } }
         if (speaker == Speaker::Another || !named && self.elses(speaker, kind, &join(&words))) && !ends && self.get(|s| s.upto == 0) {

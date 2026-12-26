@@ -87,7 +87,6 @@ fn hear((l, heard, going): &mut (Listener, Heard, Going), folder: &std::path::Pa
     let begin = 3 * RATE / 2;
     let all: Vec<f32> = (0..begin + voice.len() + 4 * RATE).map(|i| (bed[(i + turn * 7 * RATE + turn * 777) % bed.len()] + i.checked_sub(begin).and_then(|k| voice.get(k)).copied().unwrap_or(0.0)).clamp(-1.0, 1.0)).collect();
     l.forget();
-    if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  {:?} LAST {:.2} {} {} {:?}", std::thread::current().id(), (begin + last) as f64 / RATE as f64, c.id, c.n, c.text) }
     going.store(c.n > 0, SeqCst);
     heard.lock().clear();
     let mut late = None;

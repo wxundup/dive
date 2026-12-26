@@ -618,7 +618,6 @@ fn glance<'a>(ask: &Option<OfflineRecognizer>, big: Option<&Big>, sound: &[f32],
     let Some(heard) = heard() else { return none(seen) };
     let sure = names.iter().map(|n| (sure_of(&big.careful, heard, n), n)).max_by(|a, b| a.0.total_cmp(&b.0));
     let Some((sure, name)) = sure else { return none(seen) };
-    if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  sure of the name {sure:.1}, small {seen:?}") }
     if sure >= NAMED { return Glance { seen, named: name.clone(), weak: sure < FIRM, at: 0 } }
     // others were talking right before it: heard once more from where the small one has the name
     let mut sure = sure;
@@ -631,7 +630,6 @@ fn glance<'a>(ask: &Option<OfflineRecognizer>, big: Option<&Big>, sound: &[f32],
         let Some(from) = sound.get(at * BLOCK..).filter(|s| at >= 4 && s.len() >= 12 * BLOCK) else { continue };
         let Ok(heard) = big.careful.listen(from) else { continue };
         let now = sure_of(&big.careful, &heard, name);
-        if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  sure of the name {now:.1} from block {at} of {}, onset {onset:?}", sound.len() / BLOCK) }
         if now >= NAMED { return Glance { seen, named: name.clone(), weak: now < FIRM, at } }
         sure = sure.max(now);
     }
@@ -665,7 +663,6 @@ fn tell(voice: Option<&Voice>, sound: &[f32], shared: &Shared) {
         (Speaker::Another, Some(l)) if l > CALLER => Speaker::Unknown, // somebody else at this PC called Dive, and goes on
         (known, _) => known,
     });
-    if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  VOICE {secs:.1} s like the caller {:?} -> {:?}", print.as_ref().and_then(|p| shared.caller.lock().as_ref().map(|c| voice::alike(&c.0, p))), *shared.speaker.lock()) }
     *shared.last.lock() = print.map(|p| (p, secs));
 }
 
@@ -952,7 +949,6 @@ impl Listener {
         if let Some((better, others)) = &mut heard && !self.light && named.is_empty() && self.settled.is_empty() && voiced(&self.loud) <= SCRAP && !self.before.1.is_empty() && self.now - self.long - self.ended < BREATH && !has(better, &names) {
             let whole = [self.before.0.as_slice(), &self.hush(RATE / 5), &sound].concat();
             let after = big.and_then(|b| b.careful.write(&b.careful.listen(&whole).ok()?, "", "").ok()).and_then(|t| goes_on(&self.before.1, &t, words(better)));
-            if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  TOGETHER {better:?} -> {after:?}") }
             if let Some(after) = after && judge::plain(&after) != judge::plain(better) { others.insert(0, std::mem::replace(better, after)) }
         }
         // it was as good as certain, but another model wrote somebody's name there, or none but the one that expects it wrote anything like it
@@ -986,7 +982,6 @@ impl Listener {
             let greets = re!(r"(?i)^\W*(?:hey|hi|ok|okay|yo|hello)\b").is_match(&better).unwrap_or(false);
             let like = !names.is_empty() && big.is_some() && greets && dive_words::intent::strip_wake(&better).0;
             let after = |n: usize| better.split_whitespace().skip(n).collect::<Vec<_>>().join(" ");
-            if std::env::var_os("DIVE_EARS").is_some() && self.named.is_empty() && (before || like || has(&seen, &names)) { eprintln!("  DOUBT seen {seen:?} better {better:?} others {others:?}") }
             // every model wrote the same other name, which they do not do for "Hey Dive": "Hey Dad", "Hey Dan" and "Hey Di" are what comes out of that
             // But one who says "Dive" like "Dad" would never be heard, so an order that began so is put to whoever sees the screen
             let order = || has(&seen, &names) && dive_words::intent::requests(&after(2));
@@ -1014,7 +1009,6 @@ impl Listener {
             if !self.named.is_empty() && self.settled.is_empty() && others.iter().any(|o| re!(r"(?i)^\W*(?:hey|hi|ok|okay)?\W*(?:dive in|diving|divin\w*)\b").is_match(o).unwrap_or(false)) { self.shared.doubtful.store(true, Relaxed) }
             // "Head died, which hero image": what is there of the name is no name of somebody
             if !self.named.is_empty() && self.settled.is_empty() { for o in others.iter_mut().filter(|o| !has(o, &names) && nearly(o, &names)) { *o = with_name(o, &names[0], &self.named) } }
-            if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  ALL {better:?} {others:?} {seen:?}") }
             // out of the noise of a room the careful models often make a "Yeah." or a "Thank you." that no other hears
             if self.raw.is_empty() && seen.is_empty() && words(&better) < 4 && look && named.is_empty() { better.clear() }
             // unless the rest came after the pause and is kept for the next sentence
@@ -1052,7 +1046,6 @@ impl Listener {
     }
 
     fn finish(&mut self) {
-        if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  {:?} {:.2} END text={:?} raw={:?} quiet={:.2} needed={:.2} done={:.2} another={} after={} alike={:?} new={:?}", std::thread::current().id(), self.now, self.text, self.raw, self.quiet, self.needed(), self.done, self.another, self.after.len(), self.compared, self.raw.split_whitespace().count().saturating_sub(self.own_words(self.after.len()).split_whitespace().count())) }
         let (mut text, forced) = (std::mem::take(&mut self.text), self.forced);
         let mut keep = vec![];
         if self.flushed { // the next sentence may already have begun
@@ -1193,7 +1186,6 @@ impl Listener {
         let Some(b) = voice.print(&self.part(from, n)) else { return true };
         let Some(a) = voice.print(&self.part(0, from)) else { return unsure };
         let like = voice::alike(&a, &b);
-        if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  {:.2} voices alike {like:.2} at {from} of {n}", self.now) }
         self.compared = Some((from, n, like));
         like >= enough
     }
@@ -1248,7 +1240,6 @@ impl Listener {
         if !theirs && voiced(&self.loud[at..]) < 28 && voiced(last(&self.loud, 4)) > 0 { return false }
         self.louder = None;
         let like = self.voice.as_ref().and_then(|v| Some(voice::alike(&v.print(&self.part(0, at))?, &v.print(&self.part(at, n))?)));
-        if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  {:.2} louder at {at} of {n}, alike {like:?}", self.now) }
         if theirs || like.is_some_and(|l| l >= SAME) { // may be them all along: every word stays, only the measure is new
             self.loud[..at].fill(f64::NAN);
             return false;
@@ -1268,7 +1259,6 @@ impl Listener {
         let mut keep = vec![(nothing, f64::NAN); 3];
         // the calmer part is kept without its loudness: it is no measure for what comes
         keep.extend(recent.iter().enumerate().skip(first.saturating_sub(3)).map(|(i, b)| (b.0.clone(), if i < loudest { f64::NAN } else { b.1 })));
-        if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  {:.2} NEW VOICE dropped {:?}", self.now, self.raw) }
         self.reset(keep);
         true
     }
@@ -1414,7 +1404,6 @@ impl Listener {
                 self.text.clone_from(&text);
                 (self.calls.on_partial)(&text, self.forced);
             }
-            if paused && std::env::var_os("DIVE_EARS").is_some() { eprintln!("  {:.2} pause raw={:?} better={:?} text={:?} ago={ago} another={}", self.now, self.raw, self.better, self.text, self.another) }
             if paused {
                 self.flushed = true;
                 self.wait = if text.is_empty() { None } else { (self.calls.on_pause)(&text, self.forced) };

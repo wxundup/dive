@@ -84,7 +84,7 @@ impl Brain for Watched {
             let mut t = self.trace.lock();
             t.turns += 1;
             let said = text.split("\nActive window").next().unwrap_or("").replace('\n', " / ");
-            t.lines.push((asked, format!("ASK{} {} {} chars: {}", if pictures.is_empty() { "" } else { "+picture" }, self.inner.label(), text.chars().count(), if std::env::var_os("DIVE_EARS").is_some() { text } else { py::tail(&said, 150) })));
+            t.lines.push((asked, format!("ASK{} {} {} chars: {}", if pictures.is_empty() { "" } else { "+picture" }, self.inner.label(), text.chars().count(), py::tail(&said, 150))));
         }
         *self.reply.lock() = (main, false, String::new());
         Ok(())

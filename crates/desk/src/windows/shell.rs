@@ -1,6 +1,6 @@
 //! Scripts of PowerShell: how one is started and ended, and what it may not do.
 use crate::win::Held;
-use dive_types::Re;
+use dive_types::{Map, Re, Value};
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
@@ -41,6 +41,8 @@ pub fn runs_it(file: &Path) -> Command {
     c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File"]).arg(file).creation_flags(NO_WINDOW);
     c
 }
+/// Hands over the inputs.
+pub fn inputs(to: &mut Command, given: &Map<String, Value>) { to.env("DIVE_INPUT", crate::text::dumps(&Value::Object(given.clone()))); }
 /// Waits for its end, but no longer than that many milliseconds.
 pub fn wait(child: &std::process::Child, ms: u32) { unsafe { WaitForSingleObject(HANDLE(child.as_raw_handle()), ms); } }
 /// The script and everything it started, to end them together. What it started may outlive it when it ends by itself.

@@ -38,6 +38,10 @@ pub fn tuck(mine: isize, theirs: isize) {
     }
 }
 
+/// Whether a page sleeps while other windows cover it, until something keeps it awake that needs a moment.
+pub const PAGES_SLEEP: bool = true;
+/// Whether this window only takes clicks and keys while it thinks that it is the active one.
+pub fn wants_telling(hwnd: isize) -> bool { draws_itself(hwnd) }
 /// Tells a window that it is the active one now, or no longer.
 pub fn activation(w: isize, active: bool) {
     unsafe { SendMessageTimeoutW(h(w), WM_ACTIVATE, WPARAM(if active { WA_ACTIVE } else { WA_INACTIVE } as usize), LPARAM(0), SMTO_ABORTIFHUNG, 200, None); }

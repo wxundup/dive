@@ -34,6 +34,8 @@ pub fn scan(unit: u16) -> Option<(u16, bool)> {
 }
 /// What to press for what was asked for. Models and rules write keys the way Windows has them.
 pub fn meant(codes: Vec<u16>, _front: isize) -> Vec<u16> { codes }
+/// Does what no key does. Windows has one for all.
+pub fn instead(_codes: &[u16], _front: isize) -> Option<Result> { None }
 /// The same for keys that are held during a click or a drag.
 pub fn held(codes: Vec<u16>, _drags: bool) -> Vec<u16> { codes }
 /// Whether these keys are for the whole PC and not for a window.

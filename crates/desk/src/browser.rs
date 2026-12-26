@@ -1,7 +1,7 @@
 //! A browser of Dive's own, on a desktop nobody sees, or without any window on a Mac. It has its own profile, so it is signed in where they signed it in, and nothing in it touches the browser they use.
 //!
 //! It is worked through the debugging protocol of Chromium, over two pipes that only this program holds. No port is opened that others on this PC could find.
-use crate::os::browser::{Running, start};
+use crate::os::browser::{Running, comes, start};
 use dive_types::{Fault, Result, Value, failed, json};
 use parking_lot::Mutex;
 use std::collections::{HashMap, VecDeque};
@@ -23,7 +23,7 @@ pub fn show(profile: &Path, url: &str) -> Result<std::process::Child> {
     std::fs::create_dir_all(profile).map_err(|e| Fault::Failed(e.to_string()))?;
     let mut c = std::process::Command::new(exe);
     c.arg(format!("--user-data-dir={}", profile.display())).args(["--no-first-run", "--no-default-browser-check", "--allow-browser-signin=false", "--disable-sync", "--new-window", url]);
-    c.spawn().map_err(|e| Fault::Failed(format!("Dive's own browser did not start: {e}")))
+    c.spawn().inspect(comes).map_err(|e| Fault::Failed(format!("Dive's own browser did not start: {e}")))
 }
 
 /// What came from the browser by itself, for one page. session: "" is the browser.

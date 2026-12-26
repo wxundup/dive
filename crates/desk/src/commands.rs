@@ -1,8 +1,8 @@
 //! Commands Dive makes for itself: saved steps, and small scripts for what a mouse cannot do. They are PowerShell on Windows and zsh on a Mac.
 //!
 //! A script runs as the user, not in a sandbox. So the user sees the exact text and says yes before it first runs. After any change to the text it asks again.
-use crate::text::{dumps, is_space, one_line, quoted, str_, strip, truthy};
-use crate::os::shell::{Family, called, runs_it, text_of, wait};
+use crate::text::{is_space, one_line, quoted, str_, strip, truthy};
+use crate::os::shell::{Family, called, inputs, runs_it, text_of, wait};
 use dive_types::{Check, Fault, Map, Re, Result, Value, failed, json, py, re};
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -239,8 +239,8 @@ pub fn run_for(script: &str, given: &Map<String, Value>, check: Check, limit: u6
     let (mut output, into) = std::io::pipe().map_err(broken)?;
     let mut child = {
         let mut c = runs_it(&file.0);
-        c.stdin(Stdio::null()).stdout(into.try_clone().map_err(broken)?).stderr(into)
-            .env("DIVE_INPUT", dumps(&Value::Object(given.clone())));
+        c.stdin(Stdio::null()).stdout(into.try_clone().map_err(broken)?).stderr(into);
+        inputs(&mut c, given);
         if let Some(home) = std::env::home_dir() { c.current_dir(home); }
         c.spawn().map_err(broken)?
     }; // our own ends of the pipe close here, so the reader sees the end

@@ -1,7 +1,6 @@
 //! The programs of a background job on Windows: which are closed to it, how one starts, and which of its windows is what.
 use crate::bench::Files;
 use crate::win::{self, h};
-use crate::apart;
 use dive_types::re;
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
@@ -70,7 +69,5 @@ pub fn alive(hwnd: isize) -> bool { unsafe { IsWindow(Some(h(hwnd))) }.as_bool()
 pub fn is_menu(hwnd: isize) -> bool { win::title(hwnd).is_empty() || win::class(hwnd) == "#32768" }
 /// Whether Enter presses the main button of this window.
 pub fn main_button(hwnd: isize) -> bool { win::class(hwnd) == "#32770" }
-/// Whether this is a real window of a program, and not the picture it shows while it starts.
-pub fn big(hwnd: isize) -> bool {
-    apart::edge(hwnd).is_some_and(|e| e.2 - e.0 > 200 && e.3 - e.1 > 100) && !re!(r"(?i)^(?:loading|starting|splash)").is_match(&win::title(hwnd)).unwrap_or(false)
-}
+/// A panel that takes the folder apart from the name. Those of Windows take both in one field.
+pub fn types_path(_hwnd: isize, _text: &str) -> Option<Result<String, String>> { None }

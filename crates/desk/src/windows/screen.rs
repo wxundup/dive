@@ -1,9 +1,9 @@
 //! The screens, windows and controls of Windows, and pictures of them.
 use crate::apart;
-use crate::screen::{Listed, choice, cover, covered, gray, heal, state, taken, wanted};
+use crate::screen::{Listed, choice, cover, covered, gray, heal, patient, state, taken, wanted};
 use crate::text::{one_line, quoted};
 use crate::win::{self, h};
-use dive_types::{Area, Element, Fault, Picture, Result, failed, now};
+use dive_types::{Area, Element, Fault, Picture, Result, failed};
 use parking_lot::Mutex;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
@@ -206,27 +206,10 @@ impl Reader {
         }
     }
 
-    /// A browser only starts to describe its page when it is asked for the first time, and until then shows its own buttons alone.
     /// behind: other windows lie over this one.
     /// most: characters of a text.
     pub fn controls(&self, hwnd: isize, on: Area, behind: bool, most: usize) -> Vec<Element> {
-        // windows of this kind that seem to have no page, how often that was so, and until when nobody waits for one: on a busy PC a page only comes late
-        static BARE: Mutex<Vec<(isize, i32, f64)>> = Mutex::new(Vec::new());
-        let page = |found: &[Element]| found.iter().any(|e| e.role == "document");
-        let mut found = self.once(hwnd, on, behind, most);
-        if !page(&found) && win::class(hwnd).starts_with("Chrome_WidgetWin") && !BARE.lock().iter().any(|b| b.0 == hwnd && now() < b.2) {
-            let begun = Instant::now();
-            while begun.elapsed().as_secs_f64() < 1.3 {
-                std::thread::sleep(Duration::from_millis(70));
-                found = self.once(hwnd, on, behind, most);
-                if page(&found) { return found }
-            }
-            let mut bare = BARE.lock();
-            let often = bare.iter().position(|b| b.0 == hwnd).map_or(0, |i| bare.remove(i).1 + 1);
-            bare.push((hwnd, often, if often == 0 { 0.0 } else { now() + 4f64.powi(often.min(8)) }));
-            if bare.len() > 100 { bare.remove(0); }
-        }
-        found
+        patient(hwnd, win::class(hwnd).starts_with("Chrome_WidgetWin"), &|| self.once(hwnd, on, behind, most))
     }
     fn once(&self, hwnd: isize, on: Area, behind: bool, most: usize) -> Vec<Element> {
         let Ok(root) = (unsafe { self.auto.ElementFromHandleBuildCache(h(hwnd), &self.tree) }) else { return vec![] }; // no readable controls: the screenshot still works

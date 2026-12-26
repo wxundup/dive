@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use dive_types::{Area as Pixels, Value};
 use parking_lot::Mutex;
-use windows::core::Result;
 
 use crate::cues::Cue;
 use crate::form::{At, BREATH, DOWN, Dot, Form, Hue, Kind, Look, Morph, ORANGE, POINTER, Size, Tri, YELLOW, mix, out, sine, span, takes};
@@ -17,7 +16,7 @@ use crate::notes::{Do, INK, Note, Place, Style, WHITE, contrast};
 use crate::picture::{Picture, Side};
 use crate::script::{End, Pace, Script};
 use crate::sketch::{Area, Spot};
-use crate::surface::{self, Act, Bell, Button, Canvas, Color, Layer, Next, Paint, REGULAR, SEMIBOLD, Sheet, Tools};
+use crate::surface::{self, Act, Bell, Button, Canvas, Color, Layer, Next, Paint, REGULAR, Result, SEMIBOLD, Sheet, Tools};
 use crate::words::{Asked, CLEAR, EMPTY, LEAVES, Way, Words, colors, cross, room, unit, whole};
 
 /// What Dive is doing, as far as the shape has a way of moving for it.

@@ -2,6 +2,8 @@
 
 Everything you can say and set. To install it, see the [README](../README.md).
 
+The keys and names of programs here are those of Windows. You can say them the same way on a Mac: see [On a Mac](#on-a-mac).
+
 ## Use
 
 - Dive is the small orange dot in the lower right corner of your screen. Say "Hey Dive", or hold Right Ctrl while you talk. Click the dot or its tray icon to open the window with your past commands and the settings, and to type a command. Quit from the tray icon.
@@ -184,6 +186,36 @@ You can use the whole PC without a mouse or a keyboard. Turn on Settings, **Hand
 - With numbers on, a number acts at the first short pause. Say "click 12" when you want time to think in the middle.
 - A window shows at most 160 numbers at a time. "More numbers" shows the rest.
 - Nothing but a real keyboard can press Ctrl+Alt+Delete, and Windows keeps Dive out of apps that run as administrator and out of its own questions about them.
+
+## On a Mac
+
+Dive does the same things on a Mac with macOS 14 or newer, with Apple chips or Intel, and you say the same words. This is what differs.
+
+| | Windows | Mac |
+|---|---|---|
+| The key to hold while you talk | Right Ctrl | Right Option |
+| Other keys to choose from | Right Alt, Right Shift, Caps Lock, F8, F9, F10 | Right Command, Fn (the globe key), Right Shift, Right Control, F13 |
+| Dive's menu, with **Quit** | Beside the clock in the taskbar | Beside the clock in the menu bar |
+| Copy, paste, save and the like | Ctrl | Command. Say "press copy" or "press command c" |
+| Scripts | PowerShell | zsh |
+| Programs for files, short texts and settings | Explorer, Notepad, Windows Settings | Finder, TextEdit, System Settings |
+| Its settings and data | The folder it is installed in | `~/Library/Application Support/Dive` |
+| Its keys and sign-ins | Credential Manager | Keychain |
+
+**What macOS asks you.** Three things have to be allowed once in System Settings, **Privacy & Security**. Dive's window lists what is missing, with a button that opens the right page, and goes on by itself when you have allowed it.
+
+- **Microphone**, to hear you.
+- **Accessibility**, to click, type and notice the key you hold.
+- **Screen Recording**, to see what is on the screen. macOS may ask about this again from time to time. Dive takes a picture when a command needs one, and keeps none.
+
+**The Fn key.** macOS uses it for itself. Before you choose it, open System Settings, **Keyboard**, and set **Press globe key to** to **Do Nothing**. The function keys F1 to F12 change brightness and sound on a MacBook, so Dive does not offer them.
+
+**What a Mac cannot do yet**
+
+- It has no second desktop for programs nobody sees. So [work in the background](#work-in-the-background) happens in a hidden browser, in files and on the web, and what needs another app is done in front of you.
+- During a call Dive does not hear what the others say through the speakers, so it cannot tell their voices from yours by that. It still knows your own voice.
+- Dive cannot type while macOS asks for a password, because macOS shuts every other program out then.
+- A proxy that a script on your network decides is not looked up. A fixed one is used.
 
 ## What it can do
 

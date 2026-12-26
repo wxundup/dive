@@ -5,12 +5,11 @@ use std::collections::HashMap;
 use std::f64::consts::PI;
 use std::sync::Arc;
 
-use windows::core::Result;
 
 use crate::form::{mix, out, sine, span};
 use crate::notes::{Style, items, line_face};
 use crate::sketch::Spot;
-use crate::surface::{Color, Face, Line, Paint, Tools};
+use crate::surface::{Color, Face, Line, Paint, Result, Tools};
 
 /// What the dot is once everything is written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

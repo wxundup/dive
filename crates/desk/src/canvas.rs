@@ -5,128 +5,23 @@
 use crate::hands::Hands;
 use crate::text::{self, dumps, one_line, quoted, str_, truthy};
 use crate::sight;
-use dive_types::{Area, Fault, Map, Picture, Result, Value, failed, json, py, re};
+use dive_types::{Area, Map, Picture, Result, Value, failed, json, py, re};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
-use windows::Win32::System::DataExchange::*;
-use windows::Win32::System::Memory::*;
-use windows::Win32::System::Ole::*;
-use windows::core::HSTRING;
+
+pub use crate::os::clipboard::{Clipboard, Piece, count, pictured, unicode};
 
 /// left, top, right, bottom in screen pixels, with parts of pixels
 pub type Box4 = (f64, f64, f64, f64);
 
 /// What their own buttons cover, in points: left, top, right, bottom
 pub const BOARDS: [(&str, Box4); 2] = [("excalidraw", (16.0, 104.0, 16.0, 70.0)), ("tldraw", (16.0, 52.0, 176.0, 108.0))];
-const PRIVATE: [&str; 3] = ["ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"];
-const UNICODE: u32 = CF_UNICODETEXT.0 as u32;
-
 pub fn which(title: &str) -> Option<&'static str> {
     let low = title.to_lowercase();
     BOARDS.iter().map(|b| b.0).find(|b| low.contains(b))
 }
 
 // --- the clipboard -------------------------------------------------------------------
-/// Lends the clipboard for a moment. What was on it comes back, and nothing Dive puts there gets into the clipboard history.
-pub struct Clipboard {
-    kept: Vec<(u32, Vec<u8>)>,
-}
-struct Open;
-impl Open {
-    fn new() -> Result<Self> {
-        for _ in 0..40 {
-            if unsafe { OpenClipboard(None) }.is_ok() { return Ok(Self) }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        failed("another program is holding the clipboard")
-    }
-    fn get(&self, format: u32) -> Option<Vec<u8>> {
-        unsafe {
-            let data = HGLOBAL(GetClipboardData(format).ok()?.0);
-            let at = GlobalLock(data) as *const u8;
-            if at.is_null() { return None }
-            let bytes = std::slice::from_raw_parts(at, GlobalSize(data)).to_vec();
-            let _ = GlobalUnlock(data);
-            Some(bytes)
-        }
-    }
-    fn set(&self, format: u32, bytes: &[u8]) {
-        unsafe {
-            let Ok(data) = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)) else { return };
-            let at = GlobalLock(data) as *mut u8;
-            if !at.is_null() {
-                std::ptr::copy_nonoverlapping(bytes.as_ptr(), at, bytes.len());
-                let _ = GlobalUnlock(data);
-                if SetClipboardData(format, Some(HANDLE(data.0))).is_ok() { return } // it belongs to Windows now
-            }
-            let _ = GlobalFree(Some(data));
-        }
-    }
-}
-impl Drop for Open {
-    fn drop(&mut self) {
-        unsafe { let _ = CloseClipboard(); }
-    }
-}
-pub fn unicode(text: &str) -> (u32, Vec<u8>) {
-    (UNICODE, text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect())
-}
-impl Clipboard {
-    pub fn lend() -> Result<Self> {
-        let open = Open::new()?;
-        let (mut kept, mut f) = (vec![], 0);
-        loop {
-            f = unsafe { EnumClipboardFormats(f) };
-            if f == 0 { break }
-            // handles rather than bytes; Windows makes the first again from the DIB
-            if [CF_BITMAP, CF_PALETTE, CF_METAFILEPICT, CF_ENHMETAFILE, CF_OWNERDISPLAY, CF_DSPBITMAP, CF_DSPMETAFILEPICT, CF_DSPENHMETAFILE].iter().any(|h| h.0 as u32 == f) || (0x0300..0x0400).contains(&f) { continue }
-            if let Some(bytes) = open.get(f) { kept.push((f, bytes)) }
-        }
-        Ok(Self { kept })
-    }
-    /// What was on it, without putting it back.
-    pub fn into_kept(mut self) -> Vec<(u32, Vec<u8>)> {
-        let kept = std::mem::take(&mut self.kept);
-        std::mem::forget(self);
-        kept
-    }
-    pub fn fill(&self, what: &[(u32, Vec<u8>)], private: bool) -> Result {
-        Self::put(what, private)
-    }
-    pub fn put(what: &[(u32, Vec<u8>)], private: bool) -> Result {
-        let open = Open::new()?;
-        unsafe { EmptyClipboard() }.map_err(|e| Fault::Failed(e.message()))?;
-        for (f, bytes) in what { open.set(*f, bytes) }
-        if private {
-            for name in PRIVATE { open.set(unsafe { RegisterClipboardFormatW(&HSTRING::from(name)) }, &[0; 4]) }
-        }
-        Ok(())
-    }
-    pub fn text(&self) -> Result<String> {
-        let open = Open::new()?;
-        if unsafe { IsClipboardFormatAvailable(UNICODE) }.is_err() { return Ok(String::new()) }
-        let units: Vec<u16> = open.get(UNICODE).unwrap_or_default().as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).take_while(|u| *u != 0).collect();
-        Ok(String::from_utf16_lossy(&units))
-    }
-}
-impl Drop for Clipboard {
-    fn drop(&mut self) {
-        let _ = Self::put(&self.kept, false);
-    }
-}
-
-/// A picture in the two forms apps take: as PNG, and as Windows keeps it, from the lowest row up.
-pub fn pictured(p: &Picture) -> Result<Vec<(u32, Vec<u8>)>> {
-    let mut png = std::io::Cursor::new(vec![]);
-    image::write_buffer_with_format(&mut png, &p.rgb, p.w as u32, p.h as u32, image::ExtendedColorType::Rgb8, image::ImageFormat::Png).map_err(|e| Fault::Failed(e.to_string()))?;
-    let mut dib = vec![];
-    for n in [40, p.w as i32, p.h as i32] { dib.extend(n.to_le_bytes()) }
-    for n in [1u16, 32] { dib.extend(n.to_le_bytes()) }
-    for n in [0i32, (p.w * p.h * 4) as i32, 0, 0, 0, 0] { dib.extend(n.to_le_bytes()) }
-    for row in p.rgb.chunks_exact((p.w * 3).max(1)).rev() { dib.extend(row.as_chunks::<3>().0.iter().flat_map(|c| [c[2], c[1], c[0], 255])) }
-    Ok(vec![(unsafe { RegisterClipboardFormatW(&HSTRING::from("PNG")) }, png.into_inner()), (CF_DIB.0 as u32, dib)])
-}
 /// The cursor in a text, moved with nothing but keys. Tests bring their own.
 pub trait Caret {
     fn press(&mut self, combo: &str, times: usize) -> Result;
@@ -147,11 +42,10 @@ impl Caret for Keys<'_> {
         Ok(())
     }
     fn copy(&mut self) -> Result<String> {
-        use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
-        let before = unsafe { GetClipboardSequenceNumber() };
+        let before = count();
         self.hands.keys("ctrl+c")?;
         let begun = Instant::now();
-        while unsafe { GetClipboardSequenceNumber() } == before {
+        while count() == before {
             if begun.elapsed() > Duration::from_millis(900) { return Ok(String::new()) }
             self.hands.pause(0.015)?;
         }

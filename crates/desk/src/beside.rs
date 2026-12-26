@@ -5,18 +5,19 @@
 //! their own hands ends a task. Once they have been still for a while it takes the real mouse again.
 //! A second conversation, which answers and does small things while a task runs, always works aside.
 use crate::apart::{self, Posted};
-use crate::hands::{self, Device, Hands, Real};
+use crate::hands::{self, Device, Hands, Input, Real};
 use crate::loan;
+use crate::os::beside::*;
 use crate::screen::{self, Eyes};
-use crate::win::{self, h};
+use crate::win;
 use dive_types::{Area, Picture, now};
 use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, LazyLock, Weak};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::*;
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::WindowsAndMessaging::*;
+
+pub use crate::os::beside::{Awake, put_away, root, shows};
+pub(crate) use crate::os::beside::{draws_itself, needs_asking};
 
 /// Seconds after a key in which they count as typing.
 const TYPING: f64 = 3.0;
@@ -110,7 +111,7 @@ pub struct Beside {
     /// told that it is the active one: which, what was in front then, and when
     told: Mutex<Option<(isize, isize, Instant)>>,
     /// what would let go of all that is held down with the real mouse and keyboard
-    held: Mutex<Vec<INPUT>>,
+    held: Mutex<Vec<Input>>,
     pub(crate) posted: Posted,
     real: Box<dyn Device>,
     /// the window that has to get the keyboard back after a step
@@ -148,8 +149,8 @@ impl Beside {
         self.arrivals();
         let w = self.window();
         // a dialog of it that is open lies in front of it, as it would on the screen
-        let top = unsafe { GetLastActivePopup(h(w)) }.0 as isize;
-        if top != w && top != 0 && unsafe { IsWindowVisible(h(top)) }.as_bool() && !win::title(top).is_empty() { top } else { w }
+        let top = popup(w);
+        if top != w && top != 0 && visible(top) && !win::title(top).is_empty() { top } else { w }
     }
     /// Whether it works in a window that is not the one they see in front.
     pub fn behind(&self) -> bool {
@@ -264,18 +265,7 @@ impl Beside {
     fn tucks(&self, theirs: isize) {
         let mine = root(self.window());
         if mine == 0 || theirs == 0 || theirs == mine || is_shell(theirs) { return }
-        let (mut all, mut at) = (vec![], unsafe { GetTopWindow(None) });
-        while let Ok(w) = at && !w.is_invalid() {
-            let id = w.0 as isize;
-            if id == theirs || unsafe { IsWindowVisible(w) }.as_bool() && root(id) == mine { all.push(id) }
-            at = unsafe { GetWindow(w, GW_HWNDNEXT) };
-        }
-        if all.first() == Some(&theirs) && all.last() == Some(&mine) || !all.contains(&theirs) { return }
-        let over = all.iter().take_while(|w| **w != theirs).any(|w| *w == mine);
-        all.retain(|w| *w != theirs && *w != mine);
-        for w in over.then_some(mine).into_iter().chain(all.into_iter().rev()) {
-            unsafe { let _ = SetWindowPos(h(w), Some(h(theirs)), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS); }
-        }
+        tuck(mine, theirs);
     }
     pub(crate) fn ends(&self) {
         let _done = self.guarding.try_lock_for(Duration::from_millis(200));
@@ -343,7 +333,7 @@ impl Beside {
         if self.on() { return true }
         if !self.busy.load(SeqCst) { return false }
         let mut held = self.held.lock(); // nothing is sent with the real ones after this
-        let mut up: Vec<INPUT> = held.drain(..).rev().collect();
+        let mut up: Vec<Input> = held.drain(..).rev().collect();
         if !up.is_empty() { // nothing stays pressed, and nothing is dropped halfway
             if self.carries.load(SeqCst) { up.splice(0..0, [hands::key(0x1B, false), hands::key(0x1B, true)]); }
             self.real.send(&up);
@@ -362,7 +352,7 @@ impl Beside {
     /// It works in this window now.
     pub(crate) fn bind(&self, hwnd: isize) {
         let w = root(hwnd);
-        if w != 0 && unsafe { IsIconic(h(w)) }.as_bool() { shows(w); }
+        if w != 0 && minimised(w) { shows(w); }
         if self.window.swap(w, SeqCst) != w { self.focus.store(0, SeqCst) }
         self.note();
         self.keep_awake();
@@ -419,7 +409,7 @@ impl Beside {
         let Some((new, theirs, until)) = *kept else { return };
         if until < Instant::now() || self.clicked.since() < 2.0 || !alive(theirs) { *kept = None; return }
         if root(screen::front()) != new { return }
-        unsafe { let _ = SetWindowPos(h(new), Some(h(theirs)), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+        under(new, theirs);
         hands::to_front(theirs);
     }
     fn others(&self) -> Vec<Arc<Beside>> {
@@ -484,7 +474,7 @@ impl Beside {
         let part = apart::focus_of(front);
         // of two windows of one program the other one may have it, and that one is theirs
         if part != 0 && part != front && root(part) == root(front) { self.focus.store(part, SeqCst); return part }
-        Some(self.focus.load(SeqCst)).filter(|f| alive(*f) && root(*f) == root(front) && unsafe { IsWindowVisible(h(*f)) }.as_bool()).unwrap_or(front)
+        Some(self.focus.load(SeqCst)).filter(|f| alive(*f) && root(*f) == root(front) && visible(*f)).unwrap_or(front)
     }
     pub(crate) fn set_focus(&self, part: isize) { self.focus.store(part, SeqCst) }
     /// A browser only takes keys for its page while it thinks that it is the active one, and at a click it would bring itself to the front to become that.
@@ -495,7 +485,7 @@ impl Beside {
         if self.told.lock().is_some_and(|t| t.0 != w) { self.tell_inactive() }
         *self.told.lock() = Some((w, front, Instant::now()));
         for _ in 0..10 {
-            activation(w, WA_ACTIVE);
+            activation(w, true);
             if self.lent.lock().is_none() || root(apart::focus_of(w)) == root(w) { break }
             std::thread::sleep(Duration::from_millis(10)); // it was busy
         }
@@ -514,7 +504,7 @@ impl Beside {
         } else if self.lent.lock().is_some() && root(apart::focus_of(self.window())) != root(self.window()) {
             *self.told.lock() = None; // they took it back between two steps
         }
-        let quiet = Quiet::of(self);
+        let quiet = Quiet::of(self.window(), self.behind());
         let done = step();
         drop(quiet);
         if !self.keeps.load(SeqCst) { self.returns_it() }
@@ -522,8 +512,7 @@ impl Beside {
     }
     /// Their window and its own are of one program, such as two windows of a browser.
     fn shares(&self) -> bool {
-        let thread = |w: isize| unsafe { GetWindowThreadProcessId(h(w), None) };
-        self.behind() && thread(root(screen::front())) == thread(self.window())
+        self.behind() && same_keyboard(root(screen::front()), self.window())
     }
     pub(crate) fn together(&self, on: bool) -> bool {
         self.keeps.store(on, SeqCst);
@@ -554,7 +543,7 @@ impl Beside {
         typed != theirs && (typed == root(self.window()) || !self.known.lock().0.contains(&typed))
     }
     fn tell_inactive(&self) {
-        if let Some((w, ..)) = self.told.lock().take().filter(|t| root(screen::front()) != t.0) { activation(w, WA_INACTIVE) }
+        if let Some((w, ..)) = self.told.lock().take().filter(|t| root(screen::front()) != t.0) { activation(w, false) }
     }
 
     // --- what it sees -----------------------------------------------------
@@ -572,97 +561,10 @@ impl Beside {
     }
 }
 
-fn activation(w: isize, how: u32) {
-    unsafe { SendMessageTimeoutW(h(w), WM_ACTIVATE, WPARAM(how as usize), LPARAM(0), SMTO_ABORTIFHUNG, 200, None); }
-}
-/// The whole window a part or a dialog belongs to.
-pub fn root(hwnd: isize) -> isize {
-    if hwnd == 0 { return 0 }
-    unsafe {
-        let mut w = match GetAncestor(h(hwnd), GA_ROOT).0 as isize { 0 => hwnd, r => r };
-        while let Ok(owner) = GetWindow(h(w), GW_OWNER) { // some programs hide the owner of all their windows
-            if owner.is_invalid() || !IsWindowVisible(owner).as_bool() { break }
-            w = owner.0 as isize;
-        }
-        w
-    }
-}
-fn alive(hwnd: isize) -> bool {
-    hwnd != 0 && unsafe { IsWindow(Some(h(hwnd))) }.as_bool()
-}
-/// Whether a window is minimised or put away, but not gone.
-pub fn put_away(hwnd: isize) -> bool {
-    alive(hwnd) && unsafe { IsIconic(h(hwnd)).as_bool() || !IsWindowVisible(h(hwnd)).as_bool() }
-}
-/// Opens a window that was minimised or put away, behind all others, because it says nothing about itself until then. False: it is gone.
-pub fn shows(hwnd: isize) -> bool {
-    if !alive(hwnd) { return false }
-    let w = h(hwnd);
-    if put_away(hwnd) {
-        unsafe {
-            let _ = ShowWindow(w, SW_SHOWNOACTIVATE);
-            if root(screen::front()) != hwnd { let _ = SetWindowPos(w, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
-        }
-    }
-    true
-}
-/// The desktop and the taskbar are no windows to work in beside others.
-fn is_shell(hwnd: isize) -> bool {
-    matches!(win::class(hwnd).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "XamlExplorerHostIslandWindow")
-}
-/// A window somebody would call one.
-fn is_plain(hwnd: isize) -> bool {
-    let style = unsafe { GetWindowLongW(h(hwnd), GWL_EXSTYLE) } as u32;
-    style & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) == 0 && !win::title(hwnd).is_empty() && !is_shell(hwnd)
-}
-/// Browsers, and the apps that are built from one, draw everything themselves.
-pub(crate) fn draws_itself(hwnd: isize) -> bool {
-    let class = win::class(hwnd);
-    class.starts_with("Chrome_WidgetWin") || class.starts_with("Mozilla")
-}
-/// Apps in the newer looks of Windows take a click only from the real mouse. Their buttons can be pressed by asking the app for it.
-pub(crate) fn needs_asking(hwnd: isize) -> bool {
-    let class = win::class(hwnd);
-    ["DesktopChildSiteBridge", "DesktopWindowContentBridge", "InputSite", "CoreWindow", "ApplicationFrame"].iter().any(|c| class.contains(c))
-}
-/// A menu, a list that has dropped down or a dialog of this window. A browser says whose they are, other programs only which thread made them.
-fn belongs(x: isize, w: isize) -> bool {
-    unsafe {
-        if GetWindow(h(x), GW_OWNER).is_ok_and(|o| !o.is_invalid() && IsWindowVisible(o).as_bool()) { return root(x) == root(w) }
-        let style = GetWindowLongW(h(x), GWL_EXSTYLE) as u32;
-        GetWindowThreadProcessId(h(x), None) == GetWindowThreadProcessId(h(w), None) && (style & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 || win::title(x).is_empty())
-    }
-}
-
 // --- the mouse and the keyboard --------------------------------------------------------
 
 /// The real ones, or messages to its own window.
 struct Either(Arc<Beside>);
-impl Either {
-    /// Keys that are for the whole PC, such as the volume.
-    fn global(items: &[INPUT]) -> bool {
-        items.iter().any(|i| i.r#type == INPUT_KEYBOARD && matches!(unsafe { i.Anonymous.ki.wVk.0 }, 0x5B | 0x5C | 0xAD..=0xB7 | 0x2C))
-    }
-    /// Keeps what is still down after this, as what would let it go.
-    fn remember(held: &mut Vec<INPUT>, items: &[INPUT]) {
-        for i in items {
-            unsafe {
-                if i.r#type == INPUT_KEYBOARD && i.Anonymous.ki.wVk.0 != 0 {
-                    let vk = i.Anonymous.ki.wVk.0;
-                    held.retain(|u| u.r#type != INPUT_KEYBOARD || u.Anonymous.ki.wVk.0 != vk);
-                    if i.Anonymous.ki.dwFlags.0 & 2 == 0 { held.push(hands::key(vk, true)) }
-                } else if i.r#type == INPUT_MOUSE {
-                    for (on, off) in [(2, 4), (8, 16), (32, 64)] {
-                        let f = i.Anonymous.mi.dwFlags.0;
-                        if f & (on | off) == 0 { continue }
-                        held.retain(|u| u.r#type != INPUT_MOUSE || u.Anonymous.mi.dwFlags.0 != off);
-                        if f & on != 0 { held.push(hands::mouse(off, 0, 0, 0)) }
-                    }
-                }
-            }
-        }
-    }
-}
 impl Device for Either {
     fn cursor(&self) -> (i32, i32) { if self.0.on() { self.0.posted.cursor() } else { self.0.real.cursor() } }
     fn set_cursor(&self, x: i32, y: i32) { if self.0.on() { self.0.posted.set_cursor(x, y) } else { self.0.real.set_cursor(x, y) } }
@@ -670,39 +572,20 @@ impl Device for Either {
     fn caps(&self) -> bool { !self.0.on() && self.0.real.caps() }
     fn called_off(&self) -> bool { self.0.on() && self.0.posted.called_off() }
     fn desktop(&self) -> (i32, i32, i32, i32) { if self.0.on() { self.0.posted.desktop() } else { self.0.real.desktop() } }
-    fn send(&self, items: &[INPUT]) -> bool {
+    fn send(&self, items: &[Input]) -> bool {
         let mut held = self.0.held.lock();
         if !self.0.on() {
-            Self::remember(&mut held, items);
+            remember(&mut held, items);
             return self.0.real.send(items);
         }
         // a game only listens to the real keyboard, and keys go to the window in front. Its mouse stays theirs
-        if items.iter().all(|i| i.r#type == INPUT_KEYBOARD) && self.0.real.fills() && !self.0.behind() {
-            Self::remember(&mut held, items);
+        if only_keys(items) && self.0.real.fills() && !self.0.behind() {
+            remember(&mut held, items);
             return self.0.real.send(items);
         }
         drop(held);
-        if Self::global(items) { return self.0.real.send(items) }
+        if global(items) { return self.0.real.send(items) }
         self.0.borrow(|| { self.0.tell_active(); self.0.posted.send(items) })
-    }
-}
-
-/// A browser brings its window to the front when somebody clicks in it, also when the click is a message and they are typing in another window of the same browser.
-/// It leaves that out for a window that says it is never active, so for the moment of a step its window says so.
-struct Quiet(isize);
-impl Quiet {
-    fn of(b: &Beside) -> Option<Self> {
-        let w = b.window();
-        let style = unsafe { GetWindowLongW(h(w), GWL_EXSTYLE) };
-        if !b.behind() || !draws_itself(w) || style as u32 & WS_EX_NOACTIVATE.0 != 0 { return None }
-        unsafe { SetWindowLongW(h(w), GWL_EXSTYLE, style | WS_EX_NOACTIVATE.0 as i32) };
-        Some(Self(w))
-    }
-}
-impl Drop for Quiet {
-    fn drop(&mut self) {
-        apart::drained(self.0); // not before it has read the step
-        unsafe { SetWindowLongW(h(self.0), GWL_EXSTYLE, GetWindowLongW(h(self.0), GWL_EXSTYLE) & !(WS_EX_NOACTIVATE.0 as i32)) };
     }
 }
 
@@ -719,46 +602,6 @@ pub fn stay_awake(hwnd: isize, awake: &mut Option<Awake>) {
         }
     }
 }
-/// A window of one pixel that nobody can see or click, of the kind the taskbar uses for its previews. It is there for as long as this lives.
-pub struct Awake {
-    window: isize,
-    thread: u32,
-    said: Instant,
-}
-impl Awake {
-    fn new() -> Option<Self> {
-        let (to, from) = std::sync::mpsc::channel();
-        std::thread::Builder::new().name("awake".into()).spawn(move || unsafe {
-            let class = windows::core::w!("TaskListThumbnailWnd");
-            let me = windows::Win32::System::LibraryLoader::GetModuleHandleW(None).unwrap_or_default();
-            unsafe extern "system" fn plain(w: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESULT { unsafe { DefWindowProcW(w, m, a, b) } }
-            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(plain), hInstance: me.into(), lpszClassName: class, ..Default::default() }); // it is there already the second time
-            let made = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT, class, windows::core::w!(""), WS_POPUP, 0, 0, 1, 1, None, None, Some(me.into()), None);
-            let _ = to.send(made.as_ref().ok().map(|w| (w.0 as isize, windows::Win32::System::Threading::GetCurrentThreadId())));
-            let Ok(w) = made else { return };
-            let _ = SetLayeredWindowAttributes(w, COLORREF(0), 0, LWA_ALPHA);
-            let _ = ShowWindow(w, SW_SHOWNOACTIVATE);
-            let mut m = MSG::default();
-            while GetMessageW(&mut m, None, 0, 0).0 > 0 { DispatchMessageW(&m); }
-            let _ = ShowWindow(w, SW_HIDE);
-            let _ = DestroyWindow(w);
-        }).ok()?;
-        let (window, thread) = from.recv().ok()??;
-        Some(Self { window, thread, said: Instant::now() })
-    }
-    /// Once more, because a real preview that closed has ended it.
-    fn again(&mut self) {
-        if self.said.elapsed() < Duration::from_secs(2) { return }
-        self.said = Instant::now();
-        unsafe { windows::Win32::UI::Accessibility::NotifyWinEvent(EVENT_OBJECT_SHOW, h(self.window), OBJID_WINDOW.0, CHILDID_SELF as i32) }
-    }
-}
-impl Drop for Awake {
-    fn drop(&mut self) {
-        unsafe { let _ = PostThreadMessageW(self.thread, WM_QUIT, WPARAM(0), LPARAM(0)); }
-    }
-}
-
 // --- the pairs -----------------------------------------------------------------------
 
 pub type Pair = (Arc<Hands>, Arc<Eyes>, Arc<Beside>);

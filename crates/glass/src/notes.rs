@@ -1,10 +1,9 @@
 //! Words that Dive writes on the screen, and how they look. script lays them out, and one has the dot write them.
 use std::sync::Arc;
 
-use windows::core::Result;
 
 use crate::sketch::Area;
-use crate::surface::{self, BOLD, Color, Face, REGULAR, SEMIBOLD, Tools};
+use crate::surface::{self, BOLD, Color, Face, REGULAR, Result, SEMIBOLD, Tools};
 
 /// How large the letters are when nobody asks for another size, in points.
 pub const SIZE: f64 = 20.0;
@@ -74,12 +73,12 @@ pub enum Do {
     Clear,
 }
 
-/// Font names behind the words people use for them, the first one that the PC has.
+/// Font names behind the words people use for them, the first one that the computer has: those of Windows, then those of a Mac.
 fn family(name: &str) -> Vec<&str> {
     match name.trim().to_lowercase().as_str() {
-        "handwriting" | "handwritten" | "hand" | "cursive" | "script" => vec!["Ink Free", "Segoe Print", "Segoe Script"],
+        "handwriting" | "handwritten" | "hand" | "cursive" | "script" => vec!["Ink Free", "Segoe Print", "Segoe Script", "Bradley Hand", "Noteworthy"],
         "serif" | "book" | "newspaper" | "times" => vec!["Georgia", "Times New Roman"],
-        "typewriter" | "monospace" | "mono" | "code" => vec!["Cascadia Mono", "Consolas", "Courier New"],
+        "typewriter" | "monospace" | "mono" | "code" => vec!["Cascadia Mono", "Consolas", "Menlo", "Courier New"],
         "comic" | "comic sans" | "comic sans ms" => vec!["Comic Sans MS"],
         _ => vec![name.trim()],
     }

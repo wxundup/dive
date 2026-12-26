@@ -2,6 +2,7 @@
 //! The window is drawn straight on the graphics card, only when something changed or moves. While it is closed nothing of it is there.
 pub mod app;
 pub mod boxes;
+pub mod clock;
 pub mod field;
 pub mod hold;
 pub mod icons;

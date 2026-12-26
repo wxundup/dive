@@ -1,7 +1,7 @@
 //! What a job may do, as in tests/test_background.py: seen from the program and from confirm, and where it may write. Every decision one by one is in golden.rs.
 mod common;
 use common::*;
-use dive_background::{Places, Stop, gate};
+use dive_background::{Places, SHELL, Stop, gate};
 use dive_types::{Value, json};
 
 /// allow, ask or refuse, for each row [what is expected, tool, input]: no question and yes, a question at the end, or no question and no.
@@ -38,7 +38,7 @@ fn table(rows: &[Value]) {
 
 #[test]
 fn the_whole_table() {
-    let rows: Vec<Value> = serde_json::from_str(include_str!("golden/table.json")).unwrap();
+    let rows: Vec<Value> = serde_json::from_str(if cfg!(windows) { include_str!("golden/table.json") } else { include_str!("golden/table_mac.json") }).unwrap();
     assert!(rows.len() >= 80);
     table(&rows);
 }
@@ -60,7 +60,7 @@ impl Where {
         let top = Tmp::new("places");
         let (notes, own) = (top.dir("notes"), top.dir("own"));
         top.dir("notes\\.claude");
-        std::fs::write(format!("{notes}\\old.txt"), "x").unwrap();
+        std::fs::write(format!("{notes}{S}old.txt"), "x").unwrap();
         Self { top, notes, own }
     }
     fn places(&self, words: &str) -> Places {
@@ -76,7 +76,7 @@ impl Where {
         }
     }
     fn write(&self, words: &str, name: &str) -> &'static str {
-        self.how("Write", json!({"file_path": format!("{}\\{name}", self.notes), "content": "x"}), &mut self.places(words))
+        self.how("Write", json!({"file_path": format!("{}{S}{name}", self.notes), "content": "x"}), &mut self.places(words))
     }
 }
 
@@ -101,8 +101,9 @@ fn not_where_they_only_read_or_said_no() {
 #[test]
 fn nothing_that_runs_or_is_there_already() {
     let w = Where::new();
-    for name in ["run.ps1", "go.bat", "page.html", "package.json", "CLAUDE.md", ".claude\\settings.json", ".claude\\notes.md", "old.txt"] {
-        assert_eq!(w.write(&format!("save {name} in my notes folder"), name), "ask", "{name}");
+    let [run, go] = if cfg!(windows) { ["run.ps1", "go.bat"] } else { ["run.sh", "go.command"] };
+    for name in [run, go, "page.html", "package.json", "CLAUDE.md", ".claude/settings.json", ".claude/notes.md", "old.txt"].map(|n| n.replace('/', std::path::MAIN_SEPARATOR_STR)) {
+        assert_eq!(w.write(&format!("save {name} in my notes folder"), &name), "ask", "{name}");
     }
     assert_eq!(w.write("save .env in my notes folder", ".env"), "no");
 }
@@ -110,16 +111,17 @@ fn nothing_that_runs_or_is_there_already() {
 #[test]
 fn a_folder_that_is_there_already() {
     let w = Where::new();
-    let make = |to: &str| w.how("PowerShell", json!({"command": format!("New-Item -ItemType Directory -Force -Path \"{to}\" | Out-Null; Test-Path \"{to}\"")}), &mut w.places(""));
-    assert_eq!((make(&w.notes), make(&format!("{}\\new", w.notes)), make(&format!("{}\\new", w.own))), ("free", "ask", "free"));
+    let script = |to: &str| if cfg!(windows) { format!("New-Item -ItemType Directory -Force -Path \"{to}\" | Out-Null; Test-Path \"{to}\"") } else { format!("mkdir -p \"{to}\"; ls \"{to}\"") };
+    let make = |to: &str| w.how(SHELL, json!({"command": script(to)}), &mut w.places(""));
+    assert_eq!((make(&w.notes), make(&format!("{}{S}new", w.notes)), make(&format!("{}{S}new", w.own))), ("free", "ask", "free"));
 }
 
 #[test]
 fn a_script_that_asks_opens_nothing() {
     let w = Where::new();
     let mut places = w.places("save sum.txt in my notes folder");
-    let script = format!("'8' | Out-File '{0}\\sum.txt'; Remove-Item '{0}\\old.txt'", w.notes);
-    assert_eq!(w.how("PowerShell", json!({"command": script}), &mut places), "ask");
+    let script = if cfg!(windows) { format!("'8' | Out-File '{0}\\sum.txt'; Remove-Item '{0}\\old.txt'", w.notes) } else { format!("echo 8 > '{0}/sum.txt'; mv '{0}/old.txt' ~/.Trash", w.notes) };
+    assert_eq!(w.how(SHELL, json!({"command": script}), &mut places), "ask");
     assert_eq!(places.all, std::slice::from_ref(&w.own));
 }
 
@@ -127,8 +129,8 @@ fn a_script_that_asks_opens_nothing() {
 fn other_computers_and_buttons() {
     let w = Where::new();
     let mut p = w.places("");
-    for c in ["Get-Service -c host", "Get-Process -com host", "Get-Hotfix -co host"] {
-        assert_eq!(w.how("PowerShell", json!({"command": c}), &mut p), "ask", "{c}");
+    for c in if cfg!(windows) { ["Get-Service -c host", "Get-Process -com host", "Get-Hotfix -co host"] } else { ["ssh host ls", "scp a.txt host:", "curl https://a.example/list"] } {
+        assert_eq!(w.how(SHELL, json!({"command": c}), &mut p), "ask", "{c}");
     }
     for b in ["Trash", "Continue", "Place bid", "Book now", "Cancel subscription", "Like", "Add to cart"] {
         assert_eq!(w.how("mcp__windows__press", json!({"window": "Shop", "control": format!("button \"{b}\"")}), &mut p), "ask", "{b}");

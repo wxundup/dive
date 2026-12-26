@@ -394,10 +394,11 @@ impl App {
         let (k, (shape, round)) = (self.unfolded(), self.shape());
         let far = part(k, 0.3, 1.0);
         if far > 0.0 && !self.calm {
-            for i in 1..=7 {
+            // where the window itself lies over it nobody sees it
+            c.around(shape.grow(-0.3 * round - 1.0), |c| for i in 1..=7 {
                 let by = i as f32 * SHADOW / 7.0;
                 c.fill(Rect::new(shape.x, shape.y + 3.0, shape.w, shape.h).grow(by - 3.0), round + by, rgb(0x06181f).alpha(0.035 * far));
-            }
+            });
         }
         // the ground comes up from the foot of it. Both are only drawn where they show, so that neither has an edge of the other
         let (up, there) = (part(k, 0.34, 1.0), part(k, 0.62, 1.0));

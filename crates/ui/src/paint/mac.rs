@@ -352,6 +352,17 @@ impl<'a> Canvas<'a> {
             draw(self);
         });
     }
+    /// Nothing has to be drawn in here, because something else will cover it. The processor draws, so what is around it is done in four strips: large shapes take time also where they are cut away.
+    pub fn around(&self, hole: Rect, draw: impl Fn(&Self)) {
+        if hole.empty() {
+            return draw(self);
+        }
+        let (hole, far) = (self.snap(hole), 1e4);
+        let strips = [(-far, -far, far, hole.y), (-far, hole.bottom(), far, far), (-far, hole.y, hole.x, hole.bottom()), (hole.right(), hole.y, far, hole.bottom())];
+        for (l, t, r, b) in strips {
+            self.cut(Rect::new(l, t, r - l, b - t), &draw);
+        }
+    }
     /// Only what is inside of these round corners shows.
     pub fn inside(&self, r: Rect, radius: f32, draw: impl FnOnce(&Self)) {
         self.aside(|c| {

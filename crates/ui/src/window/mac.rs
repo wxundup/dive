@@ -1,7 +1,6 @@
 //! A Mac: windows belong to the main thread, so all of it is there, and only when something happens. Pictures are made at the pace of the screen.
 use super::*;
 use crate::field::Move;
-use crate::paint::{Canvas, Vector2, pixels};
 use block2::RcBlock;
 use dive_mac::{main_thread::runs, on_main, screens, windows};
 use objc2::rc::Retained;
@@ -16,7 +15,9 @@ use std::cell::Cell;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
+mod glass;
 mod view;
+pub(super) use glass::Glass;
 pub(crate) use view::{Pane, all_children, focused_in, gone, hit_in, pane, tracks};
 use view::{ours, read_by, reads};
 
@@ -283,65 +284,6 @@ pub(super) fn for_readers(h: Hand, scale: f32) -> f32 {
     scale * pane(h).map_or(1.0, |p| p.backingScaleFactor() as f32)
 }
 
-// ---- the picture ----
-
-pub(super) struct Glass {
-    pane: Retained<Pane>,
-    layer: Retained<CALayer>,
-    /// what is drawn on, and how large it is in real pixels
-    sheet: Option<(CFRetained<CGContext>, (i32, i32))>,
-}
-impl Glass {
-    pub(super) fn new(_: &Paint, h: Hand) -> Result<Glass> {
-        let pane = pane(h).ok_or("no window")?;
-        let root = pane.contentView().and_then(|v| v.layer()).ok_or("nothing to draw on")?;
-        let layer = CALayer::new();
-        root.addSublayer(&layer);
-        Ok(Glass { pane, layer, sheet: None })
-    }
-    /// Draws one part of the window anew.
-    /// off: where the corner of what is drawn is in the window. part: None is all of it, with what is around it.
-    pub(super) fn draw(&mut self, app: &App, scale: f32, (w, h): (i32, i32), off: (i32, i32), part: Option<Rect>) -> Result<()> {
-        // a point has more pixels than one
-        let dense = self.pane.dense();
-        let (k, real) = (scale * dense, |v: i32| (v as f32 * dense).round() as i32);
-        let size = (real(w), real(h));
-        let fresh = self.sheet.as_ref().is_none_or(|s| s.1 != size);
-        if fresh { self.sheet = Some((app.p.sheet(size.0 as u32, size.1 as u32)?, size)) }
-        let Some((sheet, _)) = &self.sheet else { return Ok(()) };
-        let [left, top, right, bottom] = match part.filter(|_| !fresh) {
-            Some(p) => pixels(Rect::new(p.x + off.0 as f32 / scale, p.y + off.1 as f32 / scale, p.w, p.h), k, size.0, size.1),
-            None => [0, 0, size.0, size.1],
-        };
-        if right <= left || bottom <= top {
-            return Ok(());
-        }
-        let (c, cut) = (Some(&**sheet), CGRect { origin: CGPoint { x: f64::from(left), y: f64::from(size.1 - bottom) }, size: CGSize { width: f64::from(right - left), height: f64::from(bottom - top) } });
-        CGContext::save_g_state(c);
-        CGContext::clip_to_rect(c, cut);
-        CGContext::clear_rect(c, cut);
-        let drawn = Canvas::new(&app.p, sheet, Vector2::new(off.0 as f32 * dense, off.1 as f32 * dense), k).map(|c| app.draw(&c));
-        CGContext::restore_g_state(c);
-        drawn?;
-        let picture = CGBitmapContextCreateImage(c).ok_or("no picture")?;
-        // the window gets its new place and size together with what is in it
-        CATransaction::begin();
-        CATransaction::setDisableActions(true);
-        self.pane.settle();
-        self.layer.setFrame(CGRect { origin: CGPoint::default(), size: CGSize { width: f64::from(w), height: f64::from(h) } });
-        self.layer.setContentsScale(f64::from(dense));
-        let shown: &AnyObject = (*picture).as_ref();
-        unsafe { self.layer.setContents(Some(shown)) };
-        CATransaction::commit();
-        Ok(())
-    }
-}
-impl Drop for Glass {
-    fn drop(&mut self) {
-        self.layer.removeFromSuperlayer();
-    }
-}
-
 // ---- windows and screens ----
 
 /// AppKit counts from the bottom of the main screen, everything else from its top.
@@ -448,13 +390,16 @@ pub(super) fn show(h: Hand, front: bool, quiet: bool) {
 }
 /// Takes these off the screen at once, from any thread. Whether one of them was there.
 pub(super) fn hidden(all: [isize; 3]) -> bool {
-    on_main(|_| {
+    let there = on_main(|_| {
         let there: Vec<_> = all.into_iter().filter_map(|h| pane(Hand(h))).filter(|p| p.isVisible()).collect();
         for p in &there { p.orderOut(None) }
-        // not only when this turn is over
         CATransaction::flush();
         !there.is_empty()
-    }).unwrap_or(false)
+    }).unwrap_or(false);
+    // the click that comes next must not meet them, and macOS takes a moment
+    let began = Instant::now();
+    while there && began.elapsed() < Duration::from_millis(100) && windows::shown().iter().any(|w| all.contains(&w.id)) { std::thread::sleep(Duration::from_millis(1)) }
+    there
 }
 pub(super) fn point_with(c: Cursor) {
     CURSOR.set(c);

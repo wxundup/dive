@@ -131,4 +131,6 @@ fn work(folder: PathBuf, here: bool) {
         println!("{name:10} {:.1} % of one core, {} MB, {}", 100.0 * (after.1 - before.1) / (after.0 - before.0), memory(), app.cues().one.seen().what);
         if std::env::var("DIVE_COST_TELL").is_ok() { println!("{:?}", app.cues().one.seen()) }
     }
+    drop(ears);
+    app.close(); // a model that is still listening when the program ends would crash it
 }

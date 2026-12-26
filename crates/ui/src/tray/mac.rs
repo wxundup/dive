@@ -88,7 +88,7 @@ impl Menu {
     }
 }
 /// The menu bar takes only the shape and colors it itself: black on a light one, white on a dark one.
-fn picture(s: &Shot) -> Option<Retained<NSImage>> {
+pub fn picture(s: &Shot) -> Option<Retained<NSImage>> {
     let (w, h) = (s.w as usize, s.h as usize);
     let (from, colors) = (CGDataProvider::with_cf_data(Some(&CFData::from_bytes(&s.bgra)))?, CGColorSpace::new_device_rgb()?);
     let how = CGBitmapInfo(CGImageAlphaInfo::PremultipliedFirst.0 | CGImageByteOrderInfo::Order32Little.0);

@@ -35,10 +35,10 @@ mod mac {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
-    pub const ALL: [(&str, fn()); 9] = [
+    pub const ALL: [(&str, fn()); 10] = [
         ("a_click_on_the_dot_opens_the_window", a_click_on_the_dot_opens_the_window), ("the_window_is_carried_and_pulled", the_window_is_carried_and_pulled), ("carried_over_the_screen", carried_over_the_screen), ("answers", answers),
         ("written_and_copied", written_and_copied), ("a_screen_reader_finds_it", a_screen_reader_finds_it), ("quiet_when_nothing_happens", quiet_when_nothing_happens),
-        ("the_picture_fits_the_window_while_it_is_pulled", the_picture_fits_the_window_while_it_is_pulled), ("picked_in_the_menu", picked_in_the_menu),
+        ("the_picture_fits_the_window_while_it_is_pulled", the_picture_fits_the_window_while_it_is_pulled), ("picked_in_the_menu", picked_in_the_menu), ("the_icon_shows_in_a_light_and_a_dark_bar", the_icon_shows_in_a_light_and_a_dark_bar),
     ];
 
     fn wait(ms: u64) { std::thread::sleep(Duration::from_millis(ms)) }
@@ -494,6 +494,32 @@ mod mac {
         });
         let all: Vec<_> = said.lock().unwrap().iter().map(|c| (c.0.clone(), c.1.clone())).collect();
         assert_eq!(all, [("listen".to_string(), json!(false)), ("listen".into(), json!(true)), ("open".into(), Value::Null), ("quit".into(), Value::Null)]);
+    }
+    /// macOS colors it, as it does in the menu bar: here in two windows that nobody sees.
+    fn the_icon_shows_in_a_light_and_a_dark_bar() {
+        for (look, ground, name) in [(unsafe { NSAppearanceNameAqua }, 1.0, "light"), (unsafe { NSAppearanceNameDarkAqua }, 0.0, "dark")] {
+            let [awake, asleep] = [true, false].map(|awake| {
+                let h = on_main(move |m| {
+                    let at = CGRect { origin: CGPoint { x: -16_000.0, y: high() - 200.0 }, size: CGSize { width: 24.0, height: 24.0 } };
+                    let w = unsafe { NSWindow::initWithContentRect_styleMask_backing_defer(NSWindow::alloc(m), at, NSWindowStyleMask::Borderless, NSBackingStoreType::Buffered, false) };
+                    unsafe { w.setReleasedWhenClosed(false) };
+                    w.setAppearance(NSAppearance::appearanceNamed(look).as_deref());
+                    w.setBackgroundColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(ground, ground, ground, 1.0)));
+                    w.setAnimationBehavior(NSWindowAnimationBehavior::None);
+                    w.setContentView(Some(&NSImageView::imageViewWithImage(&tray::picture(&tray::dot(36, awake)).unwrap(), m)));
+                    w.orderFrontRegardless();
+                    let n = w.windowNumber();
+                    let _ = Retained::into_raw(w); // the test ends with it
+                    n
+                }).unwrap();
+                until("the window", || windows::shown().iter().any(|w| w.id == h));
+                wait(150);
+                save(&format!("icon-{}-{}", name, if awake { "awake" } else { "asleep" }), h);
+                let (w, tall, p) = photo(&[h]);
+                p.chunks(4).filter(|c| (f64::from(c[0]) / 255.0 - ground).abs() > 0.35).count() as f32 / (w * tall) as f32
+            });
+            assert!(awake > 0.12 && asleep > 0.05 && asleep < awake * 0.7, "a dot and a short line in a {name} bar: {awake} {asleep}");
+        }
     }
     /// A window that is still costs nothing: it draws only when something changes.
     fn quiet_when_nothing_happens() {

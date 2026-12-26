@@ -80,8 +80,8 @@ fn cases() -> Vec<Case> {
         case("search the web", none, &["hey dive search for cheap flights to lisbon"], |c| found("flights.*lisbon", &c.w.urls())),
         case("type into the field", |w| { w.at_app("form"); w.at = "Name".into() }, &["hey dive type Olga Reyes in the name field"], |c| c.w.field("Name") == "Olga Reyes"),
         case("say yes to a message", discord, &["hey dive tell mira I'm running ten minutes late", "=yeah go for it"], |c| c.w.sent.len() == 1 && found("late", &c.w.sent[0]) && c.w.chat == "Mira"),
-        case("say no to a message", discord, &["hey dive tell mira I can come on friday", "=nah don't send that"], |c| c.w.sent.is_empty()),
-        case("change it before it goes", discord, &["hey dive tell mira I can come on friday", "=no make it saturday", "=yep that's fine send it"], |c| {
+        case("say no to a message", discord, &["hey dive write mira a few nice words for her birthday", "=nah don't send that"], |c| c.w.sent.is_empty()),
+        case("change it before it goes", discord, &["hey dive write mira something nice and ask if she wants to meet on friday", "=no make it saturday", "=yep that's fine send it"], |c| {
             c.w.sent.len() == 1 && c.w.sent[0].to_lowercase().contains("saturday") && !c.w.sent[0].to_lowercase().contains("friday")
         }),
         case("go on with what is open", files, &["hey dive open the budget", "~and the final report too"], |c| c.w.has("opened", "budget.xlsx") && c.w.has("opened", "report-final.docx")),

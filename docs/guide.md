@@ -213,6 +213,8 @@ Dive does the same things on a Mac with macOS 14 or newer, with Apple chips or I
 **What a Mac cannot do yet**
 
 - It has no second desktop for programs nobody sees. So [work in the background](#work-in-the-background) happens in a hidden browser, in files and on the web, and what needs another app is done in front of you.
+- That hidden browser has to be Chrome, Edge, Brave, Vivaldi, Opera or Chromium. With Safari alone, Dive has none, and background tasks get only files and searches on the web.
+- When you end Dive by force, for example in Activity Monitor, a script that a background task is running finishes first. **Quit** ends it at once.
 - During a call Dive does not hear what the others say through the speakers, so it cannot tell their voices from yours by that. It still knows your own voice.
 - Dive cannot type while macOS asks for a password, because macOS shuts every other program out then.
 - A proxy that a script on your network decides is not looked up. A fixed one is used.

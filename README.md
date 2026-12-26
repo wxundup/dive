@@ -84,7 +84,7 @@ Ask something else while a task runs and the answer comes at once, with the task
 
 > "In the background, put the launch date Priya posted into my calendar and invite Samira."
 
-On Windows, each task gets a hidden desktop with its own browser, mouse and keyboard, and up to four run side by side. Your mouse, your windows and your clipboard stay yours meanwhile. It fills in forms, moves data between websites and files, writes Excel, Word and PDF files, changes the ones you name, and draws on Excalidraw and tldraw. Sign in once in Dive's own browser to the sites it should use. When a task is done, Dive tells you, but never over a game or a film. A Mac has no second desktop, so there these tasks get the hidden browser, your files and the web, but no other apps. [What it can do there, and what it cannot](docs/guide.md#work-in-the-background).
+On Windows, each task gets a hidden desktop with its own browser, mouse and keyboard, and up to four run side by side. Your mouse, your windows and your clipboard stay yours meanwhile. It fills in forms, moves data between websites and files, writes Excel, Word and PDF files, changes the ones you name, and draws on Excalidraw and tldraw. Sign in once in Dive's own browser to the sites it should use. When a task is done, Dive tells you, but never over a game or a film. A Mac has no second desktop, so there these tasks get the hidden browser, your files and the web, but no other apps, and the browser has to be Chrome, Edge, Brave or a relative of theirs. [What it can do there, and what it cannot](docs/guide.md#work-in-the-background).
 
 ## It looks after your messages
 

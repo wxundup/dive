@@ -53,9 +53,15 @@ pub(crate) fn control(given: &Value) -> Option<(String, String)> {
     Some((m[1]?.into(), m[2]?.into()))
 }
 
+/// More of the same that only a Mac has, or that only matters there: the shells' other notes of what was typed, keys for the App Store, what all browsers and programs made like one keep, and what macOS itself asks about before a program may see it.
+const MAC_SECRET: &str = concat!(
+    r#"|(?:^|[\\/\s'"=:*])\.(?:zsh_sessions|bash_sessions|zhistory|histfile|\w+_history|lesshst|viminfo|envrc|s3cfg|boto|authinfo(?:\.gpg)?|terraformrc|config[\\/]+(?:gh|hub|op|rclone))(?=$|[\\/\s'";,)|])"#,
+    r#"|\bfish_history\b|\brclone\.conf\b|\.tfrc\.json\b|\.binarycookies\b|\.p8(?=$|[\s'";,)|])"#,
+    r#"|(?:~|\bHOME\}?|[\\/]users[\\/]+[^\\/\n]+)[\\/]+library[\\/]+(?:httpstorages|containers|calendars|reminders|biome|suggestions|personalizationportrait|application support[\\/]+(?:[^\n'"]*[\\/](?:cookies|web data|login data|local state|local storage|session storage|indexeddb)"#,
+    r#"|firefox|zen|waterfox|librewolf|comet|dia|com\.operasoftware\.\w+|telegram desktop|whatsapp|electrum|exodus|ledger live))(?=$|[\\/\s'";,)|])"#);
 rules! {
     /// Keys, passwords, cookies and sign-ins, wherever they lie. Never read, listed, copied or written, also not with a yes
-    pub SECRET = concat!(
+    pub SECRET = [concat!(
         r#"(?i)(?:^|[\\/\s'"=:*])(?:(?:\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.password-store|gcloud|\.docker[\\/]+config\.json|_?\.?netrc|\.npmrc|\.pypirc|\.git-credentials|\.pgpass|\.vault-token|\.claude\.json|"#,
         r#"\.env(?!\.(?:example|sample|template))(?:\.[\w-]+)?|id_(?:rsa|dsa|ecdsa|ed25519)\w*(?:\.pub)?|auth\.json|\.credentials\.json|wallet\.dat)(?=$|[\\/\s'";,)|])|"#,
         r#"(?:passwords?|passw(?:oe|ö)rter|credentials?|secrets?|api[ _-]?keys?|private[ _-]?keys?|recovery[ _-]?codes?|seed[ _-]?phrase)(?:\.\w+(?=$|[\\/\s'";,)|])|(?=$|[\\/'";,)|])))"#,
@@ -63,7 +69,7 @@ rules! {
         r#"|[\\/]user data(?=$|[\\/'"])|[\\/]mozilla[\\/]+firefox|firefox[\\/]+profiles|opera software|network[\\/]+cookies|\bcookies\.sqlite|\blogins\.json|\bkey[34]\.db|local storage[\\/]+leveldb|[\\/]tdata\b|github cli[\\/]+hosts"#,
         r"|microsoft[\\/]+(?:credentials|protect|vault|crypto|systemcertificates)\b|system32[\\/]+config\b|\bntds\.dit|ntuser\.dat|bitwarden|1password|keepass|lastpass|dashlane|consolehost_history",
         // on a Mac
-        r"|[\\/]library[\\/]+(?:keychains|cookies|messages|mail|safari|accounts|identityservices|autosave information|group containers|application support[\\/]+(?:google[\\/]+chrome|chromium|bravesoftware|microsoft edge|vivaldi|arc|orion|com\.apple\.tcc|addressbook|callhistorydb|knowledge|signal|slack[\\/]+(?:cookies|local storage)))\b|\.keychain(?:-db)?\b|com\.apple\.(?:safari|tcc|mail|messages)\b|\.(?:zsh|bash|python|node_repl|psql|mysql)_history\b|\blogin data\b");
+        r"|[\\/]library[\\/]+(?:keychains|cookies|messages|mail|safari|accounts|identityservices|autosave information|group containers|application support[\\/]+(?:google[\\/]+chrome|chromium|bravesoftware|microsoft edge|vivaldi|arc|orion|com\.apple\.tcc|addressbook|callhistorydb|knowledge|signal|slack[\\/]+(?:cookies|local storage)))\b|\.keychain(?:-db)?\b|com\.apple\.(?:safari|tcc|mail|messages)\b|\.(?:zsh|bash|python|node_repl|psql|mysql)_history\b|\blogin data\b"), if MAC { MAC_SECRET } else { "" }].concat();
     RISKY = concat!(r"(?i)\b(?:send|delete|remove|erase|discard|pay|buy|purchase|check ?out|order|reserve|donate|submit|post|publish|tweet|reply|share|forward|invite|call|upload|transfer|withdraw|install|uninstall|format|empty|clear|reset|restart|shut ?down|",
         r"trash|continue|proceed|bid|book|vote|like|add to (?:cart|basket|bag)|place|cancel \w+|unsubscribe|subscribe|follow|join|leave|deactivate|activate|confirm|accept|agree|authorize|allow|grant|block|sign (?:in|out|up)|log (?:in|out)|save(?! draft)|apply|overwrite|replace|rename|move|archive|merge|deploy|run|execute|start|stop|end|",
         r"enable|disable|update|upgrade|ok|okay|yes|finish|done|quit|exit|close|system|senden|löschen|kaufen|bestellen|bezahlen|speichern|übernehmen|bestätigen|ja|installieren|schließen)\b");
@@ -101,9 +107,11 @@ rules! {
 const NO_GREP: &str = "!.env* !*.env !*.pem !*.key !*.pfx !*.p12 !*.ppk !*.kdbx !.ssh !.aws !.gnupg !.azure !.kube !.git-credentials !.npmrc !.netrc !id_rsa* !id_ed25519* !*credential* !*secret* !*password* !auth.json !.claude.json !logins.json !*.sqlite";
 /// What SECRET names and the line above forgot
 const NO_GREP_EITHER: &str = "!id_dsa* !id_ecdsa* !.pgpass !.vault-token !.password-store !.pypirc !_netrc !gcloud !.docker !wallet.dat !*.kdb !*.keystore !*.jks !*.ovpn !*.rdp !*.1pux !*.opvault !*.agilekeychain !*.wallet !*passw*rter* !*api?key* !*apikey* !*private?key* !*privatekey* !*recovery?code* !*recoverycode* !*seed?phrase* !key3.db !key4.db !ntuser.dat* !consolehost_history* !*.keychain* !*_history !chat.db*";
+/// The same for a Mac
+const NO_GREP_MAC: &str = if MAC { " !.zsh_sessions !.bash_sessions !.zhistory !.histfile !.lesshst !.viminfo !.envrc !.s3cfg !.boto !.authinfo* !.terraformrc !rclone.conf !*.tfrc.json !*.binarycookies !*.p8 !cookies !login?data !web?data" } else { "" };
 pub(crate) static BOTH_CASES: std::sync::LazyLock<(String, String)> = std::sync::LazyLock::new(|| {
     let both = |s: &str| s.chars().map(|c| if c.is_ascii_lowercase() { format!("[{c}{}]", c.to_ascii_uppercase()) } else { c.into() }).collect();
-    (both(NO_GREP), both(NO_GREP_EITHER))
+    (both(NO_GREP), both(NO_GREP_EITHER) + &both(NO_GREP_MAC))
 });
 
 /// Whether a file is one nobody but the user looks at.
@@ -115,9 +123,10 @@ pub const HIDDEN: &str = "That may hold passwords, keys or browser data. It stay
 /// Names of protected things, to see whether a pattern is aimed at one: .ss? or aut[h].json
 const PROTECTED: [&str; 34] = [".ssh", ".gnupg", ".aws", ".azure", ".kube", ".password-store", "gcloud", ".netrc", "_netrc", ".npmrc", ".pypirc", ".git-credentials", ".pgpass", ".vault-token", ".claude.json", ".env", "id_rsa", "id_dsa", "id_ecdsa",
     "id_ed25519", "auth.json", ".credentials.json", "wallet.dat", "passwords.txt", "credentials", "secrets.txt", "user data", "firefox", "cookies", "cookies.sqlite", "logins.json", "key4.db", "login data", "consolehost_history.txt"];
+const PROTECTED_MAC: &[&str] = if MAC { &[".zsh_history", ".bash_history", ".zsh_sessions", ".envrc", "chat.db", "keychains", "containers"] } else { &[] };
 /// Whether a path with wildcards comes within two characters of spelling out a protected name. *.json also finds auth.json, but means many files.
 pub(crate) fn aimed(pattern: &str) -> bool {
-    pattern.to_lowercase().split(['\\', '/']).filter(|part| part.contains(['*', '?', '['])).any(|part| PROTECTED.iter().any(|name| fits(part, name).is_some_and(|open| open <= 2 && name.chars().count() > open + 1)))
+    pattern.to_lowercase().split(['\\', '/']).filter(|part| part.contains(['*', '?', '['])).any(|part| PROTECTED.iter().chain(PROTECTED_MAC).any(|name| fits(part, name).is_some_and(|open| open <= 2 && name.chars().count() > open + 1)))
 }
 /// How many characters of the name the wildcards stand for, or None when it does not fit. The fewest, when there are several ways.
 fn fits(pattern: &str, name: &str) -> Option<usize> {
@@ -434,6 +443,9 @@ fn temp() -> String {
     ["TMPDIR", "TEMP", "TMP"].iter().filter_map(|k| std::env::var(k).ok()).find(|d| isdir(d)).unwrap_or_else(|| std::env::temp_dir().to_string_lossy().into_owned())
 }
 
+/// Whether a folder holds all they have, or what programs keep for themselves.
+pub(crate) fn broad(folder: &str) -> bool { inside(&HOME, folder) || inside(folder, &join(&HOME, if MAC { "Library" } else { "AppData" })) && !inside(folder, &temp()) }
+
 /// What happens with one step. Returns the input to go on with. An error is a no, or a question when the user has to allow it. folders: where this job may write.
 pub fn gate(tool: &str, given: &Value, cwd: &str, folders: &mut Places) -> Result<Value, Stop> {
     let mut given = match given {
@@ -498,7 +510,7 @@ pub fn gate(tool: &str, given: &Value, cwd: &str, folders: &mut Places) -> Resul
         "Grep" => {
             let root = place(&or_here(&given), cwd)?;
             let roots = || std::iter::once(&root.full).chain(&root.also);
-            if roots().any(|r| inside(&HOME, r) || inside(r, &join(&HOME, if MAC { "Library" } else { "AppData" })) && !inside(r, &temp())) {
+            if roots().any(|r| broad(r)) {
                 return no(dive_types::here("That would search everything on this PC, private things included. Pick a narrower folder, such as Documents or one project"));
             }
             if roots().any(|r| isdir(r)) {
@@ -624,7 +636,7 @@ mod tests {
         for label in ["Save", "Delete rows", "OK", "Bold"] { assert_eq!(judge(&press(label), "sort the offer"), "go", "{label}") }
         for label in ["Send document as e-mail", "Install update", "Sign in"] { assert_eq!(judge(&press(label), "sort the offer"), "ask", "{label}") }
         assert_eq!(judge(&step("press", json!({"window": "KeePass", "control": "button \"Copy\""})), "copy it"), "no");
-        assert_eq!(judge(&step("fill", json!({"window": "Save as", "control": "field \"File name\"", "text": "C:\\Users\\Test\\Desktop\\offer.ods"})), "sort the offer"), "ask");
+        assert_eq!(judge(&step("fill", json!({"window": "Save as", "control": "field \"File name\"", "text": if MAC { "/Users/Test/Desktop/offer.ods" } else { "C:\\Users\\Test\\Desktop\\offer.ods" }})), "sort the offer"), "ask");
     }
     #[test]
     fn a_page_of_its_own_with_a_space_in_its_name() {
@@ -633,8 +645,8 @@ mod tests {
         std::fs::write(top.join("Order flow #1.html"), "x").unwrap();
         let folder = crate::place::realpath(&top.to_string_lossy()).unwrap();
         let mut p = Places::new(&[&folder]);
-        let web = folder.replace('\\', "/").replace(' ', "%20");
-        for url in [format!("file:///{web}/Order%20flow%20%231.html"), format!("{folder}\\Order flow #1.html")] {
+        let web = folder.replace('\\', "/").trim_start_matches('/').replace(' ', "%20");
+        for url in [format!("file:///{web}/Order%20flow%20%231.html"), join(&folder, "Order flow #1.html")] {
             let got = gate("mcp__web__go", &json!({"url": url}), &folder, &mut p).unwrap();
             assert_eq!(got["url"], format!("file:///{web}/Order%20flow%20%231.html"));
         }

@@ -11,7 +11,8 @@ pub fn odd(path: &str) -> Option<&'static str> {
     (low.contains("/.vol/") || low.contains("..namedfork") || low.contains("/.nofollow/") || low.contains("/.resolve/")).then_some("Such paths are not allowed. Name the file by its folder and name")
 }
 pub fn device(path: &str) -> bool { path == "/dev" || path.starts_with("/dev/") }
-pub fn same_letters(path: &str, folder: &str) -> bool { normcase(path).starts_with(&normcase(folder.trim_end_matches('/'))) }
+/// Both are true names, so they have the letters of the disk. A disk can be set up to tell capitals apart, and there `Own` is not `own`.
+pub fn same_letters(path: &str, folder: &str) -> bool { path.nfc().collect::<String>().starts_with(&folder.trim_end_matches('/').nfc().collect::<String>()) }
 
 /// (nothing, root, the rest)
 pub fn splitroot(p: &str) -> (&str, &str, &str) {
@@ -129,6 +130,7 @@ mod tests {
         assert_eq!(normcase("/Users/Rene\u{301}"), normcase("/users/René"));
         assert!(expanduser("~/x").ends_with("/x") && isabs(&expanduser("~/x")) && !expanduser("~/x").contains('~'));
         assert_eq!(expandvars("/a/$NOT_THERE_X/${HOME}"), format!("/a/$NOT_THERE_X/{}", std::env::var("HOME").unwrap()));
+        assert!(same_letters("/a/Rene\u{301}/x", "/a/René") && !same_letters("/a/OWN/x", "/a/own"), "a disk may tell capitals apart");
         assert!(elsewhere("//server/share") && elsewhere("smb://server/x") && !elsewhere("/Users"));
     }
     #[test]

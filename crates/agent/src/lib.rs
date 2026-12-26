@@ -129,6 +129,8 @@ struct State {
     out: HashMap<String, f64>,
     /// idle conversations for who_for()
     judges: Vec<Arc<Talk>>,
+    /// all there are. One that answers a question is in none of the others meanwhile
+    made: Vec<Weak<Talk>>,
     closed: bool,
     latest: String,
 

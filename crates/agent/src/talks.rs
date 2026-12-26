@@ -1,11 +1,11 @@
 //! The conversations: who answers, the ones that wait, and the new ones kept warm for next time.
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
 use dive_memory::research;
 use dive_models::claude::{Claude, claude_exe};
 use dive_models::{chatgpt::ChatGPT, cloud, cloud::Cloud, nemotron, nemotron::Nemotron};
-use dive_types::{Brain, Check, Result, View, failed, json, py};
+use dive_types::{Brain, Check, Fault, Result, View, failed, json, py};
 use dive_words::{judge, wake};
 
 use crate::lines::said;
@@ -104,8 +104,21 @@ impl Agent {
         (!is_claude(&model) && account.is_some_and(|a| a.on())).then(|| "chatgpt".into())
     }
 
-    /// Starts a conversation.
+    /// Starts a conversation, unless everything is closed already.
     fn make(&self, kind: &str, system: &str, fast: bool, asks: &str) -> Result<Arc<Talk>> {
+        let t = self.starts(kind, system, fast, asks)?;
+        let closed = self.st(|s| {
+            s.made.retain(|t| t.strong_count() > 0);
+            s.made.push(Arc::downgrade(&t));
+            s.closed
+        });
+        if closed {
+            t.brain.close();
+            return Err(Fault::Stopped);
+        }
+        Ok(t)
+    }
+    fn starts(&self, kind: &str, system: &str, fast: bool, asks: &str) -> Result<Arc<Talk>> {
         if let Some(make) = &self.brains { return Ok(Talk::new(make(kind, system, fast)?, asks)) }
         let alone = !asks.is_empty(); // every question stands alone
         let brain: Arc<dyn Brain> = match kind {
@@ -406,7 +419,7 @@ impl Agent {
             let _one = self.refilling.lock(); // one that is being started is there before the lock is free
             self.st(|s| s.closed = true);
         }
-        self.all().iter().for_each(|b| b.brain.close());
+        self.st(|s| s.made.iter().filter_map(Weak::upgrade).collect::<Vec<_>>()).iter().for_each(|b| b.brain.close());
     }
 
     // --- what they know ---

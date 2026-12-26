@@ -39,6 +39,7 @@ impl Brain for Program {
     fn ask(&self, text: &str, _: &[String], _: bool, _: Check) -> Result {
         self.got.lock().push(text.into());
         *self.used.lock() = now();
+        if text == "This takes long" { until(|| !self.alive()); }
         let says = if self.kind == "haiku" && text.contains("dial") && !text.contains("apples") { "That is a dial, and I can't turn it from here".into() } else if self.kind == "haiku" && text.contains("flap") { "The flap is for you to set, so I'll leave it".into() } else { format!("The code word is {}", self.last()) };
         let ignores = self.kind == "haiku" && text.contains("vent");
         *self.says.lock() = Some(if ignores { "{\"a\":\"ignore\"}\n".into() } else { format!("{{\"a\":\"say\",\"text\":\"{says}\"}}\n{{\"a\":\"done\"}}\n") });
@@ -261,6 +262,20 @@ fn closing_while_one_is_still_starting_leaves_none() {
 }
 
 // --- small questions
+#[test]
+fn closing_ends_one_that_answers_a_question_and_no_other_starts() {
+    let b = quiet("haiku");
+    let agent = b.agent.clone();
+    let asked = std::thread::spawn(move || agent.who_for("This takes long", judge::PROMPT));
+    assert!(until(|| b.all().iter().any(|p| p.times("This takes long") == 1)));
+    b.agent.close();
+    assert_eq!(b.alive(), [""; 0]);
+    let _ = asked.join();
+    let _ = b.agent.who_for("And this?", judge::PROMPT);
+    let _ = b.agent.ask_once("", "And this?");
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(b.alive(), [""; 0]);
+}
 #[test]
 fn they_stay_on_haiku_whatever_model_is_picked() {
     for model in ["haiku", "sonnet", "opus", "auto"] {

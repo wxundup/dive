@@ -39,8 +39,9 @@ impl Brain for Program {
     fn ask(&self, text: &str, _: &[String], _: bool, _: Check) -> Result {
         self.got.lock().push(text.into());
         *self.used.lock() = now();
-        let says = if self.kind == "haiku" && text.contains("dial") && !text.contains("apples") { "That is a dial, and I can't turn it from here".into() } else { format!("The code word is {}", self.last()) };
-        *self.says.lock() = Some(format!("{{\"a\":\"say\",\"text\":\"{says}\"}}\n{{\"a\":\"done\"}}\n"));
+        let says = if self.kind == "haiku" && text.contains("dial") && !text.contains("apples") { "That is a dial, and I can't turn it from here".into() } else if self.kind == "haiku" && text.contains("flap") { "The flap is for you to set, so I'll leave it".into() } else { format!("The code word is {}", self.last()) };
+        let ignores = self.kind == "haiku" && text.contains("vent");
+        *self.says.lock() = Some(if ignores { "{\"a\":\"ignore\"}\n".into() } else { format!("{{\"a\":\"say\",\"text\":\"{says}\"}}\n{{\"a\":\"done\"}}\n") });
         Ok(())
     }
     fn next(&self, _: Check) -> Result<Option<String>> { Ok(self.says.lock().take()) }
@@ -147,6 +148,12 @@ fn what_the_quick_one_gives_up_untried_goes_to_the_next() {
     let b = quiet("auto");
     assert_eq!(b.who("open the dial all the way", "quick").0, "sonnet");
     assert_eq!(b.who("tell me about apples", "quick").0, "haiku", "only for that one");
+    assert_eq!(quiet("auto").who("and open the vent right up for it", "quick").0, "sonnet", "it took that for a word to somebody else");
+    assert_eq!(quiet("auto").who("turn the flap all the way up", "quick").0, "sonnet", "words alone, where something was to be done");
+    let b = quiet("auto");
+    b.agent.set_named(false);
+    b.agent.set_by_name(false);
+    assert_eq!(b.agent.run("that vent is loud", None).unwrap(), None, "and that one is");
     assert_eq!(quiet("haiku").agent.run("open the dial all the way", None).unwrap().unwrap_or_default(), "That is a dial, and I can't turn it from here", "they picked Haiku themselves");
 }
 #[test]

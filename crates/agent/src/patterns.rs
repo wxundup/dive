@@ -66,6 +66,8 @@ pats! {
     pub TERMINALS = r#"(?i)^(windowsterminal|cmd|powershell|pwsh|conhost|openconsole|wezterm-gui|alacritty|mintty|wsl|ubuntu|terminal|iterm2?|warp|kitty|ghostty|wezterm|hyper|tabby)$"#;
     pub PRESS = r#"^(?:click|press|hit|tap|select|choose)(?: on)?(?: the)? (.+?)(?: (?:button|link|tab|checkbox|box|option|menu))?$"#;
     pub LOOKS = r#"(?i)\b(?:this|that|these|those|here|looking|screen|monitor|what|what's|which|who|why|how|where|read|see|look|watch|picture|image|photo|video|icon|colou?r|summari[sz]e|explain|describe|draw|drag|chart|map|game|left|right|top|bottom|corner|says?|(?:first|second|third|last) (?:one|result|video|image|picture))\b"#;
+    /// What they ask for can be words alone
+    pub WANTS_WORDS = r"(?i)\b(?:tell|say|read|explain|describe|summar\w+|check|look|find|search|show|ask|answer|see|hear|why|what|which|how|who|when|where|whether|if|help|give|translate|think|guess|name|list|count|remember|remind|compare|suggest|recommend|draw|circle|mark|point|highlight)\b";
     /// It says that it is not able to, and not that it did not understand
     pub UNTRIED = r#"(?i)\bI(?:'m| am)? (?:can't|cannot|can’t|can not|couldn't|couldn’t|unable|not able)\b(?! (?:tell|hear|make out|understand))"#;
     pub CANNOT_SEE = r#"(?i)\b(?:can't|cannot|can not|couldn't|don't|do not|unable to|not able to)\b.{0,30}\b(?:see|read|view|find|tell what)\b|\bnot visible\b|\bshould I look\b"#;

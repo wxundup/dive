@@ -1063,6 +1063,17 @@ impl Agent {
     fn line(&self, t: &mut Task, mut action: Value, acted: &mut Vec<Value>, problem: &mut Option<String>, prose: &mut String) -> R<Next> {
         let kind = |a: &Value| word(a, "a");
         let starts = t.every.is_empty(); // nothing has run yet
+        // the quick model finds a dial or an odd button too hard before it has tried, or takes an instruction for a word to somebody else. The next one up may still do it
+        let told = || t.kind != "check" && dive_words::intent::instructs(&t.command);
+        let given_up = match kind(&action).as_str() {
+            "say" => { let s = word(&action, "text"); UNTRIED.is_match(&s) || told() && !WANTS_WORDS.is_match(&t.command) && !s.contains('?') }
+            "ignore" => told() && !self.talking(),
+            _ => false,
+        };
+        if given_up && starts && !t.small && t.fixes.is_empty() && !asks(&t.command) && self.model() == "auto" && self.level() == "quick" {
+            self.st(|s| (s.level, s.on) = ("careful".into(), None));
+            return Err(E::Down("it was given up without a try".into()));
+        }
         match kind(&action).as_str() {
             "prose" => { // words instead of an action. Read on: the actions may still come
                 *prose = strip(&format!("{prose} {}", word(&action, "text"))).into();
@@ -1140,11 +1151,6 @@ impl Agent {
                 }
                 action = json!({"a": "research", "q": t.command}); // it can: Dive reads the web itself
             }
-        }
-        // the quick model finds a dial or an odd button too hard before it has tried. The next one up may still do it
-        if action["a"] == "say" && starts && !t.small && !asks(&t.command) && self.model() == "auto" && self.level() == "quick" && UNTRIED.is_match(&word(&action, "text")) {
-            self.st(|s| (s.level, s.on) = ("careful".into(), None));
-            return Err(E::Down("it was given up without a try".into()));
         }
         if t.broad && self.main().is_some() {
             // the smallest model gets no second try of its own: what it hands back or cannot tell apart goes to the next one

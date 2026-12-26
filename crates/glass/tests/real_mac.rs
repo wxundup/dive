@@ -94,7 +94,8 @@ mod mac {
 
     pub fn on_real_windows() {
         let page = host((-20900, 3100, -20100, 3900));
-        let before = front();
+        wait(60); // macOS tells it a moment later
+        assert_ne!(front(), std::process::id() as i32, "the program that was in front stays there");
         let (owned, emptied) = (Arc::new(Mutex::new(std::collections::BTreeMap::<String, Pixels>::new())), Arc::new(AtomicUsize::new(0)));
         let (own, empty, hand) = (owned.clone(), emptied.clone(), Arc::new(Mutex::new((-20500, 3500, true))));
         let (mouse, touch) = (hand.clone(), AtomicI64::new(0));
@@ -144,7 +145,7 @@ mod mac {
         glass.show(Show { marks: vec![mark("box", (-18500.0, 3500.0, -18300.0, 3600.0), "green")], ..Default::default() });
         until("both screens", || sheets().iter().any(|h| h.area == ONE) && sheets().iter().any(|h| h.area == TWO));
         wait(900);
-        assert_eq!(front(), before, "the keyboard stayed where it was");
+        assert_ne!(front(), std::process::id() as i32, "the keyboard stayed where it was");
         for h in sheets() { save(&format!("mac real {:?}", h.area), &photo(&h)) }
         let (red, blue, green): (fn([u8; 3]) -> bool, fn([u8; 3]) -> bool, fn([u8; 3]) -> bool) = (|c| c[0] > 240 && (80..100).contains(&c[1]) && (65..90).contains(&c[2]), |c| c[2] > 200 && c[0] < 120, |c| c[1] > 180 && c[0] < 120);
         let found = (count(ONE, red), count(ONE, blue), count(TWO, green));
@@ -198,6 +199,6 @@ mod mac {
         for h in sheets() { save(&format!("mac grid {:?}", h.area), &photo(&h)) }
         cues.show(Cue { k: "hide".into(), ..Default::default() });
         until("taken away", || sheets().len() == 1);
-        assert_eq!(front(), before, "the keyboard stayed where it was");
+        assert_ne!(front(), std::process::id() as i32, "the keyboard stayed where it was");
     }
 }

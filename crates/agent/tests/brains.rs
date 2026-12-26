@@ -39,7 +39,8 @@ impl Brain for Program {
     fn ask(&self, text: &str, _: &[String], _: bool, _: Check) -> Result {
         self.got.lock().push(text.into());
         *self.used.lock() = now();
-        *self.says.lock() = Some(format!("{{\"a\":\"say\",\"text\":\"The code word is {}\"}}\n{{\"a\":\"done\"}}\n", self.last()));
+        let says = if self.kind == "haiku" && text.contains("dial") && !text.contains("apples") { "That is a dial, and I can't turn it from here".into() } else { format!("The code word is {}", self.last()) };
+        *self.says.lock() = Some(format!("{{\"a\":\"say\",\"text\":\"{says}\"}}\n{{\"a\":\"done\"}}\n"));
         Ok(())
     }
     fn next(&self, _: Check) -> Result<Option<String>> { Ok(self.says.lock().take()) }
@@ -92,7 +93,7 @@ impl Bench {
             let new: Vec<_> = p.got.lock().iter().skip(before.get(i).copied().unwrap_or(0)).filter(|m| m.contains(words)).cloned().collect();
             new.into_iter().map(move |m| (p.clone(), m))
         }).last().unwrap_or_else(|| panic!("no model was asked {words:?}; got back {result:?}"));
-        assert!(result.contains(&format!("zq{}n", p.id)), "the model's answer did not come back");
+        assert!(result.contains(&format!("zq{}n", p.id)), "the answer of {} did not come back: {result:?}", p.kind);
         (p, m)
     }
     fn who(&self, words: &str, level: &str) -> (String, bool) {
@@ -140,6 +141,13 @@ fn auto_takes_the_tier_from_the_level() {
     for (level, tier, words) in [("careful", "sonnet", "pears"), ("deep", "opus", "plums"), ("quick", "haiku", "figs"), ("deep", "opus", "dates")] {
         assert_eq!(b.who(&format!("tell me about {words}"), level), (tier.into(), false));
     }
+}
+#[test]
+fn what_the_quick_one_gives_up_untried_goes_to_the_next() {
+    let b = quiet("auto");
+    assert_eq!(b.who("open the dial all the way", "quick").0, "sonnet");
+    assert_eq!(b.who("tell me about apples", "quick").0, "haiku", "only for that one");
+    assert_eq!(quiet("haiku").agent.run("open the dial all the way", None).unwrap().unwrap_or_default(), "That is a dial, and I can't turn it from here", "they picked Haiku themselves");
 }
 #[test]
 fn auto_with_fast_leaves_haiku_alone() {

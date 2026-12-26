@@ -1141,6 +1141,11 @@ impl Agent {
                 action = json!({"a": "research", "q": t.command}); // it can: Dive reads the web itself
             }
         }
+        // the quick model finds a dial or an odd button too hard before it has tried. The next one up may still do it
+        if action["a"] == "say" && starts && !t.small && !asks(&t.command) && self.model() == "auto" && self.level() == "quick" && UNTRIED.is_match(&word(&action, "text")) {
+            self.st(|s| (s.level, s.on) = ("careful".into(), None));
+            return Err(E::Down("it was given up without a try".into()));
+        }
         if t.broad && self.main().is_some() {
             // the smallest model gets no second try of its own: what it hands back or cannot tell apart goes to the next one
             let told = crate::pure::told(&t.command);

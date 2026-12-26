@@ -226,6 +226,11 @@ mod tests {
     }
     #[test]
     fn knows_a_sweep_of_the_whole_pc() {
+        if MAC {
+            for s in ["find ~ -name '*.mp4'", "find / -name x", "ls; find \"$HOME\" -type f", "find /Users/test -name x | head", "find ~/Library -name x", "ls -laR ~", "ls -R /Users", "grep -r budget ~/", "grep -rl -i budget /Users/test"] { assert!(sweeps(s), "{s}") }
+            for s in ["find ~/Documents -name x", "find ~ -maxdepth 2 -name x", "ls -la ~", "ls -R ~/Documents", "grep -n x ~/a.txt", "grep -r budget ~/Documents", "find ~/Library/Fonts -name x", "cat /Users/test/a.txt"] { assert!(!sweeps(s), "{s}") }
+            return;
+        }
         for s in ["Get-ChildItem $env:USERPROFILE -Recurse -Filter *.mp4", "Get-ChildItem -Path 'C:\\Users\\Test' -Recurse -File", "gci C:\\ -r -Include x", "Get-ChildItem \"C:\\Users\\Test\\AppData\\Local\\Temp\" -Recurse", "dir C:\\ /s"] { assert!(sweeps(s), "{s}") }
         for s in ["Get-ChildItem 'C:\\Users\\Test\\Documents' -Recurse", "Get-ChildItem $env:USERPROFILE", "Get-ChildItem $env:USERPROFILE -Recurse -Depth 2", "Get-Content C:\\Users\\Test\\a.txt"] { assert!(!sweeps(s), "{s}") }
     }

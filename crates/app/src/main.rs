@@ -53,7 +53,8 @@ fn begin() {
 }
 
 fn run(open: bool) {
-    let Some(door) = sys::first() else { return };
+    // on a Mac the first thread would go on without this one
+    let Some(door) = sys::first() else { std::process::exit(0) };
     let (done, over) = mpsc::channel::<Option<String>>();
     let end = done.clone();
     let app = dive_app::App::start(home(), Default::default(), true, move |why| { let _ = done.send(why.map(String::from)); });

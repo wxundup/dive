@@ -37,13 +37,15 @@ unsafe extern "system" fn heard(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> L
             unsafe {
                 if GetRawInputData(HRAWINPUT(l.0 as _), RID_INPUT, Some((&raw mut input).cast()), &mut size, size_of::<RAWINPUTHEADER>() as u32) != u32::MAX && input.header.dwType == RIM_TYPEKEYBOARD.0 {
                     let k = input.data.keyboard;
+                    // what Dive presses itself is no yes to a question, and does not open its ears
+                    let ours = input.header.hDevice.is_invalid() && k.ExtraInformation as usize == dive_desk::hands::OURS;
                     let vk = side(k.VKey, k.MakeCode, k.Flags as u32 & RI_KEY_E0 != 0);
                     let down = k.Flags as u32 & RI_KEY_BREAK == 0;
                     let theirs = down && !input.header.hDevice.is_invalid() && !types_nothing(vk);
                     if theirs {
                         THEIRS.fetch_add(1, Relaxed);
                     }
-                    ON_KEY.with_borrow(|f| if let Some(f) = f { f(vk, down, theirs) });
+                    ON_KEY.with_borrow(|f| if let Some(f) = f && !ours { f(vk, down, theirs) });
                 }
             }
         }

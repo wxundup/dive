@@ -1,7 +1,7 @@
 //! For the moment in which Dive uses the keyboard of a program that they are using too, such as another window of their browser: what they type meanwhile waits and goes to
 //! their window right after. Nothing of this is there between two steps.
 use crate::hands;
-use dive_mac::keys::{KEYBOARD, Key, OURS, Tap};
+use dive_mac::keys::{KEYBOARD, Key, LATE, Tap};
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::{CGEvent, CGEventField, CGEventTapLocation};
 use parking_lot::Mutex;
@@ -24,7 +24,7 @@ impl Keys {
         let kept = Arc::new(Mutex::new(Kept::default()));
         let to = kept.clone();
         let tap = Tap::new(KEYBOARD, true, move || Box::new(move |kind, e| {
-            let Some(k) = Key::of(kind, e).filter(|k| !k.ours) else { return true };
+            let Some(k) = Key::of(kind, e).filter(|k| !k.ours && !k.late) else { return true };
             let Some(copy) = CGEvent::new_copy(Some(e)) else { return true };
             to.lock().0.push(copy);
             if !k.made { typed() }
@@ -33,7 +33,7 @@ impl Keys {
             let all = std::mem::take(&mut kept.lock().0);
             if all.is_empty() { break }
             for e in &all {
-                CGEvent::set_integer_value_field(Some(e), CGEventField::EventSourceUserData, OURS); // so that they do not wait again
+                CGEvent::set_integer_value_field(Some(e), CGEventField::EventSourceUserData, LATE); // so that they do not wait again
                 CGEvent::post(CGEventTapLocation::SessionEventTap, Some(e));
             }
         })?;

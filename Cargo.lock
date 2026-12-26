@@ -836,6 +836,7 @@ dependencies = [
  "base64 0.22.1",
  "dive-desk",
  "dive-glass",
+ "dive-mac",
  "dive-models",
  "dive-office",
  "dive-types",

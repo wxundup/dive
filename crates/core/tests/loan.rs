@@ -10,8 +10,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 const NONE: u16 = 0xE8;
 
-fn press() {
-    let key = |up| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(NONE), wScan: 0, dwFlags: KEYBD_EVENT_FLAGS(if up { 2 } else { 0 }), time: 0, dwExtraInfo: 0 } } };
+fn press() { press_as(0) }
+fn press_as(mark: usize) {
+    let key = |up| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(NONE), wScan: 0, dwFlags: KEYBD_EVENT_FLAGS(if up { 2 } else { 0 }), time: 0, dwExtraInfo: mark } } };
     assert_eq!(unsafe { SendInput(&[key(false), key(true)], size_of::<INPUT>() as i32) }, 2);
 }
 #[test]
@@ -25,6 +26,9 @@ fn a_key_waits_and_comes_once() {
     nap();
     assert_eq!(*seen.lock().unwrap(), [true, false], "without a loan it comes at once");
     seen.lock().unwrap().clear();
+    press_as(dive_desk::hands::OURS);
+    nap();
+    assert!(seen.lock().unwrap().is_empty(), "what Dive presses itself is not heard as if they had pressed it");
 
     let typed = Arc::new(AtomicUsize::new(0));
     let t = typed.clone();

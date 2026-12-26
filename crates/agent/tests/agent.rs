@@ -681,6 +681,18 @@ fn a_detail_that_comes_late_is_worked_in() {
     assert!(!notes("and then open the folder").iter().any(|n| n.contains("they went on")));
 }
 #[test]
+fn parts_are_done_in_the_order_they_were_said() {
+    // the second part waits for a model that thinks more. The small one must not do the third part meanwhile
+    let asked = |harder: bool| {
+        let mut said = json!([{"speaking": true}, {"later": [[1.5, {"speaking": false}]]}]);
+        if harder { said.as_array_mut().unwrap().extend([json!({"later_open": true}), json!({"hear": "then set it to forty percent with four walls"})]) }
+        said.as_array_mut().unwrap().extend([json!({"tentative": "save that as a preset"}), json!("{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}")]);
+        let all = whole(call(json!({})), json!([said, "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["export it as bluefin final"]));
+        all.iter().filter(|t| t[0] == "ask" && t[3].as_str().is_some_and(|n| n.contains("save that as a preset"))).count()
+    };
+    assert_eq!((asked(false), asked(true)), (1, 0));
+}
+#[test]
 fn both_of_two_questions_are_answered() {
     let first = json!([{"hear": "and how late are they open?"}, "{\"a\":\"say\",\"text\":\"58 pounds, for a new chain.\"}"]);
     let then = |reply: Value| {

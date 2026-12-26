@@ -3,6 +3,7 @@
 #![cfg(target_os = "macos")]
 pub mod allowed;
 pub mod cost;
+pub mod groups;
 pub mod keys;
 pub mod main_thread;
 pub mod screens;

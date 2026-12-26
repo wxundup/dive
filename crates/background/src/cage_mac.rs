@@ -31,10 +31,8 @@ impl Cage {
                 i += 1;
             }
         }
-        unsafe {
-            libc::kill(-id, libc::SIGKILL);
-            for p in all { libc::kill(p, libc::SIGKILL); }
-        }
+        dive_mac::groups::end(id);
+        for p in all { unsafe { libc::kill(p, libc::SIGKILL) }; }
     }
 }
 /// The programs that a program has started and that still run.

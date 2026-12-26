@@ -9,6 +9,22 @@ pub const KIND: &str = "";
 pub fn blocked() -> bool { !dive_mac::allowed::ask_microphone() }
 /// Every folder is found here, whatever its name.
 pub fn any_path() {}
+/// The folder of a file, in place of the function of macOS with this name. onnxruntime asks for it to find the weights beside a model, and macOS keeps the answer in one place for
+/// all threads: of the models that open side by side, one looked for its weights in a mix of two folders in up to one of ten starts, and Dive stayed deaf. Here each thread has its own.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn dirname(path: *const std::ffi::c_char) -> *const std::ffi::c_char {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    thread_local! { static ANSWER: std::cell::RefCell<std::ffi::CString> = std::cell::RefCell::default() }
+    // SAFETY: C gives a text that ends, or nothing.
+    let path = if path.is_null() { &[] } else { unsafe { std::ffi::CStr::from_ptr(path) }.to_bytes() };
+    let folder = match Path::new(std::ffi::OsStr::from_bytes(path)).parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        None if !path.is_empty() => Path::new("/"),
+        _ => Path::new("."),
+    };
+    let folder = std::ffi::CString::new(folder.as_os_str().to_owned().into_vec()).unwrap_or_default();
+    ANSWER.with(|a| { a.replace(folder); a.borrow().as_ptr() })
+}
 /// What this processor is and can do.
 pub fn processor() -> String { [c"machdep.cpu.brand_string", c"hw.optional.arm.caps", c"machdep.cpu.features", c"machdep.cpu.leaf7_features"].map(|n| ask(n).iter().map(|b| format!("{b:02x}")).collect::<String>()).join(" ") }
 /// Free space on the disk of a folder, in bytes.

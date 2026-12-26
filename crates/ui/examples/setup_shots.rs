@@ -80,6 +80,9 @@ fn main() {
         if large { film(&mut s, "5-control", 12) }
         s.go(1700.0);
         save(&s, format!("{tone}-11-control"), 1.5);
+        s.press("Allow");
+        s.go(500.0);
+        save(&s, format!("{tone}-11-control-asked"), 1.5);
         s.send(settings(rights(true, true, false)));
         s.go(2700.0);
         s.mouse(size.0 * 0.9, 80.0);

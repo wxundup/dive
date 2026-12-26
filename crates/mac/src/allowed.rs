@@ -4,7 +4,8 @@ use objc2_application_services::{AXIsProcessTrusted, AXIsProcessTrustedWithOptio
 use objc2_avf_audio::{AVAudioApplication, AVAudioApplicationRecordPermission};
 use objc2_core_foundation::{CFBoolean, CFDictionary};
 use objc2_core_graphics::{CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess};
-use objc2_foundation::{NSString, NSURL};
+use objc2_foundation::{NSBundle, NSString, NSURL};
+use std::process::{Command, Stdio};
 
 /// Whether Dive may read the controls of other apps, press them, type and hear the talk key.
 pub fn control() -> bool { unsafe { AXIsProcessTrusted() } }
@@ -36,6 +37,31 @@ pub fn ask_microphone() -> bool {
     unsafe { AVAudioApplication::requestRecordPermissionWithCompletionHandler(&answer) };
     told.recv().unwrap_or(false)
 }
+
+/// What macOS tells this build from any other by: the hash of its signature. None when it has no signature.
+pub fn build() -> Option<String> {
+    unsafe extern "C" { fn csops(pid: libc::pid_t, what: u32, to: *mut libc::c_void, size: usize) -> libc::c_int; }
+    const HASH: u32 = 5;
+    let mut hash = [0u8; 20];
+    // SAFETY: it writes no more than the size it is told, and 0 is this program.
+    let there = unsafe { csops(0, HASH, hash.as_mut_ptr().cast(), hash.len()) } == 0;
+    there.then(|| hash.iter().map(|b| format!("{b:02x}")).collect())
+}
+/// Takes Dive out of one list of the settings, so that macOS makes a fresh entry when it is asked the next time.
+pub fn forget(what: What) {
+    const OURS: &str = "com.wxundup.dive";
+    // a test, or Dive built by hand, must not take away what the app was allowed
+    if NSBundle::mainBundle().bundleIdentifier().is_none_or(|b| b.to_string() != OURS) { return }
+    let list = match what { What::Control => "Accessibility", What::Screen => "ScreenCapture", What::Microphone => "Microphone" };
+    let _ = Command::new("/usr/bin/tccutil").args(["reset", list, OURS]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+}
+/// Whether Dive will see other apps once it has started anew. Only a new program is told, so one is started that says it and ends.
+pub fn screen_after_restart() -> bool {
+    let me = std::env::current_exe().and_then(|me| Command::new(me).arg(SAYS_SCREEN).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status());
+    me.is_ok_and(|s| s.success())
+}
+/// What that program is started with.
+pub const SAYS_SCREEN: &str = "--sees";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum What { Control, Screen, Microphone }

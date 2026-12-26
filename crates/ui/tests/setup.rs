@@ -93,6 +93,7 @@ fn a_mac_is_asked_for_its_three_rights_one_after_the_other() {
     assert_eq!(at(&s), Some(At::Allow("screen")));
     press(&mut s, "Allow");
     s.calls();
+    assert_eq!(words(&s).contains("remove it there with the minus button"), cfg!(target_os = "macos"), "a switch that is on and does not count");
     press(&mut s, "Restart Dive");
     assert_eq!(s.calls(), [("restart", Value::Null)]);
     press(&mut s, "Not now");

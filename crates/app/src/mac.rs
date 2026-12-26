@@ -20,6 +20,7 @@ dive --version";
 
 /// The first thread belongs to AppKit while Dive runs with its shape and window.
 pub fn main(begin: fn()) {
+    if std::env::args().nth(1).is_some_and(|a| a == dive_mac::allowed::SAYS_SCREEN) { std::process::exit(i32::from(!dive_mac::allowed::screen())) }
     let shows = std::env::args().nth(1).is_none_or(|a| matches!(&*a, "--hidden" | "--after"));
     if shows && elsewhere() {
         // whoever opens it where it came wants to have it: it moves in by itself

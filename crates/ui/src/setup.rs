@@ -297,6 +297,12 @@ impl App {
                     _ => ("Let Dive see your screen", "Switch Dive on in the list that opens. It works after a restart.", "Dive can see your screen"),
                 };
                 if done { w.says = finished.into(); return w }
+                // an entry of an older Dive shows on there and does not count
+                let fact = match k {
+                    "control" if MAC && asked => "Switch Dive on in the list. If it is on and nothing happens, remove it there with the minus button and open the list again.",
+                    "screen" if MAC && asked => "Switch Dive on in the list, then restart it here. If that does not help, remove it there with the minus button and open the list again.",
+                    _ => fact,
+                };
                 (w.says, w.fact) = (says.into(), here(fact).into_owned());
                 w.main = Some(("Allow", |a| {
                     let Some(At::Allow(k)) = a.setup.as_ref().map(|s| s.at) else { return };

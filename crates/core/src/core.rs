@@ -87,7 +87,7 @@ pub struct Options {
     pub on_cue: OnCue,
     /// With config.json and data. Another one than dive_types::home() also keeps the ChatGPT sign-in and what jobs make, so tests bring their own.
     pub folder: PathBuf,
-    /// Load the speech models and open the microphone.
+    /// It will hear them too: it goes on starting until `hear` has opened its ears.
     pub listen: bool,
     pub hands: Option<Arc<dyn Hands>>,
     pub eyes: Option<Arc<dyn Eyes>>,
@@ -220,6 +220,8 @@ pub struct State {
     pub history: Vec<Value>,
     pub muted: bool,
     pub mic_problem: Option<String>,
+    /// what it still waits for before it can hear them, and what there is to know about that
+    pub loads: Option<(String, String)>,
     /// what the system keeps from Dive, as it was told last
     pub allowed: Value,
     pub limits: Value,
@@ -385,7 +387,7 @@ impl State {
         (self.cfg("mode") != "key" || self.asking || self.on("hands_free")) && !self.muted // a question can always be answered out loud
     }
     pub(crate) fn talk_key(&self) -> String {
-        dive_title(self.cfg("talk_key"))
+        key_title(self.cfg("talk_key"))
     }
     pub(crate) fn result(&self) -> Option<&str> {
         self.history.first().and_then(|h| h["result"].as_str())
@@ -456,6 +458,8 @@ pub fn dive_title(s: &str) -> String {
     }
     out
 }
+/// A key as it is written on it.
+pub(crate) fn key_title(k: &str) -> String { if k == "fn" { k.into() } else { dive_title(k) } }
 /// round(x, 1)
 pub(crate) fn tenth(x: f64) -> f64 {
     format!("{x:.1}").parse().unwrap_or(x)
@@ -555,7 +559,7 @@ impl Core {
         let account = Arc::new(Account::new((!ours).then(|| o.folder.join("data"))));
         let decides = Decides { now: Mutex::new(Decider::new(decider(&chosen("decider")))), instead: o.decide };
         let state = State {
-            history, muted: false, mic_problem: None, allowed: (pc.allowed)(), limits: Value::Null, notes: Map::new(), gpts: vec![], state: json!({"type": "state", "phase": "starting", "text": "Starting", "hint": "", "running": false}), idle_at: None, steps: vec![], closed: false,
+            history, muted: false, mic_problem: None, loads: o.listen.then(|| ("Starting".into(), String::new())), allowed: (pc.allowed)(), limits: Value::Null, notes: Map::new(), gpts: vec![], state: json!({"type": "state", "phase": "starting", "text": "Starting", "hint": "", "running": false}), idle_at: None, steps: vec![], closed: false,
             jobs: vec![], used: vec![], halted: f64::NEG_INFINITY, reading: false, kept: None, kept_told: false, drawn: false, teaching: None, orders: 0,
             heard_at: 0.0, talking: false, same_thought: false, window_until: 0.0, strikes: 0, cut: false, linger: o.linger, question: false, named: false, carry: None, carry_until: 0.0, before: Default::default(), sure: true, everyday: String::new(), vouched: String::new(),
             aside: false, deciding: 0, pricked: false, told: vec![], ended_at: 0.0, call: false, called_at: 0.0, said: vec![], unnamed: Default::default(), half: Default::default(), quietly: String::new(), unsure_until: 0.0, others: (0.0, 0.0), called_off: 0.0, upto: 0, mark: 0, dropped: false, speech: String::new(), guesses: 0, early: 0,
@@ -629,23 +633,25 @@ impl Core {
         if core.pc.others.is_some() { core.go("others", |c| c.hears_others()) }
         core.hears_keys();
         core.go("watch", |c| c.watch());
-        let mut wrong = None;
-        if o.listen {
-            match core.open_ears() {
-                Ok(ears) => {
-                    ears.listen(core.get(State::listening));
-                    *core.ears.lock() = Some(ears);
-                    core.expects();
-                }
-                Err(e) => wrong = Some(e.to_string()),
-            }
-        }
         core.go("recall", |c| c.recall());
-        match wrong {
-            Some(why) => core.show("error", py::head(&why, 300), "", 0.0, &[]), // typed commands still work
-            None => core.idle(),
-        }
+        core.idle();
         core
+    }
+    /// Loads the speech models and opens the microphone. All but hearing works before that.
+    pub fn hear(&self) {
+        let wrong = self.open_ears().map(|ears| {
+            ears.listen(self.get(State::listening));
+            self.set_ears(Some(ears));
+            self.expects();
+        }).err();
+        self.loads(None);
+        if let Some(why) = wrong { self.show("error", py::head(&why.to_string(), 300), "", 0.0, &[]) } // typed commands still work
+    }
+    /// What it waits for before it can hear them. None: nothing any more.
+    pub fn loads(&self, what: Option<(&str, &str)>) {
+        self.set(|s| s.loads = what.map(|w| (w.0.into(), w.1.into())));
+        self.send(self.listening_event());
+        if self.get(|s| s.phase_is(&["starting", "idle"])) { self.idle() }
     }
     /// Without the permission for it nothing comes, see permits.
     fn hears_keys(&self) {
@@ -764,7 +770,7 @@ impl Core {
     pub fn ears(&self) -> Option<Arc<dyn Hearing>> {
         self.ears.lock().clone()
     }
-    /// For tests: hears through this from now on.
+    /// Hears through this from now on.
     pub fn set_ears(&self, ears: Option<Arc<dyn Hearing>>) {
         *self.ears.lock() = ears;
     }
@@ -817,7 +823,7 @@ impl Core {
         if let Some((text, hint)) = self.mode_line() {
             return self.show("listening", &text, &hint, 0.0, &[("mode", json!(true))]);
         }
-        enum Open { Reads(String, String, Value, f64), Answer(String, Value), Nothing }
+        enum Open { Reads(String, String, Value, f64), Answer(String, Value), Loads((String, String)), Nothing }
         match self.get(|s| match (s.jobs.first(), &s.kept) {
             (Some(j), _) => {
                 let last = j.steps.last().map(|l| (l["text"].as_str().unwrap_or("").to_string(), l["kind"].clone()));
@@ -825,10 +831,11 @@ impl Core {
                 Open::Reads(text, j.question.clone(), kind, j.at)
             }
             (_, Some(k)) => Open::Answer(k.0.clone(), k.1.clone()),
-            _ => Open::Nothing,
+            _ => s.loads.clone().map_or(Open::Nothing, Open::Loads),
         }) {
             Open::Reads(text, question, kind, at) => self.show("research", &text, &question, 0.0, &[("kind", kind), ("began", json!(at))]),
             Open::Answer(text, card) => self.show("say", &text, "", 0.0, &[("card", card)]),
+            Open::Loads((what, hint)) => self.show("starting", &what, &hint, 0.0, &[]),
             Open::Nothing => self.show("idle", "", "", 0.0, &[]),
         }
     }
@@ -867,7 +874,8 @@ impl Core {
     pub(crate) fn listening_event(&self) -> Value {
         let asleep = self.asleep();
         self.get(|s| {
-            let mut e = json!({"type": "listening", "on": s.listening() && !asleep && s.mic_problem.is_none(), "problem": s.mic_problem});
+            let mut e = json!({"type": "listening", "on": s.listening() && !asleep && s.mic_problem.is_none() && s.loads.is_none(), "problem": s.mic_problem});
+            if let Some((what, _)) = &s.loads { e["loads"] = json!(what) }
             if asleep {
                 e["asleep"] = json!(true);
             }
@@ -1218,6 +1226,7 @@ impl Core {
         match page {
             "usage" => (self.pc.open_page)(signin::USAGE),
             "key" => (self.pc.open_page)("https://openrouter.ai/settings/keys"),
+            "claude" => (self.pc.open_page)("https://code.claude.com/docs/en/setup"),
             _ => {}
         }
     }
@@ -1541,7 +1550,7 @@ impl Core {
     /// Acts on keys, and on what was to happen at some moment. Between them it sleeps.
     fn watch(&self) {
         let (mut swept, mut woke, mut rests) = (0.0, self.now(), false);
-        let (mut waits, mut asked) = (missing(&self.get(|s| s.allowed.clone())), 0.0);
+        let (mut waits, mut alone, mut asked) = (missing(&self.get(|s| s.allowed.clone())), self.alone(), 0.0);
         loop {
             let seen = self.clock.rings();
             if self.closed() {
@@ -1585,7 +1594,7 @@ impl Core {
                     self.go("memory", |c| if c.memory.settle() { c.send(c.settings_event()) });
                 }
             }
-            if waits && now - asked >= PERMITS { (waits, asked) = (self.permits(), now) }
+            if (waits || alone) && now - asked >= PERMITS { (waits, alone, asked) = (waits && self.permits(), alone && self.looks_for_claude(), now) }
             self.over_ends();
             self.fades();
             if self.get(|s| s.teaching.as_ref().is_some_and(|t| now >= t.until)) {
@@ -1606,7 +1615,7 @@ impl Core {
             }
             let next = self.get(|s| {
                 [
-                    s.idle_at.filter(|_| !s.running), s.carry.as_ref().filter(|_| !s.talking).map(|_| s.carry_until), s.teaching.as_ref().map(|t| t.until), s.releases.first().copied(), s.over.as_ref().map(|o| o.until), s.written.ends(), clicks.then_some(now + CLICKS), watched.then_some(now + HELD), waits.then_some(asked + PERMITS),
+                    s.idle_at.filter(|_| !s.running), s.carry.as_ref().filter(|_| !s.talking).map(|_| s.carry_until), s.teaching.as_ref().map(|t| t.until), s.releases.first().copied(), s.over.as_ref().map(|o| o.until), s.written.ends(), clicks.then_some(now + CLICKS), watched.then_some(now + HELD), (waits || alone).then_some(asked + PERMITS),
                 ].into_iter().flatten().fold(swept + SWEEP + 0.001, f64::min)
             });
             self.clock.wait(next, seen);
@@ -1621,6 +1630,21 @@ impl Core {
             self.send(self.settings_event());
         }
         missing(&now)
+    }
+    /// Whether nobody is there who could answer them. A cloud model is only chosen with a key.
+    fn alone(&self) -> bool {
+        let model = self.get(|s| s.cfg("model").to_string());
+        !(self.pc.has_claude)() && (CLAUDES.contains(&model.as_str()) || model == "chatgpt" && !self.account.on())
+    }
+    /// While that is so: whether Claude Code has been installed meanwhile. True when there is still nobody.
+    fn looks_for_claude(&self) -> bool {
+        if self.alone() { return true }
+        if self.get(|s| s.cfg("model") == "chatgpt") && !self.account.on() {
+            self.change(Map::from_iter([("model".to_string(), json!("auto"))]));
+        } else {
+            self.send(self.settings_event());
+        }
+        false
     }
     /// The user clicked somewhere, themselves. If something is on show, the interface finds out whether that was beside it.
     fn clicks(&self) -> bool {

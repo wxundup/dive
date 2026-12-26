@@ -15,7 +15,7 @@ use dive_words::intent::{STOP, hailed, silence_needed};
 use dive_words::plain::plain;
 use dive_words::wake::like;
 
-use crate::core::{AFTER_TASK, Core, State, dive_title, hit};
+use crate::core::{AFTER_TASK, Core, State, hit, key_title};
 use crate::hear::CARRY;
 use crate::pc::Input;
 use crate::typing::{Text, writes};
@@ -286,7 +286,7 @@ fn direction(way: Way) -> String {
 }
 /// What is shown for a moment after an action, so that they see what was understood.
 fn told(d: &Do) -> String {
-    let keys = |k: &str| k.split('+').map(dive_title).collect::<Vec<_>>().join(" + ");
+    let keys = |k: &str| k.split('+').map(key_title).collect::<Vec<_>>().join(" + ");
     match d {
         Do::Click { button, times, .. } => match (*button, times) { ("right", _) => "Right click".into(), ("middle", _) => "Middle click".into(), (_, 1) => "Click".into(), (_, 2) => "Double click".into(), (_, 3) => "Triple click".into(), (_, n) => format!("Click, {n} times") },
         Do::Pick(_) => "Click".into(),
@@ -1009,7 +1009,7 @@ impl Core {
                     gone
                 });
                 if gone.is_empty() {
-                    return failed(format!("{} is not held", dive_title(all)));
+                    return failed(format!("{} is not held", key_title(all)));
                 }
                 self.let_go_of(None, &gone);
             }

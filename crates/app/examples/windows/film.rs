@@ -337,13 +337,13 @@ pub fn main() {
     let before = |t: &str| vec![(false, t.to_string()), (true, "See you there".to_string())];
     let talks: Talks = Arc::new(Mutex::new(vec![("Sam", before("Then on Friday"), 0), ("Mei", before("Is it Monday or Tuesday?"), 0)]));
     let listed = talks.clone();
-    let app = dive_app::App::start_with(folder.clone(), Default::default(), |why| { eprintln!("ended: {why:?}"); std::process::exit(1) }, move |_, folder| {
+    let app = dive_app::App::start_with(folder.clone(), Default::default(), |why| { eprintln!("ended: {why:?}"); std::process::exit(1) }, move |folder| {
         let brains: dive_core::Brains = Arc::new(move |_, system, _| Ok(Arc::new(Scripted { system: system.into(), replies: replies.clone(), now: Default::default(), turns: AtomicUsize::new(0) })));
         // no real key or mouse reaches this desktop, so both are messages to the windows, as they are for a task in the background
         let real = Arc::new(dive_desk::hands::Hands::with(Box::new(apart::Posted::default()), vec![]));
         let (hands, eyes, _) = dive_desk::beside::with(false, Box::new(apart::Posted::default()));
         let agent_pc = dive_agent::Pc::real(hands.clone());
-        (Options { folder, listen: false, brains: Some(brains), linger: 30.0, hands: Some(real.clone()), eyes: Some(Arc::new(screen::Eyes::new())), own: Some((hands, eyes)), pc: Some(dive_core::Pc { chat: Arc::new(move |_| Box::new(Listed(listed.clone(), 0))), outside: Arc::new(Shows), idle: Arc::new(|| 1.0), ..dive_core::Pc::real(real) }), agent_pc: Some(agent_pc), ..Default::default() }, None)
+        Options { folder, listen: false, brains: Some(brains), linger: 30.0, hands: Some(real.clone()), eyes: Some(Arc::new(screen::Eyes::new())), own: Some((hands, eyes)), pc: Some(dive_core::Pc { chat: Arc::new(move |_| Box::new(Listed(listed.clone(), 0))), outside: Arc::new(Shows), idle: Arc::new(|| 1.0), ..dive_core::Pc::real(real) }), agent_pc: Some(agent_pc), ..Default::default() }
     });
     let core = loop {
         if let Some(c) = app.core() { break c.clone() }

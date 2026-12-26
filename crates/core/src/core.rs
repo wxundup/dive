@@ -54,6 +54,8 @@ pub const CHEAP: &str = cloud::MODELS[0].name;
 const CLAUDES: [&str; 4] = ["haiku", "sonnet", "opus", "auto"];
 /// seconds; a shorter press of the talk key allows what Dive asks
 pub const TAP: f64 = 0.35;
+/// Another key so soon after the talk key makes a combination of the two: Right Option types signs on a Mac.
+const CHORD: f64 = 1.0;
 /// how often a new phrase is said to learn it, and how many seconds that may take
 pub const TEACH: usize = 3;
 pub const TEACH_FOR: f64 = 25.0;
@@ -305,6 +307,9 @@ pub struct State {
     pub(crate) keys: Vec<(u16, bool)>,
     pub(crate) held: bool,
     pub(crate) tapped: f64,
+    /// when the talk key went down on the keyboard, INFINITY while it is up, and whether it was only the beginning of a combination such as Ctrl+C
+    down_at: f64,
+    pub(crate) chord: bool,
     pub(crate) pressed: Option<(i32, i32)>,
 
     // --- running
@@ -554,7 +559,7 @@ impl Core {
             jobs: vec![], used: vec![], halted: f64::NEG_INFINITY, reading: false, kept: None, kept_told: false, drawn: false, teaching: None, orders: 0,
             heard_at: 0.0, talking: false, same_thought: false, window_until: 0.0, strikes: 0, cut: false, linger: o.linger, question: false, named: false, carry: None, carry_until: 0.0, before: Default::default(), sure: true, everyday: String::new(), vouched: String::new(),
             aside: false, deciding: 0, pricked: false, told: vec![], ended_at: 0.0, call: false, called_at: 0.0, said: vec![], unnamed: Default::default(), half: Default::default(), quietly: String::new(), unsure_until: 0.0, others: (0.0, 0.0), called_off: 0.0, upto: 0, mark: 0, dropped: false, speech: String::new(), guesses: 0, early: 0,
-            began: 0.0, view: None, view_at: 0.0, scout_on: false, turn: (0, 0), releases: vec![], keys: vec![], held: false, tapped: 0.0, pressed: None,
+            began: 0.0, view: None, view_at: 0.0, scout_on: false, turn: (0, 0), releases: vec![], keys: vec![], held: false, tapped: 0.0, down_at: f64::INFINITY, chord: false, pressed: None,
             running: false, handing: 0, ending: false, command: String::new(), started: 0.0, was_open: (0.0, false), task_at: 0.0, stepped_aside: false, lanes: vec![], lane_ids: 0, over: None, read_until: 0.0, unread: vec![], turns: vec![], set_apart: false, asker: 0, escaped: 0.0, lead: String::new(), turned_down: HashSet::new(),
             asking: false, answered: None, one_question: false, about: Default::default(), about_id: 0, ask_until: 0.0, asked_at: 0.0, note: String::new(), noted: false, weighing: 0, weighed: Map::new(), job: None, written: Written::default(), cfg,
         };
@@ -1473,6 +1478,12 @@ impl Core {
     /// They typed something themselves.
     pub fn types(&self) {
         self.theirs.touched();
+        let now = self.now();
+        if self.set(|s| {
+            let chord = (0.0..CHORD).contains(&(now - s.down_at));
+            s.chord |= chord;
+            chord
+        }) && let Some(ears) = self.ears() { ears.hold(false) }
         if self.get(State::at_work) {
             self.get(|s| s.lanes.clone()).iter().for_each(|l| l.mind.hands().touched());
         }
@@ -1496,7 +1507,11 @@ impl Core {
             dive_desk::hands::not_theirs(); // to talk to Dive is not to be busy with something else
         }
         if (vk == ESCAPE && down) || talk {
-            self.set(|s| s.keys.push((vk, down)));
+            let now = self.now();
+            self.set(|s| {
+                if talk && !down { s.down_at = f64::INFINITY } else if talk && s.down_at == f64::INFINITY { (s.down_at, s.chord) = (now, false) }
+                s.keys.push((vk, down));
+            });
         }
     }
     fn talk_key(&self, down: bool) {
@@ -1505,11 +1520,12 @@ impl Core {
             if s.held == down {
                 return None; // a key that is held repeats
             }
+            if down && s.chord { return None }
             s.held = down;
             if down {
                 s.tapped = now;
             }
-            if !down && s.asking && now - s.tapped < TAP {
+            if !down && s.asking && !s.chord && now - s.tapped < TAP {
                 s.answered = Some(true); // held longer, they are saying their answer
             }
             Some(down && !s.asking)

@@ -1048,7 +1048,9 @@ impl Listener {
         }
         // a few words much quieter than what they just said are somebody else in the room
         let loud = level(last(&self.loud, 160));
-        if !forced && self.raw.is_empty() && self.named.is_empty() && words(&text) < 4 && self.now - self.ended < 15.0 && loud < self.own - FARTHER { text.clear() }
+        // but the last words of a sentence are quiet as well: "and Noor reports ... to Sam"
+        let goes_on = self.now - self.ended < 2.0 && re!(r"(?i)^\W*(?:to|for|at|on|in|with|and|from|by|of|until|till|before|after|under|into|as)\s+\w").is_match(&text).unwrap_or(false);
+        if !forced && !goes_on && self.raw.is_empty() && self.named.is_empty() && words(&text) < 4 && self.now - self.ended < 15.0 && loud < self.own - FARTHER { text.clear() }
         else if !text.is_empty() && (forced || self.again) { self.own = loud }
         self.reset(keep);
         if short {

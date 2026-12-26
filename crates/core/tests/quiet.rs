@@ -877,6 +877,17 @@ fn a_tap_allows_and_holding_it_is_for_talking() {
         core.key(key, false);
         s.wait(0.1);
         assert_eq!(result(), Some(json!("done")));
+        // a combination with the talk key, such as Ctrl+C, is no yes
+        s.submit("tell mira");
+        core.key(key, true);
+        core.types();
+        s.wait(0.1);
+        core.on_heard("yes", true);
+        core.key(key, false);
+        s.wait(0.1);
+        assert!(core.get(|s| s.asking), "they only pressed Ctrl+C");
+        core.submit("no");
+        s.wait(0.1);
         s.submit("tell mira");
         core.key(key, true);
         s.wait(0.6);
@@ -890,7 +901,7 @@ fn a_tap_allows_and_holding_it_is_for_talking() {
         s.wait(0.1);
         assert_eq!(result(), Some(json!("stopped")));
         let mic: Vec<Value> = s.all("ears", "listen").iter().map(|e| e[3].clone()).collect();
-        assert_eq!(mic, [true, false, true, false]);
+        assert_eq!(mic, [true, false, true, false, true, false]);
         core.set(|s| s.muted = true);
         s.submit("tell mira");
         assert!(core.get(|s| s.state["hint"].as_str().unwrap().contains("Hold")));

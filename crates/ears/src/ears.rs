@@ -565,9 +565,10 @@ pub fn goes_on(before: &str, both: &str) -> Option<String> {
     let bare = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
     let known: Vec<String> = before.split_whitespace().map(bare).filter(|w| !w.is_empty()).collect();
     let all: Vec<&str> = both.split_whitespace().filter(|w| !bare(w).is_empty()).collect();
-    let ends = last(&known, 3).join(" ");
-    let n = known.len().min(3);
-    let (like, at) = (n..=all.len()).map(|at| (dive_types::difflib::ratio(&ends, &all[at - n..at].iter().map(|w| bare(w)).collect::<Vec<_>>().join(" ")), at)).max_by(|a, b| a.0.total_cmp(&b.0))?;
+    // "Bluefin Final" may be three words this time
+    let (ends, n) = (last(&known, 3).concat(), known.len().min(3));
+    let places = (1..=all.len()).flat_map(|at| (n.saturating_sub(1).max(1)..=(n + 1).min(at)).map(move |n| (at, n)));
+    let (like, at) = places.map(|(at, n)| (dive_types::difflib::ratio(&ends, &all[at - n..at].iter().map(|w| bare(w)).collect::<String>()), at)).max_by(|a, b| a.0.total_cmp(&b.0))?;
     (n > 0 && like >= 0.75 && at < all.len()).then(|| all[at..].join(" "))
 }
 fn has(text: &str, names: &[String]) -> bool {

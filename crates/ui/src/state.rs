@@ -128,6 +128,8 @@ pub struct State {
     pub wakes: bool,
     /// why the microphone does not work
     pub problem: String,
+    /// what it still waits for before it can hear them
+    pub loads: String,
     pub limits: Option<(Option<Used>, Option<Used>)>,
     pub cloud: bool,
     pub claude: bool,
@@ -160,7 +162,7 @@ impl Default for State {
         let no = String::new;
         State {
             phase: "starting".into(), text: "Starting".into(), hint: no(), kind: no(), code: no(), heard: no(), began: None, running: false, command: no(), steps: vec![], tasks: vec![],
-            listening: true, wakes: false, problem: no(), limits: None, cloud: false, claude: false, chatgpt: ChatGpt::default(), notes: Map::new(), commands: vec![], keys: vec![], mics: vec![], overhear: false, teach: None,
+            listening: true, wakes: false, problem: no(), loads: no(), limits: None, cloud: false, claude: false, chatgpt: ChatGpt::default(), notes: Map::new(), commands: vec![], keys: vec![], mics: vec![], overhear: false, teach: None,
             jobs: vec![], ink: false, fast_problem: no(), decider_problem: no(), allowed: Value::Null, screen_asked: false, screen_came: false, about: vec![], habits: vec![], recent: vec![], settings: settings.as_object().cloned().unwrap_or_default(), count: 0,
         }
     }
@@ -224,7 +226,7 @@ impl State {
             "jobs" => self.jobs = list(m.get("jobs")).iter().map(|j| Job {
                 id: j.get("id").cloned().unwrap_or(Value::Null), title: text(j, "title"), status: text(j, "status"), step: text(j, "step"), began: Some(number(j, "began")).filter(|v| *v > 0.0), secs: number(j, "secs"),
             }).collect(),
-            "listening" => (self.listening, self.problem, self.wakes) = (yes(m.get("on")), text(m, "problem"), yes(m.get("asleep"))),
+            "listening" => (self.listening, self.problem, self.loads, self.wakes) = (yes(m.get("on")), text(m, "problem"), text(m, "loads"), yes(m.get("asleep"))),
             "teach" => self.teach = some(m, "say").map(|say| Teach { say, heard: words(m.get("heard")), of: number(m, "of") as i64 }),
             "ink" => self.ink = yes(m.get("on")),
             "overhear" => self.overhear = yes(m.get("on")),

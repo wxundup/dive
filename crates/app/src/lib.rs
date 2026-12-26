@@ -14,6 +14,8 @@ use dive_ui::{Dot, Ui};
 mod say;
 use say::{Teller, spot};
 
+/// How long it waits before it tries again to get the speech models.
+const AGAIN: Duration = Duration::from_secs(20);
 /// How long the window may take to show a script, before the question is asked without its button.
 const OPENS: Duration = Duration::from_millis(700);
 
@@ -28,13 +30,10 @@ pub struct App {
 impl App {
     /// folder: with config.json and data. quit: called when they choose Quit, or with the reason when Dive cannot show itself.
     pub fn start(folder: PathBuf, options: dive_ui::Options, listen: bool, quit: impl Fn(Option<&str>) + Send + Sync + 'static) -> Arc<App> {
-        Self::start_with(folder, options, quit, move |app, folder| {
-            let problem = if listen { app.get_models().err() } else { None };
-            (Options { folder, listen: listen && problem.is_none(), linger: 165.0, ..Default::default() }, problem.map(|p| p.to_string()))
-        })
+        Self::start_with(folder, options, quit, move |folder| Options { folder, listen, linger: 165.0, ..Default::default() })
     }
-    /// with: what the core works with, made on a thread of its own while the shape is there already. The second is what went wrong.
-    pub fn start_with(folder: PathBuf, options: dive_ui::Options, quit: impl Fn(Option<&str>) + Send + Sync + 'static, with: impl FnOnce(&Arc<App>, PathBuf) -> (Options, Option<String>) + Send + 'static) -> Arc<App> {
+    /// with: what the core works with, made on a thread of its own while the shape is there already.
+    pub fn start_with(folder: PathBuf, options: dive_ui::Options, quit: impl Fn(Option<&str>) + Send + Sync + 'static, with: impl FnOnce(PathBuf) -> Options + Send + 'static) -> Arc<App> {
         let app = Arc::new_cyclic(|me: &Weak<App>| {
             // the glass tells the core on its own thread, and only as long as there is one
             let core = |f: fn(&Core)| { let me = me.clone(); move || if let Some(core) = me.upgrade().and_then(|a| a.core.get().cloned()) { f(&core) } };
@@ -120,14 +119,15 @@ impl App {
         if let Some(core) = self.core.get() { core.close() }
     }
 
-    fn load(self: Arc<Self>, folder: PathBuf, with: impl FnOnce(&Arc<App>, PathBuf) -> (Options, Option<String>)) {
+    fn load(self: Arc<Self>, folder: PathBuf, with: impl FnOnce(PathBuf) -> Options) {
         if let Some(saved) = dive_core::files::read_json(&folder.join("config.json")) {
             // it rests where they put it from the first picture on
             let known: dive_types::Map<String, Value> = ["spot", "captions"].iter().filter_map(|k| Some((k.to_string(), saved.get(k)?.clone()))).collect();
             self.send(json!({"type": "settings", "settings": known}));
         }
         self.send(json!({"type": "state", "phase": "starting", "text": "Starting", "hint": "", "running": false}));
-        let (mut options, problem) = with(&self, folder);
+        let mut options = with(folder);
+        let listen = options.listen;
         let (mine, at) = (Arc::downgrade(&self), Arc::downgrade(&self));
         options.send = Arc::new(move |m| if let Some(app) = mine.upgrade() {
             if m["type"] == "again" { thread::spawn(move || app.called("again", m)); } else { app.send(m) }
@@ -136,32 +136,10 @@ impl App {
         let core = Core::new(options);
         let _ = self.core.set(core.clone());
         core.snapshot().into_iter().for_each(|m| self.send(m));
-        if let Some(why) = problem {
-            self.send(json!({"type": "state", "phase": "error", "text": why, "hint": "Start Dive again to go on from here. Until then you can type", "running": false}));
+        if listen {
+            get_models(&core);
+            core.hear();
         }
-    }
-    /// The first start: gets what is missing, and says how far it is.
-    fn get_models(self: &Arc<Self>) -> dive_types::Result {
-        let home = dive_types::home();
-        let quiet = |_: Step| Ok(());
-        get_models::fonts(&get_models::FONTS, &home.join("ui").join("fonts"), &quiet)?;
-        let folder = home.join("models");
-        if get_models::complete(&folder) { return Ok(()) }
-        let last = std::sync::Mutex::new(String::new());
-        get_models::get(&folder, &|step| {
-            let text = match step {
-                Step::Getting { done, size } => format!("Getting the speech models: {} %", done * 100 / size.max(1)),
-                Step::Preparing { .. } => dive_types::here("Getting the speech models ready for this PC").into_owned(),
-                Step::Again { .. } => "The connection dropped. Trying again".into(),
-                _ => return Ok(()),
-            };
-            let mut last = last.lock().unwrap_or_else(|e| e.into_inner());
-            if *last != text {
-                self.send(json!({"type": "state", "phase": "starting", "text": text, "hint": "", "running": false}));
-                *last = text;
-            }
-            Ok(())
-        })
     }
 
     /// What was done in the window.
@@ -169,12 +147,14 @@ impl App {
         match name {
             "quit" => { self.close(); (self.quit)(None) }
             "again" | "restart" => {
+                let open = self.seen().frame.is_some(); // it comes back as it was
                 let next = std::env::current_exe().and_then(|exe| {
                     // macOS holds what the user allowed to an app against whoever started it, so the Finder has to do that
                     let app = exe.ancestors().find(|p| p.extension().is_some_and(|x| x == "app")).map(std::path::Path::to_path_buf);
                     let mut c = std::process::Command::new(if app.is_some() { "/usr/bin/open".into() } else { exe });
                     if let Some(app) = app { c.arg("-n").arg(app).arg("--args"); }
-                    c.args(["--hidden", "--after", &std::process::id().to_string()]).spawn()
+                    if !open { c.arg("--hidden"); }
+                    c.args(["--after", &std::process::id().to_string()]).spawn()
                 });
                 if next.is_ok() { self.close(); (self.quit)(None) }
             }
@@ -213,5 +193,68 @@ impl App {
         let here = at(x, y);
         if core.get(|s| s.kept.is_some()) && one.shown.is_none_or(|p| at((p.0 + p.2) / 2.0, (p.1 + p.3) / 2.0) == here) { core.dismiss() }
         if self.cues.glass.beside(x, y, here as Area) { core.wipe() }
+    }
+}
+
+/// The first start: gets what is missing to hear them, and says how far it is. It goes on until all of it is there, because everything else works meanwhile.
+fn get_models(core: &Core) {
+    let home = dive_types::home();
+    let (fonts, models) = (home.join("ui").join("fonts"), home.join("models"));
+    let _ = get_models::fonts(&get_models::FONTS, &fonts, &|_| Ok(()));
+    let way = Mutex::new(Way::default());
+    while !get_models::complete(&models) {
+        let tell = |step: Step| {
+            let said = way.lock().unwrap_or_else(|e| e.into_inner()).hears(&step);
+            if let Some((what, hint)) = said { core.loads(Some((&what, &hint))) }
+            Ok(())
+        };
+        let Err(why) = get_models::get(&models, &tell) else { return };
+        let (what, hint) = way.lock().unwrap_or_else(|e| e.into_inner()).failed(&why.to_string());
+        core.loads(Some((&what, &hint)));
+        thread::sleep(AGAIN);
+    }
+}
+/// How the speech models come, in words: what goes on, and what there is to know about it.
+#[derive(Default)]
+struct Way { said: String, dropped: bool, failed: bool }
+impl Way {
+    /// None: the same as before.
+    fn hears(&mut self, step: &Step) -> Option<(String, String)> {
+        self.dropped = matches!(step, Step::Again { .. });
+        self.failed &= !matches!(step, Step::Getting { .. });
+        let (what, hint) = match step {
+            Step::Getting { done, size } => (format!("Getting the speech models: {} %", done * 100 / size.max(&1)), format!("Dive hears you once they are here. They are {} in all.", large(*size))),
+            Step::Preparing { .. } => ("Getting the speech models ready".into(), "This takes about a minute.".into()),
+            Step::Again { .. } if !self.failed => ("The connection dropped".into(), "Dive tries again and goes on where it was.".into()),
+            _ => return None,
+        };
+        (std::mem::replace(&mut self.said, what.clone()) != what).then_some((what, hint))
+    }
+    fn failed(&mut self, why: &str) -> (String, String) {
+        self.failed = true;
+        let (what, hint) = if self.dropped { ("No internet for the speech models", "Dive goes on where it was once the internet is back.".into()) } else { ("The speech models did not come", format!("{}. Dive tries again by itself.", why.trim_end_matches('.'))) };
+        self.said = what.into();
+        (what.into(), hint)
+    }
+}
+fn large(bytes: u64) -> String { if bytes < 1_000_000_000 { format!("{} MB", bytes.div_ceil(1_000_000)) } else { format!("{:.1} GB", bytes as f64 / 1e9) } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Without internet every try drops three times. That must not flicker, and the first piece that arrives says that it goes on.
+    #[test]
+    fn the_way_of_the_speech_models_in_words() {
+        let (mut way, again) = (Way::default(), Step::Again { why: "dns".into() });
+        let getting = |done| Step::Getting { done, size: 2_318_000_000 };
+        let first = way.hears(&getting(23_180_000)).unwrap();
+        assert_eq!(first.0, "Getting the speech models: 1 %");
+        assert!(first.1.contains("2.3 GB"), "{}", first.1);
+        assert_eq!(way.hears(&getting(24_000_000)), None, "only when the number changes");
+        assert_eq!(way.hears(&again).unwrap().0, "The connection dropped");
+        assert_eq!(way.failed("Could not download a: dns").0, "No internet for the speech models");
+        assert_eq!((way.hears(&again), way.hears(&again)), (None, None));
+        assert_eq!(way.hears(&getting(24_000_000)).unwrap().0, "Getting the speech models: 1 %");
+        assert!(way.failed("No space left on device").1.starts_with("No space left on device. "), "what is no matter of the connection is said");
     }
 }

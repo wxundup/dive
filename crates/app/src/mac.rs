@@ -20,12 +20,12 @@ dive --version";
 
 /// The first thread belongs to AppKit while Dive runs with its shape and window.
 pub fn main(begin: fn()) {
-    let shows = std::env::args().nth(1).is_none_or(|a| a == "--hidden");
+    let shows = std::env::args().nth(1).is_none_or(|a| matches!(&*a, "--hidden" | "--after"));
     if shows && elsewhere() {
-        return dive_mac::main_thread::run(|| {
+        dive_mac::main_thread::run(|| {
             warn("Drag Dive into the Applications folder first, and open it there. What you allow it here would not last.");
             std::process::exit(0)
-        });
+        })
     }
     their_path();
     if shows { dive_mac::main_thread::run(begin) } else { begin() }
@@ -41,17 +41,20 @@ fn elsewhere() -> bool {
 fn their_path() {
     if std::env::var_os("TERM").is_some() { return }
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+    if let Some(path) = path_of(&shell).filter(|p| p.contains("/bin")) { unsafe { std::env::set_var("PATH", path) } }
+}
+fn path_of(shell: &str) -> Option<String> {
     let (tell, told) = std::sync::mpsc::channel();
-    let asked = Command::new(shell).args(["-ilc", "printf '\\n%s\\n' \"PATH=$PATH\""]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).spawn();
-    let Ok(mut child) = asked else { return };
-    let Some(out) = child.stdout.take() else { return };
-    let reads = std::thread::spawn(move || { let _ = tell.send(BufReader::new(out).lines().map_while(Result::ok).filter_map(|l| l.strip_prefix("PATH=").map(String::from)).last()); });
+    let asked = Command::new(shell).args(["-ilc", "printf '\\nDIVE_PATH=%s\\n' \"$PATH\""]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).spawn();
+    let mut child = asked.ok()?;
+    let out = child.stdout.take()?;
+    // nobody waits for its end: what their shell starts along the way may keep this open for as long as it runs
+    std::thread::spawn(move || { let _ = tell.send(BufReader::new(out).split(b'\n').map_while(Result::ok).find_map(|l| l.strip_prefix(b"DIVE_PATH=").map(|p| String::from_utf8_lossy(p).into_owned()))); });
     // a slow start of their shell must not keep Dive waiting
     let path = told.recv_timeout(Duration::from_secs(3)).ok().flatten();
-    if path.is_none() { let _ = child.kill(); }
+    let _ = child.kill(); // it has said all that it was asked
     let _ = child.wait();
-    let _ = reads.join();
-    if let Some(path) = path.filter(|p| p.contains("/bin")) { unsafe { std::env::set_var("PATH", path) } }
+    path
 }
 /// What is started in a terminal prints there.
 pub fn console() {}
@@ -144,4 +147,27 @@ pub fn uninstall() -> i32 {
     }
     println!("Done. Now move Dive.app to the Trash.");
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// The start files of a shell say things of their own, leave programs behind that never end, or never end themselves.
+    #[test]
+    fn any_shell_tells_its_path_in_time() {
+        let folder = std::env::temp_dir().join(format!("dive_shell_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let shell = |name: &str, before: &str| {
+            use std::os::unix::fs::PermissionsExt;
+            let at = folder.join(name);
+            std::fs::write(&at, format!("#!/bin/sh\nPATH=/their/bin:/bin\n{before}\neval \"$2\"\n")).unwrap();
+            std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let begun = std::time::Instant::now();
+            (path_of(at.to_str().unwrap()), begun.elapsed().as_secs_f64())
+        };
+        let ((plain, _), (left, late), (stuck, waited)) = (shell("plain", "echo 'PATH=/no'; printf 'caf\\351\\n'"), shell("left", "sleep 8 &"), shell("stuck", "sleep 8"));
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!((plain.as_deref(), left.as_deref(), stuck), (Some("/their/bin:/bin"), Some("/their/bin:/bin"), None));
+        assert!(late < 2.5 && waited < 4.0, "{late} {waited}");
+    }
 }

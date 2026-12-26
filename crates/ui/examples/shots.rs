@@ -110,6 +110,48 @@ fn main() {
     s.press("Settings");
     s.press("Memory");
     snap(&mut s, "wide-memory");
+    // the first start on a Mac, step by step, with nothing there yet
+    for (dark, tone) in [(false, "light"), (true, "dark")] {
+        let new = |allowed: [bool; 3], more: Value| {
+            let mut m = settings(json!({"cloud": false, "claude": false, "commands": [], "memory": {"about": [], "habits": [], "recent": []}, "allowed": {"control": allowed[0], "screen": allowed[1], "microphone": allowed[2]}}));
+            m["settings"] = json!({"mode": "wake", "wake": [{"say": "Hey Dive", "heard": []}], "talk_key": "right option", "microphone": null, "model": "chatgpt", "memory": true});
+            for (k, v) in more.as_object().into_iter().flatten() { m[k] = v.clone() }
+            m
+        };
+        let waits = |s: &mut Stage, what: &str, hint: &str| {
+            s.send(json!({"type": "listening", "on": what.is_empty(), "problem": null, "loads": what}));
+            s.send(if what.is_empty() { state("idle", "", json!({})) } else { state("starting", what, json!({"hint": hint})) });
+        };
+        let begins = || {
+            let mut s = Stage::new(true, (480.0, 640.0), NOW * 1000.0);
+            s.app.l = if dark { dive_ui::app::DARK } else { dive_ui::app::LIGHT };
+            s
+        };
+        let comes = "Dive hears you once they are here. They are 2.3 GB in all.";
+        let mut s = begins();
+        snap(&mut s, &format!("{tone}-first-0"));
+        s.send(new([false; 3], json!({})));
+        waits(&mut s, "Getting the speech models: 12 %", comes);
+        snap(&mut s, &format!("{tone}-first-1-allow"));
+        s.press("Allow Screen");
+        s.send(new([true, false, true], json!({"chatgpt": {"on": false, "busy": true}})));
+        snap(&mut s, &format!("{tone}-first-2-screen"));
+        let mut s = begins();
+        s.send(new([true; 3], json!({})));
+        waits(&mut s, "No internet for the speech models", "Dive goes on where it was once the internet is back.");
+        snap(&mut s, &format!("{tone}-first-3-offline"));
+        s.press("Add a key");
+        snap(&mut s, &format!("{tone}-first-4-key"));
+        s.send(new([true; 3], json!({"claude": true})));
+        s.press("History");
+        waits(&mut s, "Getting the speech models ready", "This takes about a minute.");
+        snap(&mut s, &format!("{tone}-first-5-waits"));
+        waits(&mut s, "", "");
+        snap(&mut s, &format!("{tone}-first-6-ready"));
+        s.send(new([true, true, false], json!({"claude": true})));
+        s.send(json!({"type": "listening", "on": false, "problem": dive_types::MIC_BLOCKED}));
+        snap(&mut s, &format!("{tone}-first-7-deaf"));
+    }
     let mut s = stage(false, (620.0, 520.0));
     s.send(json!({"type": "history", "tasks": []}));
     snap(&mut s, "empty");

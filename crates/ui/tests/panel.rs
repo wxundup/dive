@@ -117,6 +117,47 @@ fn what_is_not_allowed_yet() {
     assert!(offers(&s).is_empty() && !all_words(&s).contains("Allow Dive"));
 }
 #[test]
+fn the_first_start_leads_to_a_model_and_to_hearing() {
+    let mut s = Stage::new(true, (480.0, 640.0), START * 1000.0);
+    opened(&mut s);
+    assert!(!all_words(&s).contains("Pick a model") && !all_words(&s).contains("Nothing done"), "before the settings have come it does not guess");
+    let waits = |s: &mut Stage, what: &str, hint: &str| {
+        s.send(json!({"type": "listening", "on": what.is_empty(), "problem": null, "loads": what}));
+        st(s, if what.is_empty() { "idle" } else { "starting" }, what, json!({"hint": hint}));
+        s.go(300.0);
+    };
+    s.send(settings(json!({"cloud": false, "claude": false})));
+    waits(&mut s, "Getting the speech models: 12 %", "They are 2.3 GB in all.");
+    let words = all_words(&s);
+    assert!(words.contains("speech models: 12 %") && words.contains("2.3 GB") && !words.contains("Say “"), "{words}");
+    assert!(!names(&s).iter().any(|n| n.ends_with(" listening")), "nothing to switch before it can hear");
+    assert_eq!(presses(&mut s, "Get Claude Code"), [("browse", json!("claude"))]);
+    assert_eq!(presses(&mut s, "Sign in"), [("sign_in", Value::Null)]);
+    s.send(settings(json!({"cloud": false, "claude": false, "chatgpt": {"on": false, "busy": true}, "notes": {"chatgpt": "OpenAI did not answer"}})));
+    s.go(300.0);
+    assert!(all_words(&s).contains("OpenAI did not answer"));
+    assert_eq!(presses(&mut s, "Cancel"), [("cancel_sign_in", Value::Null)]);
+    // the place for the key is in view and has the keyboard
+    presses(&mut s, "Add a key");
+    s.go(600.0);
+    let field = s.nodes(|n, _| (n.name == "OpenRouter API key").then_some(n.r))[0];
+    assert!(field.y > 200.0 && field.bottom() < 640.0, "{field:?}");
+    s.app.typed("a-key");
+    assert_eq!(s.app.panel.key.text, "a-key");
+    s.press("History");
+    s.send(settings(json!({"cloud": false})));
+    // something was typed meanwhile, and its answer stands there
+    st(&mut s, "say", "Done", json!({}));
+    s.go(300.0);
+    assert!(all_words(&s).contains("speech models: 12 %") && !all_words(&s).contains("Pick a model"));
+    waits(&mut s, "", "");
+    let words = all_words(&s);
+    assert!(words.contains("Nothing done yet. Say “Hey Dive, ") && !words.contains("speech models"), "{words}");
+    s.send(settings(json!({"settings": {"mode": "key", "talk_key": "fn"}})));
+    s.go(300.0);
+    assert!(all_words(&s).contains("Nothing done yet. Hold fn and say “"), "{}", all_words(&s));
+}
+#[test]
 fn a_mac_has_a_close_button() {
     let mut s = panel();
     let r = s.named("Close");

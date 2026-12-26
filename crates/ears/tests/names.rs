@@ -73,11 +73,12 @@ fn the_others_win_when_they_agree() {
 #[test]
 fn an_ending_is_found_behind_its_sentence() {
     let before = "Crossfade into it from the interview, then export the whole thing as Bluefin Final.";
-    assert_eq!(dive_ears::ears::goes_on(before, "then export the whole thing as bluefin final, ten eighty.").as_deref(), Some("ten eighty."));
-    assert_eq!(dive_ears::ears::goes_on(before, "Then export the whole thing as Blue Fin Final, ten eighty.").as_deref(), Some("ten eighty."));
-    assert_eq!(dive_ears::ears::goes_on("And Noor reports", "And Noor reports to Sam.").as_deref(), Some("to Sam."));
-    assert_eq!(dive_ears::ears::goes_on("Two for the 18th.", "Two for the 18th, P-O-K-E-8002").as_deref(), Some("P-O-K-E-8002"));
-    assert_eq!(dive_ears::ears::goes_on(before, "then export the whole thing as bluefin final."), None, "nothing more was said");
-    assert_eq!(dive_ears::ears::goes_on(before, "the weather is nice today and I like it"), None);
-    assert_eq!(dive_ears::ears::goes_on("", "anything"), None);
+    assert_eq!(dive_ears::ears::goes_on(before, "then export the whole thing as bluefin final, ten eighty.", 5).as_deref(), Some("ten eighty."));
+    assert_eq!(dive_ears::ears::goes_on(before, "Then export the whole thing as Blue Fin Final, ten eighty.", 5).as_deref(), Some("ten eighty."));
+    assert_eq!(dive_ears::ears::goes_on("And Noor reports", "And Noor reports to Sam.", 2).as_deref(), Some("to Sam."));
+    assert_eq!(dive_ears::ears::goes_on("Two for the 18th.", "Two for the 18th, P-O-K-E-8002", 1).as_deref(), Some("P-O-K-E-8002"));
+    assert_eq!(dive_ears::ears::goes_on(before, "then export the whole thing as bluefin final.", 1), None, "nothing more was said");
+    assert_eq!(dive_ears::ears::goes_on(before, "the weather is nice today and I like it", 2), None);
+    assert_eq!(dive_ears::ears::goes_on("", "anything", 1), None);
+    assert_eq!(dive_ears::ears::goes_on("I will approve the order.", "I will approve the order. Do not approve the order yet.", 6).as_deref(), Some("Do not approve the order yet."));
 }

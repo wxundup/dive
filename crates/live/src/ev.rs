@@ -2,7 +2,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use dive_desk::hands::parse_keys;
 use dive_desk::screen::{ready_with, settle_with};
 use dive_types::{Check, Element, Result, View, failed, now, py, re};
 use parking_lot::{Mutex, MutexGuard};
@@ -431,7 +430,7 @@ impl World {
     pub fn key(&mut self, k: &str) -> Result {
         self.tick();
         self.log.push(Entry::new("key", k));
-        let c = parse_keys(k)?;
+        let c = crate::pretend::keys(k)?;
         self.stir(0.06);
         let web = self.front == "firefox";
         if web && self.board.is_some() && self.tabs.get(self.tab).is_some_and(|t| t.title == "2048") && ARROWS.contains(&k) {

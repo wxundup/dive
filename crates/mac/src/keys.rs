@@ -11,6 +11,8 @@ use objc2_core_graphics::{CGEvent, CGEventField, CGEventFlags, CGEventSource, CG
 
 /// Marks what Dive sends itself, in the user data of the event: "DIVE".
 pub const OURS: i64 = 0x4449_5645;
+/// The same for what they typed and what had to wait for a moment.
+pub const LATE: i64 = OURS + 1;
 
 /// (number between the crates, where the key lies on every Mac keyboard)
 const KEYS: [(u16, u16); 113] = [
@@ -94,6 +96,8 @@ pub struct Key {
     pub again: bool,
     /// Dive sent it
     pub ours: bool,
+    /// they typed it, and it comes now because it had to wait
+    pub late: bool,
     /// another program sent it, or Dive
     pub made: bool,
 }
@@ -102,9 +106,10 @@ impl Key {
         let get = |f| CGEvent::integer_value_field(Some(e), f);
         let number = number(get(CGEventField::KeyboardEventKeycode) as u16);
         let down = match kind { CGEventType::KeyDown => true, CGEventType::KeyUp => false, CGEventType::FlagsChanged if number == 0x14 => true, CGEventType::FlagsChanged => is_down(number, CGEvent::flags(Some(e))), _ => return None };
-        let ours = get(CGEventField::EventSourceUserData) == OURS;
+        let mark = get(CGEventField::EventSourceUserData);
+        let (ours, late) = (mark == OURS, mark == LATE);
         // what comes from a real keyboard comes from no program
-        Some(Self { number, down, again: get(CGEventField::KeyboardEventAutorepeat) != 0, ours, made: ours || get(CGEventField::EventSourceUnixProcessID) != 0 })
+        Some(Self { number, down, again: get(CGEventField::KeyboardEventAutorepeat) != 0, ours, late, made: ours || get(CGEventField::EventSourceUnixProcessID) != 0 })
     }
 }
 /// The three kinds of events a keyboard makes.

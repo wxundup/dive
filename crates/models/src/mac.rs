@@ -28,7 +28,7 @@ pub fn usual_places() -> Vec<PathBuf> {
     let home = home();
     [".local/bin", ".claude/local", ".npm-global/bin", ".volta/bin", ".bun/bin"].iter().map(|p| home.join(p)).chain(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from)).collect()
 }
-/// Its own group, so that everything it starts can be ended with it. When Dive itself is killed, Claude Code sees its input close and ends.
+/// Its own group, so that everything it starts can be ended with it. When Dive itself is killed, Claude Code sees its input close and ends, which is at once here, where it has no tools.
 pub fn apart(c: &mut Command) { c.process_group(0); }
 
 pub fn local() -> (u16, u16, u16, u32) {
@@ -142,9 +142,7 @@ fn cipher(new: bool) -> Option<ChaCha20Poly1305> {
 pub struct Job(i32);
 impl Job {
     pub fn holding(child: &Child) -> Option<Job> { i32::try_from(child.id()).ok().filter(|id| *id > 1).map(Job) }
-    pub fn kill(&self) {
-        unsafe { libc::kill(-self.0, libc::SIGKILL) };
-    }
+    pub fn kill(&self) { dive_mac::groups::end(self.0) }
 }
 impl Drop for Job {
     fn drop(&mut self) { self.kill() }

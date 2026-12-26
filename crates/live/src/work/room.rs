@@ -237,7 +237,7 @@ pub fn serve(site: Arc<Site>, tasks: &[Value], model: &str, out: PathBuf, how: &
         return false;
     }
     let folder = temp("dive_room_");
-    let browser = match Browser::start(&apart::name(), &folder.join("profile"), &[]) { Ok(b) => b, Err(e) => { eprintln!("{e}"); return false } };
+    let browser = match Browser::start(&apart::name(), &folder.join("profile"), &["--use-mock-keychain"]) { Ok(b) => b, Err(e) => { eprintln!("{e}"); return false } };
     let _ = browser.as_usual(); // it stands for the user's own
     let rack = Arc::new(Rack { browser, open: Mutex::default(), copied: Mutex::default() });
     if let Err(e) = rack.browser.ask("", "Browser.setDownloadBehavior", json!({"behavior": "allow", "downloadPath": folder.join("got")})) {

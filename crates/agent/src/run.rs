@@ -341,7 +341,8 @@ impl Agent {
                 return Ok(Some((text, false)));
             }
             if over { return Ok(None) }
-            let guess = if tentative.is_empty() { String::new() } else { strip(&format!("{held} {tentative}")).to_string() };
+            // a step before this one waits for a model that thinks more, so this one is not the next
+            let guess = if tentative.is_empty() || self.st(|s| !s.later.is_empty()) { String::new() } else { strip(&format!("{held} {tentative}")).to_string() };
             if let Some(active) = active.filter(|a| !guess.is_empty() && sent.as_ref() != Some(&guess) && !a.brain.broad()) { // they paused: ask now, act once the words are certain
                 let view = self.look();
                 let note = self.opening(&guess, false, "more", Some(true), &active, None);
@@ -447,7 +448,7 @@ impl Agent {
         let heard: Vec<String> = heard.into_iter().map(|h| dive_words::intent::strip_wake(h).1).collect();
         let heard: Vec<&str> = heard.iter().map(String::as_str).collect();
         let near: Vec<String> = dive_words::alike::names(&heard, view.elements.iter().filter(|e| !["document", "edit"].contains(&e.role.as_str())).map(|e| (e.name.as_str(), ["button", "menuitem", "checkbox", "tab", "tabitem", "combobox", "slider"].contains(&e.role.as_str()))))
-            .into_iter().filter(|n| !strict.iter().any(|s| s.1 == n.1)).map(|(said, name)| format!("{} for {}", py::repr(&name), py::repr(&said))).collect();
+            .into_iter().filter(|n| !strict.iter().any(|s| s.1 == n.1)).map(|(said, name)| format!("{} for {}{}", py::repr(&name), py::repr(&said), or_apart(&said, &name))).collect();
         if !near.is_empty() { note += &format!("\nOn the screen there are names that sound like words you got. Where one makes more sense, it is what they said: {}", near.join(", ")) }
         let exact = just_there(&asked, &heard[1.min(heard.len())..], view);
         if !exact.is_empty() { note += &format!("\nOne of the hearings has a name just as it stands on the screen, so that is most likely what they said: {}", rows(&exact)) }
@@ -1413,6 +1414,14 @@ impl crate::State {
     }
 }
 
+/// "cards for Quillstone, express, for Friday": where only the last word is not the one on the screen, it may be a wish and no part of the name.
+fn or_apart(said: &str, name: &str) -> String {
+    let (s, n): (Vec<&str>, Vec<&str>) = (said.split_whitespace().collect(), name.split_whitespace().collect());
+    match (s.split_last(), n.split_last()) {
+        (Some((own, s)), Some((_, n))) if !s.is_empty() && s.len() == n.len() && s.iter().zip(n).all(|(a, b)| a.eq_ignore_ascii_case(b)) => format!(" (or {} is all they said of the name, and {} is a wish of its own that has to be met too)", py::repr(&s.join(" ")), py::repr(own)),
+        _ => String::new(),
+    }
+}
 /// The names only one of the other hearings has, letter for letter as they stand on the screen. That is no accident.
 fn just_there(asked: &str, heard: &[&str], view: &View) -> Vec<String> {
     let bare = |w: &str| { let w = w.trim_matches(|c: char| !c.is_alphanumeric()); w.strip_suffix("'s").or(w.strip_suffix("’s")).unwrap_or(w).to_string() };
@@ -1431,7 +1440,12 @@ fn just_there(asked: &str, heard: &[&str], view: &View) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{AGAIN, takes_back};
+    use super::{AGAIN, or_apart, takes_back};
+    #[test]
+    fn the_last_word_of_a_name_can_be_a_wish() {
+        assert_eq!(or_apart("Quillstone Express", "Quillstone Press"), " (or 'Quillstone' is all they said of the name, and 'Express' is a wish of its own that has to be met too)");
+        for (said, name) in [("test Larry", "Tess Lowry"), ("turn", "Tern"), ("Quill stone Press", "Quillstone Press")] { assert_eq!(or_apart(said, name), "", "{said}") }
+    }
     #[test]
     fn the_same_can_say_where() {
         for t in ["do the same for Tom", "same again", "play it once more", "the same thing with the blue one", "do that again in the same chat"] { assert!(AGAIN.is_match(t), "{t}") }

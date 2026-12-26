@@ -27,18 +27,17 @@ fn word() -> Picture {
 /// Runs before main in every program that reads. The run that only prepares gets no further than this.
 #[used]
 #[unsafe(link_section = "__DATA,__mod_init_func")]
-static BEFORE_MAIN: extern "C" fn() = {
-    extern "C" fn prepare() {
-        if std::env::var_os(PREPARES).is_none() { return }
-        let done = objc2::rc::autoreleasepool(|_| recognize(&word(), true)).is_ok();
-        unsafe { libc::_exit(i32::from(!done)) }
-    }
-    prepare
-};
-fn ready() -> bool {
+static BEFORE_MAIN: extern "C" fn() = prepare;
+extern "C" fn prepare() {
+    if std::env::var_os(PREPARES).is_none() { return }
+    let done = objc2::rc::autoreleasepool(|_| recognize(&word(), true)).is_ok();
+    unsafe { libc::_exit(i32::from(!done)) }
+}
+/// Whether the good way to read is there. The first call sees to it.
+pub fn ready() -> bool {
     static BEGUN: Once = Once::new();
     BEGUN.call_once(|| { let _ = std::thread::Builder::new().name("sight".into()).spawn(|| {
-        std::hint::black_box(&BEFORE_MAIN); // so that it is there in the finished program
+        std::hint::black_box(prepare as extern "C" fn()); // so that it is there in the finished program. Nothing may point at BEFORE_MAIN itself: for macOS 14 the linker keeps no such place
         let Ok(me) = std::env::current_exe() else { return };
         let done = Command::new(me).env(PREPARES, "1").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
         if done.is_ok_and(|s| s.success()) { *READY.0.lock() = true; READY.1.notify_all(); }

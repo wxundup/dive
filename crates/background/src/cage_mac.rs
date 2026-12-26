@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicI32, Ordering::SeqCst};
 
 type Told<T = ()> = Result<T, String>;
 
-/// A group of programs. All that is in it ends together. When Dive itself dies, Claude Code sees its input close and ends what it has started.
+/// A group of programs. All that is in it ends together. When Dive itself is killed nobody ends them: Claude Code sees its input close, takes no further step, and ends once the script that runs has ended.
 pub(crate) struct Cage(AtomicI32);
 impl Cage {
     pub fn new() -> Told<Self> { Ok(Self(AtomicI32::new(0))) }
@@ -31,10 +31,8 @@ impl Cage {
                 i += 1;
             }
         }
-        unsafe {
-            libc::kill(-id, libc::SIGKILL);
-            for p in all { libc::kill(p, libc::SIGKILL); }
-        }
+        dive_mac::groups::end(id);
+        for p in all { unsafe { libc::kill(p, libc::SIGKILL) }; }
     }
 }
 /// The programs that a program has started and that still run.

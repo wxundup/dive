@@ -166,7 +166,7 @@ fn back(todo: &[Value], model: &str, lanes: usize, out: &Path) -> Vec<Value> {
     let lookout = Lookout::begin();
     let asked: Arc<Mutex<Vec<String>>> = Arc::default();
     let into = asked.clone();
-    let web = Arc::new(Web::at(root.join("profile"), vec![]));
+    let web = Arc::new(Web::at(root.join("profile"), vec!["--use-mock-keychain".into()]));
     let jobs = Jobs::new(Setup {
         confirm: Box::new(move |reason, code| { into.lock().push(format!("{reason} {}", code.replace('\n', " / "))); true }),
         folder: Some(root.join("made").to_string_lossy().into_owned()), web: web.clone(), connectors: false,
@@ -211,7 +211,7 @@ fn back(todo: &[Value], model: &str, lanes: usize, out: &Path) -> Vec<Value> {
 fn own(tasks: &[String], model: &str, yes: bool, out: &Path) -> bool {
     let root = temp("dive_own_");
     let lookout = Lookout::begin();
-    let web = Arc::new(Web::at(root.join("profile"), vec![]));
+    let web = Arc::new(Web::at(root.join("profile"), vec!["--use-mock-keychain".into()]));
     let jobs = Jobs::new(Setup {
         confirm: Box::new(move |reason, code| { println!("asked, answered {}: {reason} {}", if yes { "yes" } else { "no" }, py::head(&code.replace('\n', " / "), 400)); yes }),
         folder: Some(out.join("made").to_string_lossy().into_owned()), web: web.clone(), connectors: false,

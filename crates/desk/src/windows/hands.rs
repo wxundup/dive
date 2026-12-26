@@ -42,13 +42,15 @@ pub fn held(codes: Vec<u16>, _drags: bool) -> Vec<u16> { codes }
 pub fn whole_pc(codes: &[u16]) -> bool { codes.iter().any(|c| matches!(c, 0x5B | 0x5C)) }
 
 // --- what is sent ------------------------------------------------------------------
+/// Marks the keys that Dive presses itself.
+pub const OURS: usize = 0x4449_5646;
 pub fn key(vk: u16, up: bool) -> INPUT {
     let flags = KEYBD_EVENT_FLAGS(if up { 2 } else { 0 } | if EXTENDED.contains(&vk) { 1 } else { 0 });
     let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) } as u16;
-    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } } }
+    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: OURS } } }
 }
 fn letter(unit: u16, up: bool) -> INPUT {
-    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: unit, dwFlags: KEYBD_EVENT_FLAGS(if up { 6 } else { 4 }), time: 0, dwExtraInfo: 0 } } }
+    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: unit, dwFlags: KEYBD_EVENT_FLAGS(if up { 6 } else { 4 }), time: 0, dwExtraInfo: OURS } } }
 }
 /// A letter that no key has to stand for.
 pub fn letters(ch: char, out: &mut Vec<INPUT>) {

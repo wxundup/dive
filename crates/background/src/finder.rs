@@ -1,12 +1,11 @@
-//! Finds files by their name on the whole PC in a few seconds: first where people keep them, then everywhere else. Only names, sizes and dates, never what is in them.
+//! Finds files by their name on the whole computer in a few seconds: first where people keep them, then everywhere else. Only names, sizes and dates, never what is in them.
 use std::collections::VecDeque;
-use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
 use dive_desk::everything::{self, SKIP};
-use dive_types::{Map, Value};
+use dive_types::{MAC, Map, Value};
 use parking_lot::Mutex;
 
 use crate::gate::closed_place;
@@ -33,13 +32,25 @@ fn kinds(asked: &str) -> Vec<String> {
         KINDS.iter().find(|(names, _)| names.split(' ').any(|n| n.trim_end_matches('s') == one)).map_or(vec![k.clone()], |(_, ends)| ends.split(' ').map(String::from).collect())
     }).collect()
 }
-/// ticks: what Windows counts, tenths of a microsecond since 1601
-fn date(ticks: u64) -> String {
+/// Tenths of a microsecond since 1601, as Windows counts.
+fn ticks(at: std::io::Result<std::time::SystemTime>) -> u64 { at.ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| ((d.as_secs_f64() + 11_644_473_600.0) * 1e7) as u64) }
+#[cfg(windows)]
+fn local(ticks: u64) -> (i32, i32, i32, i32, i32) {
     use windows::Win32::{Foundation::{FILETIME, SYSTEMTIME}, System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime}};
     let (mut utc, mut t) = (SYSTEMTIME::default(), SYSTEMTIME::default());
     let at = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
     let _ = unsafe { FileTimeToSystemTime(&at, &mut utc).and_then(|()| SystemTimeToTzSpecificLocalTime(None, &utc, &mut t)) };
-    format!("{}-{:02}-{:02} {:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute)
+    (t.wYear.into(), t.wMonth.into(), t.wDay.into(), t.wHour.into(), t.wMinute.into())
+}
+#[cfg(not(windows))]
+fn local(ticks: u64) -> (i32, i32, i32, i32, i32) {
+    let mut t: libc::tm = unsafe { std::mem::zeroed() };
+    unsafe { libc::localtime_r(&((ticks / 10_000_000) as i64 - 11_644_473_600), &mut t) };
+    (t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min)
+}
+fn date(ticks: u64) -> String {
+    let (year, month, day, hour, minute) = local(ticks);
+    format!("{year}-{month:02}-{day:02} {hour:02}:{minute:02}")
 }
 fn size(n: u64) -> String {
     match n { 0..1_000 => format!("{n} B"), 1_000..1_000_000 => format!("{} KB", n / 1000), 1_000_000..1_000_000_000 => format!("{:.1} MB", n as f64 / 1e6), _ => format!("{:.1} GB", n as f64 / 1e9) }
@@ -60,7 +71,7 @@ pub fn find(args: &Map<String, Value>) -> String {
     // what lies among their own files is what they mean. Only without it all drives are looked through
     let far = !quick && folder.is_empty() && !hits.iter().any(|h| h.fits == want.len());
     if far {
-        let (more, rest) = walk(('A'..='Z').map(|c| PathBuf::from(format!("{c}:\\"))).filter(|d| fixed(d)).collect(), &want, &kinds, since);
+        let (more, rest) = walk(elsewhere(), &want, &kinds, since);
         hits.extend(more);
         left = rest;
     }
@@ -73,14 +84,22 @@ pub fn find(args: &Map<String, Value>) -> String {
         (n, _) if n > NAMED => format!("{n} found, the {} {NAMED}:", if largest { "largest" } else { "newest" }),
         (n, _) => format!("{n} found, {} first:", if largest { "largest" } else { "newest" }),
     }];
-    out.extend(hits.iter().take(NAMED).map(|h| if h.folder { format!("{}\\  folder  {}", h.path.display(), date(h.changed)) } else { format!("{}  {}  {}", h.path.display(), size(h.size), date(h.changed)) }));
+    out.extend(hits.iter().take(NAMED).map(|h| if h.folder { format!("{}{}  folder  {}", h.path.display(), std::path::MAIN_SEPARATOR, date(h.changed)) } else { format!("{}  {}  {}", h.path.display(), size(h.size), date(h.changed)) }));
     if folder.is_empty() && !far && !quick { out.push(format!("Only {} was looked through. For another drive name it as folder", *HOME)) }
     if left > 0 { out.push(format!("Not everything was looked at in {} seconds. Name a folder to look deeper there", MOST.as_secs())) }
     out.join("\n")
 }
-fn fixed(drive: &Path) -> bool {
+/// Where files can lie outside the folder of the user.
+#[cfg(windows)]
+fn elsewhere() -> Vec<PathBuf> {
     use windows::{Win32::Storage::FileSystem::GetDriveTypeW, core::HSTRING};
-    unsafe { GetDriveTypeW(&HSTRING::from(drive.as_os_str())) == 3 }
+    ('A'..='Z').map(|c| PathBuf::from(format!("{c}:\\"))).filter(|d| unsafe { GetDriveTypeW(&HSTRING::from(d.as_os_str())) == 3 }).collect()
+}
+#[cfg(not(windows))]
+fn elsewhere() -> Vec<PathBuf> {
+    // the disk of the Mac itself stands under Volumes as a link
+    let disks = std::fs::read_dir("/Volumes").into_iter().flatten().flatten().filter(|d| d.file_type().is_ok_and(|t| t.is_dir())).map(|d| d.path());
+    [PathBuf::from("/Users/Shared"), PathBuf::from("/Applications")].into_iter().chain(disks).collect()
 }
 
 /// The same from the program Everything, where it runs, in hundredths of a second. None: nobody to ask, and then the folders are looked through.
@@ -93,7 +112,7 @@ fn everywhere(want: &[String], kinds: &[String], folder: Option<&Path>, since: O
         let hits: Vec<Hit> = found.into_iter().filter_map(|f| {
             let fits = fits(want, &f.path.file_name()?.to_string_lossy(), &words(&f.path.parent()?.file_name().unwrap_or_default().to_string_lossy()))?;
             if f.folder && !(kinds.is_empty() && !want.is_empty()) || closed_place(&f.path.to_string_lossy()) { return None }
-            if let Some(s) = since { let about = f.path.metadata().ok()?; if about.last_write_time().max(about.creation_time()) < s { return None } }
+            if let Some(s) = since { let about = f.path.metadata().ok()?; if ticks(about.modified()).max(ticks(about.created())) < s { return None } }
             Some(Hit { path: f.path, folder: f.folder, size: f.size, changed: f.changed, fits })
         }).collect();
         (hits.iter().any(|h| any || h.fits == want.len())).then_some(hits)
@@ -121,16 +140,19 @@ fn walk(roots: Vec<PathBuf>, want: &[String], kinds: &[String], since: Option<u6
             let low = name.to_lowercase();
             if kind.is_symlink() || low.starts_with('.') || low.starts_with('$') { continue }
             let path = e.path();
-            if kind.is_dir() {
+            // an app is one thing to them, and what the apps keep is nothing they look for
+            let app = MAC && low.ends_with(".app");
+            if MAC && low == "library" && folder == home { continue }
+            if kind.is_dir() && !app {
                 if SKIP.contains(&&*low) || path == home { continue }
                 below.push(path.clone());
             }
-            if kind.is_dir() && !(kinds.is_empty() && !want.is_empty()) { continue }
+            if kind.is_dir() && !app && !(kinds.is_empty() && !want.is_empty()) { continue }
             if !kinds.is_empty() && !path.extension().is_some_and(|x| kinds.iter().any(|k| x.eq_ignore_ascii_case(k))) { continue }
             let Some(fits) = fits(want, &name, &near) else { continue };
             let Ok(about) = e.metadata() else { continue };
-            let changed = about.last_write_time();
-            if since.is_some_and(|s| changed.max(about.creation_time()) < s) || closed_place(&path.to_string_lossy()) { continue }
+            let changed = ticks(about.modified());
+            if since.is_some_and(|s| changed.max(ticks(about.created())) < s) || closed_place(&path.to_string_lossy()) { continue }
             found.push(Hit { path, folder: kind.is_dir(), size: about.len(), changed, fits });
         }
         (below, found)
@@ -159,6 +181,10 @@ fn walk(roots: Vec<PathBuf>, want: &[String], kinds: &[String], since: Option<u6
 
 /// Whether a script goes through everything on the PC, which takes minutes and which find_files does in seconds.
 pub fn sweeps(script: &str) -> bool {
+    if MAC {
+        let whole = r#"(?:/|~/?|\$HOME/?|\$\{HOME\}/?|/Users/?|/Users/[^/\s;|&"']+/?|(?:~|\$HOME|/Users/[^/\s;|&"']+)/Library/?|/System/Volumes/Data/?)["']?(?=$|[\s;|&)])"#;
+        return dive_types::Re::new(&format!(r#"(?:^|[;|&(\n]\s*)(?:find\s+["']?{whole}(?!.*-maxdepth\s+[0-3]\b)|(?:ls\s+-\w*R\w*|grep\s+-\w*[rR]\w*(?:\s+-\S+)*\s+\S+)\s+["']?{whole})"#)).is_ok_and(|r| r.is_match(script).unwrap_or(false));
+    }
     let whole = dive_types::re!(r#"(?i)(?:^|[\s'"(,=])(?:[a-z]:\\?|[a-z]:\\Users(?:\\[^\\'"\s;|)]+)?\\?|(?:\$env:USERPROFILE|\$HOME|~|\$env:(?:LOCAL)?APPDATA|\$env:TEMP|[a-z]:\\Users\\[^\\'"\s;|)]+\\AppData(?:\\(?:Local|Roaming)(?:\\Temp)?)?)\\?)(?=$|[\s'"),;|])"#);
     dive_types::re!(r"(?i)\s-r(?:ec(?:u(?:r(?:se?)?)?)?)?\b|\bdir\b[^\n;|]*\s/s\b|\bwhere(?:\.exe)?\s+/r\b").is_match(script).unwrap_or(false) && !dive_types::re!(r"(?i)\s-depth\s+[0-3]\b").is_match(script).unwrap_or(false) && whole.is_match(script).unwrap_or(false)
 }

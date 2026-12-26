@@ -4,7 +4,7 @@ How to build it, run it from a copy, test it and release it.
 
 ## Build and run it
 
-You need [Rust](https://rustup.rs) 1.98 or newer with the MSVC build tools, on 64-bit Windows.
+You need [Rust](https://rustup.rs) 1.98 or newer, with the MSVC build tools on 64-bit Windows, or with the command line tools of Xcode (`xcode-select --install`) on a Mac with macOS 14 or newer.
 
 ```powershell
 gh repo clone wxundup/dive
@@ -22,6 +22,27 @@ cargo run --release -p dive -- --do "open Notepad"
 
 `DIVE_HOME` names another folder for the models, the settings and the data.
 
+On a Mac, what you start in a terminal uses the permissions of the terminal: allow that one the microphone, Accessibility and Screen Recording. `./package.sh` makes the real `Dive.app` in `dist`, which gets its own.
+
+### One program for two systems
+
+What only one system can do lies in twin files with the same functions, and the crate picks one:
+
+```rust
+#[cfg_attr(windows, path = "win.rs")]
+#[cfg_attr(target_os = "macos", path = "mac.rs")]
+mod sys;
+```
+
+Everything else is the same code. `crates/mac` holds what several crates need from a Mac. Texts are written once, for Windows, and `dive_types::here` puts the names and keys of a Mac into them. It is for Dive's own words only, never for what somebody said or wrote.
+
+After a change on Windows you can check the Mac half without a Mac:
+
+```powershell
+rustup target add aarch64-apple-darwin
+cargo check --workspace --exclude dive-live --target aarch64-apple-darwin
+```
+
 ## Test it
 
 ```powershell
@@ -29,7 +50,7 @@ cargo run -p dive -- --get-models --only-font
 cargo test --workspace
 ```
 
-These tests need no model, microphone or account, and run on GitHub for every change. They use windows of their own, far off the screen, and pretend servers on this PC. With the speech models in place, the tests of `ears` also hear recordings. Without the font, the tests of `ui` that measure text pass without looking.
+These tests need no model, microphone or account. On GitHub they run on Windows for every change, and on a Mac before a release or when you start the workflow **Check** by hand, because a minute on a Mac counts as ten. They use windows of their own, far off the screen, and pretend servers on this PC. With the speech models in place, the tests of `ears` also hear recordings. Without the font, the tests of `ui` that measure text pass without looking.
 
 `cargo test` leaves out the tests marked `ignored`. They measure speed or need a quiet PC. To run those of one crate: `cargo test --release -p dive-core -- --ignored --nocapture`. One of them, `loan`, sends a key that no program knows to the PC in front, to see that a key pressed during a step of Dive waits and arrives once.
 
@@ -93,6 +114,14 @@ The head of [`docs/media/make.py`](media/make.py) says how the clips of the READ
 	git push origin v1.0.0
 	```
 
-GitHub then builds `dive.zip`, installs it on a clean Windows with the real speech models, updates it, removes it, and publishes the release only if all of that worked. The repository is private, so customers cannot download from it: give them `dive.zip`, or put it with `dive.zip.sha256` on your own server for `install.ps1 -From`.
+GitHub then builds `dive.zip` and `Dive.dmg`, installs each on a clean machine with the real speech models, removes it again, and publishes the release only if all of that worked. A tag with a dash, such as `v1.0.0-rc.1`, makes a pre-release of the same version to try. The repository is private, so customers cannot download from it: give them the files, or put `dive.zip` with `dive.zip.sha256` on your own server for `install.ps1 -From`.
 
-`package.ps1` builds the same `dive.zip` on your PC.
+`package.ps1` builds the same `dive.zip` on your PC, and `package.sh` the same `Dive.dmg` on a Mac.
+
+### Sign it for the Mac
+
+Without a signature from Apple, a Mac asks before Dive's first start and forgets with every new version what Dive was allowed. To avoid both you need a paid Apple developer account:
+
+1. Make a **Developer ID Application** certificate in Xcode, Settings, Accounts, Manage Certificates.
+2. Save a login for Apple's check once: `xcrun notarytool store-credentials dive`
+3. Build with both: `SIGN_AS="Developer ID Application: Name (TEAM)" NOTARY=dive ./package.sh`

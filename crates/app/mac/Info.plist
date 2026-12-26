@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key><string>com.wxundup.dive</string>
+	<key>CFBundleName</key><string>Dive</string>
+	<key>CFBundleDisplayName</key><string>Dive</string>
+	<key>CFBundleExecutable</key><string>dive</string>
+	<key>CFBundleIconFile</key><string>dive</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleShortVersionString</key><string>VERSION</string>
+	<key>CFBundleVersion</key><string>VERSION</string>
+	<key>LSMinimumSystemVersion</key><string>14.0</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+	<key>NSHumanReadableCopyright</key><string>© 2026 wxundup. All rights reserved.</string>
+	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<!-- all there is to see of it is the shape and the menu bar: no icon in the Dock -->
+	<key>LSUIElement</key><true/>
+	<key>NSMicrophoneUsageDescription</key><string>Dive listens for its name and for what you want done. Your voice stays on this Mac.</string>
+	<key>NSAppleEventsUsageDescription</key><string>Dive does in this app what you ask it to.</string>
+	<key>NSDesktopFolderUsageDescription</key><string>Dive finds and opens files here when you ask for them.</string>
+	<key>NSDocumentsFolderUsageDescription</key><string>Dive finds and opens files here when you ask for them, and saves what it makes for you.</string>
+	<key>NSDownloadsFolderUsageDescription</key><string>Dive finds and opens files here when you ask for them.</string>
+	<key>NSRemovableVolumesUsageDescription</key><string>Dive finds and opens files here when you ask for them.</string>
+	<key>NSNetworkVolumesUsageDescription</key><string>Dive finds and opens files here when you ask for them.</string>
+</dict>
+</plist>

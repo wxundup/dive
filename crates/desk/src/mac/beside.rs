@@ -152,7 +152,7 @@ pub fn shows(hwnd: isize) -> bool {
 }
 /// The programs that draw the desktop, the menu bar and what comes down from it, by the names of their files, which are the same in every language.
 pub fn is_system(pid: u32) -> bool {
-    matches!(win::program(pid).as_str(), "" | "dock" | "windowserver" | "window server" | "controlcenter" | "control center" | "control centre" | "notificationcenter" | "notification center" | "notification centre" | "spotlight" | "systemuiserver" | "loginwindow" | "windowmanager" | "wallpaper" | "wallpaperagent" | "screencaptureui" | "textinputmenuagent" | "universalcontrol" | "coreservicesuiagent")
+    matches!(win::program(pid).as_str(), "" | "dock" | "windowserver" | "window server" | "controlcenter" | "control center" | "control centre" | "notificationcenter" | "notification center" | "notification centre" | "spotlight" | "systemuiserver" | "loginwindow" | "windowmanager" | "wallpaper" | "wallpaperagent" | "screencaptureui" | "textinputmenuagent" | "menubaragent" | "universalcontrol" | "coreservicesuiagent")
 }
 /// The desktop, the Dock and the menu bar are no windows to work in beside others.
 pub fn is_shell(hwnd: isize) -> bool { hwnd != 0 && windows::one(hwnd).is_some_and(|w| w.layer < 0 || is_system(w.pid as u32)) }

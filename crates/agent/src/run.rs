@@ -3,14 +3,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use dive_desk::hands::MEDDLED;
-use dive_types::{Fault, Result, Value, View, WIDTH, difflib, json, py};
+use dive_types::{Fault, Result, Value, View, WIDTH, difflib, here, json, py};
 use dive_models::{cloud, nemotron};
 use dive_words::intent::{ASKS, instructs};
 use dive_words::plain;
 
 use crate::lines::{lines_to_actions, said};
 use crate::patterns::*;
-use crate::pure::{FRUITLESS, RICH, SAME, clears, describe, fast_actions, hard_to_hear, is_small, pat, same, telling, wants_picture};
+use crate::pure::{FRUITLESS, RICH, SAME, clears, combo, describe, fast_actions, hard_to_hear, is_small, pat, same, telling, wants_picture};
 use crate::py::{E, R, dump_list, dumps, last, need, rows, some, str_, strip, truthy, val, word};
 use crate::talks::{KEEP_TURNS, Talk, is};
 use crate::Agent;
@@ -915,7 +915,7 @@ impl Agent {
         finished = finished || !acted.is_empty() && !t.look && problem.is_none() && (t.broad || self.talking() && (t.partial || self.says_more()?));
         // Dive watches now and does the rest itself. Waiting next to it would do everything twice
         finished = finished || problem.is_none() && acted.iter().any(|a| a["a"] == "when" || a["a"] == "inbox") && acted.last().is_some_and(|a| a["a"] == "when" || a["a"] == "inbox" || a["a"] == "say");
-        t.troubles += problem.as_ref().is_some_and(|p| p != OPEN_ALREADY && p != GO_ON && p != GO_NOW && !p.contains(MEDDLED)) as usize;
+        t.troubles += problem.as_ref().is_some_and(|p| *p != here(OPEN_ALREADY) && p != GO_ON && p != GO_NOW && !p.contains(MEDDLED)) as usize;
         let down = |other: &str| Err(E::Down(problem.clone().unwrap_or(other.into())));
         if t.small && !t.broad {
             let (n, reported) = (t.every.len(), self.st(|s| s.report.as_ref().is_some_and(|r| !r.is_empty())));
@@ -1086,10 +1086,10 @@ impl Agent {
             _ => {}
         }
         if self.st(|s| {
-            if s.reused && ["ctrl+n", "ctrl+t"].contains(&word(&action, "k").to_lowercase().as_str()) { s.reused = false } // it goes to a new document by itself
+            if s.reused && ["ctrl+n", "ctrl+t"].contains(&combo(&word(&action, "k")).as_str()) { s.reused = false } // it goes to a new document by itself
             s.reused
         }) {
-            *problem = Some(OPEN_ALREADY.into());
+            *problem = Some(here(OPEN_ALREADY).into_owned());
             return Ok(Next::Break);
         }
         self.crosses(&mut action)?;
@@ -1179,7 +1179,7 @@ impl Agent {
             if let Some(further) = further.filter(|f| !t.nudged || ![ASK_LESS, DO_IT].contains(f)) {
                 let again = t.pushed_at.take().is_some(); // it only said the same once more, or hardly tried
                 if !again { t.pushed_at = Some(self.tried()) }
-                return wrong(t, if again { TRIED_NOTHING } else { further }.into());
+                return wrong(t, here(if again { TRIED_NOTHING } else { further }).into_owned());
             }
         }
         if action["a"] == "when" && !t.nudged && !t.broad && FIRST_THEN.is_match(&word(&action, "if")) && !self.within(&word(&action, "if")) {

@@ -118,6 +118,30 @@ pub(crate) fn frame(hwnd: isize, act: Act) -> Result {
         }
     }
 }
+/// Where a window was before it was made to fill the screen.
+static WAS: Mutex<Vec<(isize, Area)>> = Mutex::new(vec![]);
+/// What the buttons in the corner of a window do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Corner { Minimise, Fill, Back, Close }
+pub fn corner(hwnd: isize, what: Corner) -> Result {
+    let hwnd = beside::root(hwnd);
+    let Some(w) = ax::window(hwnd) else { return failed("this window is not there any more") };
+    let press = |button: &str| match w.part(button).and_then(|b| crate::os::screen::press(&b)) { Some(r) => r.map_err(|e| Fault::Failed(e.message())), None => failed("this window has no button for that") };
+    match what {
+        Corner::Minimise => frame(hwnd, Act::Minimise),
+        Corner::Close => press("AXCloseButton"),
+        Corner::Fill => {
+            if let Some(a) = w.area() { let mut was = WAS.lock(); was.retain(|x| x.0 != hwnd); was.push((hwnd, a)); let many = was.len(); if many > 50 { was.remove(0); } }
+            frame(hwnd, Act::Fill)
+        }
+        Corner::Back => {
+            if w.yes("AXMinimized") { return w.switch("AXMinimized", false).map_err(|e| Fault::Failed(e.message())) }
+            if w.yes("AXFullScreen") { return frame(hwnd, Act::Full) }
+            let mut was = WAS.lock();
+            match was.iter().position(|x| x.0 == hwnd) { Some(i) => put(&w, was.remove(i).1), None => { drop(was); press("AXZoomButton") } }
+        }
+    }
+}
 /// Twice, because an app fits a new size to the screen that the window was on before. It may keep to steps or a size of its own.
 fn put(w: &ax::Part, to: Area) -> Result {
     let (Some(at), Some(size)) = (ax::a_point(to.0.into(), to.1.into()), ax::a_size((to.2 - to.0).into(), (to.3 - to.1).into())) else { return failed("there is no such place") };

@@ -6,6 +6,9 @@ pub const MAC: bool = cfg!(target_os = "macos");
 pub const PC: &str = if MAC { "Mac" } else { "PC" };
 /// Who guards, asks and forbids.
 pub const SYSTEM: &str = if MAC { "macOS" } else { "Windows" };
+/// Keys between the crates have the numbers of Windows, on a Mac as well: right option is right alt, the left command key 0x5B. These two it has besides.
+pub const RIGHT_COMMAND: u16 = 0x5C;
+pub const FN: u16 = 0xE8;
 
 /// A text of Dive's own, never one of the user's: what they said, wrote or see stays as it is.
 pub fn here(text: &str) -> Cow<'_, str> { if MAC { mac(text).into() } else { text.into() } }

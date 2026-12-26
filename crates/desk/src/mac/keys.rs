@@ -2,6 +2,7 @@
 //! The names that only a Mac has mean exactly that key: `control+c` is really control.
 use crate::hands::parse_keys;
 use dive_mac::keys as codes;
+use dive_types::here::{FN, RIGHT_COMMAND};
 use parking_lot::Mutex;
 use std::ffi::c_void;
 use std::sync::LazyLock;
@@ -14,13 +15,13 @@ pub const OPTION: u16 = 0xA4;
 /// The Windows key. No key of a Mac, so it has a number of its own until it is known what it stands for.
 pub const WIN: u16 = 0x15B;
 /// Keys that are held together with others, as they are written and as they are pressed.
-const HELD: [u16; 12] = [0x10, 0x11, 0x12, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, COMMAND, 0x5C, 0xE8];
+const HELD: [u16; 12] = [0x10, 0x11, 0x12, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, COMMAND, RIGHT_COMMAND, FN];
 
 /// Names that only a Mac has, and those that mean something else here.
 pub fn named(name: &str) -> Option<u16> {
     Some(match name {
-        "cmd" | "command" | "⌘" => COMMAND, "control" | "⌃" => CONTROL, "option" | "opt" | "⌥" => OPTION, "fn" | "globe" => 0xE8, "win" | "windows" => WIN,
-        "rightcmd" | "rightcommand" => 0x5C, "rightoption" | "rightalt" => 0xA5, "rightcontrol" | "rightctrl" => 0xA3, "rightshift" => 0xA1, "capslock" => 0x14, "forwarddelete" => 0x2E,
+        "cmd" | "command" | "⌘" => COMMAND, "control" | "⌃" => CONTROL, "option" | "opt" | "⌥" => OPTION, "fn" | "globe" => FN, "win" | "windows" => WIN,
+        "rightcmd" | "rightcommand" => RIGHT_COMMAND, "rightoption" | "rightalt" => 0xA5, "rightcontrol" | "rightctrl" => 0xA3, "rightshift" => 0xA1, "capslock" => 0x14, "forwarddelete" => 0x2E,
         n => match n.strip_prefix('f')?.parse::<u16>().ok()? { n @ 13..=20 => 0x6F + n, _ => return None },
     })
 }

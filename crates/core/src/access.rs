@@ -71,7 +71,7 @@ const HELP: [(&str, &str); 12] = [
     ("Sound", "volume 40\npause the music"),
     ("Answer", "make it bigger\nget rid of it"),
     ("Repeat", "again\nundo that"),
-    ("Rest", "go to sleep, then wake up"),
+    ("Me", "open your settings\ngo to sleep, then wake up"),
 ];
 
 #[derive(Clone, Debug)]
@@ -439,7 +439,7 @@ impl Core {
             }
         }
         let ours = r.acts.iter().all(|d| belongs(d, &a));
-        if running && !r.acts.iter().all(|d| matches!(d, Do::Stop | Do::Hide | Do::Sleep | Do::HandsFree(_))) || running && r.acts.is_empty() {
+        if running && !r.acts.iter().all(|d| matches!(d, Do::Stop | Do::Hide | Do::Sleep | Do::HandsFree(_) | Do::Menu(_))) || running && r.acts.is_empty() {
             return None; // the agent has the mouse now
         }
         if (r.acts == [Do::Stop] || r.acts.is_empty() && !mode && STOP.is_match(&rest)) && self.get(State::at_work) && !self.here(|h| h.goes() || h.holds()) {
@@ -799,7 +799,7 @@ impl Core {
             }
             let held = self.here(|h| h.holds());
             let said = self.does(d)?;
-            touched |= !matches!(d, Do::HandsFree(_) | Do::Sleep | Do::Wake | Do::Help | Do::Numbers(_) | Do::More | Do::Hide | Do::Grid(_) | Do::Mark(_) | Do::Back | Do::Dictate(_) | Do::Spelling(_));
+            touched |= !matches!(d, Do::HandsFree(_) | Do::Sleep | Do::Wake | Do::Help | Do::Menu(_) | Do::Numbers(_) | Do::More | Do::Hide | Do::Grid(_) | Do::Mark(_) | Do::Back | Do::Dictate(_) | Do::Spelling(_));
             if held {
                 let until = self.now() + HOLDS;
                 self.here(|h| h.until = until);
@@ -813,7 +813,7 @@ impl Core {
                 Said::Tells(text) => self.note("say", &text, "", (text.chars().count() as f64 * 0.07).clamp(2.5, 14.0), &[("small", json!(true))]),
                 Said::Done if self.mode_line().is_some() || writes(d) => self.idle(),
                 Said::Done if self.here(|h| h.shown()) && !touched => self.idle(),
-                Said::Done if !matches!(d, Do::HandsFree(_) | Do::Sleep | Do::Wake | Do::Dictate(_) | Do::Spelling(_)) => self.note("done", &told(d), "", 1.2, &[]),
+                Said::Done if !matches!(d, Do::HandsFree(_) | Do::Menu(_) | Do::Sleep | Do::Wake | Do::Dictate(_) | Do::Spelling(_)) => self.note("done", &told(d), "", 1.2, &[]),
                 Said::Done => {}
             }
             if let Some(d) = self.again_as(d) {
@@ -853,6 +853,10 @@ impl Core {
                 return Ok(Said::Done);
             }
             Do::Wake => self.wake_up(),
+            Do::Menu(open) => {
+                self.send(json!({"type": "window", "open": open}));
+                return Ok(Said::Done);
+            }
             Do::Help => {
                 // in the middle of something only what goes with it. Otherwise all there is, in groups
                 let plain = self.here(|h| !h.mode() && !h.goes() && h.grid.is_empty() && h.tags.is_empty());
@@ -1583,7 +1587,7 @@ impl Core {
             return Ok(());
         }
         if combo.contains("ctrl+alt+del") {
-            return failed("Windows keeps that one to the keyboard");
+            return failed(dive_types::here("Windows keeps that one to the keyboard"));
         }
         let done = self.hands.press(combo, times, 0);
         // a sign that is on no key of this keyboard

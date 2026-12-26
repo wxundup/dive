@@ -143,18 +143,19 @@ To repeat it, see [Working on Dive](development.md).
 
 Each part is a crate in [`crates`](../crates).
 
-- `app`: `dive.exe`. It starts the others and connects them.
+- `app`: `dive.exe`, or `Dive.app` on a Mac. It starts the others and connects them.
 - `core`: connects listening, tasks and the interface. It decides what a sentence belongs to, asks before risky steps, and runs conditions and background work.
 - `ears`: microphone, speech recognition, and hearing when you are done. It also downloads the models.
 - `words`: was that for Dive, was it a yes, what did you take back, and which requests need no model. How Dive talks is here too.
 - `agent`: turns a command into actions with the model you chose.
-- `models`: Claude, ChatGPT, OpenRouter, Nemotron and the decision model, the ChatGPT sign-in, and the key in Windows Credential Manager.
-- `desk`: what Dive sees and does on Windows, also on hidden desktops and in its own browser: controls, screenshots, text recognition, mouse, keyboard, whiteboards, saved commands and scripts.
+- `models`: Claude, ChatGPT, OpenRouter, Nemotron and the decision model, the ChatGPT sign-in, and the key in Windows Credential Manager or the Keychain.
+- `desk`: what Dive sees and does on Windows and on a Mac, on Windows also on hidden desktops and in its own browser: controls, screenshots, text recognition, mouse, keyboard, whiteboards, saved commands and scripts.
 - `glass`: the one shape, its words, pictures and marks on the screen. `ui`: the window with history and settings, the dot as a button, and the tray icon.
 - `reflex`: runs the small functions that react to moving games. They are written in a part of Python, which models write well, and `reflex` interprets it with no access to anything else.
 - `background`: jobs in the background, their tools, and the rules about what they may do.
 - `office`: reads Excel, Word, PowerPoint and PDF files, and makes and changes Excel and Word files.
 - `memory`: what Dive keeps about you, and research reports.
+- `mac`: what several of them need from a Mac: its windows, its first thread and its permissions.
 - `types`: what all of them share. `live`: tests with a real model.
 
-`config.json` holds your settings and `data/history.json` your commands. Both lie next to `dive.exe`.
+`config.json` holds your settings and `data/history.json` your commands. Both lie next to `dive.exe`, on a Mac in `~/Library/Application Support/Dive`.

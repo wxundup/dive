@@ -1,4 +1,5 @@
 //! Windows tells about a change of a title at once. With a window of this test, which is never shown.
+#![cfg(windows)]
 use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};

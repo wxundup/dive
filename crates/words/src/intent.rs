@@ -368,7 +368,8 @@ pub fn decide(text: &str, state: State) -> (&'static str, String) {
             return ("command", rest);
         }
         // they are in the middle of using it. Whether it goes on or is for somebody else is asked after this, and not settled by how it is put
-        if window && split_space(&rest).count() > 1 && !HUMMING.is_match(&rest) && !loose(&rest) {
+        // a number or a code is often said after a breath, and is written as one word: "P-O-K-E-8002", "19.95"
+        if window && (split_space(&rest).count() > 1 || rest.contains(|c: char| c.is_ascii_digit())) && !HUMMING.is_match(&rest) && !loose(&rest) {
             return ("command", rest);
         }
     }

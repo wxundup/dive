@@ -165,16 +165,25 @@ pub fn pyint(v: &Value) -> Option<i64> {
     }
 }
 
-/// Unicode's normal forms, made by Windows. The text itself when it cannot be brought into one.
-pub fn normal(s: &str, form: windows::Win32::Globalization::NORM_FORM) -> String {
-    use windows::Win32::Globalization::NormalizeString;
+/// Which of Unicode's normal forms.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Form { Kc, Kd }
+/// Unicode's normal forms. The text itself when it cannot be brought into one.
+#[cfg(windows)]
+pub fn normal(s: &str, form: Form) -> String {
+    use windows::Win32::Globalization::{NormalizationKC, NormalizationKD, NormalizeString};
     if s.is_ascii() {
         return s.into();
     }
     let wide: Vec<u16> = s.encode_utf16().collect();
     let mut out = vec![0; wide.len() * 18 + 16]; // no character grows to more than 18
-    let n = unsafe { NormalizeString(form, &wide, Some(&mut out)) };
+    let n = unsafe { NormalizeString(if form == Form::Kc { NormalizationKC } else { NormalizationKD }, &wide, Some(&mut out)) };
     if n > 0 { String::from_utf16_lossy(&out[..n as usize]) } else { s.into() }
+}
+#[cfg(not(windows))]
+pub fn normal(s: &str, form: Form) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    if form == Form::Kc { s.nfkc().collect() } else { s.nfkd().collect() }
 }
 
 #[cfg(test)]

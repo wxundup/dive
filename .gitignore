@@ -8,3 +8,4 @@
 /dist/
 /bench/
 /TASKS.md
+__pycache__/

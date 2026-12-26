@@ -20,9 +20,29 @@ windows = { workspace = true, features = [
 ] }
 windows-numerics = "0.101"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+dive-mac = { workspace = true }
+accesskit_macos = "0.26.3"
+objc2 = { workspace = true }
+objc2-foundation = { workspace = true }
+objc2-app-kit = { workspace = true }
+objc2-core-foundation = { workspace = true }
+objc2-core-graphics = { workspace = true }
+objc2-core-text = { workspace = true }
+objc2-io-surface = { workspace = true }
+objc2-quartz-core = { workspace = true }
+block2 = { workspace = true }
+
 [target.'cfg(windows)'.dev-dependencies]
 # a desktop of its own for the test of the clipboard
 windows = { workspace = true, features = ["Win32_System_Console", "Win32_System_StationsAndDesktops"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+libc = { workspace = true }
+
+[[test]]
+name = "real_mac"
+harness = false
 
 [lints]
 workspace = true

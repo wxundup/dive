@@ -126,6 +126,12 @@ fn ask(b: &Claude, text: &str) -> Result<String> {
     b.ask(text, &[], false, &fine)?;
     rest(b)
 }
+#[cfg(target_os = "macos")]
+fn running(pid: u32) -> bool {
+    let out = Command::new("/bin/ps").args(["-o", "pid=", "-p", &pid.to_string()]).output().unwrap(); // also one that has ended and that nobody has asked about
+    String::from_utf8_lossy(&out.stdout).trim() == pid.to_string()
+}
+#[cfg(windows)]
 fn running(pid: u32) -> bool {
     let out = Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"]).output().unwrap();
     String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""))
@@ -321,9 +327,25 @@ fn it_never_outlives_dive() {
     assert!(running(pids[0]) && running(pids[1]));
     host.kill().unwrap(); // our own, started above
     host.wait().unwrap();
-    assert!(gone(pids[0]) && gone(pids[1]), "left running after Dive was killed");
+    assert!(gone(pids[0]), "left running after Dive was killed");
+    // Windows ends everything the program started with it. A Mac has nothing like that: the program ends because its input closes, and has to see to its own. Claude Code gets no tools here, so it starts nothing
+    if cfg!(windows) { assert!(gone(pids[1]), "left running after Dive was killed") } else { Command::new("/bin/kill").arg(pids[1].to_string()).status().unwrap(); }
 }
 
+#[cfg(target_os = "macos")]
+fn the_program_is_found() {
+    let dir = std::env::temp_dir().join(format!("dive-models-claude-{}", std::process::id()));
+    let (one, two) = (dir.join("one"), dir.join("two"));
+    std::fs::create_dir_all(one.join("claude")).unwrap(); // a folder of that name is no program
+    std::fs::create_dir_all(&two).unwrap();
+    let path = std::env::join_paths(["".into(), one, two.clone()]).unwrap();
+    assert_eq!(claude::find_exe(&path), Err(Fault::Failed("Claude Code is not installed".into())));
+    std::fs::write(dir.join("program"), "").unwrap();
+    std::os::unix::fs::symlink(dir.join("program"), two.join("claude")).unwrap(); // as its installer and Homebrew leave it
+    assert_eq!(claude::find_exe(&path), Ok(two.join("claude")));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+#[cfg(windows)]
 fn the_program_is_found() {
     let dir = std::env::temp_dir().join(format!("dive-models-claude-{}", std::process::id()));
     let bin = dir.join("node_modules/@anthropic-ai/claude-code/bin");

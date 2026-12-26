@@ -28,6 +28,9 @@ fn run(code: &str) -> (Result<String>, Vec<String>) {
 /// What holds itself goes with the reflex: a list in itself, functions that call themselves, a dict, something written onto a function.
 #[test]
 fn leaves_nothing() {
+    #[cfg(target_os = "macos")]
+    let mine = || dive_mac::cost::mine().own as i64;
+    #[cfg(windows)]
     let mine = || {
         use windows::Win32::System::{ProcessStatus::*, Threading::GetCurrentProcess};
         let mut m = PROCESS_MEMORY_COUNTERS_EX::default();

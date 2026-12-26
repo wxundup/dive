@@ -112,7 +112,7 @@ fn a_font_stops_nothing_and_the_user_stops_everything() {
     let dir = Folder::new("font");
     let (r, steps) = said(|s| fonts(&[("a.woff2", serve(b"font".to_vec(), 0, 0, true).0, "no", 4)], &dir.0, s));
     r.unwrap();
-    assert!(matches!(steps.last(), Some(Step::Note { text }) if text.ends_with(". Dive uses the font of Windows instead")));
+    assert!(matches!(steps.last(), Some(Step::Note { text }) if text.ends_with(&*dive_types::here(". Dive uses the font of Windows instead"))));
     let big = body();
     assert_eq!(models(&[item("a.onnx", serve(big.clone(), 0, 0, true).0, &big)], &dir.0, &|_| Err(Fault::Stopped)), Err(Fault::Stopped));
     assert!(!dir.0.join("a.onnx").exists());

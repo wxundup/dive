@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 pub use crate::os::screen::{Canvas, ROLES, grab_from, small_from};
 pub use crate::os::screen::{filled, frame, inside, screen_scale, work_area};
 #[cfg(target_os = "macos")]
-pub use crate::os::screen::around;
+pub use crate::os::screen::{around, taskbar};
 pub use dive_types::View;
 
 /// More than fits on a screen full of table. What the model reads of it is decided in View::listing.

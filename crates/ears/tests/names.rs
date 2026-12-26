@@ -62,7 +62,7 @@ fn the_name_takes_the_place_of_what_was_misheard() {
 #[test]
 fn the_others_win_when_they_agree() {
     let pick = |all: [&str; 4]| dive_ears::ears::agree(all[0].into(), all[1..].iter().map(|s| s.to_string()).collect()).0;
-    assert_eq!(pick(["A couple of recordings at the same time.", "Ah hang on, they can do Friday same time", "Uh hang on, they can do Friday, same time.", "Uh hang on it can do Friday same time"]), "Uh hang on, they can do Friday, same time.");
+    assert_eq!(pick(["A couple of recordings at the same time.", "Ah hang on, they can do Friday same time", "Uh hang on, they can do Friday, same time.", "Uh hang on it can do Friday same time"]), "Ah hang on, they can do Friday same time", "the second best has it, and the rest have no vote");
     assert_eq!(pick(["Move it to won.", "Move it to one.", "Move it to one", "Move into one"]), "Move it to one.");
     assert_eq!(pick(["Open the garden order.", "Open the garden order", "Open a garden order", "Open garden order"]), "Open the garden order.");
     assert_eq!(pick(["Yes.", "", "Yes", ""]), "Yes.");

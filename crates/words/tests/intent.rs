@@ -31,7 +31,7 @@ fn a_running_task_can_be_corrected_without_the_name() {
 #[test]
 fn the_window_after_a_task() {
     let window = State { window: true, ..State::default() };
-    check(&[("No, the other one", "command"), ("Close it", "command"), ("blue looks nice", "command"), ("blue", "ignore"), ("haha okay nice", "ignore")], window); // a remark of several words may be for Dive: the judge finds out
+    check(&[("No, the other one", "command"), ("Close it", "command"), ("blue looks nice", "command"), ("blue", "ignore"), ("P-O-K-E-8002.", "command"), ("19.95", "command"), ("haha okay nice", "ignore")], window); // a remark of several words may be for Dive: the judge finds out
     check(&[("The blue one", "command")], State { question: true, ..window });
 }
 

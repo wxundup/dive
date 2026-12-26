@@ -1,4 +1,5 @@
 //! What tests/golden/background.py wrote down from the Python version, against this one. A case marked "closed" is a hole there: here it must be asked or refused.
+#![cfg(windows)]
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;

@@ -19,7 +19,7 @@ jobs:
           rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
           .\package.ps1
           $says = (.\dist\files\dive.exe --version | Out-String).Trim()
-          if ("$env:GITHUB_REF_TYPE" -eq 'tag' -and $says -ne "Dive $($env:GITHUB_REF_NAME.TrimStart('v'))") { throw "the tag is $env:GITHUB_REF_NAME and the program says $says" }
+          if ("$env:GITHUB_REF_TYPE" -eq 'tag' -and $says -ne "Dive $($env:GITHUB_REF_NAME.TrimStart('v').Split('-')[0])") { throw "the tag is $env:GITHUB_REF_NAME and the program says $says" }
       - name: Install it like a new user, with the speech models
         shell: powershell
         run: |
@@ -55,9 +55,52 @@ jobs:
           name: dive
           path: dist/dive.zip*
           if-no-files-found: error
+  build-mac:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      DIVE_HOME: /Users/runner/Library/Application Support/Dive
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and pack
+        run: |
+          rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal
+          ./package.sh
+      - name: Install it like a new user, with the speech models
+        run: |
+          at=$(hdiutil attach -nobrowse dist/Dive.dmg | sed -n 's|.*\(/Volumes/.*\)|\1|p')
+          ditto "$at/Dive.app" /Applications/Dive.app
+          hdiutil detach "$at"
+          codesign --verify --deep --strict /Applications/Dive.app
+          dive=/Applications/Dive.app/Contents/MacOS/dive
+          says=$($dive --version)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$says" != "Dive $(echo "${GITHUB_REF_NAME#v}" | cut -d- -f1)" ]; then echo "the tag is $GITHUB_REF_NAME and the program says $says"; exit 1; fi
+          env -u DIVE_HOME $dive --get-models
+          for m in parakeet-tdt-110m $([ -e "$DIVE_HOME/models/light" ] || echo nemotron-speech-streaming-en-0.6b parakeet-tdt-0.6b-v3 cohere-transcribe-2.0-nano); do [ -d "$DIVE_HOME/models/$m" ] || { echo "no $m"; exit 1; }; done
+      - name: The installed speech models hear the recordings
+        run: cargo run --release --locked -p dive-ears --example listening_cost | tee heard.txt && grep -q 'save the draft' heard.txt
+      - name: It starts, keeps its settings and quits
+        run: |
+          echo '{"model": "haiku"}' > "$DIVE_HOME/config.json"
+          unset DIVE_HOME
+          open -g /Applications/Dive.app --args --hidden
+          sleep 20
+          pgrep -x dive || { echo 'it does not run'; exit 1; }
+          /Applications/Dive.app/Contents/MacOS/dive --quit
+          grep -q haiku "$HOME/Library/Application Support/Dive/config.json"
+      - name: Uninstalling leaves nothing behind
+        run: |
+          unset DIVE_HOME
+          echo yes | /Applications/Dive.app/Contents/MacOS/dive --uninstall
+          if [ -e "$HOME/Library/Application Support/Dive" ]; then echo 'the folder is still there'; exit 1; fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dive-mac
+          path: dist/Dive.dmg*
+          if-no-files-found: error
   publish:
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, build-mac]
     runs-on: windows-latest
     timeout-minutes: 15
     permissions:
@@ -65,9 +108,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: dive
+          pattern: dive*
+          merge-multiple: true
       - name: Publish
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dive.zip dive.zip.sha256 --repo "$GITHUB_REPOSITORY" --title "Dive ${GITHUB_REF_NAME#v}" --generate-notes
+        run: |
+          # v1.0.0-rc.1 is one to try, not the release itself
+          case "$GITHUB_REF_NAME" in *-*) try=--prerelease;; *) try=;; esac
+          gh release create "$GITHUB_REF_NAME" dive.zip dive.zip.sha256 Dive.dmg Dive.dmg.sha256 --repo "$GITHUB_REPOSITORY" --title "Dive ${GITHUB_REF_NAME#v}" --generate-notes $try

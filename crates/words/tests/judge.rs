@@ -49,6 +49,7 @@ fn who_was_called_shows_in_how_many_heard_it() {
     assert!(of(&["Hey Dave, did you get it?", "Hey, Dave, did you get it?", "hey dave did you get it"], 3));
     assert!(!of(&["Hey Dave, did you get it?", "Hey, Dave, did you get it?", "Hey Dive, did you get it?"], 3));
     assert!(!of(&["Hey Dad, draw a chart", "Hey Dan, draw a chart", "Hey Dan, your chart", "He died, your chart"], 3));
+    assert!(of(&["Um, hey Dave, can you send that over?", "Hey Dave, can you send that over?", "Hey Dave, can you send that over?"], 3));
     assert!(of(&["Hey guys, sorry I'm late", "Hey, guys, sorry I'm late", "hey guys sorry I'm late"], 3));
     assert!(!of(&["Hey guys, can you see it", "Hey, guys, can you see it", "hey guys can you see it", "Hey Dive, can you see"], 3));
     assert!(!of(&["Hey Dan, next slide", "Hey Dave, next slide", "Hey guys, next slide"], 3));

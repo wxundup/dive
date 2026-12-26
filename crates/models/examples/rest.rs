@@ -4,11 +4,17 @@ use std::time::{Duration, Instant};
 
 use dive_models::claude::Claude;
 use dive_types::Brain;
-use windows::Win32::Foundation::FILETIME;
-use windows::Win32::System::ProcessStatus::*;
-use windows::Win32::System::Threading::*;
 
+/// (seconds of work, MB of its own)
+#[cfg(target_os = "macos")]
 fn cost(pid: u32) -> (f64, usize) {
+    let c = dive_mac::cost::of(pid);
+    (c.work, c.own as usize >> 20)
+}
+#[cfg(windows)]
+fn cost(pid: u32) -> (f64, usize) {
+    use windows::Win32::Foundation::FILETIME;
+    use windows::Win32::System::{ProcessStatus::*, Threading::*};
     let secs = |t: FILETIME| ((t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64) as f64 / 1e7;
     let (mut a, mut b, mut kernel, mut user) = Default::default();
     let mut m = PROCESS_MEMORY_COUNTERS_EX2 { cb: size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32, ..Default::default() };

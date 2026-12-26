@@ -1,5 +1,6 @@
 //! What they type while Dive has the keyboard for a moment. It needs the real keyboard queue, so it is run by hand: cargo test -p dive-core --test loan -- --ignored
 //! The key it presses is one that no keyboard has and no program knows.
+#![cfg(windows)]
 use dive_core::keys::Keys;
 use dive_desk::loan;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};

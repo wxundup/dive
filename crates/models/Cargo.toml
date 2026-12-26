@@ -33,6 +33,9 @@ core-foundation = "0.10"
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 libc = { workspace = true }
 
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+dive-mac = { workspace = true }
+
 # its own main: the same program plays the part of claude.exe
 [[test]]
 name = "claude"

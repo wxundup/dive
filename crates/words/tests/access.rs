@@ -56,6 +56,8 @@ fn modes() {
         ("Hands free off / turn off hands-free mode / stop hands free", Do::HandsFree(false)),
         ("Go to sleep. / stop listening / please go to sleep now / turn off the microphone", Do::Sleep),
         ("What can I say? / show commands / show me the commands / help", Do::Help),
+        ("Open your settings / show me your menu / open Dive's settings / bring up your history", Do::Menu(true)),
+        ("Close your settings. / hide your menu / close your window", Do::Menu(false)),
         ("start dictation / take dictation / Dictation. / begin dictation / dictation mode", Do::Dictate(true)),
         ("stop dictation / end dictation / stop dictating / dictation off", Do::Dictate(false)),
     ]);

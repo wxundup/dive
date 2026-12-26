@@ -1,7 +1,6 @@
 //! Which addresses a job may open. First as Python takes an address apart, then as a browser does: where the two differ, a page in the user's own network could hide.
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-use windows::Win32::Globalization::NormalizationKC;
 
 use crate::gate::{Stop, no};
 use crate::place::plain_host;
@@ -67,7 +66,7 @@ pub fn urlsplit(url: &str) -> Result<Url, Stop> {
     }
     out.path = url;
     let bare = out.netloc.replace(['@', ':', '#', '?'], "");
-    let flat = normal(&bare, NormalizationKC);
+    let flat = normal(&bare, crate::text::Form::Kc);
     if flat != bare && flat.contains(['/', '?', '#', '@', ':']) {
         return odd();
     }

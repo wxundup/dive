@@ -2,7 +2,7 @@
 //! It is told the time, so tests can play it at any speed and draw it into pictures.
 use crate::boxes::{Id, Kind, Node, Run, Use, id};
 use crate::field::{Field, Move};
-use crate::paint::{Canvas, Color, EASE_OUT, Ease, Paint, Rect, SETTLE, rgb};
+use crate::paint::{Canvas, Color, EASE_OUT, Ease, Matrix3x2, Paint, Rect, SETTLE, rgb};
 use crate::panel::Panel;
 use crate::state::State;
 use accesskit::Role;
@@ -154,8 +154,10 @@ pub struct App {
     pub now: f64,
     /// milliseconds since 1970 at 0 of the own clock
     pub epoch0: f64,
-    /// no movement: Windows is set to show none
+    /// no movement: the system is set to show none
     pub calm: bool,
+    /// fingers slide the list along: it stays right under them. The turns of a wheel are made smooth instead
+    pub slides: bool,
     /// the window has the keyboard
     pub active: bool,
     /// time the caret shows and does not, 0: it does not blink
@@ -189,7 +191,7 @@ pub struct App {
 impl App {
     pub fn new(p: Rc<Paint>, inner: (f32, f32), now: f64, epoch: f64, calm: bool) -> App {
         App {
-            p, s: State::default(), l: LIGHT, open: false, way: Tween { from: 0.0, to: 0.0, began: now - CLOSES, ms: CLOSES, ease: LEAVES, seen: 0 }, dot: (inner.0 - 34.0, inner.1 - 34.0, 7.0), off: (0.0, 0.0), page: Page::History, panel: Panel::default(), inner, now, epoch0: epoch - now, calm, active: false, blink: 530.0, root: None, calls: vec![],
+            p, s: State::default(), l: LIGHT, open: false, way: Tween { from: 0.0, to: 0.0, began: now - CLOSES, ms: CLOSES, ease: LEAVES, seen: 0 }, dot: (inner.0 - 34.0, inner.1 - 34.0, 7.0), off: (0.0, 0.0), page: Page::History, panel: Panel::default(), inner, now, epoch0: epoch - now, calm, slides: false, active: false, blink: 530.0, root: None, calls: vec![],
             focus: 0, focus_seen: false, show: None, mark: None, tweens: HashMap::new(), count: 0, dirty: true, moving: false, living: false, next: 0.0, hot: vec![], down: None, drag: Drag::None, mouse: None,
             caret_since: now, scrolls: HashMap::new(), rests: (0, now), tip: None, caret_at: Rect::default(),
         }
@@ -392,10 +394,11 @@ impl App {
         let (k, (shape, round)) = (self.unfolded(), self.shape());
         let far = part(k, 0.3, 1.0);
         if far > 0.0 && !self.calm {
-            for i in 1..=7 {
+            // where the window itself lies over it nobody sees it
+            c.around(shape.grow(-0.3 * round - 1.0), |c| for i in 1..=7 {
                 let by = i as f32 * SHADOW / 7.0;
                 c.fill(Rect::new(shape.x, shape.y + 3.0, shape.w, shape.h).grow(by - 3.0), round + by, rgb(0x06181f).alpha(0.035 * far));
-            }
+            });
         }
         // the ground comes up from the foot of it. Both are only drawn where they show, so that neither has an edge of the other
         let (up, there) = (part(k, 0.34, 1.0), part(k, 0.62, 1.0));
@@ -412,7 +415,7 @@ impl App {
         if let Some(n) = self.root.as_ref().filter(|_| there > 0.0) {
             let draw = |c: &Canvas| for (i, n) in n.kids.iter().enumerate() {
                 let down = if i == 0 { shape.y - (1.0 - there) * 10.0 } else { top - crate::panel::TOP + (1.0 - there) * 14.0 };
-                c.with(windows_numerics::Matrix3x2::translation(shape.x, down), |c| c.faint(there, |c| n.draw_on(c)));
+                c.with(Matrix3x2::translation(shape.x, down), |c| c.faint(there, |c| n.draw_on(c)));
             };
             c.inside(shape, round, draw);
         }
@@ -588,7 +591,7 @@ impl App {
     /// How far a list is scrolled at this moment, for building it.
     pub fn scrolled(&mut self, id: Id) -> f32 {
         let to = self.scrolls.get(&id).copied().unwrap_or(0.0);
-        if matches!(self.drag, Drag::Bar(..)) {
+        if self.slides || matches!(self.drag, Drag::Bar(..)) {
             return self.ease(id, "scroll", to, 1.0, EASE_OUT);
         }
         self.ease(id, "scroll", to, 140.0, EASE_OUT)
@@ -641,6 +644,14 @@ impl App {
             f.slid.set(slid.min(words.w - room).max(0.0));
             self.caret_at = Rect::new(r.x + crate::panel::INSET - f.slid.get() + x, r.y + (r.h - 19.0) / 2.0, 1.0, 19.0);
         }
+    }
+    /// Where a letter of what is written stands, by its place in it (UTF-16).
+    pub fn letter(&mut self, at: usize) -> Option<Rect> {
+        let r = self.find(self.focus).filter(|n| n.0.kind_of == Use::Field)?.0.r;
+        let f = self.field()?;
+        let (shown, slid) = (f.shown().text, f.slid.get());
+        let x = self.p.text(&shown, crate::panel::WRITTEN, f32::INFINITY, crate::paint::ONE).caret(at).0;
+        Some(Rect::new(r.x + crate::panel::INSET - slid + x, r.y + (r.h - 19.0) / 2.0, 1.0, 19.0))
     }
     /// The text field that has the keyboard.
     pub fn field(&mut self) -> Option<&mut Field> {

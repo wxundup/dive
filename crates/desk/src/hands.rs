@@ -12,6 +12,8 @@ use std::time::Instant;
 
 #[cfg(windows)]
 pub use crate::os::hands::absolute;
+#[cfg(target_os = "macos")]
+pub use crate::os::hands::{Corner, corner};
 pub use crate::os::hands::{Input, Real, browser, installed, is_elevated, key, opens, process_name, programs, windows};
 pub(crate) use crate::os::hands::to_front;
 

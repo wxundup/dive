@@ -163,6 +163,7 @@ fn a_harder_part_gets_a_better_model() {
 }
 
 // --- the keyboard and what windows say, as far as they can be tried without touching either
+#[cfg(windows)]
 #[test]
 fn left_and_right_keys() {
     for (vk, scan, second, want) in [(0x11, 0x1D, true, 0xA3), (0x11, 0x1D, false, 0xA2), (0x12, 0x38, true, 0xA5), (0x12, 0x38, false, 0xA4), (0x10, 0x36, false, 0xA1), (0x10, 0x2A, false, 0xA0), (0x77, 0x42, false, 0x77), (0x1B, 1, false, 0x1B)] {
@@ -173,7 +174,7 @@ fn left_and_right_keys() {
 fn listening_to_the_keyboard_ends_at_once() {
     for _ in 0..3 {
         let began = Instant::now();
-        drop(keys::Keys::listen(Box::new(|_, _, _| ())).expect("Windows allows it"));
+        drop(keys::Keys::listen(Box::new(|_, _, _| ())).expect("the system allows it"));
         assert!(began.elapsed() < Duration::from_secs(1));
     }
 }

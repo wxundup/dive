@@ -1,5 +1,6 @@
 //! Dictation into real text fields: a window of our own on the desktop nobody sees, with a field of each kind that Windows has. The keys are real
 //! messages there, and what stands around the cursor is read as it is from any app.
+#![cfg(windows)]
 mod common;
 use std::sync::Arc;
 use std::sync::mpsc::channel;

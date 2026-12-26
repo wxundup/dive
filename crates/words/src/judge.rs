@@ -154,15 +154,17 @@ pub fn question(words: &str, c: Context) -> String {
 }
 
 /// "Hey Dad" and "Hey Diane", which is also how some models write "Hey Dive".
-pub fn calls_another(heard: &str) -> bool {
-    p!(r"(?i)^\W*(?:hey|hi|ok|okay|yo|hello)\W+(?:dad|daddy|dan|danny|dana|dave|davey|dean|di|dee|diana|diane|dianne|dylan|david|daisy|ty|guy|guys|babe|man|mom|mum|mate|there|everyone|all)\b").is_match(heard)
+pub fn calls_another(heard: &str) -> bool { called(heard).is_some() }
+/// The name in such a call, after an "um" as well.
+fn called(heard: &str) -> Option<String> {
+    p!(r"(?i)^\W*(?:(?:um+|uh+|erm?|hm+|oh|ah|so|well|and)\W+)?(?:hey|hi|ok|okay|yo|hello)\W+(dad|daddy|dan|danny|dana|dave|davey|dean|di|dee|diana|diane|dianne|dylan|david|daisy|ty|guy|guys|babe|man|mom|mum|mate|there|everyone|all)\b").captures(heard).map(|c| c[1].to_lowercase())
 }
 
 /// So many of these hearings begin with a call of the same person, and none of another. "Dan" and "Diane" count as one, and two of those are enough when nobody
 /// else was heard: "Hey Dive" comes out as "Hey Dave" or "Hey guys" twice, and as "Hey Dan" twice only next to a "Hey Dad" or a "He died".
 pub fn somebody_else(heard: &[String], least: usize) -> bool {
     let one = |w: &str| if ["dan", "danny", "dana", "diane", "dianne", "diana"].contains(&w) { "dan".to_string() } else { w.to_string() };
-    let who: Vec<String> = heard.iter().filter(|h| calls_another(h)).filter_map(|h| plain(h).split(' ').nth(1).map(one)).collect();
+    let who: Vec<String> = heard.iter().filter_map(|h| called(h)).map(|w| one(&w)).collect();
     let first = who.first().map_or("", |w| w.as_str());
     // whoever says "Hey guys" is never heard as "Hey Dive" by the model that listens for it, and "Hey Dive" is what the others often take for "Hey guys"
     if first.starts_with("guy") && heard.iter().any(|h| crate::intent::hailed(h).0 == 2) { return false }

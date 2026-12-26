@@ -2,7 +2,7 @@
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
 use dispatch2::DispatchQueue;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::ProtocolObject;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{NSAlert, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate};
@@ -80,7 +80,8 @@ pub fn on_main<T>(f: impl FnOnce(MainThreadMarker) -> T) -> Option<T> {
         let (f, to) = (f, to);
         let m = MainThreadMarker::new().expect("the main queue");
         // SAFETY: the caller waits until this is over, so `out` is still there.
-        unsafe { *to.0 = Some((f.0)(m)) };
+        // Without an event nobody else lets go of what f has used.
+        autoreleasepool(|_| unsafe { *to.0 = Some((f.0)(m)) });
     });
     out
 }

@@ -44,7 +44,7 @@ for p in sorted(json.loads(run("metadata", "--format-version", "1"))["packages"]
     text = "\n\n".join(f.read_text(errors="replace").strip() for f in found) or f"License: {p['license']}. {p['repository']}"
     texts.setdefault(text, []).append(f"{p['name']} {p['version']}")
 rest = "".join(f"\n== {', '.join(names)}\n{text}\n" for text, names in texts.items())
-Path(sys.argv[1]).write_text(Path("LICENSES.txt").read_text().rstrip() + "\n" + rest)
+Path(sys.argv[1]).write_text(Path("LICENSES.txt").read_text().replace("dive.exe", "Dive").rstrip() + "\n" + rest)
 P
 
 if [ -n "${SIGN_AS:-}" ]; then

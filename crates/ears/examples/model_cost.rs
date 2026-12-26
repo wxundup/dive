@@ -2,7 +2,7 @@
 //! DIVE_HOME=<folder with models> cargo run --release -p dive-ears --example model_cost
 use std::time::Instant;
 
-use dive_ears::{ears::{HINT, RATE, folders}, speech};
+use dive_ears::{ears::{HINT, RATE, folders}, nano::Nano, speech};
 
 fn main() {
     let read = |n: &str| {
@@ -11,7 +11,7 @@ fn main() {
         b[at..].as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect::<Vec<_>>()
     };
     let sound: Vec<f32> = ["story", "list", "chat"].into_iter().flat_map(read).collect();
-    let [stream, v3, v2] = folders();
+    let [stream, v3, nano] = folders();
     if let Some(small) = std::env::args().nth(1) { // the folder of a smaller model, by itself
         for threads in [2, 1] {
             let t = Instant::now();
@@ -40,19 +40,26 @@ fn main() {
     }
     for threads in [2, 1] {
         let t = Instant::now();
-        let (a, b) = (speech::careful(&v3, threads, HINT).unwrap(), speech::careful(&v2, threads, HINT).unwrap());
-        println!("two careful ones open in {:.1} s, {threads} threads each", t.elapsed().as_secs_f64());
-        let hear = |m: &sherpa_onnx::OfflineRecognizer, secs: usize| {
-            let (s, t) = (m.create_stream(), Instant::now());
+        let a = speech::careful(&v3, threads, HINT).unwrap();
+        let first = t.elapsed().as_secs_f64();
+        let b = Nano::new(&nano, threads as usize).unwrap();
+        println!("the two careful ones open in {first:.2} and {:.2} s, {threads} threads each", t.elapsed().as_secs_f64() - first);
+        let v3 = |secs: usize| {
+            let (s, t) = (a.create_stream(), Instant::now());
             s.accept_waveform(RATE as i32, &sound[..secs * RATE]);
-            m.decode(&s);
+            a.decode(&s);
             t.elapsed().as_secs_f64()
         };
-        hear(&a, 3); hear(&b, 3);
-        println!("one alone, 1 s: {:.2} s, 3 s: {:.2} s, 8 s: {:.2} s", hear(&a, 1), hear(&a, 3), hear(&a, 8));
+        let nano = |secs: usize| {
+            let t = Instant::now();
+            b.write(&b.listen(&sound[..secs * RATE]).unwrap(), "", "").unwrap();
+            t.elapsed().as_secs_f64()
+        };
+        v3(3); nano(3);
+        for (name, hear) in [("parakeet", &v3 as &dyn Fn(usize) -> f64), ("cohere", &nano)] { println!("{name} alone, 1 s: {:.2} s, 3 s: {:.2} s, 8 s: {:.2} s", hear(1), hear(3), hear(8)) }
         for secs in [3, 8] {
             let t = Instant::now();
-            std::thread::scope(|s| { s.spawn(|| hear(&b, secs)); hear(&a, secs); });
+            std::thread::scope(|s| { s.spawn(|| nano(secs)); v3(secs); });
             println!("both, {secs} s: {:.2} s", t.elapsed().as_secs_f64());
         }
     }

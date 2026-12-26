@@ -5,17 +5,16 @@
 //! work back ...: the same tasks as jobs in the background, in Dive's own browser
 //! work chats [nib|den|relay]: a messaging app is watched while made-up people write into it, see chats.rs
 //! work own "a task" ["another"] [model=haiku] [out=folder] [yes]: any task of your own as a job in the background, on the real web, with a browser that is signed in nowhere. A question is answered no, or yes with `yes`
+//! On a Mac there are only back and own: the others need the desktop of Windows that nobody sees.
 //! Nothing of the user's is opened, read or pressed, and their clipboard stays as it is.
+#[cfg(windows)]
 mod chats;
+#[cfg(windows)]
 mod room;
 mod site;
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Write};
-use std::os::windows::io::AsRawHandle;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
@@ -23,9 +22,20 @@ use dive_background::{Job, Jobs, Setup, Web};
 use dive_types::{Value, json, now, py};
 use parking_lot::Mutex;
 
+#[cfg(windows)]
+use crate::background_real::Lookout;
 use crate::pretend::nap;
 use crate::util::{Args, median, temp, untemp};
 use site::Site;
+
+/// Nobody watches the desktop of a Mac meanwhile.
+#[cfg(not(windows))]
+struct Lookout;
+#[cfg(not(windows))]
+impl Lookout {
+    fn begin() -> Self { Self }
+    fn end(self) -> (bool, String) { (true, "the desktop of the user was not watched".into()) }
+}
 
 fn bench() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/work")
@@ -43,6 +53,7 @@ pub fn run(args: &Args) -> bool {
     let _ = std::fs::create_dir_all(&out);
     if way == "own" { return own(&args.0[1..].iter().filter(|a| !a.contains('=') && *a != "yes").cloned().collect::<Vec<_>>(), &model, args.has("yes"), &out) }
     let mut todo = tasks(args.0.get(1).filter(|a| !a.contains('=')).map_or("", |a| a));
+    #[cfg(windows)]
     if way == "room" {
         let Ok(site) = Site::open(bench().join("apps")) else { return false };
         let how = if args.has("chats") { "chats" } else if args.has("aside") { "aside" } else { "" };
@@ -54,12 +65,17 @@ pub fn run(args: &Args) -> bool {
     todo.sort_by_key(|t| (t["kind"] != "realtime", -t["level"].as_i64().unwrap_or(0)));
     let begun = now();
     let got = match way.as_str() {
+        #[cfg(windows)]
         "front" => front(&todo, &model, args.side_by_side(), &out, ""),
+        #[cfg(windows)]
         "chats" => front(&chats::all(args.0.get(1).filter(|a| !a.contains('=')).map_or("", |a| a)), &model, args.side_by_side(), &out, "chats"),
+        #[cfg(windows)]
         "aside" => {
             todo.retain(|t| t["kind"] != "circling"); // drawn on the screen in front of them, which is their own window now
             front(&todo, &model, args.side_by_side(), &out, "aside")
         }
+        #[cfg(not(windows))]
+        "front" | "chats" | "aside" | "room" => { println!("work {way} needs a desktop of Windows, here there are back and own"); return false }
         "back" => back(&todo, &model, args.side_by_side(), &out),
         _ => { println!("work front|aside|back|chats [kinds or ids] [model=haiku] [jobs=3] [part=1/4] [out=folder], or work own \"a task\" [model=haiku] [yes]"); return false }
     };
@@ -94,7 +110,12 @@ fn report(all: &[Value], took: f64) {
 }
 
 /// Every lane is this program again, on a desktop of its own. It gets the next task when it is done with one.
+#[cfg(windows)]
 fn front(todo: &[Value], model: &str, lanes: usize, out: &Path, how: &str) -> Vec<Value> {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::windows::io::AsRawHandle;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
     let (next, got) = (AtomicUsize::new(0), Mutex::new(vec![]));
     let Ok(exe) = std::env::current_exe() else { return vec![] };
     std::thread::scope(|s| {
@@ -142,7 +163,7 @@ fn back(todo: &[Value], model: &str, lanes: usize, out: &Path) -> Vec<Value> {
     let todo: Vec<&Value> = todo.iter().filter(|t| t["kind"] != "circling").collect();
     let Ok(site) = Site::open(bench().join("apps")) else { return vec![] };
     let root = temp("dive_back_");
-    let lookout = crate::background_real::Lookout::begin();
+    let lookout = Lookout::begin();
     let asked: Arc<Mutex<Vec<String>>> = Arc::default();
     let into = asked.clone();
     let web = Arc::new(Web::at(root.join("profile"), vec![]));
@@ -189,7 +210,7 @@ fn back(todo: &[Value], model: &str, lanes: usize, out: &Path) -> Vec<Value> {
 }
 fn own(tasks: &[String], model: &str, yes: bool, out: &Path) -> bool {
     let root = temp("dive_own_");
-    let lookout = crate::background_real::Lookout::begin();
+    let lookout = Lookout::begin();
     let web = Arc::new(Web::at(root.join("profile"), vec![]));
     let jobs = Jobs::new(Setup {
         confirm: Box::new(move |reason, code| { println!("asked, answered {}: {reason} {}", if yes { "yes" } else { "no" }, py::head(&code.replace('\n', " / "), 400)); yes }),

@@ -110,7 +110,7 @@ pats! {
     /// Once more, and not because it went wrong: that is "try again".
     pub ONCE_MORE = r"(?i)^(?:(?:okay|ok|um|uh|hey|dive|and|so|now|please|can you|could you)[, ]+)*(?:do (?:it |that |this |the same )?)?(?:again|once more|one more time)(?:[, ]+please)?\W*$";
     // "in the same thread" says where, and "the same size" how: neither asks for the last thing once more
-    pub AGAIN = r#"(?i)\b(?:again|once more|(?<!in the )(?<!on the )(?<!at the )(?<!from the )(?<!into the )same(?!\s+(?:thread|chat|channel|conversation|message|group|folder|place|spot|page|tab|window|app|file|document|doc|note|list|row|column|line|sheet|size|colou?r|font|style|day|date|week|month|person|people)\b))\b"#;
+    pub AGAIN = r#"(?i)\b(?:again|once more|(?<!in the )(?<!on the )(?<!at the )(?<!from the )(?<!into the )same(?!\s+(?:thread|chat|channel|conversation|message|group|folder|place|spot|page|tab|window|app|file|document|doc|note|list|row|column|line|sheet|size|colou?r|font|style|time|day|date|week|month|person|people)\b))\b"#;
     /// "ugh, this form again" asks for nothing to be done once more
     pub TAKES_BACK = r#"(?i)^(?:(?:oh|no|nope|okay|ok|um|uh|hey|dive|well|and|so|now|please|actually|wait|sorry|can you|could you|just)[, ]+)*(clear|delete|remove|erase|wipe|empty|undo|close|hide|minimi[sz]e|reset|take|put|turn|switch|get rid of|bring)\b.*\b(?:again|back)\b"#;
     pub COMPLAINS = r#"(?i)^(?:(?:oh|ugh|argh|urgh|god|man|damn|great|wow|okay|so|and|well|not|no)[, ]+)*(?:(?:not )?(?:this|that|these|those)\b(?: \w+){0,3} again\W*$|(?:it|he|she|they|i|we|this|that|there)(?:'s|'re|'m| is| are| was| did| has| keeps?| crashed| broke| forgot| went)\b.* again\W*$|(?:ugh|argh|urgh|damn|oh no)\b)"#;

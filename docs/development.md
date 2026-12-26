@@ -50,7 +50,7 @@ cargo run -p dive -- --get-models --only-font
 cargo test --workspace
 ```
 
-These tests need no model, microphone or account. On GitHub they run on Windows for every change, and on a Mac before a release or when you start the workflow **Check** by hand, because a minute on a Mac counts as ten. They use windows of their own, far off the screen, and pretend servers on this PC. With the speech models in place, the tests of `ears` also hear recordings. Without the font, the tests of `ui` that measure text pass without looking.
+These tests need no model, microphone or account. On GitHub they run on Windows for every change, and on a Mac when you start the workflow **Check** by hand, because a minute on a Mac counts as ten. A release is built, installed, tried and removed on both. They use windows of their own, far off the screen, and pretend servers on this PC. With the speech models in place, the tests of `ears` also hear recordings. Without the font, the tests of `ui` that measure text pass without looking.
 
 `cargo test` leaves out the tests marked `ignored`. They measure speed or need a quiet PC. To run those of one crate: `cargo test --release -p dive-core -- --ignored --nocapture`. One of them, `loan`, sends a key that no program knows to the PC in front, to see that a key pressed during a step of Dive waits and arrives once.
 

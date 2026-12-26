@@ -6,6 +6,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency: # a newer push makes the check of the older one pointless
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
 env:
   RUSTUP_TOOLCHAIN: 1.100.1
   CARGO_PROFILE_DEV_DEBUG: 0 # nobody opens a debugger here, and writing all of it takes minutes
@@ -43,7 +46,7 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast
   tests-on-a-mac:
-    # a minute of a Mac counts as ten, so this runs when somebody starts it by hand. Every release runs on a Mac as well
+    # a minute of a Mac counts as ten, so this runs when somebody starts it by hand. A release is built, installed and tried on a Mac as well
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 60

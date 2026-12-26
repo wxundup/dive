@@ -644,6 +644,14 @@ impl App {
             self.caret_at = Rect::new(r.x + crate::panel::INSET - f.slid.get() + x, r.y + (r.h - 19.0) / 2.0, 1.0, 19.0);
         }
     }
+    /// Where a letter of what is written stands, by its place in it (UTF-16).
+    pub fn letter(&mut self, at: usize) -> Option<Rect> {
+        let r = self.find(self.focus).filter(|n| n.0.kind_of == Use::Field)?.0.r;
+        let f = self.field()?;
+        let (shown, slid) = (f.shown().text, f.slid.get());
+        let x = self.p.text(&shown, crate::panel::WRITTEN, f32::INFINITY, crate::paint::ONE).caret(at).0;
+        Some(Rect::new(r.x + crate::panel::INSET - slid + x, r.y + (r.h - 19.0) / 2.0, 1.0, 19.0))
+    }
     /// The text field that has the keyboard.
     pub fn field(&mut self) -> Option<&mut Field> {
         let id = self.focus;

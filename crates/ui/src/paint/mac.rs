@@ -360,10 +360,6 @@ impl<'a> Canvas<'a> {
             draw(self);
         });
     }
-    /// Draws what is there already away: this part is empty afterwards.
-    pub(crate) fn wipe(&self, r: Rect) {
-        CGContext::clear_rect(self.on(), rect(r));
-    }
     fn parts(&self, c: Color) -> [CGFloat; 4] {
         [c.r, c.g, c.b, c.a * self.alpha.get()].map(f64::from)
     }

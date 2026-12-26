@@ -122,7 +122,11 @@ impl Pc {
         Self {
             has_claude: Arc::new(has_claude),
             has_key: Arc::new(|| !dive_models::keystore::load().is_empty()),
+            #[cfg(windows)]
             browser: Arc::new(dive_desk::hands::browser),
+            // an app and the program in it can have two names, and a window belongs to the program
+            #[cfg(target_os = "macos")]
+            browser: Arc::new(|| Some(dive_desk::hands::executable(dive_desk::hands::browser()?.as_ref())?.to_string_lossy().into_owned())),
             work_area: Arc::new(dive_desk::screen::work_area),
             inside: Arc::new(dive_desk::screen::inside),
             owner: Arc::new(dive_glass::glass::owner),

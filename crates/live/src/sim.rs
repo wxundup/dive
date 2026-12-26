@@ -4,7 +4,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 
 use dive_core::{Core, Hearing};
-use dive_desk::hands::parse_keys;
 use dive_ears::{Calls, Ears};
 use dive_types::{Element, Result, Value, View, failed, now, py};
 use parking_lot::Mutex;
@@ -87,7 +86,7 @@ impl World {
         self.sel = false;
     }
     fn key(&mut self, combo: &str) -> Result {
-        let c = parse_keys(combo)?;
+        let c = crate::pretend::keys(combo)?;
         let first = c.first().copied().unwrap_or(0);
         if c == [0x11, b'A' as u16] {
             self.sel = true;

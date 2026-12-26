@@ -33,7 +33,8 @@ extern "C" fn prepare() {
     let done = objc2::rc::autoreleasepool(|_| recognize(&word(), true)).is_ok();
     unsafe { libc::_exit(i32::from(!done)) }
 }
-fn ready() -> bool {
+/// Whether the good way to read is there. The first call sees to it.
+pub fn ready() -> bool {
     static BEGUN: Once = Once::new();
     BEGUN.call_once(|| { let _ = std::thread::Builder::new().name("sight".into()).spawn(|| {
         std::hint::black_box(prepare as extern "C" fn()); // so that it is there in the finished program. Nothing may point at BEFORE_MAIN itself: for macOS 14 the linker keeps no such place

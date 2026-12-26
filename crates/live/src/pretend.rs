@@ -7,6 +7,11 @@ use std::time::Duration;
 use dive_desk::hands;
 use dive_types::{Area, Check, Element, Eyes, Hands, Picture, Result, View, failed};
 
+/// The pretend apps know the keys of Windows, and a Mac has cmd where that has ctrl.
+pub fn keys(combo: &str) -> Result<Vec<u16>> {
+    Ok(hands::parse_keys(combo)?.into_iter().map(|k| if dive_types::MAC && k == 0x5B { 0x11 } else { k }).collect())
+}
+
 /// A log entry of a world, written the way Python wrote the tuple.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {

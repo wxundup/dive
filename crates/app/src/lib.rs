@@ -140,6 +140,8 @@ impl App {
         if listen {
             get_models(&core);
             core.hear();
+            #[cfg(target_os = "macos")]
+            dive_desk::sight::ready();
         }
     }
 

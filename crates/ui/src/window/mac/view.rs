@@ -46,7 +46,7 @@ struct Later;
 impl accesskit::ActivationHandler for Later {
     fn request_initial_tree(&mut self) -> Option<accesskit::TreeUpdate> {
         push(Event::Reader);
-        dive_mac::later(|_| turn());
+        dive_mac::later(|_| swept(turn));
         None
     }
 }

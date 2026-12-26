@@ -65,7 +65,7 @@ impl Bell {
         Bell(AtomicBool::new(false))
     }
     pub(super) fn ring(&self) {
-        if !self.0.swap(true, SeqCst) { dive_mac::later(|_| turn()) }
+        if !self.0.swap(true, SeqCst) { dive_mac::later(|_| swept(turn)) }
     }
 }
 pub(super) struct Runs;
@@ -173,14 +173,17 @@ impl Beat {
 }
 /// The screen is ready for the next picture, or something has waited long enough.
 fn beats() {
-    let goes_on = || {
+    swept(|| {
         HERE.with(|h| if let Ok(h) = h.try_borrow() && let Some(me) = &*h { me.own.clock.ready.set(true) });
         turn();
-    };
+    })
+}
+/// Does this and lets go of what it has used, for what no event of AppKit began.
+pub(crate) fn swept(f: impl FnOnce()) {
     // AppKit only lets go of what was used after an event, and while nobody touches anything there is none: a closed window would stay in memory.
     // In the middle of a menu or a drag it has to stay, because one of its own calls still goes on
     let at_rest = NSRunLoop::currentRunLoop().currentMode().is_some_and(|m| &*m == unsafe { NSDefaultRunLoopMode });
-    if at_rest { autoreleasepool(|_| goes_on()) } else { goes_on() }
+    if at_rest { autoreleasepool(|_| f()) } else { f() }
 }
 /// When the next turn comes. While something moves the screen says it, and after that a timer. At rest nothing runs.
 struct Clock {

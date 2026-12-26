@@ -3,34 +3,62 @@
 //! cargo run --release -p dive --example cost
 use std::time::{Duration, Instant};
 
-use dive_desk::apart;
 use dive_types::json;
-use windows::Win32::Foundation::FILETIME;
-use windows::Win32::System::ProcessStatus::*;
-use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
-use windows::Win32::System::Threading::*;
 
-fn secs(t: FILETIME) -> f64 { ((t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64) as f64 / 1e7 }
-/// Seconds since this program was started, and seconds of one core it has used.
-fn so_far() -> (f64, f64) {
-    let (mut start, mut end, mut kernel, mut user) = Default::default();
-    unsafe {
-        GetProcessTimes(GetCurrentProcess(), &mut start, &mut end, &mut kernel, &mut user).expect("the times of this program");
-        (secs(GetSystemTimePreciseAsFileTime()) - secs(start), secs(kernel) + secs(user))
+#[cfg(windows)]
+mod sys {
+    use windows::Win32::Foundation::FILETIME;
+    use windows::Win32::System::ProcessStatus::*;
+    use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
+    use windows::Win32::System::Threading::*;
+
+    use dive_desk::apart;
+
+    /// Once more on a desktop nobody sees, unless it is asked for here.
+    pub fn main(begin: fn()) {
+        if !apart::here() && std::env::args().next_back().is_none_or(|a| a != "here") {
+            std::process::exit(apart::run_on(&format!("{}-cost-{}", apart::NAME, std::process::id()), 0));
+        }
+        begin()
+    }
+    fn secs(t: FILETIME) -> f64 { ((t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64) as f64 / 1e7 }
+    /// Seconds since this program was started, and seconds of one core it has used.
+    pub fn so_far() -> (f64, f64) {
+        let (mut start, mut end, mut kernel, mut user) = Default::default();
+        unsafe {
+            GetProcessTimes(GetCurrentProcess(), &mut start, &mut end, &mut kernel, &mut user).expect("the times of this program");
+            (secs(GetSystemTimePreciseAsFileTime()) - secs(start), secs(kernel) + secs(user))
+        }
+    }
+    /// Megabytes that are only this program's own.
+    pub fn memory() -> usize {
+        let mut m = PROCESS_MEMORY_COUNTERS_EX2 { cb: size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32, ..Default::default() };
+        unsafe { GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut m).cast(), m.cb) }.expect("the memory of this program");
+        m.PrivateWorkingSetSize as usize >> 20
     }
 }
-/// Megabytes that are only this program's own.
-fn memory() -> usize {
-    let mut m = PROCESS_MEMORY_COUNTERS_EX2 { cb: size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32, ..Default::default() };
-    unsafe { GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut m).cast(), m.cb) }.expect("the memory of this program");
-    m.PrivateWorkingSetSize as usize >> 20
+#[cfg(target_os = "macos")]
+mod sys {
+    /// A Mac has no second desktop, so the dot is on the real screen for a minute and a half.
+    pub fn main(begin: fn()) { dive_mac::main_thread::run(move || if std::panic::catch_unwind(begin).is_err() { std::process::exit(1) }) } // else it would stay there
+    /// Seconds since this program was started, and seconds of one core it has used.
+    pub fn so_far() -> (f64, f64) {
+        let mut about: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+        let size = size_of::<libc::proc_bsdinfo>() as i32;
+        // SAFETY: the buffer is as large as we say.
+        let got = unsafe { libc::proc_pidinfo(std::process::id() as i32, libc::PROC_PIDTBSDINFO, 0, (&raw mut about).cast(), size) };
+        assert_eq!(got, size, "the times of this program");
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("a clock").as_secs_f64();
+        (now - about.pbi_start_tvsec as f64 - about.pbi_start_tvusec as f64 / 1e6, dive_mac::cost::mine().work)
+    }
+    /// Megabytes that are only this program's own.
+    pub fn memory() -> usize { dive_mac::cost::mine().own as usize >> 20 }
 }
+use sys::{memory, so_far};
 
-fn main() {
+fn main() { sys::main(measure) }
+fn measure() {
     dive_desk::dpi_aware();
-    if !apart::here() && std::env::args().next_back().is_none_or(|a| a != "here") {
-        std::process::exit(apart::run_on(&format!("{}-cost-{}", apart::NAME, std::process::id()), 0)); // once more, over there
-    }
     let sound = include_bytes!("../../../tests/sounds/say-story.wav");
     let at = sound.windows(4).position(|w| w == b"data").expect("a wav file") + 8;
     let talk: Vec<f32> = sound[at..].as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b) as f32 / 32768.0).collect();

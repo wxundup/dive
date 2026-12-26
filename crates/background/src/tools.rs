@@ -333,12 +333,12 @@ mod tests {
     fn it_knows_where_they_signed_in() {
         if dive_desk::browser::program().is_none() { return }
         let folder = std::env::temp_dir().join(format!("dive-sites-{}", std::process::id()));
-        let web = Arc::new(Web::at(folder.clone(), vec![]));
+        let web = Arc::new(Web::at(folder.clone(), vec!["--use-mock-keychain".into()]));
         let cookie = |b: &Browser, domain: &str, value: &str| b.ask("", "Storage.setCookies", json!({"cookies": [{"name": "sid", "value": value, "domain": domain, "path": "/", "secure": true, "httpOnly": true, "expires": now() + 90000.0}]})).unwrap();
         cookie(&web.browser().unwrap(), "evil.example", "1"); // a page did that while a job was on it
         web.close();
         web.known(|k| k.shows());
-        let theirs = Browser::start(&format!("DiveDesk-test-sites-{}", std::process::id()), &folder, &[]).unwrap();
+        let theirs = Browser::start(&format!("DiveDesk-test-sites-{}", std::process::id()), &folder, &["--use-mock-keychain"]).unwrap();
         cookie(&theirs, ".crm.example", "2");
         theirs.close();
         let b = web.browser().unwrap();
@@ -354,7 +354,7 @@ mod tests {
         use base64::Engine;
         let Some(_) = dive_desk::browser::program() else { return };
         let folder = std::env::temp_dir().join(format!("dive-draw-{}", std::process::id()));
-        let browser = Arc::new(dive_desk::browser::Browser::start(&format!("DiveDesk-test-draw-{}", std::process::id()), &folder.join("profile"), &[]).unwrap());
+        let browser = Arc::new(dive_desk::browser::Browser::start(&format!("DiveDesk-test-draw-{}", std::process::id()), &folder.join("profile"), &["--use-mock-keychain"]).unwrap());
         let pages = Pages::new(browser.clone(), folder.join("got"));
         let board = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/work/apps/board.html");
         pages.go(&format!("file:///{}", board.canonicalize().unwrap().to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/")), false).unwrap();

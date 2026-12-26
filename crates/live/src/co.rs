@@ -1,7 +1,6 @@
 //! the pretend desktop of the suite `coherence`: a browser, Notepad, a calculator, a chat, a form and a folder.
 use std::sync::Arc;
 
-use dive_desk::hands::parse_keys;
 use dive_types::{Element, Picture, Result, View, failed, now, py, re};
 use parking_lot::Mutex;
 
@@ -226,7 +225,7 @@ impl World {
     }
     pub fn key(&mut self, k: &str) -> Result {
         self.log.push(Entry::new("key", k));
-        let c = parse_keys(k)?;
+        let c = crate::pretend::keys(k)?;
         let note = self.front == "notepad";
         match c[..] {
             [0x11, 0x41] => self.sel = true,

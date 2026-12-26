@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use dive_core::{Core, Options};
 use dive_ears::get_models::{self, Step};
 use dive_glass::cues::{Cue, Cues};
+use dive_glass::glass::World;
 use dive_glass::one::Say;
 use dive_types::{Area, Value, json};
 use dive_ui::{Dot, Ui};
@@ -30,16 +31,16 @@ pub struct App {
 impl App {
     /// folder: with config.json and data. quit: called when they choose Quit, or with the reason when Dive cannot show itself.
     pub fn start(folder: PathBuf, options: dive_ui::Options, listen: bool, quit: impl Fn(Option<&str>) + Send + Sync + 'static) -> Arc<App> {
-        Self::start_with(folder, options, quit, move |folder| Options { folder, listen, linger: 165.0, ..Default::default() })
+        Self::start_with(folder, options, quit, |world| world, move |folder| Options { folder, listen, linger: 165.0, ..Default::default() })
     }
-    /// with: what the core works with, made on a thread of its own while the shape is there already.
-    pub fn start_with(folder: PathBuf, options: dive_ui::Options, quit: impl Fn(Option<&str>) + Send + Sync + 'static, with: impl FnOnce(PathBuf) -> Options + Send + 'static) -> Arc<App> {
+    /// world: may change what the shape knows of the screen, for examples that have one of their own. with: what the core works with, made on a thread of its own while the shape is there already.
+    pub fn start_with(folder: PathBuf, options: dive_ui::Options, quit: impl Fn(Option<&str>) + Send + Sync + 'static, world: impl FnOnce(World) -> World, with: impl FnOnce(PathBuf) -> Options + Send + 'static) -> Arc<App> {
         let app = Arc::new_cyclic(|me: &Weak<App>| {
             // the glass tells the core on its own thread, and only as long as there is one
             let core = |f: fn(&Core)| { let me = me.clone(); move || if let Some(core) = me.upgrade().and_then(|a| a.core.get().cloned()) { f(&core) } };
             let told = |f: fn(&Core, u64)| { let me = me.clone(); move |id| if let Some(core) = me.upgrade().and_then(|a| a.core.get().cloned()) { f(&core, id) } };
             let (sizes, rests) = (me.clone(), me.clone());
-            let world = dive_glass::glass::World {
+            let world = world(World {
                 own: Box::new(dive_desk::screen::own),
                 emptied: Box::new(core(|c| c.ink(false))),
                 closed: Box::new(told(Core::unwrite)),
@@ -49,8 +50,8 @@ impl App {
                 work: Box::new(dive_desk::screen::work_area),
                 filled: Box::new(dive_desk::screen::filled),
                 rests: Box::new(move || if let Some(app) = rests.upgrade() { app.rests() }),
-                ..dive_glass::glass::World::new(dive_desk::screen::raw, |picture, words| Ok(dive_desk::sight::find(&dive_desk::sight::read(picture)?, words)))
-            };
+                ..World::new(dive_desk::screen::raw, |picture, words| Ok(dive_desk::sight::find(&dive_desk::sight::read(picture)?, words)))
+            });
             App { ui: OnceLock::new(), cues: Cues::new(world), core: OnceLock::new(), teller: Default::default(), quit: Box::new(quit) }
         });
         let (mine, soon) = (Arc::downgrade(&app), Arc::downgrade(&app));
@@ -139,6 +140,8 @@ impl App {
         if listen {
             get_models(&core);
             core.hear();
+            #[cfg(target_os = "macos")]
+            dive_desk::sight::ready();
         }
     }
 

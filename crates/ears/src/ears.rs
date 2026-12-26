@@ -560,15 +560,17 @@ impl Again<'_> {
         agree(careful, vec![second, small, if self.whole { self.raw.into() } else { String::new() }])
     }
 }
-/// What comes after the sentence that is known already, in the text of both together.
-pub fn goes_on(before: &str, both: &str) -> Option<String> {
+/// What comes after the sentence that is known already, in the text of both together. about: how many words that is when it is heard alone.
+pub fn goes_on(before: &str, both: &str, about: usize) -> Option<String> {
     let bare = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
     let known: Vec<String> = before.split_whitespace().map(bare).filter(|w| !w.is_empty()).collect();
     let all: Vec<&str> = both.split_whitespace().filter(|w| !bare(w).is_empty()).collect();
     // "Bluefin Final" may be three words this time
     let (ends, n) = (last(&known, 3).concat(), known.len().min(3));
     let places = (1..=all.len()).flat_map(|at| (n.saturating_sub(1).max(1)..=(n + 1).min(at)).map(move |n| (at, n)));
-    let (like, at) = places.map(|(at, n)| (dive_types::difflib::ratio(&ends, &all[at - n..at].iter().map(|w| bare(w)).collect::<String>()), at)).max_by(|a, b| a.0.total_cmp(&b.0))?;
+    // "I will approve the order. Do not approve the order yet": the words are there twice, and the rest is no single "yet"
+    let far = |at: usize| (all.len() - at).abs_diff(about);
+    let (like, at) = places.map(|(at, n)| (dive_types::difflib::ratio(&ends, &all[at - n..at].iter().map(|w| bare(w)).collect::<String>()), at)).max_by(|a, b| a.0.total_cmp(&b.0).then(far(b.1).cmp(&far(a.1))))?;
     (n > 0 && like >= 0.75 && at < all.len()).then(|| all[at..].join(" "))
 }
 fn has(text: &str, names: &[String]) -> bool {
@@ -902,8 +904,9 @@ impl Listener {
         }
         let (count, blocks) = self.paused;
         self.paused = (words(&self.raw), self.loud.len());
-        // one word after a pause, such as "Dive". The streaming model often has nothing for those
-        let missed = self.paused.0 == count && (4..=30).contains(&voiced(self.loud.get(blocks..).unwrap_or(&[]))) && (!self.raw.is_empty() || self.now - self.ended < 2.5);
+        // one word after a pause, such as "Dive". The streaming model often has nothing for those, and now and then nothing for a whole sentence right after another one
+        let voice = voiced(self.loud.get(blocks..).unwrap_or(&[]));
+        let missed = self.paused.0 == count && voice >= 4 && if self.raw.is_empty() { self.now - self.long - self.ended < 2.5 } else { voice <= 30 };
         let look = !self.since.is_empty() && !self.forced;
         let meant = |me: &Self, seen: &str| (!me.raw.is_empty() || !seen.is_empty() || me.shared.expecting.load(Relaxed)) && (me.calls.worth)(&if me.raw.is_empty() && me.better.is_empty() { seen.into() } else { me.words() }, me.forced);
         self.skip();
@@ -948,7 +951,7 @@ impl Listener {
         // a word or two after a breath are hard to make out alone: "ten eighty" became "I have heard of people". With the sentence they belong to in front of them they are not
         if let Some((better, others)) = &mut heard && !self.light && named.is_empty() && self.settled.is_empty() && voiced(&self.loud) <= SCRAP && !self.before.1.is_empty() && self.now - self.long - self.ended < BREATH && !has(better, &names) {
             let whole = [self.before.0.as_slice(), &self.hush(RATE / 5), &sound].concat();
-            let after = big.and_then(|b| b.careful.write(&b.careful.listen(&whole).ok()?, "", "").ok()).and_then(|t| goes_on(&self.before.1, &t));
+            let after = big.and_then(|b| b.careful.write(&b.careful.listen(&whole).ok()?, "", "").ok()).and_then(|t| goes_on(&self.before.1, &t, words(better)));
             if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  TOGETHER {better:?} -> {after:?}") }
             if let Some(after) = after && judge::plain(&after) != judge::plain(better) { others.insert(0, std::mem::replace(better, after)) }
         }

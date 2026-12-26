@@ -51,7 +51,7 @@ fn short(name: &str) -> String { py::head(&one_line(name).replace('"', "'"), 80)
 
 /// The menus of an app as their names stand in them: "File > Save As…". They do not have to be open for that, and only what can be used now is listed.
 /// What is in the Apple menu and in Services works other programs, so it is left out.
-fn menus(pid: i32) -> Vec<(String, Node)> {
+pub(crate) fn menus(pid: i32) -> Vec<(String, Node)> {
     let Some(bar) = Part::app(pid).waits(1.0).part("AXMenuBar") else { return vec![] };
     let all = ax::tree(&bar, 1.0, 3000, 5, &|n| n.role != "AXMenuItem" || n.text(ax::TITLE) != "Services");
     let (mut out, mut path, mut first) = (vec![], Vec::<(usize, String)>::new(), None);
@@ -163,14 +163,21 @@ impl Controls {
     pub fn press_in(&self, hwnd: isize, name: &str, control: &str) -> Said {
         let Control { role, node, .. } = self.find(hwnd, control)?;
         let mut e = node.part.waits(ANSWERS);
+        if apart::here() && matches!(role, "edit" | "document") { // to click a field is to write in it next
+            let _ = e.switch("AXFocused", true);
+            crate::os::bench::worked_in(hwnd, &e);
+            return Ok(format!("The cursor is in {control} of {name}"));
+        }
         if role == "combobox" { return no(format!("{control} opens a list. Use choose with the entry instead")) }
         if role == "menuitem" && let Some(w) = ax::window(hwnd) && !w.yes("AXMain") { // a menu is for the main window of its app, and that has to be this one
             let _ = w.switch("AXMain", true);
             std::thread::sleep(Duration::from_millis(60));
-            if !w.yes("AXMain") { return no("Another window of this app is in the way of its menus. Use the buttons in the window, or tell the user what is left to do") }
+            // while an app is hidden it has no main window at all
+            let other = Part::app(w.pid()).part("AXMainWindow").map(|m| m.window()).is_some_and(|m| m != 0 && beside::root(m) != beside::root(hwnd));
+            if other { return no("Another window of this app is in the way of its menus. Use the buttons in the window, or tell the user what is left to do") }
         }
         for _ in 0..if role == "cell" { 2 } else { 1 } { // a cell is chosen with its row
-            match pressed(&e) {
+            match crate::os::bench::unless_stuck(hwnd, || pressed(&e)).map_err(crate::controls::No::Say)? {
                 Some(Ok(())) => return Ok(format!("Pressed {control} in {name}. Read the window to see what changed")),
                 // it took too long, which a button that opens a dialog does. It may well have worked
                 Some(Err(Fail::LATE)) => return Ok(format!("Pressed {control} in {name}, but the app has not answered yet. Look at the windows to see what happened. Do not press it again before that")),
@@ -195,6 +202,7 @@ impl Controls {
         let bare = |s: &str| strip(&s.replace('\r', "")).to_string();
         let (begun, mut now) = (Instant::now(), e.text("AXValue"));
         while bare(&now) != bare(text) && begun.elapsed() < Duration::from_millis(400) { std::thread::sleep(Duration::from_millis(20)); now = e.text("AXValue") } // a page takes it a moment later
+        if apart::here() { crate::os::bench::worked_in(hwnd, &e) }
         Ok(if bare(&now) == bare(text) { format!("{control} in {name} now has the text") } else { format!("The app changed the text. {control} now has: {}", quoted(py::head(&now, 400))) })
     }
     pub fn choose_in(&self, hwnd: isize, name: &str, control: &str, option: &str) -> Said {

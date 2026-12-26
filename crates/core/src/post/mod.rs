@@ -619,7 +619,7 @@ impl Post {
         if t.sent.iter().filter(|s| now - s.0 < 600.0).count() >= MANY { return Err(Refused::No("it goes back and forth too fast".into())) }
         if t.sent.last().is_some_and(|s| plain(&s.1) == plain(text)) { return Err(Refused::No("it said the same before".into())) }
         let text = fit(text, &format!("{}\n{}\n{mine}", told(&t.last), wish.say)).map_err(|why| Refused::No(why.into()))?;
-        Ok(if t.greeted || wish.as_me || text.contains("Dive") { text } else { format!("{}{text}", if self.here.lock().was_away { "Dive here, the assistant on this PC. They’re away, so I’m answering. " } else { "Dive here, the assistant on this PC, answering for them. " }) })
+        Ok(if t.greeted || wish.as_me || text.contains("Dive") { text } else { format!("{}{text}", dive_types::here(if self.here.lock().was_away { "Dive here, the assistant on this PC. They’re away, so I’m answering. " } else { "Dive here, the assistant on this PC, answering for them. " })) })
     }
     fn goes(&self, core: &Core, inbox: &Inbox, chat: &mut dyn chat::Chat, name: &str, new: &[Msg], text: String) -> std::result::Result<String, Refused> {
         let now = core.now();

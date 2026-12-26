@@ -312,7 +312,7 @@ fn command(r: &Run, cwd: &str, folders: &mut Places) -> Result<(), Way> {
         // echo takes what it does not know for a word of the text
         let Some((had, mut left)) = switches(words, known, valued).or_else(|| matches!(name, "echo" | "printf").then(|| (vec![], words.iter().collect()))) else { return strange() };
         // uniq writes into the second name
-        if name == "uniq" && left.first().is_some_and(|w| words.last() != Some(w)) || *rest == Rest::Nothing && !left.is_empty() || name == "printf" && !prints(words) { return strange() }
+        if name == "uniq" && (left.len() > 1 || left.first().is_some_and(|w| words.last() != Some(w))) || *rest == Rest::Nothing && !left.is_empty() || name == "printf" && !prints(words) { return strange() }
         let here = Word::of(".");
         match rest {
             Rest::Nothing => {}
@@ -427,7 +427,7 @@ mod tests {
             "ls *.txt", "ls ?.txt", "du -sh *", "wc -l in/*.csv", "cat < a.txt", "wc -l <a.txt >in/n.txt", "echo -e 'a\\tb'", "grep -e x a.txt", "echo 'a -e b'", "find . \\( -name '*.txt' -o -name '*.md' \\) -print0", "find . -newer a.txt", "find ~ -maxdepth 1 -name '*.txt'", "printf '%5.1f %d%%\\n' 7 -2", "sort a.txt -k 2", "ls ~", "du -sh",
             "cat ~/src/library/containers/a.rs", "ls \"$HOME/Library/Mobile Documents\""] { if way(s, &own) != "go" { wrong.push((s, way(s, &own), "go")) } }
         for s in ["python3 -c 'print(1)'", "ls $(pwd)", "ls `pwd`", "x=1", "x=1 ls", "for f in a b; do ls; done", "echo hi > ~/Desktop/note.txt", "cp a.txt ~/Desktop", "mv ~/Desktop/a.txt in", "ls &", "echo $PATH", "date 010100002030", "sort -o ~/x a.txt",
-            "uniq a.txt ~/out.txt", "find . -exec ls {} +", "sed -i '' 's/a/b/' a.txt", "sed -n 'w /tmp/x' a.txt", "sed 's/a/b/w x' a.txt", "tail -f a.txt", "cd in; ls", "=ls", "curl https://a.example", "awk '{print}' a.txt", "git status", "tee ~/x", "cp -R ~/Documents in", "{ ls; }", "ls ~/Documents; wget x",
+            "uniq a.txt ~/out.txt", "uniq a.txt a.txt", "find . -exec ls {} +", "sed -i '' 's/a/b/' a.txt", "sed -n 'w /tmp/x' a.txt", "sed 's/a/b/w x' a.txt", "tail -f a.txt", "cd in; ls", "=ls", "curl https://a.example", "awk '{print}' a.txt", "git status", "tee ~/x", "cp -R ~/Documents in", "{ ls; }", "ls ~/Documents; wget x",
             "/tmp/ls", "command ls", "echo hi >| a.txt", "cat a.txt > >(ls)", "bc a.txt", "ls -la --color=always", "echo a#b; python3 x.py", "ls # and; python3 -c 1",
             // sets a variable, such as the PATH that the next command is looked up in
             "printf -v PATH '%s' /tmp/bin; ls", "printf '%d' 'PATH=5'; ls", "printf '%5.2f\\n' 'PATH=5'", "printf '%*d' 'PATH=5' 1", "printf '%n' PATH", "printf '%-%sd' 'PATH=5'",

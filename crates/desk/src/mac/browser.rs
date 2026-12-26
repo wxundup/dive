@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 const KNOWN: [&str; 8] = ["Google Chrome", "Microsoft Edge", "Brave Browser", "Vivaldi", "Chromium", "Thorium", "Helium", "Opera"];
 /// The browser to use: theirs when it can be worked this way, so that pages look as they know them. Otherwise the first of the others that is there.
 pub fn program() -> Option<PathBuf> {
+    // one that is not among the apps, such as that of a test
+    if let Some(app) = std::env::var_os("DIVE_BROWSER") { return crate::os::hands::executable(Path::new(&app)) }
     let theirs = hands::browser().map(PathBuf::from).filter(|p| { let name = win::stem(&p.to_string_lossy()); KNOWN.iter().any(|k| name.starts_with(&k.to_lowercase())) });
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
     let app = theirs.or_else(|| KNOWN.iter().flat_map(|k| [Path::new("/Applications").join(format!("{k}.app")), home.join("Applications").join(format!("{k}.app"))]).find(|p| p.is_dir()))?;

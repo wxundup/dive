@@ -794,6 +794,7 @@ dependencies = [
 name = "dive"
 version = "1.0.0"
 dependencies = [
+ "base64 0.22.1",
  "dive-agent",
  "dive-core",
  "dive-desk",
@@ -805,6 +806,8 @@ dependencies = [
  "dive-ui",
  "image",
  "libc",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
  "windows 0.101.0",
  "winresource",
 ]
@@ -836,6 +839,7 @@ dependencies = [
  "base64 0.22.1",
  "dive-desk",
  "dive-glass",
+ "dive-mac",
  "dive-models",
  "dive-office",
  "dive-types",

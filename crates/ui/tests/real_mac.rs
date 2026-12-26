@@ -57,6 +57,7 @@ mod mac {
         let ui = Ui::start(a, b, Options { corner: Some(corner), dpi });
         ui.send(settings(json!({})));
         until("the handles", || ui.seen().handles[0] != 0);
+        behind();
         (ui, calls, at_once)
     }
     fn high() -> f64 { CGDisplayBounds(CGMainDisplayID()).size.height }
@@ -136,7 +137,12 @@ mod mac {
             image::save_buffer(format!("{to}/{name}.png"), &p, w as u32, t as u32, image::ExtendedColorType::Rgba8).unwrap();
         }
     }
-    fn front() -> Option<i32> { on_main(|_| NSWorkspace::sharedWorkspace().frontmostApplication().map(|a| a.processIdentifier())).unwrap() }
+    /// Ends the test when it was brought to the front, before it takes anything that is typed at this moment.
+    fn behind() {
+        wait(60); // macOS tells it a moment later
+        let front = on_main(|_| NSWorkspace::sharedWorkspace().frontmostApplication().map(|a| a.processIdentifier())).unwrap();
+        assert_ne!(front, Some(std::process::id() as i32), "the program that was in front stays there");
+    }
 
     fn a_click_on_the_dot_opens_the_window() {
         let (ui, calls, _) = start((-9000, 80), None);
@@ -152,12 +158,12 @@ mod mac {
         until("the dot", || takes(dot) && at(dot) == place);
         assert!(!there(yes) && !there(no));
         assert_eq!(ui.seen().window, 0, "there is no window until it is opened");
-        let before = front();
         click(dot, -8980, 60);
         until("open", || ui.seen().open && has("panel", json!(true)));
         let h = ui.seen().window;
         until("a picture", || ui.seen().drawn > 0 && there(h));
-        assert!(!with(h, |w| w.isKeyWindow()) && (front() == before || front() != Some(std::process::id() as i32)), "a test never takes the keyboard");
+        assert!(!with(h, |w| w.isKeyWindow()), "a test never takes the keyboard");
+        behind();
         let f = ui.seen().frame.unwrap();
         assert_eq!(f, [-9000, 80, -8520, 720]);
         // it is really there, and looks as it should

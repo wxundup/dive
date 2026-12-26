@@ -68,7 +68,7 @@ pub fn needs_thought(text: &str) -> bool {
 }
 /// Done with one step or two, whatever it is called: "open my email" needs no thought, "answer my email" does.
 pub fn plainly_small(rest: &str) -> bool {
-    let small = re!(concat!(r"(?i)^(?:(?:please|now|okay|ok|so|and|then|can you|could you|would you|will you|go ahead and)[, ]+)*(?:open|close|play|pause|skip|go (?:to|back)|scroll|click|double click|right click|press|hit|copy|paste|undo|redo|save|switch (?:to|back)|show(?! me how)|hide|minimi[sz]e|maximi[sz]e|",
+    let small = re!(concat!(r"(?i)^(?:(?:please|now|okay|ok|so|and|then|also|can you|could you|would you|will you|go ahead and)[, ]+)*(?:open|close|play|pause|skip|go (?:to|back)|scroll|click|double click|right click|press|hit|copy|paste|undo|redo|save|switch (?:to|back)|show(?! me how)|hide|minimi[sz]e|maximi[sz]e|",
         r"(?:mute|unmute|turn(?: (?:up|down|off|on))?|send|select)(?: (?:the|my|all|this|that))?(?: (?:it|that|this|all|everything|sound|audio|volume|music|song|video|speakers?|pc|computer|mic|microphone|again|on|off|up|down))+(?=\W*$)|start|launch|stop|next|previous|refresh|reload|new tab|zoom|type|search|google|louder|quieter|volume|yes|no|do (?:it|that)|again|make (?:it|that|this) (?:a (?:bit|little) )?(?:louder|quieter|softer|bigger|smaller|brighter|darker)(?=\W*$)|write (?!(?:a|an|the|me|my|up|some|to|back|down|it|that)\b))\b"));
     rest.split_whitespace().count() <= 8 && hit(small, rest) && !needs_thought(rest)
 }
@@ -638,7 +638,7 @@ impl Core {
                 self.guess_beside(&rest, &view, true);
             }
         } else if running {
-            if sure && !FIX.is_match(&rest) && !STOP.is_match(&rest) {
+            if sure && !FIX.is_match(&rest) && !STOP.is_match(&rest) && !self.needs_more(&rest) {
                 self.agent.set_tentative(&rest); // the next step of what is under way
             }
         } else if let Some(view) = view && self.get(|s| s.early < 3) && !does(&self.agent.fast_actions(&rest, Some(&view))) {
@@ -730,7 +730,7 @@ impl Core {
             } else if FIX.is_match(&rest) {
                 self.take(&words, words.len());
                 self.release();
-            } else {
+            } else if !self.needs_more(&rest) {
                 self.agent.set_tentative(&rest);
             }
             return None;

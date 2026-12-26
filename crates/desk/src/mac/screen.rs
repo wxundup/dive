@@ -382,7 +382,7 @@ impl Reader {
 }
 
 /// A dropdown while it is open. It shuts again with this, unless something in it was chosen.
-pub(crate) struct Open { menu: Option<Part>, pub items: Vec<(String, Part)> }
+pub(crate) struct Open { menu: Option<Part>, pub items: Vec<(String, Part)>, _quiet: Option<beside::Quiet> }
 impl Open {
     pub fn list(list: &Part) -> Self {
         let read = || -> Option<(Part, Vec<(String, Part)>)> {
@@ -392,14 +392,16 @@ impl Open {
             (!items.is_empty()).then_some((menu, items))
         };
         // an app that keeps the menu open while it answers only says so once somebody chose, so the question waits on a thread of its own
+        let w = list.window();
+        let quiet = beside::Quiet::of(w, !apart::here() && beside::root(w) != beside::root(in_front()));
         let asked = list.clone().waits(3.0);
         std::thread::spawn(move || if asked.act("AXPress").is_err() { let _ = asked.act("AXShowMenu"); });
         let begun = Instant::now();
         while begun.elapsed() < Duration::from_millis(1200) {
             std::thread::sleep(Duration::from_millis(20));
-            if let Some((menu, items)) = read() { return Self { menu: Some(menu), items } }
+            if let Some((menu, items)) = read() { return Self { menu: Some(menu), items, _quiet: quiet } }
         }
-        Self { menu: None, items: vec![] }
+        Self { menu: None, items: vec![], _quiet: quiet }
     }
     pub fn pick(mut self, i: usize) -> std::result::Result<String, Fail> {
         let (name, part) = self.items[i].clone();
@@ -460,6 +462,7 @@ pub(crate) fn whole(e: &Part) -> std::result::Result<String, Fail> {
 pub(crate) fn press(e: &Part) -> Option<std::result::Result<(), Fail>> { pressed(e).map(|d| d.or_else(|e| if e == Fail::LATE { Ok(()) } else { Err(e) })) }
 pub(crate) fn pressed(e: &Part) -> Option<std::result::Result<(), Fail>> {
     let can = e.actions();
+    if is_field(&e.role()) { return None } // to confirm a field is Enter, and not a click in it
     for what in ["AXPress", "AXPick", "AXConfirm"] {
         if !can.iter().any(|a| a == what) { continue }
         return Some(e.act(what));

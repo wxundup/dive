@@ -850,7 +850,7 @@ fn five_at_most_and_none_for_ever() {
 // --- SmallOrNot
 #[test]
 fn small_is_what_needs_no_thought() {
-    for text in ["open my email", "open the code editor", "scroll down a bit", "type hello there", "can you pause the music"] {
+    for text in ["open my email", "open the code editor", "scroll down a bit", "type hello there", "can you pause the music", "and also save it"] {
         assert!(hear::plainly_small(text), "{text}");
     }
     for text in ["make me a budget for next month", "refactor this function and add tests", "open my notes and rewrite them", "write a reply to Mira", "why is this red", "mute the lounge", "switch the porch to eco"] {

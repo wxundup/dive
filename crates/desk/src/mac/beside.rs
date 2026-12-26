@@ -116,7 +116,7 @@ pub fn visible(w: isize) -> bool { windows::one(w).is_some_and(|w| w.shown) }
 pub fn minimised(w: isize) -> bool { !visible(w) && ax::window(w).is_some_and(|w| w.yes("AXMinimized")) }
 /// Theirs came back to the front as the only window of its program, so what was in front lies right behind it already.
 pub fn under(_w: isize, _theirs: isize) {}
-/// The menus and lists of a program that lies behind come up over everything, and they are gone after the choice.
+/// The menus and lists of a program that lies behind come up over everything, and they are gone after the choice. For its windows see Quiet.
 pub fn tuck(_mine: isize, _theirs: isize) {}
 /// Whether two windows share one keyboard: a program has one window that takes the keys.
 pub fn same_keyboard(a: isize, b: isize) -> bool { let p = win::pid(a); p != 0 && p == win::pid(b) }
@@ -209,12 +209,93 @@ pub fn remember(held: &mut Vec<Input>, items: &[Input]) {
 /// Whether all of this is keys.
 pub fn only_keys(items: &[Input]) -> bool { items.iter().all(|i| matches!(i, Input::Key { .. } | Input::Letter { .. })) }
 
-/// On Windows a browser has to be told that it stays behind for the moment of a step. Here nothing that is sent to a program brings it to the front.
+/// A program lifts its window over all others when it opens a list, a popover or a dialog of it, also while another program is the active one. As long as this lives, and a moment longer,
+/// what lay over the window is raised again as soon as that happens. It takes a few hundredths of a second, and a list stays open meanwhile.
 pub struct Quiet;
-impl Quiet {
-    pub fn of(_w: isize, _behind: bool) -> Option<Self> { None }
+struct Order {
+    /// the window in front, and those that lay over this one, front first
+    over: Vec<isize>,
+    mine: i32,
+    active: i32,
+    until: Instant,
 }
-impl Drop for Quiet { fn drop(&mut self) {} } // there is nothing to undo. What both systems share lets go of it at a certain moment
+static ORDER: Mutex<Option<Order>> = Mutex::new(None);
+/// A list comes up a few hundredths of a second after it was asked for.
+const LATER: Duration = Duration::from_millis(400);
+impl Quiet {
+    pub fn of(w: isize, behind: bool) -> Option<Self> {
+        if !behind { return None }
+        let w = root(w);
+        let all = plain();
+        let mine = all.iter().position(|x| x.id == w)?;
+        let pid = all[mine].pid;
+        let mut order = ORDER.lock();
+        let until = Instant::now() + Duration::from_secs(5);
+        match &mut *order {
+            // what the step before it lifted may not be back in its place yet
+            Some(o) if o.mine == pid => o.until = until,
+            o => {
+                let (a, me) = (all[mine].area, std::process::id() as i32);
+                let active = windows::active();
+                let front = all[..mine].iter().find(|x| x.pid == active && x.pid != me).map(|x| x.id);
+                let over: Vec<isize> = front.into_iter().chain(all[..mine].iter().filter(|x| x.pid != me && Some(x.id) != front && x.area.0 < a.2 && x.area.2 > a.0 && x.area.1 < a.3 && x.area.3 > a.1).map(|x| x.id)).collect();
+                if over.is_empty() { return None }
+                let runs = o.is_some();
+                *o = Some(Order { over, mine: pid, active, until });
+                if !runs { let _ = std::thread::Builder::new().name("order".into()).spawn(keeps_order); }
+            }
+        }
+        Some(Self)
+    }
+}
+impl Drop for Quiet {
+    fn drop(&mut self) { if let Some(o) = &mut *ORDER.lock() { o.until = Instant::now() + LATER } }
+}
+fn plain() -> Vec<windows::Win> { windows::shown().into_iter().filter(|w| w.layer == 0 && w.alpha > 0.0).collect() }
+/// Where the first window of the program lies that did not lie there before.
+fn lifted(over: &[isize], now: &[(isize, bool)]) -> usize { now.iter().position(|n| n.1 && !over.contains(&n.0)).unwrap_or(usize::MAX) }
+/// Which windows have to be raised, one after the other, so that all of `over` (front first) lie over that one again and in their old order. The first of them goes first: macOS only lets the
+/// window of the active program over the one that was in front last, and puts all others right under that.
+fn to_raise(over: &[isize], now: &[(isize, bool)]) -> Vec<isize> {
+    let at = |w: isize| now.iter().position(|n| n.0 == w);
+    let mut below = lifted(over, now);
+    let there: Vec<(isize, usize)> = over.iter().rev().filter_map(|w| Some((*w, at(*w)?))).collect();
+    for (i, (_, place)) in there.iter().enumerate() {
+        if *place < below { below = *place; continue }
+        let (first, first_at) = there[there.len() - 1];
+        let covered = first_at > lifted(over, now) || there.iter().any(|t| t.1 < first_at);
+        return covered.then_some(first).into_iter().chain(there[i..there.len() - 1].iter().map(|t| t.0)).collect();
+    }
+    vec![]
+}
+fn keeps_order() {
+    loop {
+        {
+            let mut order = ORDER.lock();
+            let Some(o) = &*order else { return };
+            let now = windows::active();
+            // somebody clicked in it, and then it belongs in front
+            let theirs = now == o.mine && (now != o.active || hands::since_theirs() < 0.5);
+            if Instant::now() > o.until || theirs { *order = None; return }
+            let (over, mine) = (o.over.clone(), o.mine);
+            drop(order);
+            let lies = || plain().iter().map(|w| (w.id, w.pid == mine)).collect::<Vec<_>>();
+            let mut now = lies();
+            // only when it was lifted: when they bring another window of theirs to the front, that stays there
+            if now.iter().skip(lifted(&over, &now)).any(|n| over.contains(&n.0)) {
+                for _ in 0..3 {
+                    for w in to_raise(&over, &now) {
+                        if ax::window(w).is_none_or(|w| w.waits(0.2).act("AXRaise").is_err()) { continue }
+                        let (begun, above) = (Instant::now(), |now: &[(isize, bool)]| now.iter().position(|n| n.0 == w).is_none_or(|at| at < lifted(&over, now)));
+                        while !above(&lies()) && begun.elapsed() < Duration::from_millis(30) { std::thread::sleep(Duration::from_millis(1)) }
+                    }
+                    now = lies();
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
 /// A page that is covered goes on here, only slower. So there is nothing to do but to say that it is looked at.
 pub struct Awake;
 impl Awake {
@@ -241,6 +322,22 @@ mod tests {
         remember(&mut held, &[Input::Button { button: 0, up: true }, key(0x5B, true)]);
         assert!(held.is_empty());
         assert!(global(&[key(0xAF, false), key(0xAF, true)]) && global(&[key(0x5B, false), key(0x09, false)]) && !global(&[key(0x5B, false), key(0x43, false)]) && !global(&[key(0x5B, true)]));
+    }
+    #[test]
+    fn what_lay_over_a_window_lies_there_again() {
+        let over = [1, 2, 3]; // and 9 is the window of the work
+        let now = |all: &[isize]| all.iter().map(|w| (*w, *w >= 9)).collect::<Vec<_>>();
+        assert_eq!(to_raise(&over, &now(&[1, 2, 3, 9])), [] as [isize; 0]);
+        assert_eq!(to_raise(&over, &now(&[1, 5, 2, 3, 6, 9])), [] as [isize; 0], "a new window of theirs is none of its business");
+        assert_eq!(to_raise(&over, &now(&[9, 1, 2, 3])), [1, 3, 2], "it was lifted over all of them");
+        assert_eq!(to_raise(&over, &now(&[1, 9, 2, 3])), [3, 2], "and under the front one");
+        assert_eq!(to_raise(&over, &now(&[1, 2, 9, 3])), [3, 2]);
+        assert_eq!(to_raise(&over, &now(&[1, 3, 2, 9])), [2], "the first try left them in another order");
+        assert_eq!(to_raise(&over, &now(&[3, 1, 2, 9])), [1, 2]);
+        assert_eq!(to_raise(&over, &now(&[10, 1, 2, 3, 9])), [1, 3, 2], "a dialog of it lies over theirs");
+        assert_eq!(to_raise(&over, &now(&[9, 1, 3])), [1, 3], "one was closed meanwhile");
+        assert_eq!(to_raise(&over, &now(&[1, 2, 3])), [] as [isize; 0]);
+        assert_eq!((lifted(&over, &now(&[1, 2, 3])), lifted(&over, &now(&[2, 1, 3, 9])), lifted(&[1, 9], &now(&[9, 1, 10]))), (usize::MAX, 3, 2));
     }
     #[test]
     fn a_window_that_is_not_there_is_no_window() {

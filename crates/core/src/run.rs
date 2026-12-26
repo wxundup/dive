@@ -190,6 +190,10 @@ impl Core {
         let last = self.get(|s| s.history.first().and_then(|h| h["command"].as_str().map(str::to_string))).unwrap_or_default();
         if self.sides.is_some() && (follows(text, &last) || !self.agent.by_name() && stays_there(text)) { self.theirs.left() } else { 0 }
     }
+    /// The small model does the steps so far, and this one is for a model that thinks more.
+    pub(crate) fn needs_more(&self, text: &str) -> bool {
+        self.get(|s| s.cfg("model") == "auto") && self.agent.level() == "quick" && !plainly_small(text)
+    }
     /// Something is said to the command that runs.
     fn goes_on(&self, text: &str, along: bool, last: bool, at_once: bool) {
         let (asking, before) = self.get(|s| (s.asking, s.command.clone()));
@@ -202,7 +206,7 @@ impl Core {
         if !self.agent.talking() {
             self.show("working", text, &command, 0.0, &[("kind", json!("you"))]);
         }
-        if along && !fix && self.get(|s| s.cfg("model") == "auto") && self.agent.level() == "quick" && !plainly_small(text) {
+        if along && !fix && self.needs_more(text) {
             self.agent.push_later(""); // from here on a model that thinks more does it, once the small steps are done
         }
         if fix {

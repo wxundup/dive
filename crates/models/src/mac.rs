@@ -142,9 +142,7 @@ fn cipher(new: bool) -> Option<ChaCha20Poly1305> {
 pub struct Job(i32);
 impl Job {
     pub fn holding(child: &Child) -> Option<Job> { i32::try_from(child.id()).ok().filter(|id| *id > 1).map(Job) }
-    pub fn kill(&self) {
-        unsafe { libc::kill(-self.0, libc::SIGKILL) };
-    }
+    pub fn kill(&self) { dive_mac::groups::end(self.0) }
 }
 impl Drop for Job {
     fn drop(&mut self) { self.kill() }

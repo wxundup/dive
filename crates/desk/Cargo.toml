@@ -43,5 +43,10 @@ block2 = { workspace = true }
 [target.'cfg(windows)'.dev-dependencies]
 windows = { workspace = true, features = ["Win32_UI_Controls"] }
 
+# it needs the main thread of its process
+[[test]]
+name = "mac"
+harness = false
+
 [lints]
 workspace = true

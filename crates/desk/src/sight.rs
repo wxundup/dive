@@ -2,6 +2,9 @@
 use crate::text::{is_word, split};
 
 pub use crate::os::sight::read;
+/// On a new Mac it needs half a minute before it reads well, so that begins before anybody asks.
+#[cfg(target_os = "macos")]
+pub use crate::os::sight::ready;
 
 /// A word and its place: left, top, right, bottom.
 pub type Word = (String, f64, f64, f64, f64);

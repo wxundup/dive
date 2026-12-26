@@ -3,10 +3,10 @@ use crate::app::{App, BODY, Held, ON_ORANGE, ORANGE, Page, nth};
 use crate::boxes::{Id, Kind, Node, Use, id};
 use crate::clock::{clock, when};
 use crate::field::Field;
-use crate::paint::{ALL, Color, EASE_OUT, Face, ONE, PRETTY, Rect, SETTLE, Type};
+use crate::paint::{ALL, Color, EASE_OUT, Face, ONE, PRETTY, Rect, SETTLE, Type, rgb};
 use crate::state::{Job, State, Task, Used, title};
 use accesskit::Role;
-use dive_types::{MIC_BLOCKED, Value, json};
+use dive_types::{MAC, MIC_BLOCKED, Value, here, json};
 use std::collections::HashMap;
 
 // Seconds until the answer starts, and what 1,000 replies cost on OpenRouter. Measured in December 2026, see docs/models.md.
@@ -18,8 +18,12 @@ const CHATGPT: Offer = ["chatgpt", "ChatGPT", "", "", PLAN];
 const NEMOTRON: Offer = ["nemotron", "Nemotron", "simple commands only", "", "Free"];
 const BEHIND: [Offer; 3] = [["opus", "Claude Opus 5.6", "", "", ""], ["sonnet", "Claude Sonnet 5.6", "", "", ""], ["auto", "Picked per task", "", "", ""]];
 const DECIDERS: [Offer; 3] = [["free", "Free model", "Perplexity Decider", "", "Free"], ["jev", "Paid model", "Jev", "", "About $0.01 per 1,000"], ["off", "Off", "", "", ""]];
+/// What macOS keeps from Dive until the user allows it: its name there, and what Dive needs it for.
+const RIGHTS: [[&str; 3]; 3] = [["control", "Accessibility", "to work your apps"], ["screen", "Screen Recording", "to see your screen"], ["microphone", "Microphone", "to hear you"]];
 const KINDS: [(&str, &str); 3] = [("about", "About you"), ("habits", "Habits"), ("recent", "Recent")];
 
+/// The close button of a Mac.
+const RED: Color = rgb(0xff5f57);
 /// The room at both sides, and how wide lines get at most.
 const SIDE: f32 = 26.0;
 const WIDEST: f32 = 640.0;
@@ -578,11 +582,11 @@ impl App {
         let keys = self.s.keys.iter().map(|k| two(k, title(k))).collect();
         rows.push(self.choice("key", "Talk key", set(&self.s, "talk_key", ""), keys, "", "", "talk_key"));
         rows.push(self.switched("hands_free", "Hands-free", self.s.is_on("hands_free"), "Say “what can I say” to see the commands"));
-        rows.push(self.switched("startup", "Start with Windows", self.s.is_on("startup"), ""));
-        rows.push(self.switched("my_voice", "Only my voice", self.s.settings.get("my_voice") != Some(&json!(false)), "Learns it when you say the name. Kept on this PC as numbers, never as sound."));
+        rows.push(self.switched("startup", if MAC { "Open at login" } else { "Start with Windows" }, self.s.is_on("startup"), ""));
+        rows.push(self.switched("my_voice", "Only my voice", self.s.settings.get("my_voice") != Some(&json!(false)), &here("Learns it when you say the name. Kept on this PC as numbers, never as sound.")));
         let pauses = vec![two("quick", "Go ahead quickly".into()), two("normal", "Normal".into()), two("more", "Give me more time".into())];
         rows.push(self.choice("patience", "When I pause", set(&self.s, "patience", "normal"), pauses, "", "", "patience"));
-        let (mic, mut mics) = (set(&self.s, "microphone", ""), vec![two("", "Windows default".into())]);
+        let (mic, mut mics) = (set(&self.s, "microphone", ""), vec![two("", if MAC { "System default" } else { "Windows default" }.into())]);
         mics.extend(self.s.mics.iter().map(|m| two(&m.0, m.1.clone())));
         if !mic.is_empty() && !mics.iter().any(|m| m[0] == mic) {
             mics.push(two(&mic, format!("{mic} (not connected)")));
@@ -765,6 +769,31 @@ impl App {
         (n.role, n.name, n.id) = (Role::AlertDialog, self.s.text.clone(), id("ask"));
         n
     }
+    /// What macOS still keeps from Dive, with a way to allow each. Gone once all of it is allowed.
+    fn allow_box(&mut self) -> Option<Node> {
+        let (l, came) = (self.l, self.s.screen_came);
+        let missing: Vec<_> = RIGHTS.into_iter().filter(|r| self.s.allowed[r[0]] == false || r[0] == "screen" && came).collect();
+        if missing.is_empty() { return None }
+        let mut kids = vec![Node::text("Allow Dive on this Mac", ASKED, ALL, l.ink)];
+        for (i, [key, name, what_for]) in missing.into_iter().enumerate() {
+            let (came, anew) = (key == "screen" && came, key == "screen" && (came || self.s.screen_asked));
+            let small = if came { "allowed, works after a restart" } else if anew { "works after a restart" } else { what_for };
+            let mut row = vec![Node::column(vec![Node::text(name, NAME, ALL, l.ink), Node::text(small, SMALL, ALL, l.soft)]).rest()];
+            if !came {
+                let mut n = self.big_button(nth("allow", key), None, "Allow", i == 0 && !anew, move |a| {
+                    a.s.screen_asked |= key == "screen";
+                    a.call("allow", json!(key));
+                });
+                n.name = format!("Allow {name}");
+                row.push(n);
+            }
+            if anew { row.push(self.big_button(nth("allow", "anew"), None, "Restart", i == 0, |a| a.call("restart", Value::Null))) }
+            kids.push(Node::row(row).gap(8.0).margin(12.0, 0.0, 0.0, 0.0));
+        }
+        let mut n = Node::column(kids).pad(20.0, 0.0, 22.0, 0.0);
+        (n.role, n.name, n.id) = (Role::Group, "Allow Dive on this Mac".into(), id("allow"));
+        Some(n)
+    }
 
     fn history_page(&mut self) -> Vec<Node> {
         let l = self.l;
@@ -774,15 +803,16 @@ impl App {
         let behind = self.s.claude && filled;
         let (fold, k) = self.fold(nth("later", 0), behind, |a| {
             let id = nth("later", 1);
-            let n = a.plain_row(vec![Node::icon("arrow-bend-down-right-bold", 15.0, l.ink), text("Do this in the background", NAME, l.ink).rest(), text("Shift+Enter", SMALL, l.soft)]).fill(a.shade(id), ROUND);
+            let n = a.plain_row(vec![Node::icon("arrow-bend-down-right-bold", 15.0, l.ink), text("Do this in the background", NAME, l.ink).rest(), text(if MAC { "Shift-Return" } else { "Shift+Enter" }, SMALL, l.soft)]).fill(a.shade(id), ROUND);
             vec![a.button(n, id, "Do this in the background", |a| a.later())]
         });
         if k > 0.0 {
             kids.push(fold.margin(8.0, 0.0, 0.0, 0.0));
         }
-        if !self.s.problem.is_empty() {
+        // on a Mac the place for what is not allowed says it
+        if !self.s.problem.is_empty() && !(self.s.problem == MIC_BLOCKED && self.s.allowed.is_object()) {
             let blocked = self.s.problem == MIC_BLOCKED;
-            let why = if blocked { "Windows keeps the microphone from every app. Switch it on for apps and for desktop apps." } else { "Dive can't open a microphone. Plug one in, or pick another in Settings." };
+            let why = if blocked && MAC { "macOS keeps the microphone from Dive. Switch it on in System Settings, Privacy & Security, Microphone." } else if blocked { "Windows keeps the microphone from every app. Switch it on for apps and for desktop apps." } else { "Dive can't open a microphone. Plug one in, or pick another in Settings." };
             kids.extend(self.alert(why.into()).map(|n| n.margin(12.0, 0.0, 0.0, 0.0)));
             if blocked {
                 let n = self.big_button(nth("form", "allow"), Some("microphone-fill"), "Allow the microphone", true, |a| {
@@ -836,7 +866,7 @@ impl App {
                 rows.push(self.task(t));
             }
         } else if !lost && jobs.is_empty() {
-            rows.push(Node::text(format!("Nothing done yet. Say “{}, open Notepad”.", self.s.first_wake()), NAME, ALL, l.ink));
+            rows.push(Node::text(format!("Nothing done yet. Say “{}, {}”.", self.s.first_wake(), here("open Notepad")), NAME, ALL, l.ink));
         }
         let n = Node::column(rows).margin(14.0, 0.0, 24.0, 0.0).named(nth("form", "tasks"), Role::List, "History");
         kids.push(n);
@@ -875,12 +905,26 @@ impl App {
             _ => format!("Say “{}”", s.first_wake()),
         }
     }
+    /// Where every window on a Mac has it. The cross comes with the mouse.
+    fn close_button(&mut self) -> Node {
+        let id = nth("form", "close");
+        let near = self.ease(id, "near", if self.is_hot(id) { 1.0 } else { 0.0 }, 120.0, EASE_OUT);
+        let n = Node::draw(22.0, 36.0, move |c, r| {
+            let (x, y) = (r.x + 7.0, r.y + r.h / 2.0);
+            c.oval(x, y, 7.0, 7.0, ON_ORANGE);
+            c.oval(x, y, 5.5, 5.5, RED);
+            c.icon("x-bold", x - 4.0, y - 4.0, 8.0, 0.0, ON_ORANGE.alpha(near));
+        });
+        let mut n = self.button(n, id, "Close", |a| a.set_open(false));
+        (n.hint, n.radius, n.focus) = ("Close".into(), 18.0, self.ring(id, ON_ORANGE));
+        n
+    }
     /// The orange part, which the shape has become: what it does, the line for commands, and the small circle that it goes back into.
     fn head(&mut self, left: f32) -> Node {
         let status = self.status();
         let mut says = text(status.clone(), STATUS, ON_ORANGE).rest().named(nth("form", "status"), Role::Status, status);
         says.hint = self.s.text.clone();
-        let mut top = vec![says];
+        let mut top = if MAC { vec![self.close_button(), says] } else { vec![says] };
         if self.s.set("mode") != "key" {
             let on = self.s.listening;
             let name = if on { "Stop listening" } else { "Start listening" };
@@ -958,6 +1002,7 @@ impl App {
         });
         under.w = None;
         let mut kids = if self.s.phase == "asking" { vec![self.ask_box(), self.rule()] } else { vec![] };
+        kids.extend(self.allow_box().into_iter().flat_map(|n| [n, self.rule()]));
         kids.extend(if self.page == Page::Settings { self.settings_page() } else { self.history_page() });
         let page = Node::row(vec![Node::column(kids).wide(wide)]).top().pad(0.0, 0.0, 0.0, left);
         let mut body = Node::column(vec![page]).named(BODY, Role::ScrollView, if self.page == Page::Settings { "Settings" } else { "History" });

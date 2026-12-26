@@ -1,7 +1,7 @@
 //! What is in the window: every row and button does what it says, text is written with keys, and all of it can be reached when the window is small.
 mod common;
 use common::*;
-use dive_types::{Value, json};
+use dive_types::{MAC, Value, json};
 use dive_ui::app::{Held, Key};
 use dive_ui::stage::Stage;
 
@@ -81,6 +81,51 @@ fn a_question() {
         assert!(s.named("Allow").is_none());
     }
 }
+/// What macOS keeps from Dive stands above the page until it is allowed. Dive sees the screen only after a new start, so that is offered then.
+#[test]
+fn what_is_not_allowed_yet() {
+    let allowed = |control: bool, screen: bool, microphone: bool| settings(json!({"allowed": {"control": control, "screen": screen, "microphone": microphone}}));
+    let offers = |s: &Stage| names(s).into_iter().filter(|n| n.starts_with("Allow") || n == "Restart").collect::<Vec<_>>();
+    for page in ["History", "Settings"] {
+        let mut s = panel();
+        s.press(page);
+        s.go(300.0);
+        assert!(offers(&s).is_empty(), "Windows says nothing about it");
+        s.send(json!({"type": "listening", "on": false, "problem": dive_types::MIC_BLOCKED}));
+        s.send(allowed(false, false, false));
+        s.go(300.0);
+        assert_eq!(offers(&s), ["Allow Accessibility", "Allow Screen Recording", "Allow Microphone"], "the microphone only once");
+        assert!(all_words(&s).contains("to work your apps"));
+        assert_eq!(presses(&mut s, "Allow Accessibility"), [("allow", json!("control"))]);
+        assert_eq!(presses(&mut s, "Allow Microphone"), [("allow", json!("microphone"))]);
+        assert_eq!(presses(&mut s, "Allow Screen Recording"), [("allow", json!("screen"))]);
+        // macOS may never tell this program that it was allowed
+        assert_eq!(offers(&s), ["Allow Accessibility", "Allow Screen Recording", "Restart", "Allow Microphone"]);
+        s.send(allowed(true, false, true));
+        s.go(300.0);
+        assert_eq!(offers(&s), ["Allow Screen Recording", "Restart"]);
+        assert_eq!(presses(&mut s, "Restart"), [("restart", Value::Null)]);
+        s.send(allowed(true, true, true));
+        s.go(300.0);
+        assert_eq!(offers(&s), ["Restart"]);
+    }
+    // allowed since the start: nothing to say
+    let mut s = panel();
+    s.send(allowed(false, true, true));
+    s.send(allowed(true, true, true));
+    s.go(300.0);
+    assert!(offers(&s).is_empty() && !all_words(&s).contains("Allow Dive"));
+}
+#[test]
+fn a_mac_has_a_close_button() {
+    let mut s = panel();
+    let r = s.named("Close");
+    assert_eq!(r.is_some(), MAC);
+    let Some(r) = r else { return };
+    assert!(r.x < 30.0 && r.y < 30.0, "{r:?}");
+    s.click(r.x + 7.0, r.y + r.h / 2.0);
+    assert_eq!(s.calls(), [("panel", json!(false))]);
+}
 #[test]
 fn writing_with_mouse_and_clipboard() {
     let mut s = panel();
@@ -157,7 +202,7 @@ fn everything_that_goes_on_has_its_own_stop() {
 }
 #[test]
 fn choices() {
-    for (row, pick, set) in [("Listen ", "To any command", json!({"mode": "open"})), ("Talk key", "F8", json!({"talk_key": "f8"})), ("Microphone", "Mic B", json!({"microphone": "Mic B, MME"})), ("Microphone", "Windows default", json!({"microphone": null})), ("Decisions", "Off", json!({"decider": "off"})), ("When I pause", "Give me more time", json!({"patience": "more"}))] {
+    for (row, pick, set) in [("Listen ", "To any command", json!({"mode": "open"})), ("Talk key", "F8", json!({"talk_key": "f8"})), ("Microphone", "Mic B", json!({"microphone": "Mic B, MME"})), ("Microphone", if MAC { "System default" } else { "Windows default" }, json!({"microphone": null})), ("Decisions", "Off", json!({"decider": "off"})), ("When I pause", "Give me more time", json!({"patience": "more"}))] {
         let mut s = in_settings(row);
         assert_eq!(presses(&mut s, pick), [("set", set)], "{row}");
         assert!(!names(&s).contains(&pick.to_string()), "it folds away");

@@ -1,40 +1,21 @@
-//! A browser of Dive's own, on a desktop nobody sees. It has its own profile, so it is signed in where they signed it in, and nothing in it touches the browser they use.
+//! A browser of Dive's own, on a desktop nobody sees, or without any window on a Mac. It has its own profile, so it is signed in where they signed it in, and nothing in it touches the browser they use.
 //!
 //! It is worked through the debugging protocol of Chromium, over two pipes that only this program holds. No port is opened that others on this PC could find.
-use crate::apart::Desk;
-use crate::win::Held;
+use crate::os::browser::{Running, start};
 use dive_types::{Fault, Result, Value, failed, json};
 use parking_lot::Mutex;
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::{Read, Write};
-use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::*;
-use windows::Win32::System::JobObjects::*;
-use windows::Win32::System::Threading::*;
 
-/// Programs that speak the protocol. The first is what every Windows has.
-const KNOWN: [&str; 8] = ["msedge", "chrome", "thorium", "brave", "vivaldi", "chromium", "helium", "opera"];
+pub use crate::os::browser::{Cage, profile, program};
+
 const EVENTS: usize = 400;
-
-/// The browser to use: theirs when it can be worked this way, so that pages look as they know them. Otherwise Edge or Chrome.
-pub fn program() -> Option<PathBuf> {
-    let theirs = crate::hands::browser().map(PathBuf::from).filter(|p| KNOWN.contains(&crate::win::stem(&p.to_string_lossy()).as_str()));
-    theirs.or_else(|| {
-        ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"].iter().filter_map(std::env::var_os).flat_map(|r| {
-            [r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"].map(|p| Path::new(&r).join(p))
-        }).find(|p| p.is_file())
-    })
-}
-/// Where its profile lies: sign-ins, history, settings.
-pub fn profile() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from).join("Dive").join("browser")
-}
 
 /// Opens it in front of the user with that profile, to sign in somewhere.
 pub fn show(profile: &Path, url: &str) -> Result<std::process::Child> {
@@ -43,31 +24,6 @@ pub fn show(profile: &Path, url: &str) -> Result<std::process::Child> {
     let mut c = std::process::Command::new(exe);
     c.arg(format!("--user-data-dir={}", profile.display())).args(["--no-first-run", "--no-default-browser-check", "--allow-browser-signin=false", "--disable-sync", "--new-window", url]);
     c.spawn().map_err(|e| Fault::Failed(format!("Dive's own browser did not start: {e}")))
-}
-
-/// All that ends together, also when Dive itself dies.
-pub struct Cage(Held);
-impl Cage {
-    pub fn new() -> windows::core::Result<Self> {
-        unsafe {
-            let cage = Self(Held(CreateJobObjectW(None, windows::core::PCWSTR::null())?));
-            cage.rank(BELOW_NORMAL_PRIORITY_CLASS)?; // what they do on the PC goes first
-            Ok(cage)
-        }
-    }
-    fn rank(&self, class: PROCESS_CREATION_FLAGS) -> windows::core::Result<()> {
-        let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_PRIORITY_CLASS;
-        info.BasicLimitInformation.PriorityClass = class.0;
-        unsafe { SetInformationJobObject(self.0.0, JobObjectExtendedLimitInformation, (&raw const info).cast(), size_of_val(&info) as u32) }
-    }
-    /// As fast as what they work with themselves, for tests where it stands for that.
-    pub fn as_usual(&self) -> windows::core::Result<()> {
-        self.rank(NORMAL_PRIORITY_CLASS)
-    }
-    pub fn take(&self, process: HANDLE) -> windows::core::Result<()> {
-        unsafe { AssignProcessToJobObject(self.0.0, process) }
-    }
 }
 
 /// What came from the browser by itself, for one page. session: "" is the browser.
@@ -87,27 +43,8 @@ pub struct Browser {
     pen: Mutex<File>,
     line: Arc<Line>,
     next: AtomicU64,
-    _cage: Cage,
-    _desk: Desk,
-    process: Held,
-    pub exe: PathBuf,
-}
-
-/// Two ends of a pipe: ours, and the one the browser inherits.
-fn pipe(they_read: bool) -> std::io::Result<(File, OwnedHandle)> {
-    let (r, w) = std::io::pipe()?;
-    let (r, w): (OwnedHandle, OwnedHandle) = (r.into(), w.into());
-    let (ours, theirs) = if they_read { (w, r) } else { (r, w) };
-    unsafe { SetHandleInformation(HANDLE(theirs.as_raw_handle()), HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT) }?;
-    Ok((unsafe { File::from_raw_handle(ours.into_raw_handle()) }, theirs))
-}
-/// How a program learns of files that are open already: number 3 to read from and 4 to write to, as Chromium expects them.
-fn table(three: HANDLE, four: HANDLE) -> Vec<u8> {
-    const OPEN_PIPE: u8 = 0x01 | 0x08;
-    let mut out = 5u32.to_ne_bytes().to_vec();
-    out.extend([0, 0, 0, OPEN_PIPE, OPEN_PIPE]);
-    for h in [INVALID_HANDLE_VALUE, INVALID_HANDLE_VALUE, INVALID_HANDLE_VALUE, three, four] { out.extend((h.0 as usize).to_ne_bytes()) }
-    out
+    running: Running,
+    pub exe: std::path::PathBuf,
 }
 
 impl Browser {
@@ -127,31 +64,20 @@ impl Browser {
         let say = |e: &dyn std::fmt::Display| Fault::Failed(format!("Dive's own browser did not start: {e}"));
         let Some(exe) = program() else { return failed("There is no browser that Dive can work: Edge, Chrome, Brave, Vivaldi or another one built on Chromium") };
         std::fs::create_dir_all(profile).map_err(|e| say(&e))?;
-        let desk = Desk::open(desk).map_err(|e| say(&e.message()))?;
-        let (write, theirs_in) = pipe(true).map_err(|e| say(&e))?;
-        let (read, theirs_out) = pipe(false).map_err(|e| say(&e))?;
-        let files = table(HANDLE(theirs_in.as_raw_handle()), HANDLE(theirs_out.as_raw_handle()));
-        let line = format!("\"{}\" --remote-debugging-pipe \"--user-data-dir={}\" {}{} about:blank", exe.display(), profile.display(), SWITCHES.join(" "), more.iter().map(|m| format!(" {m}")).collect::<String>());
-        let cage = Cage::new().map_err(|e| say(&e.message()))?;
-        let (process, _) = desk.start(&line, None, |s| {
-            s.cbReserved2 = files.len() as u16;
-            s.lpReserved2 = files.as_ptr() as *mut u8;
-        }, true).map_err(|e| say(&e.message()))?;
-        drop((theirs_in, theirs_out));
-        cage.take(process.0).map_err(|e| say(&e.message()))?;
+        let (write, read, running) = start(desk, &exe, profile, &SWITCHES, more).map_err(|e| say(&e))?;
         let shared = Arc::new(Line::default());
         let to = shared.clone();
         std::thread::Builder::new().name("browser".into()).spawn(move || to.read(read)).map_err(|e| say(&e))?;
-        let me = Self { pen: Mutex::new(write), line: shared, next: 1.into(), _cage: cage, _desk: desk, process, exe };
+        let me = Self { pen: Mutex::new(write), line: shared, next: 1.into(), running, exe };
         me.ask_for("", "Browser.getVersion", json!({}), 20.0).map_err(|e| say(&e))?;
         Ok(me)
     }
     /// See Cage::as_usual.
     pub fn as_usual(&self) -> Result {
-        self._cage.as_usual().map_err(|e| Fault::Failed(e.message()))
+        self.running.cage.as_usual().map_err(|e| Fault::Failed(e.to_string()))
     }
     pub fn alive(&self) -> bool {
-        !self.line.gone.load(SeqCst) && unsafe { WaitForSingleObject(self.process.0, 0) } == WAIT_TIMEOUT
+        !self.line.gone.load(SeqCst) && !self.running.ended(0)
     }
     /// One question to the browser ("") or to a page, and its answer.
     pub fn ask(&self, session: &str, method: &str, params: Value) -> Result<Value> {
@@ -201,7 +127,7 @@ impl Browser {
     /// Closes it as they would, so that sign-ins are kept.
     pub fn close(&self) {
         let _ = self.ask_for("", "Browser.close", json!({}), 3.0);
-        unsafe { WaitForSingleObject(self.process.0, 4000) }; // it writes to its profile after the pipe is cut
+        self.running.ended(4000); // it writes to its profile after the pipe is cut
     }
 }
 const GONE: &str = "Dive's browser is gone";

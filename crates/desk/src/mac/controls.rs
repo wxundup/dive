@@ -5,8 +5,11 @@ use crate::os::ax::{self, Fail, Node, Part};
 use crate::os::beside;
 use crate::os::screen::{Open, Reader, Shown, Told, listed, pressed, secret, slide, whole};
 use crate::text::{one_line, quoted, strip};
+use crate::win;
 use dive_mac::windows;
 use dive_types::{Area, Fault, Re, Result, py};
+use objc2_app_kit::{NSApplicationActivationPolicy, NSWorkspace};
+use parking_lot::Mutex;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
@@ -64,11 +67,42 @@ fn menus(pid: i32) -> Vec<(String, Node)> {
     }
     out
 }
-/// Works what stands in the menu bar on the right, such as the Control Centre, by the name its program has for it.
+/// What stands in the menu bar on the right, from every program that has something there, and the name of that program.
+pub(crate) fn extras() -> Vec<(Node, String)> {
+    // sixty programs run, eight of them have something there, and all of them take most of a second to say so
+    static OWNERS: Mutex<Option<(Instant, Vec<i32>)>> = Mutex::new(None);
+    fn items(pids: &[i32], seconds: f32) -> Vec<(i32, Vec<Node>)> {
+        let found = Mutex::new(vec![]);
+        std::thread::scope(|s| for some in pids.chunks(pids.len().div_ceil(24).max(1)) {
+            let found = &found;
+            s.spawn(move || for pid in some {
+                let Some(bar) = Part::app(*pid).waits(seconds).part("AXExtrasMenuBar") else { continue };
+                // macOS has its own in one more box each
+                let all: Vec<Node> = ax::tree(&bar, seconds, 80, 3, &|n| n.role != "AXMenuBarItem").into_iter().filter(|n| n.role == "AXMenuBarItem").collect();
+                found.lock().push((*pid, all));
+            });
+        });
+        let mut found = found.into_inner();
+        found.sort_by_key(|f| f.0);
+        found
+    }
+    let all = || -> Vec<i32> { NSWorkspace::sharedWorkspace().runningApplications().iter().filter(|a| a.activationPolicy() != NSApplicationActivationPolicy::Prohibited).map(|a| a.processIdentifier()).filter(|p| *p > 0 && *p != std::process::id() as i32).collect() };
+    let known = OWNERS.lock().clone();
+    let found = match known {
+        Some((at, pids)) => {
+            if at.elapsed() > Duration::from_secs(10) {
+                if let Some(o) = &mut *OWNERS.lock() { o.0 = Instant::now() }
+                std::thread::spawn(move || { let now = items(&all(), 0.3).into_iter().map(|f| f.0).collect(); *OWNERS.lock() = Some((Instant::now(), now)); });
+            }
+            items(&pids, 0.3)
+        }
+        None => { let found = items(&all(), 0.15); *OWNERS.lock() = Some((Instant::now(), found.iter().map(|f| f.0).collect())); found }
+    };
+    found.into_iter().flat_map(|(pid, all)| { let app = win::app(pid as u32).and_then(|a| a.localizedName()).map(|n| n.to_string()).unwrap_or_default(); all.into_iter().map(move |n| (n, app.clone())) }).collect()
+}
+/// Works what stands in the menu bar on the right, such as the Control Centre, by the name macOS has for it.
 pub fn press_extra(id: &str) -> Result {
-    let center = objc2_app_kit::NSRunningApplication::runningApplicationsWithBundleIdentifier(&objc2_foundation::NSString::from_str("com.apple.controlcenter"));
-    let item = center.iter().next().and_then(|a| Part::app(a.processIdentifier()).waits(1.0).part("AXExtrasMenuBar")).and_then(|b| b.parts("AXChildren").into_iter().find(|i| i.text("AXIdentifier") == id));
-    match item.and_then(|i| pressed(&i)) { Some(Ok(()) | Err(Fail::LATE)) => Ok(()), _ => dive_types::failed("this is not in the menu bar") }
+    match extras().iter().find(|e| e.0.text(ax::CALLED) == id).and_then(|e| pressed(&e.0.part)) { Some(Ok(()) | Err(Fail::LATE)) => Ok(()), _ => dive_types::failed("this is not in the menu bar") }
 }
 
 /// Reads and works the controls of windows. Nothing of this moves the focus.

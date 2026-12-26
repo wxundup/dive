@@ -24,7 +24,7 @@ const NO_WINDOW: &str = "no open window with that title";
 fn spot(e: &Element) -> (f64, f64) {
     e.center()
 }
-fn holds(e: &Element, (x, y): (f64, f64)) -> bool {
+pub(crate) fn holds(e: &Element, (x, y): (f64, f64)) -> bool {
     e.l as f64 <= x && x <= e.r as f64 && e.t as f64 <= y && y <= e.b as f64
 }
 fn space(e: &Element) -> i64 {

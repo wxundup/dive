@@ -3,11 +3,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use dive_desk::hands::MEDDLED;
-use dive_types::{Fault, Result, Value, View, WIDTH, difflib, here, json, py};
+use dive_types::{Element, Fault, Result, Value, View, WIDTH, difflib, here, json, py};
 use dive_models::{cloud, nemotron};
 use dive_words::intent::{ASKS, instructs};
 use dive_words::plain;
 
+use crate::act::holds;
 use crate::lines::{lines_to_actions, said};
 use crate::patterns::*;
 use crate::pure::{FRUITLESS, RICH, SAME, clears, combo, describe, fast_actions, hard_to_hear, is_small, pat, same, telling, wants_picture};
@@ -945,11 +946,17 @@ impl Agent {
             problem = Some(if self.in_talk() { SAID_NOTHING } else { NOTHING_RAN }.into());
         }
         // the app may ask back before it does a thing like that
-        if finished && problem.is_none() && acted.iter().rev().find(|a| a["a"] != "say").is_some_and(could_ask_back)
-            && let Some(asks) = self.asks_back(&before)?
-        {
-            (finished, t.look) = (false, true);
-            problem = Some(answer_it(&asks));
+        if finished && problem.is_none() && let Some(last) = acted.iter().rev().find(|a| a["a"] != "say") {
+            let asks = if could_ask_back(last) {
+                self.asks_back(&before)?.map(|asks| answer_it(&asks))
+            } else if may_open(last, &before) { // "Split" opens "Split the pair in box 1?", and nothing is split yet
+                self.hands.pause(0.15)?;
+                question(&self.eyes.look(GLANCE, None, &[]), &before).map(|asks| format!("That opened a question of the app: {}. Nothing is done before it is answered. If it is only about what they asked for, answer it now. If it would do more than that, ask them. If they only wanted it open, reply done", py::repr(&asks)))
+            } else { None };
+            if asks.is_some() {
+                self.st(|s| s.said.clear());
+                (finished, t.look, problem) = (false, true, asks);
+            }
         }
         let said = self.st(|s| s.said.clone());
         if finished && problem.is_none() { return Ok(Some(Said(if said.is_empty() { "Done".into() } else { said }))) }
@@ -1390,6 +1397,24 @@ fn touches(a: &Value) -> bool {
 /// A step after which many apps ask "Are you sure?" themselves.
 fn could_ask_back(a: &Value) -> bool {
     ["click", "key"].contains(&word(a, "a").as_str()) && truthy(a.get("risk"))
+}
+/// A step that can open a window: a button, an entry of a menu, a place read off the picture, or a key.
+fn may_open(a: &Value, view: &View) -> bool {
+    let role = a.get("id").and_then(Value::as_u64).and_then(|n| view.elements.get(n as usize)).map(|e| e.role.as_str());
+    match word(a, "a").as_str() { "click" => role.is_none_or(|r| ["button", "menuitem"].contains(&r)), "key" => touches(a), _ => false }
+}
+/// What an app asks back in a small window of its own that has come up: two buttons, words that ask, and nothing to fill in or to choose from.
+fn question(now: &View, before: &View) -> Option<String> {
+    let dialog = |v: &View| v.elements.iter().find(|e| e.role == "dialog").cloned();
+    let (name, parts): (String, Vec<&Element>) = match dialog(now) {
+        Some(d) if dialog(before).is_none_or(|b| b.name != d.name) => (d.name.clone(), now.elements.iter().filter(|e| e.role != "dialog" && holds(&d, e.center())).collect()),
+        None if now.hwnd != before.hwnd && now.elements.len() <= 12 => (now.title.clone(), now.elements.iter().collect()),
+        _ => return None,
+    };
+    if parts.iter().any(|e| !["button", "text", "image", "link", "document", "menuitem"].contains(&e.role.as_str())) { return None }
+    let buttons: Vec<&str> = parts.iter().filter(|e| e.role == "button").map(|e| e.name.trim()).filter(|n| !pat!(r"(?i)^(?:close|minimi[sz]e|maximi[sz]e|restore|zoom|)$").is_match(n)).collect();
+    let says = std::iter::once(name.as_str()).chain(parts.iter().filter(|e| e.role == "text").map(|e| e.name.trim())).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(": ");
+    (buttons.len() > 1 && (says.contains('?') || buttons.iter().any(|b| pat!(r"(?i)^(?:cancel|no|don.t\b.*)$").is_match(b)))).then(|| format!("{} ({})", py::head(&says, 300), buttons.join(" / ")))
 }
 fn count(view: &View, role: &str, name: &str) -> usize {
     view.elements.iter().filter(|e| e.role == role && e.name == name).count()

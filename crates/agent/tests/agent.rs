@@ -509,6 +509,21 @@ fn a_dialog_after_a_yes_is_answered_first() {
     assert_eq!((told(false), told(true)), (1, 0));
 }
 #[test]
+fn a_question_of_the_app_is_answered_before_it_is_done() {
+    let split = json!(["button", "Split", 10, 10, 60, 30, ""]);
+    let ends = |opened: Value| {
+        let world = json!({"front": 1, "windows": [{"h": 1, "title": "Loft - Browser", "process": "thorium", "elements": [split]}],
+            "on": {"click:Split": [[{"elements": opened}], [{"elements": [split]}]]}});
+        let all = whole(world, json!(["{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}", "{\"a\":\"click\",\"id\":2}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["split up the pair in box one"]));
+        let told = all.iter().any(|a| a[0] == "ask" && a[3].as_str().is_some_and(|t| t.contains("That opened a question of the app: 'Split pair: Split the pair in box 1? (Cancel / Split)'")));
+        (told, all.iter().filter(|a| a[0] == "click").count())
+    };
+    let dialog = |inside: Value| json!([["dialog", "Split pair", 100, 100, 300, 200, ""], ["button", "Cancel", 120, 160, 190, 190, ""], ["button", "Split", 200, 160, 280, 190, ""], ["text", "Split the pair in box 1?", 120, 120, 280, 140, ""], inside]);
+    assert_eq!(ends(dialog(json!(["button", "Close", 280, 102, 298, 112, ""]))), (true, 2));
+    assert_eq!(ends(dialog(json!(["edit", "Reason", 120, 142, 280, 158, ""]))).0, false, "a form is what they wanted to see");
+    assert_eq!(ends(json!([split])), (false, 1));
+}
+#[test]
 fn a_message_goes_out_once() {
     let world = || json!({"front": 1, "windows": [{"h": 1, "title": "Den | #seeds - Browser", "process": "thorium", "elements": [["edit", "Message #seeds", 10, 10, 190, 30, ""], ["listitem", "lounge", 10, 40, 190, 60, ""], ["edit", "Search", 10, 70, 190, 90, ""]]}]});
     let written = |replies: Value| played(world(), replies, json!(["tell them I'll have two"]), "type").len();

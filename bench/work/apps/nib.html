@@ -153,7 +153,10 @@ function menubar(name,e,el){const r=el.getBoundingClientRect();menu(r.left,r.bot
 const menuBar=brand=>`<div class="top" role="menubar"><b>${brand}</b>${Object.keys(APP.menus).map(m=>`<button class="flat" role="menuitem" data-act="menubar:${m}">${m}</button>`).join('')}<span class="sp"></span>${APP.right?APP.right():''}</div>`;
 function run(spec,e,el){const i=spec.indexOf(':');const fn=window[i<0?spec:spec.slice(0,i)];if(fn)fn(i<0?el.value:spec.slice(i+1),e,el);else console.error('no action '+spec);}
 function on(type,attr,pre){document.addEventListener(type,e=>{const el=e.target.closest&&e.target.closest(`[data-${attr}]`);if(!el||el.disabled)return;if(pre)e.preventDefault();run(el.dataset[attr],e,el);});}
-on('click','act');on('dblclick','dbl');on('contextmenu','ctx',true);on('input','in');on('change','change');on('mousedown','down');
+on('click','act');
+// the first listener often draws the part anew that was clicked, and what is no longer on the page gets no dblclick
+document.addEventListener('click',e=>{const el=e.detail===2&&e.target.closest&&e.target.closest('[data-dbl]');if(el&&!el.disabled)run(el.dataset.dbl,e,el);});
+on('contextmenu','ctx',true);on('input','in');on('change','change');on('mousedown','down');
 document.addEventListener('contextmenu',e=>{if(!e.target.closest('input,textarea'))e.preventDefault();});
 document.addEventListener('mousedown',e=>{if(MENU&&!MENU.contains(e.target))closeMenu();},true);
 document.addEventListener('keydown',e=>{

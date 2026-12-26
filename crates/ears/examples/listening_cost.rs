@@ -4,13 +4,23 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use dive_ears::{Calls, Ears, ears::BLOCK};
-use windows::Win32::System::{ProcessStatus::*, Threading::*};
 
+#[cfg(target_os = "macos")]
+fn cpu() -> f64 { dive_mac::cost::mine().work }
+#[cfg(target_os = "macos")]
+fn memory(when: &str) {
+    let c = dive_mac::cost::mine();
+    println!("  memory {when}: {} MB of its own, {} MB in use now", c.own >> 20, c.now >> 20);
+}
+#[cfg(windows)]
+use windows::Win32::System::{ProcessStatus::*, Threading::*};
+#[cfg(windows)]
 fn cpu() -> f64 {
     let (mut a, mut b, mut k, mut u) = Default::default();
     let _ = unsafe { GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u) };
     [k, u].iter().map(|t| ((t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64) as f64 / 1e7).sum()
 }
+#[cfg(windows)]
 fn memory(when: &str) {
     let mut c = PROCESS_MEMORY_COUNTERS_EX::default();
     let _ = unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut c as *mut _ as *mut _, size_of_val(&c) as u32) };

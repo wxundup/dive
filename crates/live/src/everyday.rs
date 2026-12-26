@@ -152,6 +152,7 @@ fn run_case(case: &Case, model: &str, timeline: bool) -> Ran {
     (case.before)(&mut desk.lock());
     let ears = Arc::new(FakeEars::default());
     let mut set = Setting::new(model);
+    set.any_size = model == "auto";
     set.ears = Some(ears.clone());
     set.browser = Arc::new(|| Some("C:/firefox.exe".into()));
     let scene = Scene::new(desk.clone(), "dive_ev_", set);
@@ -211,13 +212,20 @@ pub fn run(args: &Args) -> bool {
     let verbose = args.has("-v");
     let (n, only) = (args.number().unwrap_or(1), args.value("only"));
     let (i, of) = args.part().unwrap_or((1, 1));
-    let model = args.0.first().filter(|a| *a == "haiku").cloned().unwrap_or_else(|| "haiku".into());
+    let model = match args.0.first().map(String::as_str) {
+        Some("sonnet" | "opus") => {
+            println!("Only haiku and auto are used here");
+            return false;
+        }
+        Some("auto") => "auto",
+        _ => "haiku",
+    };
     let all = cases();
     let chosen: Vec<&Case> = all.iter().enumerate().filter(|(k, c)| c.title.contains(&only) && k % of == i - 1).map(|x| x.1).collect();
     let chosen: Vec<&Case> = (0..n).flat_map(|_| chosen.iter().copied()).collect();
     let began = now();
     let timeline = args.has("-t");
-    let ran = side_by_side(&chosen, args.side_by_side(), || (), |_, c| run_case(c, &model, timeline), |_, r| {
+    let ran = side_by_side(&chosen, args.side_by_side(), || (), |_, c| run_case(c, model, timeline), |_, r| {
         for line in &r.timeline {
             println!("{line}");
         }

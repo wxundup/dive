@@ -71,7 +71,7 @@ cargo run --release -p dive-live -- coherence haiku
 | Suite | What it tries |
 | --- | --- |
 | `coherence haiku [times] [fresh\|talk\|talk2]` | Conversations with corrections, remarks and misheard words, also with other people in between |
-| `everyday haiku [times]` | 24 everyday requests on made-up apps that take as long to open as real ones |
+| `everyday haiku\|auto [times]` | 24 everyday requests on made-up apps that take as long to open as real ones |
 | `talking haiku [times]` | Whether Dive talks like a colleague, checked by code and by a second model |
 | `writing haiku [times]` | Nine conversations about what stands on the screen: what it writes and when, how that is changed, and lists that are ticked |
 | `listening endings`, `listening talk` | Recorded voices with pauses, and talk in which something is taken back |

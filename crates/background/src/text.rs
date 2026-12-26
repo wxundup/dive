@@ -64,10 +64,20 @@ fn back(text: &str, seen: &str, r: Range<usize>) -> Range<usize> {
     at(r.start)..at(r.end)
 }
 
+/// Python's $ also matches before a last line break. A $ that stands for itself, as `\$` or within brackets, stays one.
+fn ends(pattern: &str) -> String {
+    let (mut out, mut escaped, mut within) = (String::with_capacity(pattern.len() + 32), false, false);
+    for c in pattern.chars() {
+        if c == '$' && !escaped && !within { out += r"(?:\n?\z)" } else { out.push(c) }
+        if !escaped && matches!(c, '[' | ']') { within = c == '[' }
+        escaped = c == '\\' && !escaped;
+    }
+    out
+}
+
 impl Rule {
     pub fn new(pattern: &str) -> Self {
-        // Python's $ also matches before a last line break. None of the patterns has a $ within brackets
-        Self(fancy_regex::RegexBuilder::new(&pattern.replace('$', r"(?:\n?\z)")).backtrack_limit(20_000_000).build().expect("pattern"))
+        Self(fancy_regex::RegexBuilder::new(&ends(pattern)).backtrack_limit(20_000_000).build().expect("pattern"))
     }
     /// re.search(), as a yes or no
     pub fn hit(&self, text: &str) -> bool {
@@ -196,6 +206,12 @@ mod tests {
         assert_eq!(iex.find("é\u{301} iex!"), Some("iex"));
         assert!(Rule::new(r"a$").hit("a\n") && !Rule::new(r"a$").hit("a\n\n"));
         assert_eq!(squeeze(" a\x1cb \u{a0} c"), "a b c");
+    }
+    #[test]
+    fn a_dollar_is_the_end_or_itself() {
+        let r = Rule::new(r#"^(?:a|\$\w+|[x$]+)$"#);
+        for s in ["a", "a\n", "$HOME", "x$x$"] { assert!(r.hit(s), "{s}") }
+        for s in ["a\nb", "$", "HOME", "$HOME x"] { assert_eq!(r.hit(s), s == "$", "{s}") }
     }
     #[test]
     fn values_as_python_writes_them() {

@@ -27,11 +27,11 @@ fn begin() {
         sys::console();
     }
     dive_desk::dpi_aware();
-    if args.first().is_none_or(|a| matches!(&**a, "--hidden" | "--do" | "--get-models")) { proxy::use_that_of_the_system() }
+    if args.first().is_none_or(|a| matches!(&**a, "--hidden" | "--after" | "--do" | "--get-models")) { proxy::use_that_of_the_system() }
     match args.first().map(String::as_str) {
-        None | Some("--hidden") => {
-            if let [_, how, before] = &args[..] && how == "--after" && let Ok(before) = before.parse() { sys::after(before) }
-            run(args.is_empty())
+        None | Some("--hidden" | "--after") => {
+            if let [.., how, before] = &args[..] && how == "--after" && let Ok(before) = before.parse() { sys::after(before) }
+            run(args.first().is_none_or(|a| a != "--hidden"))
         }
         Some("--do") if args.len() == 2 => one(&args[1]),
         Some("--quit") => std::process::exit(sys::quit()),

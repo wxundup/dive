@@ -449,6 +449,8 @@ impl Agent {
         let near: Vec<String> = dive_words::alike::names(&heard, view.elements.iter().filter(|e| !["document", "edit"].contains(&e.role.as_str())).map(|e| (e.name.as_str(), ["button", "menuitem", "checkbox", "tab", "tabitem", "combobox", "slider"].contains(&e.role.as_str()))))
             .into_iter().filter(|n| !strict.iter().any(|s| s.1 == n.1)).map(|(said, name)| format!("{} for {}", py::repr(&name), py::repr(&said))).collect();
         if !near.is_empty() { note += &format!("\nOn the screen there are names that sound like words you got. Where one makes more sense, it is what they said: {}", near.join(", ")) }
+        let exact = just_there(&asked, &heard[1.min(heard.len())..], view);
+        if !exact.is_empty() { note += &format!("\nOne of the hearings has a name just as it stands on the screen, so that is most likely what they said: {}", rows(&exact)) }
         for (said, hit, others) in strict {
             note += &format!("\n{} is spelled {} on the screen{}", py::repr(&said), py::repr(&hit), if others.is_empty() { String::new() } else { format!(". Not {}, who is somebody else", others.iter().map(|o| py::repr(o)).collect::<Vec<_>>().join(" or ")) });
         }
@@ -502,6 +504,7 @@ impl Agent {
                 if !there.iter().any(|t| t.eq_ignore_ascii_case(&w)) { there.push(w) }
             }
         }
+        let heard_too: Vec<String> = self.st(|s| s.again.clone()).split_whitespace().map(bare).collect();
         let mut out = vec![];
         for (i, raw) in command.split_whitespace().enumerate() {
             let said = bare(raw);
@@ -511,9 +514,11 @@ impl Agent {
             let mut near: Vec<(f64, &String)> = there.iter().map(|t| (ratio(&low, &t.to_lowercase()), t)).filter(|t| t.0 >= 0.5).collect();
             near.sort_by(|a, b| b.0.total_cmp(&a.0));
             let same = |t: &str| dive_words::wake::sound(t) == sound;
-            if let Some((_, hit)) = near.iter().find(|t| same(t.1)) {
-                let others = near.iter().filter(|t| t.0 >= 0.6 && !same(t.1)).map(|t| t.1.clone()).take(3).collect();
-                out.push((said, (*hit).clone(), others));
+            if let Some((like, hit)) = near.iter().find(|t| same(t.1)) {
+                let others: Vec<(f64, String)> = near.iter().filter(|t| t.0 >= 0.6 && !same(t.1)).map(|t| (t.0, t.1.clone())).take(3).collect();
+                // "Jana" with a Jonah and a Dana there: nobody can say which from the sound, least of all when somebody else heard "Dana"
+                if others.iter().any(|o| o.0 > *like || heard_too.iter().any(|h| h.eq_ignore_ascii_case(&o.1))) { continue }
+                out.push((said, (*hit).clone(), others.into_iter().map(|o| o.1).collect()));
             }
         }
         out
@@ -1408,9 +1413,30 @@ impl crate::State {
     }
 }
 
+/// The names only one of the other hearings has, letter for letter as they stand on the screen. That is no accident.
+fn just_there(asked: &str, heard: &[&str], view: &View) -> Vec<String> {
+    let bare = |w: &str| { let w = w.trim_matches(|c: char| !c.is_alphanumeric()); w.strip_suffix("'s").or(w.strip_suffix("’s")).unwrap_or(w).to_string() };
+    let name = |w: &str| w.chars().count() > 3 && w.starts_with(char::is_uppercase) && !w.chars().all(char::is_uppercase) && !dive_words::alike::common(w) && !dive_words::intent::instructs(w);
+    let there: std::collections::HashSet<String> = view.elements.iter().filter(|e| !["document", "edit"].contains(&e.role.as_str())).flat_map(|e| e.name.split(|c: char| c.is_whitespace() || "_(),/|·".contains(c)).take(12).map(bare)).filter(|w| name(w)).collect();
+    let mut out: Vec<String> = vec![];
+    for h in heard {
+        let words: Vec<&str> = h.split_whitespace().collect();
+        for two in words.windows(2).filter(|w| !w[0].ends_with(['.', '?', '!'])) {
+            let w = bare(two[1]);
+            if there.contains(&w) && !out.contains(&w) && !asked.split_whitespace().any(|a| bare(a).eq_ignore_ascii_case(&w)) { out.push(w) }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::takes_back;
+    use super::{AGAIN, takes_back};
+    #[test]
+    fn the_same_can_say_where() {
+        for t in ["do the same for Tom", "same again", "play it once more", "the same thing with the blue one", "do that again in the same chat"] { assert!(AGAIN.is_match(t), "{t}") }
+        for t in ["I'm with Tom on that, tell them, in the same thread", "make it the same size as the logo", "put it on the same line", "write to the same people", "they can do Friday, same time"] { assert!(!AGAIN.is_match(t), "{t}") }
+    }
     #[test]
     fn again_can_mean_back() {
         let wrote = "They said 'write Quito as the work city'. Done";

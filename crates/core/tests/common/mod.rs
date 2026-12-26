@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use dive_background::{Job, Setup, Step, name_of};
 use dive_core::clock::Guest;
+use dive_core::core::KEY_CODES;
 use dive_core::{Clock, Core, Hearing, Mind, Options, Pc, Work};
 use dive_core::Cue;
 use dive_ears::voice::Speaker;
@@ -699,6 +700,10 @@ impl Work for FakeJobs {
 pub fn dated(s: &str) -> String {
     dive_types::re!(r"\d{4}-\d\d-\d\d").replace_all(s, "DATE").into_owned()
 }
+/// The talks were recorded with the talk keys of Windows. On a Mac others stand in for them: (as recorded, here, its number).
+pub const TALK_KEYS: [(&str, &str, u16); 3] = if dive_types::MAC { [("right ctrl", "right option", 0xA5), ("f8", "f13", 0x7C), ("f9", "right shift", 0xA1)] } else { [("right ctrl", "right ctrl", 0xA3), ("f8", "f8", 0x77), ("f9", "f9", 0x78)] };
+/// The one that is chosen unless they pick another.
+pub const TALK: u16 = TALK_KEYS[0].2;
 /// What of an event is written down.
 pub fn event(m: Value) -> Value { plain(recorded(m)) }
 /// Without what belongs to how Dive looks: that is another thing than Python showed.
@@ -715,6 +720,7 @@ fn recorded(m: Value) -> Value {
             for k in ["settings", "memory", "notes", "claude", "cloud", "fast_problem", "decider_problem"] {
                 out[k] = m[k].clone();
             }
+            if let Some(k) = TALK_KEYS.iter().find(|k| k.1 == out["settings"]["talk_key"]) { out["settings"]["talk_key"] = json!(k.0) }
             if let Some(s) = out["settings"].as_object_mut() {
                 s.retain(|k, v| !((k == "hands_free" || k == "startup") && *v == false || k == "my_voice" && *v == true || k == "patience" && *v == "normal" || (k == "spot" || k == "writing") && v.is_null())); // Python never had these
             }
@@ -773,6 +779,7 @@ pub fn stage_with(clock: Arc<Virtual>, defaults: &Value, talk: &Value, fast: Arc
     for (k, v) in now["cfg"].as_object().unwrap() {
         cfg[k] = v.clone();
     }
+    if let Some(k) = TALK_KEYS.iter().find(|k| k.0 == cfg["talk_key"]) { cfg["talk_key"] = json!(k.1) }
     std::fs::write(folder.join("config.json"), cfg.to_string()).unwrap();
     let history: Vec<Value> = now["history"].as_array().unwrap().iter().map(|h| {
         let mut h = h.clone();
@@ -897,7 +904,7 @@ impl Stage {
     }
     pub fn play(&self, steps: &Value) {
         let (c, mut forced) = (&self.core, false);
-        let code = |k: &Value| match k.as_str().unwrap() { "escape" => 0x1B, "f8" => 0x77, _ => 0xA3 };
+        let code = |k: &Value| match k.as_str().unwrap() { "escape" => 0x1B, name => KEY_CODES.iter().find(|c| c.0 == name).unwrap_or(&KEY_CODES[0]).1 };
         for step in steps.as_array().unwrap() {
             if let Some(text) = step.as_str() {
                 self.say(text, forced);
@@ -907,7 +914,8 @@ impl Stage {
                 self.w.clock.sleep(secs);
                 continue;
             }
-            let (what, a) = (step[0].as_str().unwrap(), step.get(1).cloned().unwrap_or(Value::Null));
+            let (what, mut a) = (step[0].as_str().unwrap(), step.get(1).cloned().unwrap_or(Value::Null));
+            if let Some(k) = TALK_KEYS.iter().find(|k| what == "set" && k.0 == a["talk_key"]) { a["talk_key"] = json!(k.1) }
             match what {
                 "key" => {
                     let down = step[2] == true;

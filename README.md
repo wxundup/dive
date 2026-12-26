@@ -23,7 +23,7 @@ The installer needs no administrator.
 
 Dive then downloads its speech models once: 2.6 GB, 1.2 GB on a slower machine, or 280 MB on a very slow one. Have 9 GB free. It keeps 6.5 GB of them, or 3 GB or half a GB with fewer models. When it is ready, an orange dot sits in the lower right corner of your screen.
 
-Then click the dot, open Settings and connect one of these:
+You need not wait for that. Dive's window, which a click on the dot opens, shows how far it is. Connect one of these there:
 
 | | What you need | What it costs |
 | --- | --- | --- |

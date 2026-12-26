@@ -2,9 +2,9 @@
 mod common;
 use std::sync::Arc;
 
-use common::{START, dated, event, plain, stage};
+use common::{START, TALK_KEYS, dated, event, plain, stage};
 use dive_core::{hear, quiet};
-use dive_types::{Value, json, re};
+use dive_types::{MAC, Value, here, json, re};
 
 const APART: f64 = 0.0601; // Python looked every 10 to 50 milliseconds, here a bell rings. Two things nearer than that may change places
 const LATE: f64 = 0.13;
@@ -20,7 +20,8 @@ fn same(a: &Value, b: &Value) -> bool {
             let (x, y) = (x.as_f64().unwrap(), y.as_f64().unwrap());
             x == y || (x - y).abs() <= LATE && (x.fract() != 0.0 || y.fract() != 0.0)
         }
-        (Value::String(x), Value::String(y)) => x == y || {
+        // what is recorded has the words of Windows
+        (Value::String(x), Value::String(y)) => x == y || MAC && here(x) == here(y) || {
             let ((n, x), (m, y)) = (numbers(x), numbers(y));
             x == y && (re!(r"# (?:s|seconds) ago|in # s$|[0-9a-f]{8}|minutes ago").is_match(&x).unwrap() || x.contains("a#")) && n.iter().zip(&m).all(|(n, m)| n == m || (n - m).abs() <= 1.0)
         },
@@ -61,14 +62,20 @@ fn compare(python: &[Value], rust: &[Value]) -> Option<String> {
     (!left.is_empty()).then(|| format!("    more in rust: {}", left[0]))
 }
 
+/// They are recorded on Windows, a Mac only compares.
+fn record() -> bool { !MAC && std::env::var_os("RECORD").is_some() }
 fn golden(name: &str) -> Value {
-    serde_json::from_slice(&std::fs::read(format!("{}/tests/golden/{name}.json", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap()
+    let mut text = std::fs::read_to_string(format!("{}/tests/golden/{name}.json", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    if MAC && name == "talks" { // these talk keys are none on a Mac, so the talks are played with others
+        for (windows, mac) in [(r"\bright ctrl\b", "right option"), (r"\bRight Ctrl\b", "Right Option"), (r"\bf8\b", "f13"), (r"\bf9\b", "right command")] { text = dive_types::Re::new(windows).unwrap().replace_all(&text, mac).into_owned() }
+    }
+    serde_json::from_str(&text).unwrap()
 }
 
 #[test]
 fn functions() {
     let mut g = golden("functions");
-    if std::env::var_os("RECORD").is_some() {
+    if record() {
         for x in g["lines"].as_array_mut().unwrap() {
             let s = x[0].as_str().unwrap().to_string();
             let new = (json!(hear::plainly_small(&s)), json!(hear::needs_thought(&s)));
@@ -143,6 +150,8 @@ fn talks() {
         let log: Vec<Value> = serde_json::from_str(&dated(&json!(log).to_string())).unwrap();
         events += log.len();
         let python: Vec<Value> = x["log"].as_array().unwrap().iter().cloned().map(|mut e| { if e[1] == "send" || e[1] == "snapshot" { e[2] = plain(e[2].take()) } e }).collect();
+        // the keys that it names are those of Windows
+        let python: Vec<Value> = if dive_types::MAC { serde_json::from_str(&json!(python).to_string().replace("press ctrl+z", "press cmd+z").replace("Hold Right Ctrl", "Hold Right Option")).unwrap() } else { python };
         let mut wrong = compare(&python, &log);
         for (file, python) in x["files"].as_object().unwrap() {
             let rust = std::fs::read_to_string(s.folder.join(file)).map(|t| dated(&t).replace(r#""idle_mark":true,"#, "").replace("\r\n", "\n").replace(",\n \"hands_free\": false,\n \"my_voice\": true,\n \"patience\": \"normal\",\n \"spot\": null,\n \"writing\": null", "").replace("\n", if python.as_str().unwrap().contains("\r\n") { "\r\n" } else { "\n" })).unwrap_or_default(); // staying on show was the default then, so the stage asks for it
@@ -151,6 +160,7 @@ fn talks() {
             if file == "config.json" {
                 // the settings of how it looks are others now, so only the values of the rest are compared
                 for v in [&mut pv, &mut rv] { if let Some(o) = v.as_object_mut() { o.retain(|k, _| !["look", "idle_mark", "captions"].contains(&k.as_str())) } }
+                if let Some(k) = TALK_KEYS.iter().find(|k| k.1 == rv["talk_key"]) { rv["talk_key"] = json!(k.0) }
                 r.clone_from(&p);
             }
             now["talks"][at]["files"][file] = json!(rust);
@@ -176,7 +186,7 @@ fn talks() {
         }
     }
     println!("{n} talks, {events} events, {} differ", bad.len());
-    if std::env::var_os("RECORD").is_some() {
+    if record() {
         return std::fs::write(format!("{}/tests/golden/talks.json", env!("CARGO_MANIFEST_DIR")), now.to_string()).unwrap();
     }
     let shown: usize = std::env::var("SHOW").ok().and_then(|s| s.parse().ok()).unwrap_or(5);

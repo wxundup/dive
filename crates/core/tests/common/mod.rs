@@ -903,7 +903,7 @@ impl Stage {
     }
     pub fn play(&self, steps: &Value) {
         let (c, mut forced) = (&self.core, false);
-        let code = |k: &Value| match k.as_str().unwrap() { "escape" => 0x1B, name => TALK_KEYS.iter().find(|k| k.0 == name).map_or(TALK, |k| k.2) };
+        let code = |k: &Value| match k.as_str().unwrap() { "escape" => 0x1B, name => TALK_KEYS.iter().find(|t| t.0 == name).map_or(TALK, |t| t.2) };
         for step in steps.as_array().unwrap() {
             if let Some(text) = step.as_str() {
                 self.say(text, forced);

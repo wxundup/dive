@@ -65,8 +65,7 @@ fn compare(python: &[Value], rust: &[Value]) -> Option<String> {
 /// They are recorded on Windows, a Mac only compares.
 fn record() -> bool { !MAC && std::env::var_os("RECORD").is_some() }
 fn golden(name: &str) -> Value {
-    let text = std::fs::read_to_string(format!("{}/tests/golden/{name}.json", env!("CARGO_MANIFEST_DIR"))).unwrap();
-    serde_json::from_str(&text).unwrap()
+    serde_json::from_slice(&std::fs::read(format!("{}/tests/golden/{name}.json", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap()
 }
 
 #[test]

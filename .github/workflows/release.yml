@@ -86,7 +86,7 @@ jobs:
           open -g /Applications/Dive.app --args --hidden
           sleep 20
           pgrep -x dive || { echo 'it does not run'; exit 1; }
-          /Applications/Dive.app/Contents/MacOS/dive --quit
+          /Applications/Dive.app/Contents/MacOS/dive --quit || { echo 'it does not quit'; exit 1; }
           grep -q haiku "$HOME/Library/Application Support/Dive/config.json"
       - name: Uninstalling leaves nothing behind
         run: |

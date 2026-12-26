@@ -1540,9 +1540,18 @@ impl Drop for Ears {
         self.wake(|i| i.close = true);
         // a callback that drops the ears runs on that very thread
         if let Some(t) = self.thread.take() && t.thread().id() != thread::current().id() {
-            let _ = t.join();
+            ended(t, Duration::from_secs(3));
         }
     }
+}
+/// Waits for its end, but not forever: while macOS asks whether Dive may use the microphone, or a driver hangs, the thread is stuck in there, and Dive could not be quit. False: it was left to itself.
+fn ended(t: thread::JoinHandle<()>, most: Duration) -> bool {
+    let until = Instant::now() + most;
+    while !t.is_finished() {
+        if Instant::now() >= until { return false }
+        thread::sleep(Duration::from_millis(5));
+    }
+    t.join().is_ok()
 }
 
 fn put(door: &Door, block: Vec<f32>) {
@@ -1618,5 +1627,20 @@ fn listen(mut l: Listener, door: &Door) {
         if l.forced && !l.shared.held.load(Relaxed) && stream.is_none() && l.utt.is_some() {
             l.finish();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Dive hung when it was told to quit while macOS still asked for the microphone.
+    #[test]
+    fn a_thread_that_is_stuck_does_not_keep_dive_from_ending() {
+        let (answer, asked) = std::sync::mpsc::channel::<()>();
+        let begun = Instant::now();
+        assert!(!ended(thread::spawn(move || { let _ = asked.recv(); }), Duration::from_millis(100)), "it is still being asked");
+        assert!(ended(thread::spawn(|| thread::sleep(Duration::from_millis(50))), Duration::from_secs(3)), "this one ends by itself");
+        assert!(begun.elapsed() < Duration::from_secs(1));
+        drop(answer);
     }
 }

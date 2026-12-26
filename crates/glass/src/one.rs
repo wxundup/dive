@@ -121,6 +121,8 @@ struct Shown {
     /// how many were shown before this one
     n: usize,
     drawn: bool,
+    /// its lines looked different this time, so its stops do too
+    fresh: bool,
 }
 /// left, up: where the first of its lines begins, and how far it is above the foot. It moves there while more words come
 struct Heard { words: Vec<(String, f64)>, over: Option<f64>, screen: Area, u: f64, ground: Ground, drawn: bool, left: Way, up: Way, foot: f64, room: Area }
@@ -653,7 +655,7 @@ impl Actor {
             self.writes(id, now, 0.5);
             if headline { lead += 0.6 } else { (note, lead) = (Some(id), lead + 0.12) }
         }
-        self.shown = Some(Shown { title, left: views.into(), now: None, u: g, base: g, room: (room.0, room.1, room.2, room.1 + all.1 * g), ground, note, inked: None, gone: None, n: 0, drawn: false });
+        self.shown = Some(Shown { title, left: views.into(), now: None, u: g, base: g, room: (room.0, room.1, room.2, room.1 + all.1 * g), ground, note, inked: None, gone: None, n: 0, drawn: false, fresh: false });
         self.busy = now + lead.max(0.0);
         if lead == 0.0 { self.next_view(now)?; }
         Ok(())
@@ -1168,13 +1170,28 @@ impl Actor {
     fn picture_moves(&self, s: &Shown, now: f64) -> bool { s.now.as_ref().is_some_and(|p| !s.drawn || now < p.2 + p.0.done() + 0.1 || p.0.marked().is_some() && now < p.2 + 2.7) || s.inked.is_some_and(|t| now < t + 0.4) || s.gone.is_some_and(|t| now < t + 0.4) }
     fn answers_move(&self, now: f64) -> bool { self.answers.as_ref().is_some_and(|a| !a.drawn || now < a.since + 0.3 || a.hot.iter().any(|h| h.moves(now - 0.02))) || self.words.iter().any(|w| w.note.id == ASK && w.gone.is_some_and(|t| now >= t)) }
     fn heard_moves(&self, h: &Heard, now: f64) -> bool { !h.drawn || h.left.moves(now - 0.02) || h.up.moves(now - 0.02) || h.words.last().is_some_and(|w| now < w.1 + 0.3) || h.over.is_some_and(|t| now > t + 0.4) }
-    /// Whether a part looks different from the last time.
+    /// Whether a part looks different from the last time. It counts as drawn only when it was still by then: a frame that comes late would otherwise leave a letter or a tick
+    /// half way for good.
     fn fresh(&mut self, part: Part, now: f64) -> bool {
         match part {
-            Part::Words(id) => { let Some(i) = self.words.iter().position(|w| w.note.id == id) else { return false }; let lives = self.words[i].lives(now); self.words[i].drawn = true; lives }
-            Part::Picture | Part::Stops => { let Some(s) = &self.shown else { return false }; let lives = self.picture_moves(s, now); if part == Part::Picture && let Some(s) = &mut self.shown { s.drawn = true } lives }
-            Part::Answers => { let lives = self.answers_move(now); if let Some(a) = &mut self.answers { a.drawn = true } lives }
-            Part::Heard => { let lives = self.heard.as_ref().is_some_and(|h| self.heard_moves(h, now)); if let Some(h) = &mut self.heard { h.drawn = true } lives }
+            Part::Words(id) => { let Some(i) = self.words.iter().position(|w| w.note.id == id) else { return false }; let lives = self.words[i].lives(now); self.words[i].drawn = true; self.words[i].drawn = !self.words[i].lives(now); lives }
+            Part::Picture => {
+                let Some(s) = &mut self.shown else { return false };
+                let was = std::mem::replace(&mut s.drawn, true);
+                let moves = self.shown.as_ref().is_some_and(|s| self.picture_moves(s, now));
+                let Some(s) = &mut self.shown else { return false };
+                (s.drawn, s.fresh) = (!moves, moves || !was);
+                s.fresh
+            }
+            Part::Stops => self.shown.as_ref().is_some_and(|s| s.fresh),
+            Part::Answers => { let lives = self.answers_move(now); if let Some(a) = &mut self.answers { a.drawn = true } let moves = self.answers_move(now); if let Some(a) = &mut self.answers { a.drawn = !moves } lives }
+            Part::Heard => {
+                let Some(h) = &mut self.heard else { return false };
+                let was = std::mem::replace(&mut h.drawn, true);
+                let moves = self.heard.as_ref().is_some_and(|h| self.heard_moves(h, now));
+                if let Some(h) = &mut self.heard { h.drawn = !moves }
+                moves || !was
+            }
             Part::Shape | Part::Moons => true,
         }
     }
@@ -1476,4 +1493,28 @@ struct Nobody;
 impl Act for Nobody {
     fn step(&mut self, _: &mut Canvas, _: f64) -> Result<Next> { Ok(Next::Nothing) }
     fn forget(&mut self) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// A frame comes late now and then, for example while the ground is looked at. The tick would stay a dot for good if nothing painted it after that.
+    #[test]
+    fn what_moved_is_painted_once_more_when_it_is_still() {
+        let world = Arc::new(World { screens: Box::new(|| vec![(0, 0, 1200, 800)]), scale: Box::new(|_| 1.0), mouse: Box::new(|| (900, 650, false)), filled: Box::new(|| false), touched: Box::new(|| 0),
+            ..World::new(|a| dive_types::Picture { w: (a.2 - a.0) as usize, h: (a.3 - a.1) as usize, rgb: vec![255; ((a.2 - a.0) * (a.3 - a.1) * 3) as usize] }, |_, _| Ok(vec![])) });
+        let glass = crate::glass::Glass::unseen(world.clone(), false);
+        let (one, mut actor) = One::unseen(world, &glass).unwrap();
+        let list = |ticks: &[usize]| Say::Note(Do::Write(crate::notes::Note { id: 1, text: "Still to bake\n- 12 rye loaves\n- 2 lemon cakes".into(), ticks: ticks.into(), ..Default::default() }));
+        let mut now = 1000.0;
+        let mut frame = |actor: &mut Actor, late: f64| { now += late; actor.step(now).unwrap(); actor.fresh(Part::Words(1), now) };
+        one.say(Say::Still(false));
+        one.say(list(&[]));
+        for _ in 0..600 { frame(&mut actor, 1.0 / 60.0); }
+        assert!(!frame(&mut actor, 1.0 / 60.0), "it was written long ago");
+        one.say(list(&[1]));
+        assert!(frame(&mut actor, 1.0 / 60.0), "the tick begins");
+        assert!(frame(&mut actor, 1.0), "and is whole");
+        assert!(!frame(&mut actor, 1.0 / 60.0), "once is enough");
+    }
 }

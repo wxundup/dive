@@ -21,6 +21,8 @@ const PAGE: isize = -7;
 
 pub struct Alone {
     page: Option<(Browser, String)>,
+    /// one question at a time: a click that comes while a picture is taken goes nowhere
+    turn: Mutex<()>,
     title: String,
     front: AtomicBool,
     mouse: Mutex<(i32, i32)>,
@@ -64,6 +66,7 @@ impl Alone {
             let made = b.ask("", "Target.createTarget", json!({"url": "about:blank", "newWindow": true, "width": SIZE.0, "height": SIZE.1})).expect("a tab");
             let tab = word(&b.ask("", "Target.attachToTarget", json!({"targetId": made["targetId"], "flatten": true})).expect("the tab answers")["sessionId"]);
             b.ask(&tab, "Emulation.setDeviceMetricsOverride", json!({"width": SIZE.0, "height": SIZE.1, "deviceScaleFactor": 2, "mobile": false})).expect("its size");
+            b.ask(&tab, "Emulation.setFocusEmulationEnabled", json!({"enabled": true})).expect("it believes that it is in front");
             b.ask(&tab, "Page.navigate", json!({"url": format!("file://{}", file.display())})).expect("the page");
             let begun = Instant::now();
             while b.ask(&tab, "Runtime.evaluate", json!({"expression": "document.readyState + document.title", "returnByValue": true})).is_ok_and(|v| v["result"]["value"] != format!("complete{title}")) {
@@ -72,7 +75,7 @@ impl Alone {
             }
             (b, tab)
         });
-        Arc::new(Self { page, title, front: open.into(), mouse: Mutex::new((SCREEN.0 + 40, SCREEN.3 - 40)), touched: 0.into(), stopped: false.into(), held: Mutex::new(0.0), seen: Mutex::default() })
+        Arc::new(Self { page, turn: Mutex::new(()), title, front: open.into(), mouse: Mutex::new((SCREEN.0 + 40, SCREEN.3 - 40)), touched: 0.into(), stopped: false.into(), held: Mutex::new(0.0), seen: Mutex::default() })
     }
     pub fn close(&self) { if let Some((b, _)) = &self.page { b.close() } }
     /// What the shape on the screen knows of this one.
@@ -91,6 +94,7 @@ impl Alone {
 
     fn page(&self, method: &str, params: Value) -> Result<Value> {
         let Some((b, tab)) = &self.page else { return failed("there is no page") };
+        let _turn = self.turn.lock().unwrap();
         b.ask(tab, method, params)
     }
     fn eval(&self, js: &str) -> Value { self.page("Runtime.evaluate", json!({"expression": js, "returnByValue": true})).map_or(Value::Null, |v| v["result"]["value"].clone()) }

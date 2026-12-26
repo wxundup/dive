@@ -180,7 +180,13 @@ pub fn describe(a: &Value, view: Option<&View>) -> String {
             if name.is_empty() { "Click".into() } else { format!("Click {name}") }
         }
         "type" => format!("Type “{}”", dot("text")),
-        "key" => format!("Press {}", dot("k")),
+        "key" => match dot("k").as_str() {
+            // a Mac has no such keys, desk does it for them
+            "win+down" if MAC => "Minimize the window".into(),
+            "win+up" if MAC => "Make the window as large as the screen".into(),
+            "win+d" if MAC => "Show the desktop".into(),
+            k => format!("Press {k}"),
+        },
         "scroll" => "Scroll".into(),
         "drag" => if has("path") { "Draw" } else { "Drag" }.into(),
         "hover" => "Point".into(),

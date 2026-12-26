@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
 use common::{DEFAULTS, START, Stage, Virtual, World, stage_on};
+use dive_core::core::KEY_CODES;
 use dive_types::{Value, json};
 use rand::{Rng, SeedableRng, rngs::StdRng, seq::IndexedRandom};
 
@@ -63,9 +64,9 @@ fn poke(s: &Stage, r: &mut StdRng) {
         13 => c.quiet.watches().first().map_or((), |w| c.quiet.stop(&w.id)),
         14 => c.ink(r.random_bool(0.5)),
         _ => {
-            c.key(0xA3, true);
+            c.key(KEY_CODES[0].1, true);
             s.w.clock.sleep(r.random_range(0.05..0.6));
-            c.key(0xA3, false);
+            c.key(KEY_CODES[0].1, false);
         }
     }
 }

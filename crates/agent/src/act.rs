@@ -373,10 +373,11 @@ impl Agent {
         }
         if kind == "key" {
             let is = |other: &[u16]| keys.iter().all(|k| other.contains(k)) && other.iter().all(|k| keys.contains(k));
-            if is(&[0x5B, b'R' as u16]) || is(&[0x5B, b'X' as u16]) { return Ok(Some("Open the Windows command menu".into())) }
+            // on a Mac that is cmd+r and cmd+x, which load a page again and cut
+            if !MAC && (is(&[0x5B, b'R' as u16]) || is(&[0x5B, b'X' as u16])) { return Ok(Some("Open the Windows command menu".into())) }
             if is(&[0x10, 0x2E]) || keys.contains(&0x2E) && self.eyes.process(hwnd) == "explorer" { return Ok(Some("Delete the selected item".into())) }
-            // in the Finder cmd+backspace puts it into the Trash, with shift the Trash is emptied, and with option it is gone at once
-            if MAC && (keys.contains(&0x08) || keys.contains(&0x2E)) && keys.len() > 1 && self.eyes.process(hwnd).eq_ignore_ascii_case("finder") { return Ok(Some("Delete the selected item".into())) }
+            // in the Finder cmd+backspace puts it into the Trash, with shift the Trash is emptied, and with option it is gone at once. Delete alone is pressed there as cmd+backspace
+            if MAC && (keys.contains(&0x08) && keys.len() > 1 || keys.contains(&0x2E)) && self.eyes.process(hwnd).eq_ignore_ascii_case("finder") { return Ok(Some("Delete the selected item".into())) }
         }
         Ok(None)
     }

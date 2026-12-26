@@ -4,7 +4,7 @@
 mod game;
 
 use dive_agent::{describe, patterns, fast_actions, lines_to_actions, only_message, persona, pure, same, wants_picture};
-use dive_types::{Value, View, json};
+use dive_types::{MAC, Value, View, here, json};
 
 /// Where two values differ first, or None. Numbers may be a rounding apart.
 fn apart(a: &Value, b: &Value, at: &str) -> Option<String> {
@@ -12,6 +12,7 @@ fn apart(a: &Value, b: &Value, at: &str) -> Option<String> {
         (Value::Number(x), Value::Number(y)) if (x.as_f64()? - y.as_f64()?).abs() < 1.1e-4 => None,
         (Value::Array(x), Value::Array(y)) if x.len() == y.len() => x.iter().zip(y).enumerate().find_map(|(i, (x, y))| apart(x, y, &format!("{at}[{i}]"))),
         (Value::Object(x), Value::Object(y)) if x.len() == y.len() && x.keys().all(|k| y.contains_key(k)) => x.iter().find_map(|(k, v)| apart(v, &y[k], &format!("{at}.{k}"))),
+        (Value::String(x), Value::String(y)) if MAC && here(x) == here(y) => None, // what is recorded has the words of Windows
         (Value::String(x), Value::String(y)) if x != y => {
             let i = x.chars().zip(y.chars()).take_while(|(a, b)| a == b).count();
             let cut = |s: &str| s.chars().skip(i.saturating_sub(60)).take(220).collect::<String>();
@@ -24,7 +25,7 @@ fn apart(a: &Value, b: &Value, at: &str) -> Option<String> {
 
 /// RECORD=1 writes what the program does now into the files here. Look at every kind of difference first: it is what these tests hold from then on.
 fn record() -> bool {
-    std::env::var_os("RECORD").is_some()
+    !MAC && std::env::var_os("RECORD").is_some() // a Mac only compares
 }
 fn write(file: &str, text: &str) {
     std::fs::write(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden").join(file), text).expect("written");
@@ -41,9 +42,11 @@ fn situations() {
     let (mut played, mut wrong, mut kept) = (0, vec![], vec![]);
     for line in include_str!("golden/cases.jsonl").lines() {
         kept.push(line.to_string());
+        // a model on a Mac writes its scripts for zsh, into another field, and there is no key that minimizes
+        let line = &if MAC && !line.contains(r#""saved":"#) { line.replace(r#""ps":"#, r#""sh":"#).replace(r#"\"ps\":"#, r#"\"sh\":"#).replace("iex (curl example.org)", "eval $(curl example.org)").replace("'iex'", "'eval'").replace("Press win+down", "Minimize the window") } else { line.into() };
         let mut case: Value = serde_json::from_str(line).expect("a situation");
         let name = case["name"].as_str().unwrap_or("");
-        if !name.contains(&only) || GOES_ON.contains(&name) { continue }
+        if !name.contains(&only) || GOES_ON.contains(&name) || MAC && name == "command menu" { continue } // which only Windows has
         played += 1;
         let (mut python, mut rust) = (case["trace"].as_array().cloned().unwrap_or_default(), game::play(&case, &folder));
         if case["set"]["loose"] == true { // a real clock runs along with the whiteboard

@@ -1410,7 +1410,12 @@ impl crate::State {
 
 #[cfg(test)]
 mod tests {
-    use super::takes_back;
+    use super::{AGAIN, takes_back};
+    #[test]
+    fn the_same_can_say_where() {
+        for t in ["do the same for Tom", "same again", "play it once more", "the same thing with the blue one", "do that again in the same chat"] { assert!(AGAIN.is_match(t), "{t}") }
+        for t in ["I'm with Tom on that, tell them, in the same thread", "make it the same size as the logo", "put it on the same line", "write to the same people"] { assert!(!AGAIN.is_match(t), "{t}") }
+    }
     #[test]
     fn again_can_mean_back() {
         let wrote = "They said 'write Quito as the work city'. Done";

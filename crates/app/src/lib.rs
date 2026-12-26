@@ -1,5 +1,6 @@
 //! Joins the parts of Dive: the shape on the screen, the window behind it, and the core with its ears and hands.
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -31,6 +32,7 @@ pub struct App {
     early: Mutex<Vec<(String, Value)>>,
     teller: Mutex<Teller>,
     quit: Box<dyn Fn(Option<&str>) + Send + Sync>,
+    ending: AtomicBool,
     /// there from the first start until Dive is set up, so that a restart in between goes on with it
     new: OnceLock<PathBuf>,
 }
@@ -74,7 +76,7 @@ impl App {
                 rests: Box::new(move || if let Some(app) = rests.upgrade() { app.rests() }),
                 ..World::new(dive_desk::screen::raw, |picture, words| Ok(dive_desk::sight::find(&dive_desk::sight::read(picture)?, words)))
             });
-            App { ui: OnceLock::new(), cues: Cues::new(world), core: OnceLock::new(), early: Default::default(), teller: Default::default(), quit: Box::new(quit), new: OnceLock::new() }
+            App { ui: OnceLock::new(), cues: Cues::new(world), core: OnceLock::new(), early: Default::default(), teller: Default::default(), quit: Box::new(quit), ending: false.into(), new: OnceLock::new() }
         });
         let (mine, soon) = (Arc::downgrade(&app), Arc::downgrade(&app));
         let _ = app.ui.set(Ui::start(
@@ -151,6 +153,14 @@ impl App {
     pub fn close(&self) {
         if let Some(core) = self.core.get() { core.close() }
     }
+    /// Closes everything, and then the program ends.
+    pub fn quit(&self) { self.ends(None) }
+    /// Whoever comes second leaves it to the first, or the program would end while that one still closes.
+    fn ends(&self, why: Option<&str>) {
+        if self.ending.swap(true, SeqCst) { return }
+        self.close();
+        (self.quit)(why)
+    }
 
     fn load(self: Arc<Self>, folder: PathBuf, with: impl FnOnce(PathBuf) -> Options) {
         if let Some(saved) = dive_core::files::read_json(&folder.join("config.json")) {
@@ -185,7 +195,7 @@ impl App {
     /// What was done in the window.
     fn called(&self, name: &str, value: Value) {
         match name {
-            "quit" => { self.close(); (self.quit)(None) }
+            "quit" => self.quit(),
             "again" | "restart" => {
                 let open = self.seen().frame.is_some(); // it comes back as it was
                 let next = std::env::current_exe().and_then(|exe| {
@@ -196,10 +206,10 @@ impl App {
                     if !open { c.arg("--hidden"); }
                     c.args(["--after", &std::process::id().to_string()]).spawn()
                 });
-                if next.is_ok() { self.close(); (self.quit)(None) }
+                if next.is_ok() { self.quit() }
             }
             "set_up" => if let Some(mark) = self.new.get() { let _ = std::fs::remove_file(mark); }
-            "broken" => { self.close(); (self.quit)(Some(value.as_str().unwrap_or("unknown reason"))) }
+            "broken" => self.ends(Some(value.as_str().unwrap_or("unknown reason"))),
             _ => {
                 let mut early = self.early.lock().unwrap_or_else(|e| e.into_inner());
                 let Some(core) = self.core.get() else { return early.push((name.into(), value)) };

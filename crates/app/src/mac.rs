@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+pub use dive_mac::main_thread::end;
+
 pub const HELP: &str = "Dive, voice control for the Mac
 
 dive                  start it, or open the window of the one that runs
@@ -30,7 +32,7 @@ pub fn main(begin: fn()) {
         }
         dive_mac::main_thread::run(|| {
             warn("Drag Dive into the Applications folder first, and open it there. What you allow it here would not last.");
-            std::process::exit(0)
+            end(0)
         })
     }
     their_path();
@@ -131,19 +133,21 @@ pub fn first() -> Option<Door> {
     Some(Door(UnixListener::bind(door).ok()))
 }
 impl Door {
-    pub fn answer(self, open: impl Fn() + Send + 'static, quit: impl FnOnce() + Send + 'static) {
+    pub fn answer(self, open: impl Fn() + Send + 'static, quit: impl Fn() + Send + Sync + 'static) {
         let open = std::sync::Arc::new(std::sync::Mutex::new(open));
         let opens = move || { (open.lock().unwrap_or_else(|e| e.into_inner()))() };
         let again = opens.clone();
         dive_mac::main_thread::when_opened_again(move || { let opens = again.clone(); std::thread::spawn(opens); });
+        let quit = std::sync::Arc::new(quit);
+        let asked = quit.clone();
+        dive_mac::main_thread::when_asked_to_end(move || asked());
         let Some(door) = self.0 else { return };
         std::thread::spawn(move || {
-            let mut quit = Some(quit);
             for visit in door.incoming().flatten() {
                 let _ = visit.set_read_timeout(Some(Duration::from_secs(1)));
                 let mut said = String::new();
                 let _ = BufReader::new(visit).read_line(&mut said);
-                match said.trim() { "show" => opens(), "quit" => if let Some(quit) = quit.take() { quit() }, _ => {} }
+                match said.trim() { "show" => opens(), "quit" => quit(), _ => {} }
             }
         });
     }

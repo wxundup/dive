@@ -1,11 +1,12 @@
 //! macOS lets only the first thread of a program have windows. dive.app gives that thread to AppKit, and everything of Dive runs on others.
+use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
 use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSAlert, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate};
+use objc2_app_kit::{NSAlert, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSApplicationTerminateReply};
 use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol, NSString};
 
 /// Whether somebody takes what is sent to the main thread. Without that, waiting for it would never end: in tests, and in `--do`.
@@ -13,9 +14,13 @@ static RUNS: AtomicBool = AtomicBool::new(false);
 
 /// What a click on Dive.app does while Dive runs already.
 static AGAIN: std::sync::Mutex<Option<Box<dyn Fn() + Send>>> = std::sync::Mutex::new(None);
+/// What closes Dive when macOS asks it to end: for "Quit & Reopen" after the screen was allowed, from the Dock, and when they log out.
+static LAST: std::sync::Mutex<Option<std::sync::Arc<dyn Fn() + Send + Sync>>> = std::sync::Mutex::new(None);
 /// What starts once AppKit is ready.
 static DIVE: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> = std::sync::Mutex::new(None);
 pub fn when_opened_again(f: impl Fn() + Send + 'static) { *AGAIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f)); }
+/// f: closes Dive and then calls `end`.
+pub fn when_asked_to_end(f: impl Fn() + Send + Sync + 'static) { *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::sync::Arc::new(f)); }
 
 define_class!(
     // SAFETY: NSObject has no rules for what is made from it, and this has no Drop.
@@ -33,6 +38,13 @@ define_class!(
         fn opened_again(&self, _: &NSApplication, _: bool) -> bool {
             if let Some(f) = &*AGAIN.lock().unwrap_or_else(|e| e.into_inner()) { f() }
             false
+        }
+        // AppKit would end the program right here, with nothing closed
+        #[unsafe(method(applicationShouldTerminate:))]
+        fn asked_to_end(&self, _: &NSApplication) -> NSApplicationTerminateReply {
+            let Some(f) = LAST.lock().unwrap_or_else(|e| e.into_inner()).clone() else { end(0) };
+            std::thread::spawn(move || f()); // what is closed may need this thread
+            NSApplicationTerminateReply::TerminateLater
         }
     }
 );
@@ -62,7 +74,14 @@ pub fn run(dive: impl FnOnce() + Send + 'static) -> ! {
     *DIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(dive));
     RUNS.store(true, SeqCst);
     app.run();
-    std::process::exit(0)
+    end(0)
+}
+/// Ends the program at once. `exit` would take down what the speech models stand on while the ears may still be computing, and that is a crash.
+/// What has to be kept or closed comes before this.
+pub fn end(code: i32) -> ! {
+    let _ = std::io::stdout().flush();
+    // SAFETY: nothing of this program runs after it
+    unsafe { libc::_exit(code) }
 }
 pub fn runs() -> bool { RUNS.load(SeqCst) }
 

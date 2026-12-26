@@ -18,6 +18,7 @@ dive --forget-key     remove the stored OpenRouter key
 dive --version";
 
 pub fn main(begin: fn()) { begin() }
+pub fn end(code: i32) -> ! { std::process::exit(code) }
 /// A program with windows has no console of its own to print to.
 pub fn console() {
     unsafe { let _ = AttachConsole(ATTACH_PARENT_PROCESS); }

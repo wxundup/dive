@@ -58,18 +58,14 @@ fn begin() {
 
 fn run(open: bool) {
     // on a Mac the first thread would go on without this one
-    let Some(door) = sys::first() else { std::process::exit(0) };
+    let Some(door) = sys::first() else { sys::end(0) };
     let (done, over) = mpsc::channel::<Option<String>>();
-    let end = done.clone();
     let app = dive_app::App::start(home(), Default::default(), true, move |why| { let _ = done.send(why.map(String::from)); });
     if open { app.open() }
     let (mine, last) = (app.clone(), app);
-    door.answer(move || mine.open(), move || {
-        last.close();
-        let _ = end.send(None);
-    });
+    door.answer(move || mine.open(), move || last.quit());
     if let Ok(Some(why)) = over.recv() { sys::warn(&format!("Dive could not show its window: {why}")) }
-    std::process::exit(0); // without waiting for a model that is still answering
+    sys::end(0); // without waiting for a model that is still answering
 }
 
 /// Runs one typed command, prints its steps and answers, and asks here before anything risky.
@@ -103,5 +99,5 @@ fn one(command: &str) {
         }
     }
     core.close();
-    std::process::exit(0);
+    sys::end(0);
 }

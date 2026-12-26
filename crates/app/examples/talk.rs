@@ -87,7 +87,7 @@ fn main() {
         while start.elapsed().as_secs_f64() < 25.0 && (still.elapsed().as_secs_f64() < 2.0 || start.elapsed().as_secs_f64() < 2.5 || core.get(|s| s.running)) {
             let at = start.elapsed().as_millis();
             let p = photo(whole);
-            let small = apart::small(&p, 160, 90);
+            let small = screen::small(&p, 160, 90);
             if small.iter().zip(&last).any(|(a, b): (&u8, &u8)| a.abs_diff(*b) > 8) || last.is_empty() {
                 save(&p, &to.join(format!("{n}-{at:05}.png")));
                 (last, still) = (small, Instant::now());

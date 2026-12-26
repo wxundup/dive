@@ -1424,14 +1424,14 @@ mod tests {
     fn two_files_with_one_name_both_keep_a_copy() {
         let top = std::env::temp_dir().join(format!("dive copies {}", std::process::id()));
         let put = |d: &str, t: &str| { std::fs::create_dir_all(top.join(d)).unwrap(); let f = top.join(d).join("report.xlsx"); std::fs::write(&f, t).unwrap(); f.to_string_lossy().into_owned() };
-        let (a, b, to) = (put("a", "first"), put("b", "second"), top.join("job\\before").to_string_lossy().into_owned());
+        let (a, b, to) = (put("a", "first"), put("b", "second"), top.join("job").join("before").to_string_lossy().into_owned());
         let mut made = vec![];
         let (x, y) = (copy_once(&mut made, &a, &to).unwrap(), copy_once(&mut made, &b, &to).unwrap());
         std::fs::write(&a, "changed").unwrap();
         assert_eq!(copy_once(&mut made, &a, &to).unwrap(), x, "a copy is made once, before the first change");
-        assert!(x.ends_with("before\\report.xlsx") && y.ends_with("before\\report (2).xlsx"), "{x} {y}");
+        assert_eq!([&x, &y].map(|p| Path::new(p).strip_prefix(&to).ok()), ["report.xlsx", "report (2).xlsx"].map(|n| Some(Path::new(n))), "{x} {y}");
         assert_eq!((std::fs::read_to_string(x).unwrap(), std::fs::read_to_string(y).unwrap()), ("first".into(), "second".into()));
-        assert!(copy_once(&mut made, &top.join("none.txt").to_string_lossy(), &to).is_err() && !top.join("job\\before\\none.txt").exists());
+        assert!(copy_once(&mut made, &top.join("none.txt").to_string_lossy(), &to).is_err() && !Path::new(&to).join("none.txt").exists());
         let _ = std::fs::remove_dir_all(top);
     }
 }

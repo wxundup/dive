@@ -147,7 +147,7 @@ fn fits(pattern: &str, name: &str) -> Option<usize> {
     }
 }
 /// {a,b} spelled out, as far as there are not too many
-fn braces(pattern: &str) -> Vec<String> {
+pub(crate) fn braces(pattern: &str) -> Vec<String> {
     let (mut out, mut i) = (vec![pattern.to_string()], 0);
     while i < out.len() && out.len() < 200 {
         let p = out[i].clone();

@@ -167,7 +167,7 @@ struct Shows;
 impl Outside for Shows {
     fn builds(&self) -> bool { true }
     fn build(&self, _: &str, folder: &Path, _: &str, _: &dyn Fn() -> bool) -> Result<String> {
-        let _ = std::fs::write(folder.join("index.html"), "<!doctype html><meta charset=utf-8><title>Split it</title><style>body{margin:0;background:#fff;color:#0b2630;font:600 34px "Segoe UI",system-ui}main{width:760px;margin:70px auto}h1{font-size:74px;margin:0 0 40px}div{display:flex;justify-content:space-between;padding:18px 0;border-bottom:3px solid #0b2630}i{display:block;height:14px;border-radius:7px;background:#ff5426;width:60%;margin:34px 0}b{font-size:104px}</style><main><h1>Split it</h1><div>Total<span>$84.60</span></div><div>People<span>4</span></div><div>Tip<span>18 %</span></div><i></i>Each pays<br><b>$24.96</b></main>");
+        let _ = std::fs::write(folder.join("index.html"), "<!doctype html><meta charset=utf-8><title>Split it</title><style>body{margin:0;background:#fff;color:#0b2630;font:600 34px 'Segoe UI',system-ui}main{width:760px;margin:70px auto}h1{font-size:74px;margin:0 0 40px}div{display:flex;justify-content:space-between;padding:18px 0;border-bottom:3px solid #0b2630}i{display:block;height:14px;border-radius:7px;background:#ff5426;width:60%;margin:34px 0}b{font-size:104px}</style><main><h1>Split it</h1><div>Total<span>$84.60</span></div><div>People<span>4</span></div><div>Tip<span>18 %</span></div><i></i>Each pays<br><b>$24.96</b></main>");
         Ok("A page that splits a bill.".into())
     }
     fn keep(&self, _: &Path, name: &str, _: &str) -> Result<String> { Ok(format!("you/{name}")) }

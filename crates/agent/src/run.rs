@@ -1200,7 +1200,8 @@ impl Agent {
             && HANDS_IN.is_match(label.trim())
         {
             t.compared = true;
-            *problem = Some(COMPARE.replace("{asked}", &py::repr(&t.command)));
+            let open = self.st(|s| s.view.clone()).map(|v| not_there(&t.command, &v)).unwrap_or_default();
+            *problem = Some(COMPARE.replace("{asked}", &py::repr(&t.command)) + &if open.is_empty() { String::new() } else { format!(". These words of theirs stand nowhere on this screen: {}. A dropdown only shows what is chosen in it, so one of them may be a choice in there that you have to make", rows(&open)) });
             return Ok(Next::Break);
         }
         if says_or_shows(&action) && !t.nudged && !t.broad && t.kind != "check" && WHY_OUT.is_match(&t.command) && pat!(r"\d[\d,]*\.\d\d\b").is_match(&dumps(&action)) {
@@ -1414,6 +1415,16 @@ impl crate::State {
     }
 }
 
+/// The words they said that no control on the screen has, in order. Everyday words are left out.
+fn not_there(command: &str, view: &View) -> Vec<String> {
+    const LITTLE: [&str; 20] = ["with", "from", "that", "this", "them", "they", "then", "than", "there", "their", "your", "have", "into", "please", "what", "when", "will", "just", "these", "those"];
+    let there = view.elements.iter().flat_map(|e| [e.name.as_str(), e.state.as_str()]).collect::<Vec<_>>().join(" ").to_lowercase();
+    let mut out: Vec<String> = vec![];
+    for w in command.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| w.chars().count() > 3 && w.chars().all(char::is_alphabetic) && !LITTLE.iter().any(|l| w.eq_ignore_ascii_case(l)) && !dive_words::alike::common(w) && !dive_words::intent::instructs(w)) {
+        if !there.contains(&w.to_lowercase()) && !out.iter().any(|o| o.eq_ignore_ascii_case(w)) && out.len() < 8 { out.push(w.into()) }
+    }
+    out
+}
 /// "cards for Quillstone, express, for Friday": where only the last word is not the one on the screen, it may be a wish and no part of the name.
 fn or_apart(said: &str, name: &str) -> String {
     let (s, n): (Vec<&str>, Vec<&str>) = (said.split_whitespace().collect(), name.split_whitespace().collect());
@@ -1440,7 +1451,14 @@ fn just_there(asked: &str, heard: &[&str], view: &View) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{AGAIN, or_apart, takes_back};
+    use super::{AGAIN, not_there, or_apart, takes_back};
+    #[test]
+    fn a_wish_that_stands_nowhere_is_named_before_it_goes_out() {
+        let e = |role: &str, name: &str, state: &str| dive_types::Element::new(role, name, (0, 0, 9, 9), state);
+        let view = dive_types::View { elements: vec![e("combobox", "Shipping", "value='Standard, free'"), e("text", "Quillstone Press, PO QU-7912, needed by 2026-03-26", ""), e("text", "500 x Business cards", ""), e("button", "Place order", "")], ..Default::default() };
+        assert_eq!(not_there("order 500 business cards for Quillstone Express for the 26th, PO QU7912", &view), ["Express"]);
+        assert!(not_there("please order these business cards for Quillstone with the standard shipping", &view).is_empty());
+    }
     #[test]
     fn the_last_word_of_a_name_can_be_a_wish() {
         assert_eq!(or_apart("Quillstone Express", "Quillstone Press"), " (or 'Quillstone' is all they said of the name, and 'Express' is a wish of its own that has to be met too)");

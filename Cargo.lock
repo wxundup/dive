@@ -929,6 +929,7 @@ dependencies = [
  "block2",
  "dispatch2",
  "dive-types",
+ "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-application-services",
@@ -960,6 +961,7 @@ dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
  "core-foundation",
+ "dive-mac",
  "dive-types",
  "fancy-regex",
  "libc",
@@ -994,6 +996,7 @@ name = "dive-reflex"
 version = "1.0.0"
 dependencies = [
  "bzip2 0.6.1",
+ "dive-mac",
  "dive-types",
  "indexmap",
  "num-bigint",

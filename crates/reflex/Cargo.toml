@@ -20,5 +20,8 @@ bzip2 = "0.6"
 [target.'cfg(windows)'.dev-dependencies]
 windows = { workspace = true, features = ["Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+dive-mac = { workspace = true }
+
 [lints]
 workspace = true

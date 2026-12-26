@@ -160,12 +160,15 @@ fn chatgpt_choice_and_problems() {
     }
 }
 
+/// What was written down on Windows, in the words of this computer.
+fn here(v: &Value) -> Value { serde_json::from_str(&dive_types::here(&v.to_string())).expect("json") }
+
 #[test]
 fn what_fast_mode_says() {
     for row in golden("fast") {
         let got = claude::fast_said(text(&row["tier"]), row["state"].as_str(), row["reason"].as_str(), row["speed"].as_str());
         let got = match got { Some(why) => json!(why), None => json!("before") };
-        equal!(got, row["out"], "fast {row}");
+        equal!(got, here(&row["out"]), "fast {row}");
     }
 }
 
@@ -181,9 +184,9 @@ fn decision_questions_and_answers() {
     let path = format!("{}/tests/golden/questions.json", env!("CARGO_MANIFEST_DIR"));
     let q: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("golden")).expect("json");
     // the text of the questions, order included, was tuned
-    assert_eq!(decide::READING.to_string(), q["reading"][0].to_string());
-    assert_eq!(decide::HARM.to_string(), q["harm"][0].to_string());
-    assert_eq!(decide::HOLDS.to_string(), q["holds"][0].to_string());
+    assert_eq!(decide::READING.to_string(), here(&q["reading"][0]).to_string());
+    assert_eq!(decide::HARM.to_string(), here(&q["harm"][0]).to_string());
+    assert_eq!(decide::HOLDS.to_string(), here(&q["holds"][0]).to_string());
     for row in golden("gate") {
         equal!(decide::gate(text(&row["command"]), text(&row["step"]), text(&row["window"])).0, row["state"], "gate");
     }

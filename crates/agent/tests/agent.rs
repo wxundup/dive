@@ -596,6 +596,23 @@ fn the_name_that_sounds_the_same_is_meant() {
     let clicks: Vec<_> = all.iter().filter(|t| t[0] == "click").map(|t| t[2].as_f64().unwrap()).collect();
     assert_eq!(clicks, [50.0], "never the other person");
 }
+#[test]
+fn a_name_another_hearing_has_is_not_talked_away() {
+    let desk = || json!({"front": 1, "screens": [[0, 0, 400, 300]], "windows": [{"h": 1, "title": "Contacts", "process": "crm", "elements": [
+        ["button", "Dana Cole", 10, 10, 160, 30, ""], ["button", "Jonah Adler", 10, 40, 160, 60, ""], ["button", "Search", 10, 70, 160, 90, ""]]}]});
+    let replies = || json!(["{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]);
+    let asked = |again: &str| {
+        let all = whole(desk(), replies(), json!([{"run": "open the page of Jana", "again": again}]));
+        let clicks: Vec<_> = all.iter().filter(|t| t[0] == "click").map(|t| t[2].as_f64().unwrap()).collect();
+        (all.iter().find(|t| t[0] == "ask").and_then(|t| t[3].as_str()).unwrap().to_string(), clicks)
+    };
+    let (note, clicks) = asked("open the page of Dana / open the Search Dayna");
+    assert!(note.contains("One of the hearings has a name just as it stands on the screen, so that is most likely what they said: ['Dana']") && !note.contains("somebody else"), "{note}");
+    assert_eq!(clicks, [20.0], "Dana, as the model chose");
+    let (note, clicks) = asked("");
+    assert!(!note.contains("One of the hearings") && !note.contains("somebody else"), "nobody can tell from the sound alone: {note}");
+    assert_eq!(clicks, [20.0]);
+}
 /// Two screens: what they do is on the first, a call is on the second.
 fn call(on: Value) -> Value {
     json!({"front": 1, "screens": [[0, 0, 400, 300], [400, 0, 800, 300]], "windows": [

@@ -84,6 +84,9 @@ const NO_WORDS: f64 = 1.4;
 const SAME: f64 = 0.2;
 /// seconds between something like the name and what they want
 const CALLED: f64 = 3.0;
+/// blocks with a voice of an ending that is heard once more together with its sentence, and how many seconds may lie between them
+const SCRAP: usize = 70;
+const BREATH: f64 = 1.5;
 /// and below this it is certainly somebody else
 const STRANGER: f64 = 0.12;
 /// and from here on it is the same person
@@ -477,6 +480,8 @@ pub struct Listener {
     behind: usize,
     /// when the last sentence was over
     ended: f64,
+    /// its last seconds and its words
+    before: (Vec<f32>, String),
     /// how loud they were in it
     own: f64,
     /// whether the last words were heard a second time
@@ -554,6 +559,16 @@ impl Again<'_> {
         if let Some(m) = self.second && swamped(&second, if careful.is_empty() { self.raw } else { &careful }) { second = hear(m, sound, "") }
         agree(careful, vec![second, small, if self.whole { self.raw.into() } else { String::new() }])
     }
+}
+/// What comes after the sentence that is known already, in the text of both together.
+pub fn goes_on(before: &str, both: &str) -> Option<String> {
+    let bare = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let known: Vec<String> = before.split_whitespace().map(bare).filter(|w| !w.is_empty()).collect();
+    let all: Vec<&str> = both.split_whitespace().filter(|w| !bare(w).is_empty()).collect();
+    let ends = last(&known, 3).join(" ");
+    let n = known.len().min(3);
+    let (like, at) = (n..=all.len()).map(|at| (dive_types::difflib::ratio(&ends, &all[at - n..at].iter().map(|w| bare(w)).collect::<Vec<_>>().join(" ")), at)).max_by(|a, b| a.0.total_cmp(&b.0))?;
+    (n > 0 && like >= 0.75 && at < all.len()).then(|| all[at..].join(" "))
 }
 fn has(text: &str, names: &[String]) -> bool {
     names.iter().any(|n| text.to_lowercase().contains(&n.to_lowercase()))
@@ -703,7 +718,7 @@ impl Listener {
             utt: None, text: String::new(), forced: false, quiet: 0.0, long: 0.0, flushed: false, wait: None, looked: false,
             raw: String::new(), better: String::new(), settled: String::new(), since: vec![], replaced: 0,
             ring: VecDeque::new(), ring_size: 16, tail: VecDeque::new(), loud: vec![], after: vec![], paused: (0, 0), sought: 0, glimpsed: String::new(), begins: 0, skipped: false, named: String::new(),
-            another: 0.0, fell: None, compared: None, louder: None, first: String::new(), grew: vec![], theirs: String::new(), room: VecDeque::new(), quiet_yet: VecDeque::new(), still: 0, stuck: 0.0, behind: 0, ended: 0.0, own: -90.0, again: false, done: 0.0, now: 0.0, spoke: 0.0, rested: 0,
+            another: 0.0, fell: None, compared: None, louder: None, first: String::new(), grew: vec![], theirs: String::new(), room: VecDeque::new(), quiet_yet: VecDeque::new(), still: 0, stuck: 0.0, behind: 0, ended: 0.0, before: (vec![], String::new()), own: -90.0, again: false, done: 0.0, now: 0.0, spoke: 0.0, rested: 0,
         };
         new.reset(vec![]);
         if new.adapts && let Some(m) = &new.small {
@@ -748,6 +763,7 @@ impl Listener {
         (*self.shared.last.lock(), *self.shared.speaker.lock(), *self.shared.caller.lock()) = (None, Speaker::Unknown, None);
         self.set_done(0.0);
         (self.again, self.ended, self.own, self.stuck, self.spoke, self.rested) = (false, 0.0, -90.0, 0.0, 0.0, 0);
+        self.before = (vec![], String::new());
     }
 
     // --- recognition ---------------------------------------------------------
@@ -928,6 +944,13 @@ impl Listener {
             again.settle(&sound, listen(), others, begins)
         });
         let mut heard = heard;
+        // a word or two after a breath are hard to make out alone: "ten eighty" became "I have heard of people". With the sentence they belong to in front of them they are not
+        if let Some((better, others)) = &mut heard && !self.light && named.is_empty() && self.settled.is_empty() && voiced(&self.loud) <= SCRAP && !self.before.1.is_empty() && self.now - self.long - self.ended < BREATH && !has(better, &names) {
+            let whole = [self.before.0.as_slice(), &self.hush(RATE / 5), &sound].concat();
+            let after = big.and_then(|b| b.careful.write(&b.careful.listen(&whole).ok()?, "", "").ok()).and_then(|t| goes_on(&self.before.1, &t));
+            if std::env::var_os("DIVE_EARS").is_some() { eprintln!("  TOGETHER {better:?} -> {after:?}") }
+            if let Some(after) = after && judge::plain(&after) != judge::plain(better) { others.insert(0, std::mem::replace(better, after)) }
+        }
         // it was as good as certain, but another model wrote somebody's name there, or none but the one that expects it wrote anything like it
         if weak && let Some((better, others)) = &mut heard && {
             let calls = |t: &String| judge::calls_another(t);
@@ -1052,6 +1075,8 @@ impl Listener {
         let goes_on = self.now - self.ended < 2.0 && re!(r"(?i)^\W*(?:to|for|at|on|in|with|and|from|by|of|until|till|before|after|under|into|as)\s+\w").is_match(&text).unwrap_or(false);
         if !forced && !goes_on && self.raw.is_empty() && self.named.is_empty() && words(&text) < 4 && self.now - self.ended < 15.0 && loud < self.own - FARTHER { text.clear() }
         else if !text.is_empty() && (forced || self.again) { self.own = loud }
+        let heard = self.since.concat();
+        let heard = heard[heard.len().saturating_sub(6 * RATE)..].to_vec();
         self.reset(keep);
         if short {
             self.begin();
@@ -1062,6 +1087,7 @@ impl Listener {
         }
         if !text.is_empty() {
             self.ended = self.now;
+            self.before = (heard, text.clone());
         }
         (self.calls.on_heard)(&text, forced);
     }

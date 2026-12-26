@@ -27,6 +27,8 @@ pub struct App {
     ui: OnceLock<Ui>,
     cues: Cues,
     core: OnceLock<Arc<Core>>,
+    /// what was done in the window before there was a core
+    early: Mutex<Vec<(String, Value)>>,
     teller: Mutex<Teller>,
     quit: Box<dyn Fn(Option<&str>) + Send + Sync>,
     /// there from the first start until Dive is set up, so that a restart in between goes on with it
@@ -72,7 +74,7 @@ impl App {
                 rests: Box::new(move || if let Some(app) = rests.upgrade() { app.rests() }),
                 ..World::new(dive_desk::screen::raw, |picture, words| Ok(dive_desk::sight::find(&dive_desk::sight::read(picture)?, words)))
             });
-            App { ui: OnceLock::new(), cues: Cues::new(world), core: OnceLock::new(), teller: Default::default(), quit: Box::new(quit), new: OnceLock::new() }
+            App { ui: OnceLock::new(), cues: Cues::new(world), core: OnceLock::new(), early: Default::default(), teller: Default::default(), quit: Box::new(quit), new: OnceLock::new() }
         });
         let (mine, soon) = (Arc::downgrade(&app), Arc::downgrade(&app));
         let _ = app.ui.set(Ui::start(
@@ -165,8 +167,13 @@ impl App {
         });
         options.on_cue = Arc::new(move |m| if let Some(app) = at.upgrade() { app.cue(m) });
         let core = Core::new(options);
-        let _ = self.core.set(core.clone());
+        let early = {
+            let mut early = self.early.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = self.core.set(core.clone());
+            std::mem::take(&mut *early)
+        };
         core.snapshot().into_iter().for_each(|m| self.send(m));
+        early.into_iter().for_each(|(name, value)| { core.call(&name, value); });
         if listen {
             get_models(&core);
             core.hear();
@@ -193,7 +200,12 @@ impl App {
             }
             "set_up" => if let Some(mark) = self.new.get() { let _ = std::fs::remove_file(mark); }
             "broken" => { self.close(); (self.quit)(Some(value.as_str().unwrap_or("unknown reason"))) }
-            _ => if let Some(core) = self.core.get() { core.call(name, value); }
+            _ => {
+                let mut early = self.early.lock().unwrap_or_else(|e| e.into_inner());
+                let Some(core) = self.core.get() else { return early.push((name.into(), value)) };
+                drop(early);
+                core.call(name, value);
+            }
         }
     }
     /// They carry the shape, or have put it down.

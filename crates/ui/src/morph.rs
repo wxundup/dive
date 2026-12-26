@@ -5,7 +5,7 @@ use std::f32::consts::{PI, TAU};
 
 pub type Spot = (f32, f32);
 pub const PARTS: usize = 5;
-const POINTS: usize = 96;
+const POINTS: usize = 192;
 /// A closed outline, always from its top and clockwise, so that each point has its counterpart in every other form.
 pub type Outline = Vec<Spot>;
 pub type Form = [Outline; PARTS];
@@ -190,7 +190,8 @@ impl Body {
         let y = || self.parts.iter().flatten().map(|p| p.at.1);
         (y().fold(f32::MIN, f32::max) - y().fold(f32::MAX, f32::min)) / 2.0
     }
-    pub fn restless(&self) -> bool { self.parts.iter().flatten().any(|p| p.v.0.abs().max(p.v.1.abs()) > 14.0) }
+    /// Whether it moves quicker than what only breathes: the bars that rest reach 18 pixels a second.
+    pub fn restless(&self) -> bool { self.parts.iter().flatten().any(|p| p.v.0.abs().max(p.v.1.abs()) > 26.0) }
     /// A finger pokes it.
     pub fn poke(&mut self, x: f32, y: f32) {
         for p in self.parts.iter_mut().flatten() {

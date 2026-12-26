@@ -237,3 +237,19 @@ fn everything_fits_at_every_size_and_stands_still_for_who_wants_that() {
         }
     }
 }
+#[test]
+fn a_screen_that_only_waits_costs_few_pictures() {
+    let rate = |s: &mut Stage| { s.go(3000.0); let was = s.drawn; s.go(4000.0); (s.drawn - was) as f64 / 4.0 };
+    let mut s = begins(json!({"allowed": {"microphone": false, "control": true, "screen": true}}));
+    let hello = rate(&mut s);
+    claude(&mut s, "ready", Value::Null);
+    press(&mut s, "Set up Dive");
+    s.go(1800.0);
+    assert_eq!(at(&s), Some(At::Allow("microphone")));
+    let asks = rate(&mut s);
+    press(&mut s, "Not now");
+    assert_eq!(at(&s), Some(At::Ready));
+    let ready = rate(&mut s);
+    println!("pictures a second: hello {hello}, a question {asks}, ready {ready}");
+    assert!(asks < 40.0 && ready < 40.0, "a question {asks}, ready {ready}");
+}

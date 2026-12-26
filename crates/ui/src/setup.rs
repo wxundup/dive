@@ -24,6 +24,8 @@ const RUSHES: Ease = Ease(0.5, 0.0, 0.8, 0.45);
 const DONE: f64 = 1250.0;
 /// Between two pictures while it only breathes.
 const BREATHES: f64 = 33.0;
+/// And while a figure goes on by itself: every picture of a usual screen, and every second one of a quick one.
+const GOES_ON: f64 = 12.0;
 const INK: Color = rgb(0x0b2630);
 
 const YELLOW: Look = Look { dark: false, ground: rgb(0xffce2e), ink: INK, soft: rgb(0x3b4420), edge: rgb(0x5a5526), rule: rgb(0xd9ad1c), hover: rgb(0xf3bd14), picked: rgb(0xf3bd14), main: INK, on_main: rgb(0xffffff), accent: INK, asks: ORANGE };
@@ -516,9 +518,10 @@ impl App {
             s.liquid.go(top, now, calm);
         }
         s.mouse = mouse;
-        let busy = covers > 0.0 || quick > 0.0 || s.voice > 0.02 || matches!(figure, Figure::Arrives | Figure::Around) || figure == Figure::Voice && s.at == At::Hello || s.body.restless() || now - s.since < 700.0 || s.at == At::Ears && s.liquid.restless();
+        let goes_on = s.voice > 0.02 || matches!(figure, Figure::Arrives | Figure::Around) || figure == Figure::Voice && s.at == At::Hello;
+        let busy = covers > 0.0 || quick > 0.0 || now - s.since < 700.0 || !goes_on && s.body.restless() || s.at == At::Ears && s.liquid.restless();
         self.setup = Some(s);
-        if !calm { if busy { self.moves() } else { self.wake(now + BREATHES) } } else if covers > 0.0 { self.wake(now + 1.0) }
+        if !calm { if busy { self.moves() } else { self.wake(now + if goes_on { GOES_ON } else { BREATHES }) } } else if covers > 0.0 { self.wake(now + 1.0) }
     }
     /// The ground, the shape, the words, and over them the shape while it fills the window.
     pub fn draw_setup(&self, c: &Canvas, shape: Rect, round: f32) {

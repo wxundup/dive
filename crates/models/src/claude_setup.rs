@@ -1,5 +1,6 @@
 //! Gets Claude Code ready for somebody who does not have it yet: its own installer from Anthropic, then its own sign-in in the browser.
 //! Dive starts both and waits. It never sees the password or what Claude Code keeps of the sign-in.
+use std::cell::Cell;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -112,18 +113,23 @@ pub fn install_with(installer: Command, folder: &Path, stop: &dyn Fn() -> bool, 
     failed(format!("Claude Code could not be installed. {}", py::head(why, 160)))
 }
 
-/// Opens the page to sign in on in the browser, and comes back once they are in.
-pub fn sign_in(exe: &Path, stop: &dyn Fn() -> bool, tell: &dyn Fn(Step)) -> Result {
-    let mut c = Command::new(exe);
-    c.args(["auth", "login"]);
-    tell(Step::SigningIn(String::new()));
-    let (fine, said) = Running::start(c)?.wait(SIGNS_IN, stop, &mut |l| if let Some(at) = l.and_then(|l| l.split_whitespace().find(|w| ours(w))) {
-        tell(Step::SigningIn(at.into()));
-    })?;
+/// Opens the page to sign in on in the browser, and comes back once they are in. again: whether they want that page once more. Claude Code opens it anew then,
+/// because the address that it prints is of another page, which ends in a code to paste, and nobody could paste it here.
+pub fn sign_in(exe: &Path, stop: &dyn Fn() -> bool, again: &dyn Fn() -> bool, tell: &dyn Fn(Step)) -> Result {
+    let more = Cell::new(false);
+    let (fine, said) = loop {
+        let mut c = Command::new(exe);
+        c.args(["auth", "login"]);
+        tell(Step::SigningIn(String::new()));
+        let got = Running::start(c)?.wait(SIGNS_IN, &|| { more.set(again()); more.get() || stop() }, &mut |l| if let Some(at) = l.and_then(|l| l.split_whitespace().find(|w| ours(w))) {
+            tell(Step::SigningIn(at.into()));
+        });
+        if !more.get() || stop() { break got? }
+    };
     if fine { return Ok(()) }
     failed(format!("Claude did not sign you in. {}", py::head(said.iter().rev().find(|l| !l.contains("https://")).map_or("", String::as_str), 160)))
 }
-/// Whether an address is a page of Anthropic, so that Dive may open it.
+/// Whether an address is a page of Anthropic.
 pub fn ours(address: &str) -> bool {
     ["https://claude.ai/", "https://claude.com/", "https://platform.claude.com/", "https://console.anthropic.com/"].iter().any(|a| address.starts_with(a))
 }
@@ -180,9 +186,23 @@ mod tests {
         let exe = home.join(".local/bin").join(if cfg!(windows) { "claude.exe" } else { "claude" });
         assert!(exe.exists() && !signed_in(&exe));
         let page = RefCell::new(String::new());
-        assert_eq!(sign_in(&exe, &|| !page.borrow().is_empty(), &|s| if let Step::SigningIn(p) = s { *page.borrow_mut() = p }), Err(Fault::Stopped));
+        assert_eq!(sign_in(&exe, &|| !page.borrow().is_empty(), &|| false, &|s| if let Step::SigningIn(p) = s { *page.borrow_mut() = p }), Err(Fault::Stopped));
         assert!(ours(&page.borrow()), "{}", page.borrow());
         println!("the page after {:.0} s", began.elapsed().as_secs_f64());
+    }
+    /// The second time it is opened they sign in.
+    #[cfg(unix)]
+    #[test]
+    fn the_page_to_sign_in_on_comes_once_more() {
+        use std::os::unix::fs::PermissionsExt;
+        let at = folder("again");
+        let (exe, opened, asked) = (at.join("claude"), at.join("opened"), Cell::new(false));
+        std::fs::write(&exe, format!("#!/bin/sh\necho \"$*\" >> '{0}'\n[ $(wc -l < '{0}') -eq 2 ] || sleep 30\n", opened.display())).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let again = || opened.exists() && !asked.replace(true);
+        assert_eq!(sign_in(&exe, &|| false, &again, &|_| ()), Ok(()));
+        assert_eq!(std::fs::read_to_string(&opened).unwrap(), "auth login\nauth login\n");
+        std::fs::remove_dir_all(&at).unwrap();
     }
     #[test]
     fn only_pages_of_anthropic_are_opened() {

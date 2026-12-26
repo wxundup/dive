@@ -58,5 +58,11 @@ jobs:
         run: cargo run -p dive --locked -- --get-models --only-font
       - name: Set the time zone in which the Python version wrote its answers down
         run: sudo systemsetup -settimezone America/New_York
+      - name: Turn animations on, which this machine has off and a desk has on
+        run: |
+          swift -e 'import AppKit; print("reduced motion:", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)'
+          sudo defaults write com.apple.universalaccess reduceMotion -bool false
+          defaults write com.apple.universalaccess reduceMotion -bool false || true
+          swift -e 'import AppKit; print("reduced motion:", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)'
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast

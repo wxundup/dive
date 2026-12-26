@@ -409,9 +409,9 @@ impl State {
     }
 }
 
-/// Claude Code is being looked for, installed or signed in: whether that goes on, whether they stopped it, and the page they sign in on.
+/// Claude Code is being looked for, installed or signed in: whether that goes on, whether they stopped it, and whether they want the page to sign in on once more.
 #[derive(Default)]
-struct Connects { busy: bool, stop: bool, page: String }
+struct Connects { busy: bool, stop: bool, again: bool }
 
 pub struct Core {
     pub(crate) me: Weak<Core>,
@@ -952,7 +952,7 @@ impl Core {
             "claude_check" => self.claude_is(false),
             "claude_connect" => self.claude_is(true),
             "claude_cancel" => self.connects.lock().stop = true,
-            "claude_page" => { let at = self.connects.lock().page.clone(); if claude_setup::ours(&at) { (self.pc.open_page)(&at) } }
+            "claude_page" => self.connects.lock().again = true,
             "new_wake" => self.new_wake(&text(&value)),
             "drop_wake" => self.drop_wake(&text(&value)),
             "teach" => self.teach(&text(&value)),
@@ -1242,9 +1242,10 @@ impl Core {
         self.go("claude", move |c| {
             let tell = |phase: &str, more: Value| c.send(json!({"type": "claude", "phase": phase, "more": more}));
             let stop = || c.connects.lock().stop || c.closed();
+            let again = || std::mem::take(&mut c.connects.lock().again);
             let step = |s: Step| match s {
                 Step::Installing(bytes) => tell("installing", json!(bytes)),
-                Step::SigningIn(page) => { c.connects.lock().page = page; tell("signing", Value::Null) }
+                Step::SigningIn(_) => tell("signing", Value::Null),
             };
             tell("checking", Value::Null);
             let there = (c.pc.has_claude)();
@@ -1256,7 +1257,7 @@ impl Core {
                 let exe = claude::claude_exe()?;
                 if claude_setup::signed_in(&exe) { return Ok(true) }
                 if !connect { return Ok(false) }
-                claude_setup::sign_in(&exe, &stop, &step)?;
+                claude_setup::sign_in(&exe, &stop, &again, &step)?;
                 Ok(true)
             };
             let got = run();

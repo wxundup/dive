@@ -440,7 +440,7 @@ impl Window {
             return;
         }
         let (epoch, now) = (epoch(), self.now());
-        let (connecting, chatgpt) = (self.state.claude_is.busy(), self.state.chatgpt.on);
+        let (connecting, chatgpt, allowed) = (self.state.claude_is.busy(), self.state.chatgpt.on, self.state.allowed.clone());
         let (ran, asked, spot) = (self.state.running, self.state.phase == "asking", self.state.settings.get("spot").cloned());
         if !self.state.take(&m, now, epoch) {
             return;
@@ -449,8 +449,9 @@ impl Window {
             r.app.message(&m);
             r.next = 0.0;
         }
-        // they were in the browser for it, and are done there
-        if connecting && self.state.claude_is == Claude::Ready || self.state.chatgpt.on && !chatgpt {
+        // they were in the browser or in the settings of the system for it, and are done there
+        let allows = ["microphone", "control", "screen"].iter().any(|k| allowed[k] == false && self.state.allowed[k] == true);
+        if connecting && self.state.claude_is == Claude::Ready || self.state.chatgpt.on && !chatgpt || allows {
             if let Some(r) = self.room.as_ref().filter(|r| r.app.setup.is_some() && self.options.corner.is_none()) { raise(r.h) }
         }
         if m["type"] == "settings" && self.state.settings.get("spot") != spot.as_ref() && self.press.is_none() {

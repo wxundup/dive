@@ -524,6 +524,23 @@ fn a_question_of_the_app_is_answered_before_it_is_done() {
     assert_eq!(ends(json!([split])), (false, 1));
 }
 #[test]
+fn the_second_of_two_equal_buttons_is_found_after_the_first_has_gone() {
+    // rows that move up when one is deleted, so that another "Delete" lies where the second one was
+    let rows = |names: &[&str]| json!(names.iter().enumerate().flat_map(|(i, n)| { let y = 40 * i as i32; [json!(["listitem", n, 10, y, 200, y + 30, ""]), json!(["button", "Delete", 210, y, 260, y + 30, ""])] }).collect::<Vec<_>>());
+    let world = |after: Value| json!({"front": 1, "windows": [{"h": 1, "title": "Songs", "process": "songs", "elements": rows(&["Amber", "Birch", "Cedar", "Dune", "Elm"])}], "on": {"click:Delete": [[{"elements": after}], []]}});
+    let clicks = |after: Value| played(world(after), json!(["{\"a\":\"click\",\"id\":3}\n{\"a\":\"click\",\"id\":5}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["delete birch and cedar"]), "click").iter().map(|c| c[2].as_f64().unwrap()).collect::<Vec<_>>();
+    assert_eq!(clicks(rows(&["Amber", "Cedar", "Dune", "Elm"])), [55.0, 55.0], "Cedar has moved up to where Birch was");
+    assert_eq!(clicks(rows(&["Amber", "Birch", "Cedar", "Dune", "Elm"])), [55.0, 95.0], "nothing has moved");
+}
+#[test]
+fn a_file_that_was_only_selected_is_not_called_open() {
+    let told = |process: &str, count: usize| {
+        let world = json!({"front": 1, "windows": [{"h": 1, "title": "Reports", "process": process, "elements": [["listitem", "report-final.docx", 10, 10, 200, 40, ""]]}]});
+        whole(world, json!([json!({"a": "click", "id": 0, "count": count}).to_string() + "\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["and the final report too"])).iter().any(|a| a[0] == "ask" && a[3].as_str().is_some_and(|t| t.contains("only selects 'report-final.docx'")))
+    };
+    assert_eq!([told("explorer", 1), told("explorer", 2), told("spotify", 1)], [true, false, false]);
+}
+#[test]
 fn a_message_goes_out_once() {
     let world = || json!({"front": 1, "windows": [{"h": 1, "title": "Den | #seeds - Browser", "process": "thorium", "elements": [["edit", "Message #seeds", 10, 10, 190, 30, ""], ["listitem", "lounge", 10, 40, 190, 60, ""], ["edit", "Search", 10, 70, 190, 90, ""]]}]});
     let written = |replies: Value| played(world(), replies, json!(["tell them I'll have two"]), "type").len();

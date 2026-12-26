@@ -81,6 +81,8 @@ struct Task {
     seen: HashMap<u64, usize>,
     /// it was told once to stop what it does and take another way
     other_way: bool,
+    /// it was told that one click only selects a file
+    selects: bool,
     /// a press seemed to do nothing before something was to be written, and it has been told
     doubted: bool,
     /// turns in a row that got nothing done, and conversations in a row that broke
@@ -720,7 +722,7 @@ impl Agent {
         let mut t = Task {
             broad: small && talk.brain.broad(), talk, small, command: command.into(), kind: kind.into(), named: self.named(), by_name: self.by_name(), note, replies, partial: false, every: vec![], look: false, place: None, troubles: 0, blind: String::new(), idle: false,
             looks: 0, picture: check.then_some(true), sharp: check, tries: 0, nudged: check, compared: false, pushed_at: None, announced: false, promised: false, pushed: check, silent: 0, tidy: false, before, fixes: vec![], open_fixes: vec![], since: 0, halted,
-            seen: HashMap::new(), fruitless: 0, broken: 0, sent_on: None, other_way: false, doubted: false,
+            seen: HashMap::new(), fruitless: 0, broken: 0, sent_on: None, other_way: false, selects: false, doubted: false,
         };
         loop { // as long as it gets somewhere
             self.renew(&mut t)?;
@@ -957,6 +959,12 @@ impl Agent {
                 self.st(|s| s.said.clear());
                 (finished, t.look, problem) = (false, true, asks);
             }
+        }
+        // the only step so far was one click on a file, or a Ctrl+click for "and the final report too"
+        if finished && problem.is_none() && !t.selects && !pat!(r"(?i)\b(?:select|highlight|pick|choose|mark|click|tick)").is_match(&t.command) && let [step] = &t.every[..] && let Some(file) = self.only_selected(step, &before) {
+            self.st(|s| s.said.clear());
+            (finished, t.look, t.selects) = (false, true, true);
+            problem = Some(format!("One click only selects {} here, and it is not open. To open it, send that click again with \"count\":2. If they did not want it opened, reply done", py::repr(&file)));
         }
         let said = self.st(|s| s.said.clone());
         if finished && problem.is_none() { return Ok(Some(Said(if said.is_empty() { "Done".into() } else { said }))) }
@@ -1310,6 +1318,13 @@ impl Agent {
         let view = self.view()?;
         let windows = self.hands.windows(); // an empty screen shows nothing new
         Ok((1..=self.eyes.screens().len()).find(|i| *i != view.screen && windows.iter().any(|w| self.eyes.screen_of(w.0) == *i)))
+    }
+    /// A file or folder that was clicked once in a window for files, where only a double click opens it.
+    fn only_selected(&self, a: &Value, view: &View) -> Option<String> {
+        let once = a["a"] == "click" && a.get("count").is_none_or(|c| c == 1) && a.get("button").is_none_or(|b| b == "left");
+        let item = view.elements.get(a.get("id").filter(|_| once)?.as_u64()? as usize).filter(|e| ["listitem", "item", "cell", "image"].contains(&e.role.as_str()))?;
+        let process = self.eyes.process(view.hwnd).to_lowercase();
+        (process.trim_end_matches(".exe").ends_with("explorer") || process == "finder").then(|| item.name.trim().to_string())
     }
     /// The dialog that came up since the model last looked.
     fn asks_back(&self, before: &View) -> R<Option<String>> {

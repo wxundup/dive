@@ -483,7 +483,16 @@ impl Agent {
         let Some(view) = self.st(|s| s.view.clone()) else { return Ok(p) };
         let Some(meant) = target(&view, p) else { return Ok(p) };
         let name = meant.name.trim();
-        if !waited {
+        // the second "Close" or "Delete" of a reply: the first one has moved it, and what is at its place now may carry the same name
+        let twin = self.st(|s| s.log.last().filter(|l| s.t0 + l.0 >= view.at && l.1["a"] == "click").and_then(|l| l.1["id"].as_u64())).and_then(|i| view.elements.get(i as usize)).is_some_and(|e| e.role == meant.role && e.name.trim() == name && e.area() != meant.area());
+        if twin && !waited && pat!(r"(?i)^(?:close|delete|remove|dismiss|archive|discard|trash|bin|x|×|✕)\b|^[x×✕]$").is_match(name) {
+            let times = |v: &dive_types::View| v.elements.iter().filter(|e| e.role == meant.role && e.name.trim() == name).count();
+            for _ in 0..5 { // it takes a moment to go
+                if self.name_at(p).is_some_and(|n| n.trim() != name) || times(&self.eyes.look(GLANCE, Some(view.screen), &self.hands.windows())) != times(&view) { break }
+                self.hands.pause(0.12)?;
+            }
+        }
+        if !waited && !twin {
             let here = self.name_at(p).unwrap_or_default();
             let here = here.trim();
             let known = here.is_empty() && !name.is_empty() && meant.role == "button"; // nothing is there now, and there was a button
@@ -495,6 +504,13 @@ impl Agent {
         let (then, there) = (same(&view), same(&now));
         let nth = then.iter().position(|e| e.area() == meant.area()).unwrap_or(0);
         if there.len() == then.len() || there.len() == 1 { return Ok(if there[0..].get(nth).or(there.first()).is_some_and(|e| holds(e, p)) { p } else { spot(there.get(nth).unwrap_or(&there[0])) }) }
+        // some of them have gone or come: it is the one between the same neighbours
+        if !waited && !there.is_empty() {
+            let keys = |v: &dive_types::View| v.elements.iter().map(|e| (e.role.clone(), e.name.trim().to_string())).collect::<Vec<_>>();
+            let (a, b, i) = (keys(&view), keys(&now), view.elements.iter().position(|e| e.area() == meant.area() && e.role == meant.role && e.name == meant.name).unwrap_or(0));
+            if let Some(block) = difflib::Matcher::new(&a, &b).blocks().into_iter().find(|m| (m.0..m.0 + m.2).contains(&i)) { return Ok(spot(&now.elements[block.1 + i - block.0])) }
+            if !now.elements.iter().any(|e| e.role == meant.role && e.area() == meant.area()) { return run(format!("the last step has moved things, and “{name}” is somewhere else or gone, so nothing was pressed. Take it from the screen as it is now")) }
+        }
         if !waited {
             // it was there for a moment only. Another one in its place is the same one that says something else now, such as "Pause" for "Play"
             let another = now.elements.iter().any(|e| ["button", "link", "menuitem", "checkbox", "tab", "radio", "listitem", "option", "item", "switch"].contains(&e.role.as_str()) && holds(e, p));
@@ -729,7 +745,9 @@ impl Agent {
                 }
             }
         }
-        if kind == "click" && let Some(p) = point { point = Some(self.follow(p, false)?) }
+        let (aim, began) = (point, self.now()); // where it was in the view, which is what follow goes by
+        if kind == "click" && let Some(p) = aim { point = Some(self.follow(p, false)?) }
+        let looked = point != aim || self.now() - began > 0.1;
         self.spares(a, kind, &key, point)?;
         if let Some(reason) = self.risk(a, kind, point)? {
             if point.is_some() && self.talking() { self.show("aim", point) }
@@ -749,8 +767,8 @@ impl Agent {
             self.cue("clear");
             if !yes { return Err(E::Stop) }
             h.begin(); // the user may have moved the mouse while deciding
-            if kind == "click" && let Some(p) = point { point = Some(self.follow(p, true)?) }
-        } else if kind == "click" && let Some(p) = point { // the page went on moving while this was judged
+            if kind == "click" && let Some(p) = aim { point = Some(self.follow(p, true)?) }
+        } else if kind == "click" && !looked && let Some(p) = aim { // the page went on moving while this was judged
             point = Some(self.follow(p, false)?);
         }
         let enters = kind == "key" && ["enter", "ctrl+enter"].contains(&&*key);

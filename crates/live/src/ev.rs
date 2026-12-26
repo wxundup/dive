@@ -259,7 +259,8 @@ impl World {
                 vec![one("edit", &format!("Message @{}", self.chat), f("msg"))], bare("button", &["Start voice call", "User settings"])].concat(),
             "form" => [["Name", "Home city", "Work city"].iter().map(|n| one("edit", n, f(n))).collect(), vec![one("checkbox", "Newsletter", "off".into())], bare("button", &["Save", "Delete entry", "Close"])].concat(),
             "file explorer" => [["report-draft.docx", "report-final.docx", "budget.xlsx", "team.jpg"].iter().map(|n| one("item", n, chosen(*n == self.path))).collect(),
-                bare("button", &["New folder", "Rename", "Delete"]), vec![one("edit", "Search Reports", f("find"))]].concat(),
+                bare("button", &["New folder", "Rename", "Delete"]), vec![one("edit", "Search Reports", f("find"))],
+                self.log.iter().filter(|x| x.what == "opened").map(|x| one("text", &format!("{} is open in its own window", x.arg), String::new())).collect()].concat(),
             "spotify" => [bare("button", &[if self.playing.is_none() { "Play" } else { "Pause" }, "Next"]), bare("item", &["Focus mix", "Road trip", "Liked Songs"]), vec![one("edit", "What do you want to play?", f("song"))]].concat(),
             _ => vec![],
         }

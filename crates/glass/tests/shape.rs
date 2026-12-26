@@ -434,6 +434,18 @@ fn a_ring_turns_into_what_comes_next() {
     }
 }
 
+/// One answer marks two things and says something: the shape goes from one straight to the other and then writes, and both keep their ring.
+#[test]
+fn two_rings_and_an_answer_leave_both_rings() {
+    let mut s = Stage::new("white");
+    s.ring((900.0, 300.0, 1000.0, 330.0));
+    s.ring((700.0, 500.0, 780.0, 530.0));
+    s.note(note(1, "These are the two cheapest"));
+    s.run(7.0);
+    assert_eq!(s.what(), "writing");
+    assert_eq!(s.glass.marks().iter().filter(|m| m.on && !m.gone && !m.held).count(), 2);
+}
+
 #[test]
 fn a_long_text_is_there_in_four_seconds() {
     let mut s = Stage::new("dark");

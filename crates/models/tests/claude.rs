@@ -81,6 +81,7 @@ fn pretend(args: &[String]) {
                 return;
             }
             "fail" => done(true, "Claude usage limit reached"),
+            "signed out" => done(true, "Not logged in · Please run /login"),
             "limits" => {
                 say(json!({"type": "rate_limit_event", "rate_limit_info": {"unifiedWindows": {"five_hour": {"utilization": 0.5}}}}));
                 delta("ok");
@@ -244,6 +245,7 @@ fn what_goes_to_the_program_and_what_comes_back() {
     assert_eq!(ask(&b, "limits").unwrap(), "ok");
     assert_eq!(heard.lock().unwrap()["five_hour"]["utilization"], 0.5);
     assert_eq!(ask(&b, "fail"), Err(Fault::Failed("Claude usage limit reached".into())));
+    assert!(ask(&b, "signed out").is_err_and(|e| matches!(e, Fault::Failed(why) if why.contains("sign in") && !why.contains("/login"))), "there is no place in Dive to type /login");
     assert!(ask(&b, "hello").is_ok(), "the next one still works");
     assert_eq!(b.next(&fine), Ok(None));
 }

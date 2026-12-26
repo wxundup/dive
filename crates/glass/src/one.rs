@@ -738,6 +738,8 @@ impl Actor {
         let (screen, k) = self.on(first);
         let u = unit(screen, k);
         self.rims(first, now);
+        // the marks it was until now, see go
+        if self.is == Is::Marks { if self.spoken { shared.finish(&self.marks) } else { shared.hold(&self.marks, false) } }
         shared.hold(&ids, true);
         self.go(Is::Marks, now);
         self.marks.clone_from(&ids);

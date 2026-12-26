@@ -85,11 +85,11 @@ Measured with nothing going on and a recording of a quiet room.
 
 | | At work | 45 seconds after the last use |
 | --- | --- | --- |
-| Dive itself, share of one core | 11 to 24 % | about 1 % |
-| Memory of Dive itself | 415 MB | 232 MB |
+| Dive itself, share of one core | 6 to 24 % | about 1 % |
+| Memory of Dive itself | 650 MB | 482 MB, or 335 MB before the first use |
 | Memory of a waiting Claude Haiku | 45 MB | 11 to 20 MB |
 
-Then Windows gives the processor and the memory to every other program first. The first word for Dive lifts that. When people talk near the microphone, the speech model has to listen for the name, which takes about three quarters of one core while they talk. Push to talk avoids that: the microphone stays closed.
+Then Windows gives the processor and the memory to every other program first. The first word for Dive lifts that. When people talk near the microphone, the speech model has to listen for the name, which takes up to 1.3 cores while they talk without a break. Push to talk avoids that: the microphone stays closed.
 
 On a MacBook with an M5 Max, the dot is there after 0.4 seconds and Dive listens after 1.7. It takes 320 to 460 MB, and up to 700 to 890 MB while somebody talks. When nothing goes on it needs about 3 % of one core. Much of that memory is speech models that macOS maps from the disk and takes back when other programs need the room.
 

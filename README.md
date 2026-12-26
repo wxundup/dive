@@ -146,17 +146,17 @@ Then the same kind of work was said aloud, by 70 voices with many accents, in ki
 
 ## One small program
 
-Dive was first written in Python and is now Rust throughout: one `dive.exe` of 50 MB. This is what the whole program takes on Windows with a Ryzen 7 9800X3D, with the same recording played into both versions:
+Dive was first written in Python and is now Rust throughout: one `dive.exe` of 55 MB. This is what the whole program takes on Windows with a Ryzen 7 9800X3D, with the same recording played into both versions:
 
 | | Python | Rust |
 | --- | --- | --- |
 | The dot appears after | 1.5 to 3.0 s | 0.35 s |
-| It listens after | 7.5 to 8.3 s | 2.2 s |
-| Memory | 2,625 MB in 3 processes | 400 MB in 1 |
+| It listens after | 7.5 to 8.3 s | 2.7 s |
+| Memory | 2,625 MB in 3 processes | 650 MB in 1 |
 | Processor while it is quiet | 6 % of one core | about 1 % |
-| Processor while somebody talks without a break | 246 % of one core | 90 % |
+| Processor while somebody talks without a break | 246 % of one core | 129 % |
 
-The 400 MB are Dive's own while it is in use, and about 230 MB 45 seconds later. Windows also keeps up to 2 GB of the speech model files in memory and gives that room to other programs when they need it. The model you chose takes as long to answer as before. [What was measured](docs/how-it-works.md#what-it-takes).
+The 650 MB are Dive's own while it is in use. Before the first use it is 335 MB, and 45 seconds after the last one about 480 MB. Two of the speech models came after the Python version: they hear names and accents better, and cost part of this. Windows also keeps up to 2 GB of the speech model files in memory and gives that room to other programs when they need it. The model you chose takes as long to answer as before. [What was measured](docs/how-it-works.md#what-it-takes).
 
 ## What leaves your PC
 

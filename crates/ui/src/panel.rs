@@ -769,6 +769,37 @@ impl App {
         (n.role, n.name, n.id) = (Role::AlertDialog, self.s.text.clone(), id("ask"));
         n
     }
+    /// What there is to do, what it is for, and the buttons that do it.
+    fn offer(&self, name: &str, small: &str, ways: Vec<Node>) -> Node {
+        let mut row = vec![Node::column(vec![Node::text(name, NAME, ALL, self.l.ink), Node::text(small, SMALL, ALL, self.l.soft)]).rest()];
+        row.extend(ways);
+        Node::row(row).gap(8.0).margin(12.0, 0.0, 0.0, 0.0)
+    }
+    /// The ways to a model, as long as there is none. Claude Code is noticed once it is installed.
+    fn model_box(&mut self) -> Node {
+        let (l, busy) = (self.l, self.s.chatgpt.busy);
+        let mut kids = vec![Node::text("Pick a model to start", ASKED, ALL, l.ink)];
+        let get = self.big_button(nth("first", "claude"), None, "Get Claude Code", false, |a| a.call("browse", json!("claude")));
+        kids.push(self.offer("Claude", "on your Claude plan", vec![get]));
+        let sign = if busy { self.big_button(nth("first", "cancel"), None, "Cancel", false, |a| a.call("cancel_sign_in", Value::Null)) } else { self.big_button(nth("first", "chatgpt"), None, "Sign in", false, |a| a.call("sign_in", Value::Null)) };
+        kids.push(self.offer("ChatGPT", if busy { "waiting for the browser" } else { "on the plan you already have" }, vec![sign]));
+        kids.extend(self.alert(self.s.note("chatgpt")));
+        let key = self.big_button(nth("first", "key"), None, "Add a key", false, |a| {
+            a.show_row("openrouter");
+            a.focus_on(KEY, false);
+        });
+        kids.push(self.offer("OpenRouter", "with an API key, paid for what you use", vec![key]));
+        let mut n = Node::column(kids).pad(6.0, 0.0, 8.0, 0.0);
+        (n.role, n.name, n.id) = (Role::Group, "Pick a model to start".into(), id("first"));
+        n
+    }
+    /// Opens a row of the settings and brings it into view.
+    fn show_row(&mut self, key: &'static str) {
+        self.go_to(Page::Settings);
+        self.panel.open = key.into();
+        self.focus_on(nth("row", key), false);
+        self.show = Some(nth("item", key));
+    }
     /// What macOS still keeps from Dive, with a way to allow each. Gone once all of it is allowed.
     fn allow_box(&mut self) -> Option<Node> {
         let (l, came) = (self.l, self.s.screen_came);
@@ -778,17 +809,17 @@ impl App {
         for (i, [key, name, what_for]) in missing.into_iter().enumerate() {
             let (came, anew) = (key == "screen" && came, key == "screen" && (came || self.s.screen_asked));
             let small = if came { "allowed, works after a restart" } else if anew { "works after a restart" } else { what_for };
-            let mut row = vec![Node::column(vec![Node::text(name, NAME, ALL, l.ink), Node::text(small, SMALL, ALL, l.soft)]).rest()];
+            let mut ways = vec![];
             if !came {
                 let mut n = self.big_button(nth("allow", key), None, "Allow", i == 0 && !anew, move |a| {
                     a.s.screen_asked |= key == "screen";
                     a.call("allow", json!(key));
                 });
                 n.name = format!("Allow {name}");
-                row.push(n);
+                ways.push(n);
             }
-            if anew { row.push(self.big_button(nth("allow", "anew"), None, "Restart", i == 0, |a| a.call("restart", Value::Null))) }
-            kids.push(Node::row(row).gap(8.0).margin(12.0, 0.0, 0.0, 0.0));
+            if anew { ways.push(self.big_button(nth("allow", "anew"), None, "Restart", i == 0, |a| a.call("restart", Value::Null))) }
+            kids.push(self.offer(name, small, ways));
         }
         let mut n = Node::column(kids).pad(20.0, 0.0, 22.0, 0.0);
         (n.role, n.name, n.id) = (Role::Group, "Allow Dive on this Mac".into(), id("allow"));
@@ -846,14 +877,11 @@ impl App {
             kids.push(n);
         }
         let mut rows = vec![];
-        let lost = self.ready().is_empty();
-        if lost {
-            let n = self.big_button(nth("form", "start"), None, "Pick a model to start", true, |a| {
-                a.panel.open = "chatgpt".into();
-                a.go_to(Page::Settings);
-            });
-            rows.push(Node::row(vec![n]));
-        }
+        // before the settings have come nobody knows whether there is one
+        let lost = !self.s.keys.is_empty() && self.ready().is_empty();
+        if lost { rows.push(self.model_box()) }
+        let waits = self.s.phase == "starting" && !self.s.hint.is_empty();
+        if waits { rows.push(Node::text(self.s.hint.clone(), NAME, ALL, l.ink).margin(if lost { 14.0 } else { 0.0 }, 0.0, 10.0, 0.0)) }
         if !self.s.tasks.is_empty() {
             let all: Vec<Task> = self.s.tasks.iter().take(40).cloned().collect();
             let mut day = String::new();
@@ -865,8 +893,10 @@ impl App {
                 }
                 rows.push(self.task(t));
             }
-        } else if !lost && jobs.is_empty() {
-            rows.push(Node::text(format!("Nothing done yet. Say “{}, {}”.", self.s.first_wake(), here("open Notepad")), NAME, ALL, l.ink));
+        } else if !lost && jobs.is_empty() && self.s.loads.is_empty() && !self.s.keys.is_empty() {
+            let say = here("open Notepad");
+            let how = if self.s.set("mode") == "key" { format!(" Hold {} and say “{say}”.", title(self.s.set("talk_key"))) } else if self.s.problem.is_empty() { format!(" Say “{}, {say}”.", self.s.first_wake()) } else { String::new() };
+            rows.push(Node::text(format!("Nothing done yet.{how}"), NAME, ALL, l.ink));
         }
         let n = Node::column(rows).margin(14.0, 0.0, 24.0, 0.0).named(nth("form", "tasks"), Role::List, "History");
         kids.push(n);
@@ -894,8 +924,10 @@ impl App {
         match s.phase.as_str() {
             "asking" => "Waiting for your answer".into(),
             "listening" => "Listening".into(),
-            "starting" | "" => "Starting".into(),
+            "starting" => s.text.clone(),
+            "" => "Starting".into(),
             _ if s.running => if s.text.is_empty() { "Working on it".into() } else { s.text.clone() },
+            _ if !s.loads.is_empty() => s.loads.clone(),
             _ if s.problem == MIC_BLOCKED => "Microphone blocked".into(),
             _ if !s.problem.is_empty() => "No microphone".into(),
             _ if jobs == 1 => "1 task in the background".into(),
@@ -925,7 +957,8 @@ impl App {
         let mut says = text(status.clone(), STATUS, ON_ORANGE).rest().named(nth("form", "status"), Role::Status, status);
         says.hint = self.s.text.clone();
         let mut top = if MAC { vec![self.close_button(), says] } else { vec![says] };
-        if self.s.set("mode") != "key" {
+        // before it can hear them there is nothing to switch
+        if self.s.set("mode") != "key" && self.s.loads.is_empty() {
             let on = self.s.listening;
             let name = if on { "Stop listening" } else { "Start listening" };
             let mut n = self.small_button(nth("form", "mic"), if on { "microphone-fill" } else { "microphone-slash-fill" }, name, name, move |a| a.call("listen", json!(!on)));
@@ -986,12 +1019,7 @@ impl App {
             let id = nth("form", "model");
             let short = if model == "auto" { "Picked per task" } else { name };
             let n = Node::row(vec![text(short, BOLD, l.ink), Node::icon("caret-down-bold", 12.0, l.soft)]).gap(7.0).high(34.0).pad(0.0, 10.0, 0.0, 10.0).margin(0.0, -10.0, 0.0, 0.0).fill(self.shade(id), ROUND);
-            let mut n = self.button(n, id, format!("Model: {name}"), |a| {
-                a.go_to(Page::Settings);
-                a.panel.open = "model".into();
-                a.focus_on(nth("row", "model"), false);
-                a.show = Some(nth("item", "model"));
-            });
+            let mut n = self.button(n, id, format!("Model: {name}"), |a| a.show_row("model"));
             n.size = self.press(id);
             head.push(n);
         }

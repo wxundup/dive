@@ -204,7 +204,9 @@ fn read(program: std::io::PipeReader, shared: &Shared, tier_name: &str, fast: bo
                 }
                 let wrong = truthy(d.get("is_error")).then(|| {
                     let why = if truthy(d.get("result")) { &d["result"] } else { &d["subtype"] };
-                    py::head(&py_str(why), 200).to_string()
+                    let why = py_str(why);
+                    // its own words name a command that nobody can type here
+                    if why.contains("/login") { "Claude Code is not signed in. Open a terminal, type claude and sign in there".into() } else { py::head(&why, 200).to_string() }
                 });
                 Line::Result(wrong)
             }

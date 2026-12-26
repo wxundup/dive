@@ -13,7 +13,7 @@ impl Drop for Open {
 fn open(name: &str, page: &str) -> Option<(Open, String)> {
     program()?;
     let folder = std::env::temp_dir().join(format!("dive-web-{name}-{}", std::process::id()));
-    let browser = Arc::new(Browser::start(&format!("DiveDesk-test-{name}-{}", std::process::id()), &folder.join("profile"), &["--allow-file-access-from-files"]).unwrap());
+    let browser = Arc::new(Browser::start(&format!("DiveDesk-test-{name}-{}", std::process::id()), &folder.join("profile"), &["--allow-file-access-from-files", "--use-mock-keychain"]).unwrap());
     let pages = Pages::new(browser.clone(), folder.join("got"));
     let open = Open { browser, pages, folder };
     let text = open.pages.go(&url(page), false).unwrap();

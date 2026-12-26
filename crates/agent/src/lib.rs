@@ -15,6 +15,8 @@ pub mod py;
 mod run;
 mod talks;
 mod tools;
+#[cfg_attr(windows, path = "watch_win.rs")]
+#[cfg_attr(target_os = "macos", path = "watch_mac.rs")]
 mod watch;
 
 use std::collections::{HashMap, HashSet};

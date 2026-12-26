@@ -189,7 +189,7 @@ impl hands::Device for Still {
     fn cursor(&self) -> (i32, i32) { (0, 0) }
     fn set_cursor(&self, _: i32, _: i32) {}
     fn down(&self, _: i32) -> bool { false }
-    fn send(&self, _: &[windows::Win32::UI::Input::KeyboardAndMouse::INPUT]) -> bool { panic!("real input") }
+    fn send(&self, _: &[hands::Input]) -> bool { panic!("real input") }
     fn desktop(&self) -> (i32, i32, i32, i32) { (0, 0, 400, 300) }
 }
 struct FakeHands {

@@ -511,6 +511,18 @@ fn bar(window: &Part) -> Vec<(String, Area, bool)> {
     let Some(bar) = Part::app(pid).part("AXMenuBar") else { return vec![] };
     ax::tree(&bar, 0.3, 60, 1, &|n| n.deep == 0).iter().filter(|n| n.role == "AXMenuBarItem").filter_map(|n| Some((one_line(&n.text(ax::TITLE)), n.area()?, n.get(ax::ENABLED).is_some_and(|v| !ax::yes(v))))).filter(|n| !n.0.is_empty()).collect()
 }
+/// What there is to click in the Dock, and on the right of the menu bar.
+pub fn taskbar() -> Vec<Element> {
+    let button = |name: String, at: Area, state: &str| (!name.is_empty()).then(|| Element::new("button", &name, at, state));
+    let extras = std::thread::spawn(crate::os::controls::extras);
+    let dock = beside::dock().map(|d| ax::tree(&d, 0.3, 200, 1, &|n| n.deep == 0)).unwrap_or_default();
+    let mut all: Vec<Element> = dock.iter().filter(|n| n.role == "AXDockItem").filter_map(|n| button(one_line(&n.text(ax::TITLE)), n.area()?, "")).collect();
+    all.extend(extras.join().unwrap_or_default().into_iter().filter_map(|(n, app)| {
+        let name = own_name(&n, "button");
+        button(one_line(if name.is_empty() { &app } else { &name }), n.area()?, "")
+    }));
+    all
+}
 /// The menus and opened lists of an app: they lie over everything, in windows of their own.
 fn open_menus(window: &Part, on: Area, most: usize) -> Vec<Element> {
     let pid = window.pid();

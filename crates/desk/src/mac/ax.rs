@@ -190,6 +190,8 @@ pub struct Node {
     pub role: String,
     values: [Option<CFRetained<CFType>>; ASKED.len()],
 }
+// SAFETY: what an app said does not change any more, and macOS counts who holds it for all threads.
+unsafe impl Send for Node {}
 impl Node {
     pub fn get(&self, what: usize) -> Option<&CFType> { self.values[what].as_deref() }
     pub fn text(&self, what: usize) -> String { self.get(what).map(text).unwrap_or_default() }

@@ -8,10 +8,14 @@ use common::{DEFAULTS, FakeEars, FakeEyes, FakeHands, FakeMind, START, Virtual, 
 use dive_core::{Core, Options, Pc};
 use dive_types::{Value, json};
 use parking_lot::Mutex;
-use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 
 const IDLE: u64 = 20;
+/// Seconds of the processor that this program took so far.
+#[cfg(target_os = "macos")]
+fn busy() -> f64 { dive_mac::cost::mine().work }
+#[cfg(windows)]
 fn busy() -> f64 {
+    use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
     let mut t = [windows::Win32::Foundation::FILETIME::default(); 4];
     let [a, b, kernel, user] = &mut t;
     unsafe { GetProcessTimes(GetCurrentProcess(), a, b, kernel, user) }.unwrap();

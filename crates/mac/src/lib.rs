@@ -7,6 +7,7 @@ pub mod keys;
 pub mod main_thread;
 pub mod screens;
 pub mod sound;
+pub mod watch;
 pub mod windows;
 
 pub use main_thread::{later, on_main};

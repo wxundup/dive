@@ -4,7 +4,7 @@ mod game;
 use dive_agent::patterns::*;
 use dive_agent::{fast_actions, lines_to_actions, only_message};
 use dive_desk::hands::parse_keys;
-use dive_types::{Element, Value, View, json};
+use dive_types::{Element, Value, View, here, json};
 
 fn button(role: &str, name: &str, l: i32, t: i32, r: i32, b: i32) -> Element {
     Element { role: role.into(), name: name.into(), l, t, r, b, state: String::new() }
@@ -29,11 +29,26 @@ fn whole(world: Value, replies: Value, say: Value) -> Vec<Value> {
 
 #[test]
 fn fast_commands() {
-    assert_eq!(fast("Next tab.", None), json!([{"a": "key", "k": "ctrl+tab"}]));
+    assert_eq!(fast("Next tab.", None), json!([{"a": "key", "k": here("ctrl+tab")}]));
     assert_eq!(fast("Please open Spotify.", None), json!([{"a": "open", "app": "spotify"}]));
     assert_eq!(fast("Go to example.com.", None), json!([{"a": "url", "u": "example.com"}]));
     assert_eq!(fast("Press control shift T.", None), json!([{"a": "key", "k": "ctrl+shift+t"}]));
     assert_eq!(fast("Scroll down a lot", None), json!([{"a": "scroll", "dy": -20}]));
+}
+#[cfg(target_os = "macos")]
+#[test]
+fn keys_that_a_mac_has() {
+    for (say, k, shown) in [("copy that", "cmd+c", "Press cmd+c"), ("go back", "cmd+[", "Press cmd+["), ("minimize this window", "win+down", "Minimize the window"), ("show me the desktop", "win+d", "Show the desktop")] {
+        assert_eq!(fast(say, None), json!([{"a": "key", "k": k}]), "{say}");
+        assert_eq!(dive_agent::describe(&json!({"a": "key", "k": k}), None), shown);
+    }
+    let asked = |process: &str, k: &str| {
+        let world = json!({"front": 1, "windows": [{"h": 1, "title": "Notes", "process": process, "elements": [["list", "Files", 0, 0, 390, 290, ""]]}]});
+        played(world, json!([format!("{}\n{}", json!({"a": "key", "k": k}), json!({"a": "done"}))]), json!(["do that one"]), "confirm").len()
+    };
+    for (process, k, n) in [("safari", "cmd+r", 0), ("textedit", "cmd+x", 0), ("textedit", "delete", 0), ("finder", "cmd+backspace", 1), ("finder", "cmd+delete", 1), ("finder", "delete", 1), ("finder", "down", 0)] {
+        assert_eq!(asked(process, k), n, "{k} in {process}");
+    }
 }
 #[test]
 fn anything_longer_goes_to_haiku() {
@@ -595,6 +610,23 @@ fn the_name_that_sounds_the_same_is_meant() {
     assert!(asks[0].contains("'Katarina' is spelled 'Catarina' on the screen. Not 'katalina'"), "{}", asks[0]);
     let clicks: Vec<_> = all.iter().filter(|t| t[0] == "click").map(|t| t[2].as_f64().unwrap()).collect();
     assert_eq!(clicks, [50.0], "never the other person");
+}
+#[test]
+fn a_name_another_hearing_has_is_not_talked_away() {
+    let desk = || json!({"front": 1, "screens": [[0, 0, 400, 300]], "windows": [{"h": 1, "title": "Contacts", "process": "crm", "elements": [
+        ["button", "Dana Cole", 10, 10, 160, 30, ""], ["button", "Jonah Adler", 10, 40, 160, 60, ""], ["button", "Search", 10, 70, 160, 90, ""]]}]});
+    let replies = || json!(["{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]);
+    let asked = |again: &str| {
+        let all = whole(desk(), replies(), json!([{"run": "open the page of Jana", "again": again}]));
+        let clicks: Vec<_> = all.iter().filter(|t| t[0] == "click").map(|t| t[2].as_f64().unwrap()).collect();
+        (all.iter().find(|t| t[0] == "ask").and_then(|t| t[3].as_str()).unwrap().to_string(), clicks)
+    };
+    let (note, clicks) = asked("open the page of Dana / open the Search Dayna");
+    assert!(note.contains("One of the hearings has a name just as it stands on the screen, so that is most likely what they said: ['Dana']") && !note.contains("somebody else"), "{note}");
+    assert_eq!(clicks, [20.0], "Dana, as the model chose");
+    let (note, clicks) = asked("");
+    assert!(!note.contains("One of the hearings") && !note.contains("somebody else"), "nobody can tell from the sound alone: {note}");
+    assert_eq!(clicks, [20.0]);
 }
 /// Two screens: what they do is on the first, a call is on the second.
 fn call(on: Value) -> Value {

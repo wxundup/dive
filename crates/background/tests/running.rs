@@ -1,7 +1,7 @@
 //! The life of a job, as in tests/test_background.py, and what the Python tests did not look at.
 mod common;
 use common::*;
-use dive_background::{AT_ONCE, judge_address};
+use dive_background::{AT_ONCE, SHELL, judge_address};
 use dive_types::{Re, Value, json, now};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -58,9 +58,14 @@ fn launched_so_that_every_action_is_asked_about() {
     assert!(!value(argv, "--system-prompt").contains("{today}") && !value(argv, "--system-prompt").contains("{folder}"));
     let servers = &start["mcp"]["mcpServers"];
     assert_eq!((&servers["windows"], &servers["web"]), (&json!({"type": "sdk", "name": "windows"}), &json!({"type": "sdk", "name": "web"})), "Dive answers for these itself");
-    assert_eq!((&servers["desk"]["command"], &servers["desk"]["args"]), (&json!("C:\\made up\\dive.exe"), &json!(["--controls"])));
-    assert_eq!(servers["desk"]["env"]["DIVE_PIDS"], std::process::id().to_string());
-    assert_eq!(start["apart"], true, "it must not run on the desktop of the user");
+    if cfg!(windows) {
+        assert_eq!((&servers["desk"]["command"], &servers["desk"]["args"]), (&json!("C:\\made up\\dive.exe"), &json!(["--controls"])));
+        assert_eq!(servers["desk"]["env"]["DIVE_PIDS"], std::process::id().to_string());
+        assert_eq!(start["apart"], true, "it must not run on the desktop of the user");
+    } else {
+        assert!(servers["desk"].is_null() && !value(argv, "--system-prompt").contains("- desk:"), "a Mac has no second desktop");
+        assert!(value(argv, "--tools").contains("Bash") && !value(argv, "--tools").contains("PowerShell"));
+    }
     assert!(c.events("user").iter().any(|e| e["text"].as_str().unwrap().contains("MARK-CONTEXT")), "context never reached the program");
     assert_ne!(start["cwd"], json!(std::env::current_dir().unwrap()), "the job works in the app folder itself");
     assert_eq!(start["window"], false, "the program is started without CREATE_NO_WINDOW");
@@ -195,12 +200,16 @@ fn close_leaves_nothing_running() {
     assert!(c.jobs.closed() && c.jobs.start("another", "opus", "", "").is_err());
 }
 
-/// Windows ends the programs when Dive itself is ended the hard way.
+/// Windows ends the programs when Dive itself is ended the hard way. On a Mac Claude Code sees that nobody is there any more, and ends with what it started.
 #[test]
 fn nothing_outlives_dive() {
     let tmp = Tmp::new("host");
     let (dir, out) = (tmp.dir("log"), tmp.dir("outside"));
-    let mut host = std::os::windows::process::CommandExt::creation_flags(&mut std::process::Command::new(FAKE), 0x08000000).args(["--host", &dir, &out]).env("CLAUDE_MADE_UP", "1").env("MAX_THINKING_TOKENS", "0").spawn().unwrap();
+    #[allow(unused_mut)]
+    let mut host = std::process::Command::new(FAKE);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut host, 0x08000000);
+    let mut host = host.args(["--host", &dir, &out]).env("CLAUDE_MADE_UP", "1").env("MAX_THINKING_TOKENS", "0").spawn().unwrap();
     let pids = wait(15.0, "the job in the other program", || {
         let p = procs(&dir).into_iter().next()?;
         Some([p[0]["pid"].as_u64()? as u32, p.iter().find(|e| e["ev"] == "child")?["pid"].as_u64()? as u32])
@@ -209,7 +218,8 @@ fn nothing_outlives_dive() {
     host.kill().unwrap();
     host.wait().unwrap();
     dead(&pids);
-    assert_eq!(procs(&dir)[0][0]["env"], json!([]), "nothing from a parent session comes along");
+    let own = if cfg!(windows) { json!([]) } else { json!(["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"]) }; // what Dive itself says
+    assert_eq!(procs(&dir)[0][0]["env"], own, "nothing from a parent session comes along");
     for d in procs(&dir).iter().filter_map(|p| p[0]["cwd"].as_str()).filter(|d| d.contains("dive_job_")) {
         wait(5.0, "its folder going", || std::fs::remove_dir_all(d).ok()); // nobody was left to clear it away
     }
@@ -352,7 +362,7 @@ fn silence_ends_a_job() {
 #[test]
 fn no_program_and_no_task() {
     let (kept, held) = { let a = std::sync::Arc::new(()); (std::sync::Arc::downgrade(&a), a) };
-    let jobs = dive_background::Jobs::new(dive_background::Setup { on_done: Box::new(move |_| { let _ = &held; }), folder: Some(std::env::temp_dir().to_string_lossy().into_owned()), claude: Box::new(|| Ok(vec!["C:\\not there\\claude.exe".into()])), ..Default::default() });
+    let jobs = dive_background::Jobs::new(dive_background::Setup { on_done: Box::new(move |_| { let _ = &held; }), folder: Some(std::env::temp_dir().to_string_lossy().into_owned()), claude: Box::new(|| Ok(vec![if cfg!(windows) { "C:\\not there\\claude.exe" } else { "/not there/claude" }.into()])), ..Default::default() });
     assert!(jobs.start("  ", "opus", "", "").is_err());
     let job = jobs.start("an invented thing", "nothing", "", "").unwrap();
     assert_eq!(job.tier, "opus", "an unknown tier is the strong one");
@@ -380,22 +390,25 @@ fn odd_questions_get_an_answer() {
 fn the_hook_and_the_questions_at_the_end() {
     let c = Case::with(Box::new(|_, code| !code.contains("no.md")), 240.0);
     let write = |p: &str| json!(["Write", {"file_path": p, "content": "x"}]);
-    let rows = json!([write("<job>\\a.md"), write("<out>\\yes.md"), write("<out>\\no.md"), write("<out>\\no.md"), ["Read", {"file_path": "<out>\\auth.json"}], ["PowerShell", {"command": "Get-Date"}], ["PowerShell", {"command": "Get-Date", "timeout": "soon"}],
-        ["PowerShell", {"command": "winget list"}], ["PowerShell", {"command": "winget list"}], ["PowerShell", {"command": "Remove-Item a"}], ["PowerShell", {"command": "Remove-Item a"}]]);
+    // one that only looks, one that is asked about, and one that is asked about each time
+    let [looks, asks, always] = if cfg!(windows) { ["Get-Date", "winget list", "Remove-Item a"] } else { ["date", "git status", "rmdir a"] };
+    let run = |s: &str| json!([SHELL, {"command": s}]);
+    let rows = json!([write(&format!("<job>{S}a.md")), write(&format!("<out>{S}yes.md")), write(&format!("<out>{S}no.md")), write(&format!("<out>{S}no.md")), ["Read", {"file_path": format!("<out>{S}auth.json")}], run(looks), [SHELL, {"command": looks, "timeout": "soon"}],
+        run(asks), run(asks), run(always), run(always)]);
     let job = c.table("hooks", &rows);
     assert_eq!(job.status, "done", "{}", job.result);
     let hooks = c.events("hook");
     let said: Vec<_> = hooks.iter().map(|h| h["answer"]["response"]["hookSpecificOutput"]["permissionDecision"].as_str().unwrap_or("error")).collect();
     let once = ["allow", "ask", "ask", "ask", "deny", "allow", "error", "ask", "ask", "ask", "ask"];
     assert_eq!(said, [once, once].concat());
-    assert_eq!(hooks[5]["answer"]["response"]["hookSpecificOutput"]["updatedInput"], json!({"command": "Get-Date", "timeout": 120000, "run_in_background": false}));
+    assert_eq!(hooks[5]["answer"]["response"]["hookSpecificOutput"]["updatedInput"], json!({"command": looks, "timeout": 120000, "run_in_background": false}));
     assert_eq!(hooks[6]["answer"]["subtype"], "error", "what nobody can judge does not happen");
     let answers: Vec<_> = c.events("answer").iter().map(|a| (a["i"].as_u64().unwrap(), a["behavior"] == "allow")).collect();
     let steps = [1, 2, 3, 7, 8, 9, 10];
     assert_eq!(answers[..7], steps.map(|i| (i, false)), "first everything waits");
     assert_eq!(answers[7..], steps.map(|i| (i, ![2, 3, 10].contains(&i))), "a no stays, a yes to the same plain script too, deleting twice is two questions");
-    let asked: Vec<_> = c.asked.lock().unwrap().iter().map(|a| a.2.split('\\').next_back().unwrap().chars().take(13).collect::<String>()).collect();
-    assert_eq!(asked, ["yes.md\n\nx", "no.md\n\nx", "winget list", "Remove-Item a", "Remove-Item a"]);
+    let asked: Vec<_> = c.asked.lock().unwrap().iter().map(|a| a.2.split(S).next_back().unwrap().chars().take(13).collect::<String>()).collect();
+    assert_eq!(asked, ["yes.md\n\nx", "no.md\n\nx", asks, always, always]);
     assert!(job.files.iter().any(|f| f.ends_with("yes.md")), "{:?}", job.files);
 }
 
@@ -417,23 +430,23 @@ fn what_they_asked_for_needs_no_second_yes() {
 #[test]
 fn files_of_theirs() {
     let c = Case::with(Box::new(|_, _| true), 240.0);
-    let at = |name: &str| format!("{}\\{name}", c.out);
+    let at = |name: &str| format!("{}{S}{name}", c.out);
     for name in ["house budget.xlsx", "sales.xlsx", "house rules.docx", "plan.txt"] { std::fs::write(at(name), "as it was").unwrap() }
     let change = |name: &str| json!(["mcp__files__change_sheet", {"file_path": at(name), "cells": {"A1": 1}}]);
     let make = |path: &str| json!(["mcp__files__make_sheet", {"file_path": path, "sheets": [{"rows": [[1]]}]}]);
     let rows = json!([change("house budget.xlsx"), change("sales.xlsx"), ["mcp__files__change_document", {"file_path": at("house rules.docx"), "changes": []}], make("new.xlsx"), make(&at("sales.xlsx")), make(&at("new.docx")),
-        ["Read", {"file_path": at("sales.xlsx")}], ["Write", {"file_path": "<results>\\x.xlsx", "content": "a,b"}], ["mcp__files__read_document", {"file_path": at("sales.xlsx")}], ["Edit", {"file_path": at("plan.txt"), "old_string": "as", "new_string": "is"}]]);
+        ["Read", {"file_path": at("sales.xlsx")}], ["Write", {"file_path": format!("<results>{S}x.xlsx"), "content": "a,b"}], ["mcp__files__read_document", {"file_path": at("sales.xlsx")}], ["Edit", {"file_path": at("plan.txt"), "old_string": "as", "new_string": "is"}]]);
     let job = c.table_for("Add the numbers from sales to my house budget, and update the plan", "hooks", &rows);
     assert_eq!(job.status, "done", "{}", job.result);
     let hooks = c.events("hook");
     let answer = |i: usize| { let a = &hooks[i]["answer"]["response"]["hookSpecificOutput"]; (a["permissionDecision"].as_str().unwrap_or("").to_string(), a["updatedInput"]["file_path"].as_str().unwrap_or("").to_string(), a["permissionDecisionReason"].as_str().unwrap_or("").to_string()) };
-    let own = |name: &str| format!("{}\\{name}", job.folder);
+    let own = |name: &str| format!("{}{S}{}", job.folder, name.replace('/', std::path::MAIN_SEPARATOR_STR));
     let (go, ask, no) = ("allow", "ask", "deny");
     for (i, (how, to)) in [(go, at("house budget.xlsx")), (go, own("sales.xlsx")), (ask, String::new()), (go, own("new.xlsx")), (no, String::new()), (no, String::new()), (no, String::new()), (no, String::new()), (go, at("sales.xlsx")), (go, at("plan.txt"))].into_iter().enumerate() {
         let a = answer(i);
         assert_eq!((a.0.as_str(), a.1.to_lowercase()), (how, to.to_lowercase()), "step {i}: {}", a.2);
     }
-    for (name, there) in [("before\\house budget.xlsx", true), ("before\\plan.txt", true), ("before\\house rules.docx", true), ("before\\sales.xlsx", false), ("sales.xlsx", true)] { assert_eq!(std::path::Path::new(&own(name)).is_file(), there, "{name}") }
+    for (name, there) in [("before/house budget.xlsx", true), ("before/plan.txt", true), ("before/house rules.docx", true), ("before/sales.xlsx", false), ("sales.xlsx", true)] { assert_eq!(std::path::Path::new(&own(name)).is_file(), there, "{name}") }
     assert_eq!(c.asked.lock().unwrap().iter().map(|a| a.1.split(" (").next().unwrap_or("").to_string()).collect::<Vec<_>>(), ["It wants to change “house rules.docx” in outside"]);
     assert!(job.files.iter().any(|f| f.ends_with("house budget.xlsx")) && !job.files.iter().any(|f| f.contains("before")), "{:?}", job.files);
 }

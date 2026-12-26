@@ -70,3 +70,14 @@ fn the_others_win_when_they_agree() {
     assert_eq!(all(["Add test Larry.", "Add tess Larry.", "", "Add Tess Lowry"]).len(), 2, "the model gets to see every other hearing");
     assert_eq!(pick(["", "Scroll down a bit", "Scroll down a bit.", ""]), "Scroll down a bit");
 }
+#[test]
+fn an_ending_is_found_behind_its_sentence() {
+    let before = "Crossfade into it from the interview, then export the whole thing as Bluefin Final.";
+    assert_eq!(dive_ears::ears::goes_on(before, "then export the whole thing as bluefin final, ten eighty.").as_deref(), Some("ten eighty."));
+    assert_eq!(dive_ears::ears::goes_on(before, "Then export the whole thing as Blue Fin Final, ten eighty.").as_deref(), Some("ten eighty."));
+    assert_eq!(dive_ears::ears::goes_on("And Noor reports", "And Noor reports to Sam.").as_deref(), Some("to Sam."));
+    assert_eq!(dive_ears::ears::goes_on("Two for the 18th.", "Two for the 18th, P-O-K-E-8002").as_deref(), Some("P-O-K-E-8002"));
+    assert_eq!(dive_ears::ears::goes_on(before, "then export the whole thing as bluefin final."), None, "nothing more was said");
+    assert_eq!(dive_ears::ears::goes_on(before, "the weather is nice today and I like it"), None);
+    assert_eq!(dive_ears::ears::goes_on("", "anything"), None);
+}

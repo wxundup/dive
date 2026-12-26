@@ -19,7 +19,9 @@ pub use crate::sys::memory;
 /// The parts of one model, as they are downloaded.
 pub const PARTS: [&str; 3] = ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx"];
 pub(crate) const FAST: &str = "fast";
-const WEIGHTS: &str = "encoder.bin";
+/// Parts larger than this have their weights in a file of their own, which is mapped. The decoder of Cohere has 200 MB of them, the others have a few.
+const LARGE: u64 = 50 << 20;
+fn weights(part: &str) -> String { format!("{}.bin", part.split('.').next().unwrap_or(part)) }
 const NOTE: &str = "made_for.txt";
 
 pub(crate) fn fault(e: impl std::fmt::Display) -> Fault {
@@ -68,7 +70,7 @@ fn made_for(folder: &Path) -> Result<String> {
     for part in own(folder) {
         sizes.push(fs::metadata(folder.join(part)).map_err(fault)?.len().to_string());
     }
-    Ok(format!("1 onnxruntime {version}, processor {}, sizes {}", crate::sys::processor(), sizes.join(" ")))
+    Ok(format!("2 onnxruntime {version}, processor {}, sizes {}", crate::sys::processor(), sizes.join(" ")))
 }
 
 /// Whether that is done and still fits.
@@ -100,9 +102,9 @@ pub fn prepare(folder: &Path) -> Result {
         for part in own(folder) {
             let build = || -> ort::Result<Session> {
                 let mut o = Session::builder(env)?.with_intra_threads(4)?.with_optimized_model_path(tmp.join(part))?;
-                if part == PARTS[0] {
+                if fs::metadata(folder.join(part)).is_ok_and(|m| m.len() > LARGE) {
                     o = o
-                        .with_config_entry("session.optimized_model_external_initializers_file_name", WEIGHTS)?
+                        .with_config_entry("session.optimized_model_external_initializers_file_name", weights(part))?
                         .with_config_entry("session.optimized_model_external_initializers_min_size_in_bytes", "1024")?
                         .with_config_entry("session.save_external_prepacked_constant_initializers", "1")?;
                 }
@@ -233,6 +235,6 @@ pub fn pieces(folder: &Path) -> Result<Vec<String>> {
 
 /// Gives the room of the mapped weights back. They stay cached while nobody else needs the space, so the next word finds them within milliseconds.
 pub fn rest(folders: &[PathBuf]) {
-    let names: Vec<String> = folders.iter().filter_map(|f| Some(format!("\\{}\\{FAST}\\{WEIGHTS}", f.file_name()?.to_string_lossy()).to_lowercase())).collect();
+    let names: Vec<String> = folders.iter().filter_map(|f| f.file_name()).flat_map(|f| PARTS[..2].iter().map(move |p| format!("\\{}\\{FAST}\\{}", f.to_string_lossy(), weights(p)).to_lowercase())).collect();
     crate::sys::give_back(&names);
 }

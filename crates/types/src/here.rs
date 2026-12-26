@@ -15,7 +15,7 @@ pub fn here(text: &str) -> Cow<'_, str> { if MAC { mac(text).into() } else { tex
 
 /// The same text for a Mac.
 pub fn mac(text: &str) -> String {
-    const WORDS: [(&str, &str); 26] = [
+    const WORDS: [(&str, &str); 25] = [
         (r"\bWindows PCs?\b", "Mac"),
         (r"\bPCs\b", "Macs"),
         (r"\bPC\b", "Mac"),
@@ -30,7 +30,7 @@ pub fn mac(text: &str) -> String {
         (r"\bWindows PowerShell\b|\bPowerShell\b", "zsh"),
         (r"\bWindows' own\b", "the Mac's own"),
         (r"\bWindows\b", "macOS"),
-        // keys: what a Mac calls them, and where it has another one for the same
+        // keys: what a Mac calls them, and where it has another one for the same. It has none for those with the Windows key: cmd+down is the end of a text and minimises nothing
         (r"(?i)\bctrl\+(tab|shift\+tab)\b", "control+$1"),
         (r"(?i)\bctrl\+end\b", "cmd+down"),
         (r"(?i)\bctrl\+home\b", "cmd+up"),
@@ -42,7 +42,6 @@ pub fn mac(text: &str) -> String {
         (r"\bctrl\b", "cmd"),
         (r"\bCtrl\b", "Cmd"),
         (r"\balt\+", "option+"),
-        (r"\bwin\+", "cmd+"),
     ];
     static ALL: std::sync::LazyLock<Vec<(crate::Re, &str)>> = std::sync::LazyLock::new(|| WORDS.iter().map(|(p, to)| (crate::Re::new(p).expect("pattern"), *to)).collect());
     ALL.iter().fold(text.to_string(), |t, (p, to)| if p.is_match(&t).unwrap_or(false) { p.replace_all(&t, *to).into_owned() } else { t })
@@ -61,6 +60,7 @@ mod tests {
             ("press ctrl+end, then enter. ctrl+tab goes on", "press cmd+down, then enter. control+tab goes on"),
             ("the windows that are open", "the windows that are open"),
             ("which uses the recycle bin", "which uses the Trash"),
+            ("win+down", "win+down"),
         ] { assert_eq!(mac(text), there) }
     }
 }

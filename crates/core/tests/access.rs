@@ -2,10 +2,11 @@
 mod common;
 use std::sync::Arc;
 
-use common::{START, TALK};
+use common::START;
 use common::desk::{Desk, Room};
+use dive_core::core::KEY_CODES;
 use dive_core::{Clock, HOLDS};
-use dive_types::{Element, Hands, Value, json};
+use dive_types::{Element, Hands, Value, here, json};
 use parking_lot::Mutex;
 
 /// The names Dive listens to are shared by the whole program, so one core at a time.
@@ -40,9 +41,9 @@ fn hands_free_is_a_choice() {
 #[test]
 fn with_the_talk_key_held() {
     room(json!({}), |r| {
-        r.s.core.key(TALK, true);
+        r.s.core.key(KEY_CODES[0].1, true);
         r.s.say("hold shift", true);
-        r.s.core.key(TALK, false);
+        r.s.core.key(KEY_CODES[0].1, false);
         r.wait(0.5);
         assert_eq!(r.pc.done(), ["shift down"]);
     });
@@ -402,7 +403,7 @@ fn keys() {
         r.wait(HOLDS + 1.0);
         assert_eq!(r.pc.done(), ["shift up"], "nobody is left with a key that hangs");
         assert!(r.does("press control alt delete").is_empty());
-        assert!(r.told().contains("keeps that one to the keyboard"));
+        assert!(r.told().contains(&*here("Windows keeps")));
     });
 }
 #[test]

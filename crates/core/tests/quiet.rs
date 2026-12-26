@@ -3,7 +3,8 @@
 mod common;
 use std::sync::Arc;
 
-use common::{Stage, TALK, stage};
+use common::{Stage, stage};
+use dive_core::core::KEY_CODES;
 use dive_core::{Clock, hear, quiet};
 use dive_types::{Value, json};
 use dive_words::judge::For;
@@ -229,7 +230,7 @@ fn it_steps_back_while_nobody_needs_it() {
         s.core.on_partial("we should paint the kitchen green this summer", false);
         s.wait(0.1);
         assert!(rests(s), "people talk to each other");
-        s.core.key(TALK, true);
+        s.core.key(KEY_CODES[0].1, true); // the talk key
         s.wait(0.1);
         assert!(!rests(s));
     });
@@ -869,7 +870,7 @@ fn small_is_what_needs_no_thought() {
 #[test]
 fn a_tap_allows_and_holding_it_is_for_talking() {
     with(json!({"cfg": {"model": "haiku", "mode": "key"}, "plan": [["ask", "send it", ""], ["end", "It is sent."]]}), |s| {
-        let (core, key) = (&s.core, TALK);
+        let (core, key) = (&s.core, KEY_CODES[0].1);
         let result = || s.core.get(|s| s.history.first().map(|h| h["status"].clone()));
         s.submit("tell mira");
         core.key(key, true);

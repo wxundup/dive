@@ -6,15 +6,18 @@ use std::time::{Duration, Instant};
 
 use dive_background::{Job, Jobs, Setup, realpath};
 use dive_types::Value;
-use windows::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
-use windows::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
-use windows::core::PWSTR;
 
+/// What stands between two folders.
+pub const S: char = std::path::MAIN_SEPARATOR;
 pub const FAKE: &str = env!("CARGO_BIN_EXE_fake-claude");
 pub type Yes = Box<dyn Fn(&str, &str) -> bool + Send + Sync>;
 
-/// Whether that made-up program still runs. Windows soon gives the number of one that has ended to another program.
+/// Whether that made-up program still runs. The number of one that has ended soon goes to another program.
+#[cfg(windows)]
 pub fn alive(pid: u32) -> bool {
+    use windows::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+    use windows::core::PWSTR;
     unsafe {
         let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
         let mut code = 0;
@@ -24,6 +27,13 @@ pub fn alive(pid: u32) -> bool {
         let _ = CloseHandle(h);
         code == STILL_ACTIVE.0 as u32 && String::from_utf16_lossy(&name[..n as usize]).to_lowercase().ends_with("fake-claude.exe")
     }
+}
+#[cfg(target_os = "macos")]
+pub fn alive(pid: u32) -> bool {
+    let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // one that has ended and was not yet counted by whoever started it has no path any more
+    let n = unsafe { libc::proc_pidpath(pid as i32, path.as_mut_ptr().cast(), path.len() as u32) };
+    n > 0 && String::from_utf8_lossy(&path[..n as usize]).ends_with("fake-claude")
 }
 /// Waits for something that has to come. On a slow PC with a dozen tests at once a program alone can take 15 seconds to start, so nobody waits for less than a minute.
 #[track_caller]
@@ -47,12 +57,18 @@ pub struct Tmp(pub String);
 impl Tmp {
     pub fn new(name: &str) -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
-        let top = format!("{}\\dive_{name}_{}_{}", realpath(&std::env::temp_dir().to_string_lossy()).unwrap(), std::process::id(), N.fetch_add(1, SeqCst));
+        // The temp folder of Windows lies in the folder of the user, and what a task says about files counts only there. That of a Mac lies elsewhere
+        #[cfg(target_os = "macos")]
+        {
+            static HOME: std::sync::Once = std::sync::Once::new();
+            HOME.call_once(|| unsafe { std::env::set_var("HOME", std::env::temp_dir()) });
+        }
+        let top = format!("{}{S}dive_{name}_{}_{}", realpath(&std::env::temp_dir().to_string_lossy()).unwrap(), std::process::id(), N.fetch_add(1, SeqCst));
         std::fs::create_dir_all(&top).unwrap();
         Self(top)
     }
     pub fn dir(&self, name: &str) -> String {
-        let d = format!("{}\\{name}", self.0);
+        let d = format!("{}{S}{}", self.0, name.replace('\\', std::path::MAIN_SEPARATOR_STR));
         std::fs::create_dir_all(&d).unwrap();
         d
     }
@@ -94,8 +110,11 @@ impl Case {
     }
     pub fn with(yes: Yes, silent: f64) -> Self {
         // the first script would wait for PowerShell to start, which takes half a minute on a slow PC and would count as silence here
-        static AWAKE: std::sync::Once = std::sync::Once::new();
-        AWAKE.call_once(|| drop(dive_background::parse("1")));
+        #[cfg(windows)]
+        {
+            static AWAKE: std::sync::Once = std::sync::Once::new();
+            AWAKE.call_once(|| drop(dive_background::parse("1")));
+        }
         let tmp = Tmp::new("jobs");
         let (dir, out, folder) = (tmp.dir("log"), tmp.dir("outside"), tmp.dir("jobs"));
         let (changes, done, asked) = <(Arc<Mutex<Vec<Job>>>, Arc<Mutex<Vec<Job>>>, Arc<Mutex<Vec<_>>>)>::default();
@@ -112,7 +131,7 @@ impl Case {
             folder: Some(folder.clone()),
             claude: Box::new(move || Ok(exe.clone())),
             controls: vec!["C:\\made up\\dive.exe".into(), "--controls".into()],
-            desk: vec![FAKE.into(), "--on-desk".into()],
+            desk: if cfg!(windows) { vec![FAKE.into(), "--on-desk".into()] } else { vec![] }, // a Mac has no second desktop
             silent,
             thinks: if silent < 10.0 { 1.5 } else { dive_background::THINKS },
             ..Default::default()
@@ -143,7 +162,7 @@ impl Case {
         all.iter().map(|e| e["name"].as_str().unwrap().into()).collect()
     }
     pub fn release(&self, name: &str) {
-        std::fs::write(format!("{}\\release_{name}", self.dir), "").unwrap();
+        std::fs::write(format!("{}{S}release_{name}", self.dir), "").unwrap();
     }
     #[track_caller]
     pub fn ended(&self, job: &Job, secs: f64) -> Job {
@@ -163,10 +182,10 @@ impl Case {
         self.table_for("Invented task t", mode, rows)
     }
     pub fn table_for(&self, task: &str, mode: &str, rows: &Value) -> Job {
-        std::fs::write(format!("{}\\table.json", self.dir), rows.to_string()).unwrap();
+        std::fs::write(format!("{}{S}table.json", self.dir), rows.to_string()).unwrap();
         let job = self.jobs.start(&format!("{task} [[fake:{mode}:t]]"), "sonnet", "", "").unwrap();
-        std::fs::write(format!("{}\\results.txt", self.dir), &job.folder).unwrap();
-        std::fs::write(format!("{}\\results.txt.done", self.dir), "").unwrap();
+        std::fs::write(format!("{}{S}results.txt", self.dir), &job.folder).unwrap();
+        std::fs::write(format!("{}{S}results.txt.done", self.dir), "").unwrap();
         self.ended(&job, 300.0)
     }
 }

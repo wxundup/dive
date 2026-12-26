@@ -2,7 +2,8 @@
 mod common;
 use std::sync::Arc;
 
-use common::{DEFAULTS, START, Stage, TALK_KEYS, stage, stage_with};
+use common::{DEFAULTS, START, Stage, stage, stage_with};
+use dive_core::core::KEY_CODES;
 use dive_core::{Clock, quiet};
 use dive_types::{Value, json};
 use parking_lot::Mutex;
@@ -57,7 +58,7 @@ fn a_task_holds_still_for_a_moment_when_a_correction_may_be_coming() {
 }
 #[test]
 fn a_talk_key_that_does_not_exist_becomes_the_usual_one() {
-    for (saved, want) in [("a potato", TALK_KEYS[0].1), (TALK_KEYS[1].1, TALK_KEYS[1].1)] {
+    for (saved, want) in [("a potato", KEY_CODES[0].0), (KEY_CODES[4].0, KEY_CODES[4].0)] {
         with(json!({"cfg": {"talk_key": saved}}), |s| assert_eq!(s.core.get(|s| s.cfg["talk_key"].clone()), want));
     }
 }

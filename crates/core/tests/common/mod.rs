@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use dive_background::{Job, Setup, Step, name_of};
 use dive_core::clock::Guest;
+use dive_core::core::KEY_CODES;
 use dive_core::{Clock, Core, Hearing, Mind, Options, Pc, Work};
 use dive_core::Cue;
 use dive_ears::voice::Speaker;
@@ -903,7 +904,7 @@ impl Stage {
     }
     pub fn play(&self, steps: &Value) {
         let (c, mut forced) = (&self.core, false);
-        let code = |k: &Value| match k.as_str().unwrap() { "escape" => 0x1B, "f8" => TALK_KEYS[1].2, _ => TALK };
+        let code = |k: &Value| match k.as_str().unwrap() { "escape" => 0x1B, name => KEY_CODES.iter().find(|c| c.0 == name).unwrap_or(&KEY_CODES[0]).1 };
         for step in steps.as_array().unwrap() {
             if let Some(text) = step.as_str() {
                 self.say(text, forced);

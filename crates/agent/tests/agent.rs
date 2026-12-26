@@ -4,7 +4,7 @@ mod game;
 use dive_agent::patterns::*;
 use dive_agent::{fast_actions, lines_to_actions, only_message};
 use dive_desk::hands::parse_keys;
-use dive_types::{Element, Value, View, json};
+use dive_types::{Element, Value, View, here, json};
 
 fn button(role: &str, name: &str, l: i32, t: i32, r: i32, b: i32) -> Element {
     Element { role: role.into(), name: name.into(), l, t, r, b, state: String::new() }
@@ -29,11 +29,26 @@ fn whole(world: Value, replies: Value, say: Value) -> Vec<Value> {
 
 #[test]
 fn fast_commands() {
-    assert_eq!(fast("Next tab.", None), json!([{"a": "key", "k": "ctrl+tab"}]));
+    assert_eq!(fast("Next tab.", None), json!([{"a": "key", "k": here("ctrl+tab")}]));
     assert_eq!(fast("Please open Spotify.", None), json!([{"a": "open", "app": "spotify"}]));
     assert_eq!(fast("Go to example.com.", None), json!([{"a": "url", "u": "example.com"}]));
     assert_eq!(fast("Press control shift T.", None), json!([{"a": "key", "k": "ctrl+shift+t"}]));
     assert_eq!(fast("Scroll down a lot", None), json!([{"a": "scroll", "dy": -20}]));
+}
+#[cfg(target_os = "macos")]
+#[test]
+fn keys_that_a_mac_has() {
+    for (say, k, shown) in [("copy that", "cmd+c", "Press cmd+c"), ("go back", "cmd+[", "Press cmd+["), ("minimize this window", "win+down", "Minimize the window"), ("show me the desktop", "win+d", "Show the desktop")] {
+        assert_eq!(fast(say, None), json!([{"a": "key", "k": k}]), "{say}");
+        assert_eq!(dive_agent::describe(&json!({"a": "key", "k": k}), None), shown);
+    }
+    let asked = |process: &str, k: &str| {
+        let world = json!({"front": 1, "windows": [{"h": 1, "title": "Notes", "process": process, "elements": [["list", "Files", 0, 0, 390, 290, ""]]}]});
+        played(world, json!([format!("{}\n{}", json!({"a": "key", "k": k}), json!({"a": "done"}))]), json!(["do that one"]), "confirm").len()
+    };
+    for (process, k, n) in [("safari", "cmd+r", 0), ("textedit", "cmd+x", 0), ("textedit", "delete", 0), ("finder", "cmd+backspace", 1), ("finder", "cmd+delete", 1), ("finder", "delete", 1), ("finder", "down", 0)] {
+        assert_eq!(asked(process, k), n, "{k} in {process}");
+    }
 }
 #[test]
 fn anything_longer_goes_to_haiku() {

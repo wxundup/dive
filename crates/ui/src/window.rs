@@ -387,6 +387,8 @@ impl Window {
             if name == "panel" && value == json!(false) {
                 self.folds();
             }
+            // the next window has to know it too
+            self.state.screen_asked |= name == "allow" && value == "screen";
             let _ = self.to.send((name.into(), value));
         }
         self.input_method();

@@ -51,8 +51,18 @@ fn hands() -> (Arc<Mouse>, Arc<Hands>) {
     h.begin();
     (m, h)
 }
-fn move_for(m: Arc<Mouse>, secs: f64) -> std::thread::JoinHandle<()> {
-    std::thread::spawn(move || { let t = Instant::now(); while t.elapsed().as_secs_f64() < secs { m.x.fetch_add(9, SeqCst); std::thread::sleep(Duration::from_millis(10)) } })
+/// As quick on a slow machine, where every nap takes longer. Says when it moved for the last time.
+fn move_for(m: Arc<Mouse>, secs: f64) -> std::thread::JoinHandle<Instant> {
+    std::thread::spawn(move || {
+        let (from, begun) = (m.x.load(SeqCst), Instant::now());
+        let mut last = begun;
+        while begun.elapsed().as_secs_f64() < secs {
+            last = Instant::now();
+            m.x.store(from + ((last - begun).as_secs_f64() * 900.0) as i32, SeqCst);
+            wait(10);
+        }
+        last
+    })
 }
 fn wait(ms: u64) { std::thread::sleep(Duration::from_millis(ms)) }
 
@@ -61,10 +71,9 @@ fn a_nudge_only_holds_it_up() {
     let (m, h) = hands();
     let t = move_for(m, 0.4);
     wait(150);
-    let began = Instant::now();
     assert_eq!(h.check(), Ok(()));
-    assert!(began.elapsed() > Duration::from_millis(400) && !h.stopped());
-    t.join().unwrap();
+    let (goes_on, last) = (Instant::now(), t.join().unwrap());
+    assert!(goes_on.saturating_duration_since(last) >= Duration::from_millis(300) && !h.stopped(), "{:?}", goes_on.saturating_duration_since(last));
 }
 #[test]
 fn it_waits_for_as_long_as_they_use_the_mouse() {

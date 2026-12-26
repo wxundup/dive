@@ -109,7 +109,18 @@ fn marks_follow_what_they_are_drawn_on() {
     let world = World { screens: Box::new(|| vec![(0, 0, W as i32, H as i32)]), scale: Box::new(|_| 1.0), owner: Box::new(move |_, _| front.front.load(Relaxed) as isize), frame: Box::new(|_| Some((0, 0, W as i32, H as i32))), touched: Box::new(move || touch.fetch_add(1, Relaxed) as u32), ..World::new(move |r| a.grab(r), find) };
     let glass = Arc::new(Glass::unseen(Arc::new(world), true));
     let (tick, shown) = (Arc::downgrade(&glass), sim.clone());
-    std::thread::spawn(move || while let Some(g) = tick.upgrade() { g.advance(0.008); *shown.marks.lock() = g.marks(); drop(g); wait(8) });
+    std::thread::spawn(move || {
+        let mut was = clock();
+        while let Some(g) = tick.upgrade() {
+            // on a slow machine a nap takes longer, and marks fade no slower for that
+            let now = clock();
+            g.advance(now - was);
+            was = now;
+            *shown.marks.lock() = g.marks();
+            drop(g);
+            wait(8)
+        }
+    });
 
     let places = || glass.marks().iter().filter(|m| m.on && !m.gone).map(|m| { let b = bounds(&m.look); (b.0 + m.dx, b.1 + m.dy, b.2 + m.dx, b.3 + m.dy) }).collect::<Vec<Area>>();
     let truth = |of: &[Area]| { let y = sim.y(); of.iter().map(|g| (g.0, g.1 - y, g.2, g.3 - y)).filter(|b| b.1 > 12.0 && b.3 < H as f64 - 12.0).collect::<Vec<Area>>() };

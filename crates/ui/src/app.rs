@@ -327,9 +327,9 @@ impl App {
     pub fn unfolded(&self) -> f32 {
         if self.now >= self.way.began + self.way.ms { self.way.to } else { self.way.at(self.now) }
     }
-    /// The way begins so many milliseconds from now.
+    /// The way begins so many milliseconds from now. Without animations there is none, and the window that is there already must not be the dot once more.
     pub fn begins(&mut self, later: f64) {
-        self.way.began = self.now + later;
+        self.way.began = self.now + if self.calm { 0.0 } else { later };
     }
     /// The mouse holds something in here.
     pub fn holds(&self) -> bool {

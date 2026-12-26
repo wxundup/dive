@@ -117,7 +117,8 @@ impl App {
     /// The window is the setup now, and not the history or a question.
     pub fn sets_up(&self) -> bool { self.setup.is_some() && self.s.phase != "asking" }
     pub fn begin_setup(&mut self, at: At) {
-        let opens = if self.open && self.unfolded() >= 1.0 { self.now } else { self.now + 260.0 };
+        // without animations nothing fills the window and shrinks
+        let opens = if self.calm { self.now - LETS_GO } else if self.open && self.unfolded() >= 1.0 { self.now } else { self.now + 260.0 };
         self.setup = Some(Setup::new(at, self.now, opens));
         if !matches!(at, At::Install | At::Link(_)) && !self.s.claude_is.busy() { self.call("claude_check", Value::Null) }
         (self.focus, self.focus_seen) = (if at == At::Mind { nth("mind", 0) } else { MAIN }, false);
@@ -157,7 +158,7 @@ impl App {
         self.change();
     }
     fn arrive(&mut self, to: At) {
-        let now = self.now;
+        let (now, turned) = (self.now, if self.calm { self.now - LETS_GO } else { self.now });
         if to == At::Over {
             self.setup = None;
             self.comes = now;
@@ -165,7 +166,7 @@ impl App {
             return self.focus_on(LINE, false);
         }
         let Some(s) = &mut self.setup else { return };
-        if s.at.parts(to) { (s.turned, s.fresh) = (now, true) }
+        if s.at.parts(to) { (s.turned, s.fresh) = (turned, true) }
         (s.at, s.next, s.done, s.says.0) = (to, None, None, String::new());
         let first = match to { At::Key => KEY, At::Mind => nth("mind", s.row), _ => MAIN };
         self.focus_on(first, false);
@@ -521,7 +522,7 @@ impl App {
         let goes_on = s.voice > 0.02 || matches!(figure, Figure::Arrives | Figure::Around) || figure == Figure::Voice && s.at == At::Hello;
         let busy = covers > 0.0 || quick > 0.0 || now - s.since < 700.0 || !goes_on && s.body.restless() || s.at == At::Ears && s.liquid.restless();
         self.setup = Some(s);
-        if !calm { if busy { self.moves() } else { self.wake(now + if goes_on { GOES_ON } else { BREATHES }) } } else if covers > 0.0 { self.wake(now + 1.0) }
+        if !calm { if busy { self.moves() } else { self.wake(now + if goes_on { GOES_ON } else { BREATHES }) } }
     }
     /// The ground, the shape, the words, and over them the shape while it fills the window.
     pub fn draw_setup(&self, c: &Canvas, shape: Rect, round: f32) {

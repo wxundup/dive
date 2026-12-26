@@ -4,10 +4,14 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      only:
+        description: Only these tests, and only on a Mac, such as -p dive-ui --test real_mac
+        default: ""
 permissions:
   contents: read
 concurrency: # a newer push makes the check of the older one pointless
-  group: check-${{ github.ref }}
+  group: check-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: true
 env:
   RUSTUP_TOOLCHAIN: 1.100.1
@@ -15,6 +19,7 @@ env:
   CARGO_INCREMENTAL: 0
 jobs:
   lint:
+    if: "!inputs.only"
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -28,6 +33,7 @@ jobs:
           rustup target add aarch64-apple-darwin
           cargo clippy --workspace --all-targets --locked --target aarch64-apple-darwin -- -D warnings
   tests:
+    if: "!inputs.only"
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -60,9 +66,10 @@ jobs:
         run: sudo systemsetup -settimezone America/New_York
       - name: Turn animations on, which this machine has off and a desk has on
         run: |
-          swift -e 'import AppKit; print("reduced motion:", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)'
           sudo defaults write com.apple.universalaccess reduceMotion -bool false
           defaults write com.apple.universalaccess reduceMotion -bool false || true
           swift -e 'import AppKit; print("reduced motion:", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)'
       - name: Test
-        run: cargo test --workspace --locked --no-fail-fast
+        env:
+          ONLY: ${{ inputs.only || '--workspace' }}
+        run: cargo test $ONLY --locked --no-fail-fast

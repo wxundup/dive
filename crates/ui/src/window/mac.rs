@@ -197,7 +197,8 @@ impl Clock {
     }
     /// wait: in milliseconds. drawn: how many pictures there were so far. Between two of them there is always the time the screen needs.
     fn wait(&mut self, wait: u32, drawn: u64, at: Option<Area>) {
-        let paced = drawn != self.drawn || wait == 0;
+        // in a wait as short as one picture the screen goes on with it: a timer would end between two of its pictures, so that one stays twice as long as the next
+        let paced = drawn != self.drawn || wait <= 16;
         self.drawn = drawn;
         self.ready.set(false);
         if paced != self.paced {

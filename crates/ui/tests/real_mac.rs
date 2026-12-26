@@ -66,6 +66,8 @@ mod mac {
         on_main(|m| f(&NSApplication::sharedApplication(m).windowWithWindowNumber(h).expect("the window"))).unwrap()
     }
     fn is(h: isize) -> bool { on_main(|m| NSApplication::sharedApplication(m).windowWithWindowNumber(h).is_some()).unwrap() }
+    /// Waits until nobody sees it. Asked before whether it is gone, so that a failure says whether it did not close or is only held by somebody.
+    fn off(h: isize) { until("off the screen", || on_main(|m| NSApplication::sharedApplication(m).windowWithWindowNumber(h).is_none_or(|w| !w.isVisible())).unwrap()) }
     fn there(h: isize) -> bool { with(h, |w| w.isVisible()) }
     /// Whether it takes the mouse.
     fn takes(h: isize) -> bool { with(h, |w| w.isVisible() && !w.ignoresMouseEvents()) }
@@ -185,7 +187,9 @@ mod mac {
             let at = |name: &str, v: Value| all.iter().position(|c| c.0 == name && c.1 == v);
             assert!(at("panel", json!(false)) < at("run", json!("next täb")), "closed before it runs");
         }
-        until("gone", || !is(h) && !ui.seen().open);
+        until("closed", || !ui.seen().open);
+        off(h);
+        until("gone", || !is(h));
         // a click opens it, the next closes it, and the second half of a double click does nothing
         wait(400);
         click(dot, -8980, 60);
@@ -246,6 +250,7 @@ mod mac {
         with(h, |w| w.setFrame_display(CGRect { origin: CGPoint { x: -13_000.0, y: high() - 900.0 }, size: w.frame().size }, true));
         until("moved", || ui.seen().frame.is_some_and(|f| f[0] == -12_986 && f[3] == 886));
         key(h, 13, "w", COMMAND, false);
+        off(h);
         until("gone", || !is(h));
         assert_eq!(tucks(), [true, false], "the shape is back before it goes");
     }

@@ -443,6 +443,8 @@ fn it_grows_out_of_the_dot_and_goes_back() {
     s.app.calm = true;
     s.app.set_open(true);
     assert_eq!(s.app.unfolded(), 1.0);
+    s.app.begins(25.0); // as the real window does after its first picture
+    assert_eq!(s.app.unfolded(), 1.0, "it is there and stays there");
     s.app.set_open(false);
     assert!(s.app.gone());
 }

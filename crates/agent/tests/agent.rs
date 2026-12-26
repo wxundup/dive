@@ -533,6 +533,17 @@ fn the_second_of_two_equal_buttons_is_found_after_the_first_has_gone() {
     assert_eq!(clicks(rows(&["Amber", "Birch", "Cedar", "Dune", "Elm"])), [55.0, 95.0], "nothing has moved");
 }
 #[test]
+fn a_mark_goes_where_the_row_is_by_now() {
+    let rows = |up: i32| json!(["Amber", "Birch", "Cedar", "Dune"].iter().enumerate().map(|(i, n)| json!(["link", n, 10, 100 + 40 * i as i32 - up, 200, 130 + 40 * i as i32 - up, ""])).chain([json!(["button", "Refresh", 300, 10, 380, 40, ""])]).collect::<Vec<_>>());
+    let top = |up: i32| {
+        let world = json!({"front": 1, "windows": [{"h": 1, "title": "Songs", "process": "songs", "elements": rows(0)}], "on": {"click:Refresh": [[{"elements": rows(up)}], []]}});
+        let all = whole(world, json!(["{\"a\":\"click\",\"id\":4}\n{\"a\":\"mark\",\"id\":2}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["refresh and circle cedar"]));
+        of(&all, "cue").iter().find(|c| c[1]["k"] == "mark").map(|c| c[1]["marks"][0]["box"].clone())
+    };
+    assert_eq!(top(0), Some(json!([10.0, 180.0, 200.0, 210.0])));
+    assert_eq!(top(40), Some(json!([10.0, 140.0, 200.0, 170.0])));
+}
+#[test]
 fn a_file_that_was_only_selected_is_not_called_open() {
     let told = |process: &str, count: usize| {
         let world = json!({"front": 1, "windows": [{"h": 1, "title": "Reports", "process": process, "elements": [["listitem", "report-final.docx", 10, 10, 200, 40, ""]]}]});

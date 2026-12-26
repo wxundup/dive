@@ -478,6 +478,17 @@ impl Agent {
         let (process, title) = (self.eyes.process(hwnd), self.eyes.title(hwnd));
         ASSISTANT.is_match(process.trim_end_matches(".exe")) || ASSISTANT_PAGE.is_match(title.trim()) && !WITH_PEOPLE.is_match(&format!("{process} {title}"))
     }
+    /// The control to mark, at the place it has by now. After a scroll a browser may tell the old places for a while.
+    pub(crate) fn still_there(&self, view: &dive_types::View, e: &Element) -> Element {
+        let (name, here) = (e.name.trim(), self.name_at(e.center()).unwrap_or_default());
+        let here = here.trim();
+        if name.is_empty() || here.is_empty() || here.contains(name) || name.contains(here) { return e.clone() }
+        let now = self.eyes.look(GLANCE, Some(view.screen), &self.hands.windows());
+        let same = |v: &dive_types::View| v.elements.iter().filter(|x| x.role == e.role && x.name.trim() == name).cloned().collect::<Vec<_>>();
+        let (then, mut there) = (same(view), same(&now));
+        let nth = then.iter().position(|x| x.area() == e.area()).unwrap_or(0);
+        if now.hwnd == view.hwnd && there.len() == then.len() { there.swap_remove(nth) } else { e.clone() }
+    }
     /// Where the control that is meant is by now. A page moves its buttons while it loads, and while they are asked. `waited`: they have just been asked.
     fn follow(&self, p: (f64, f64), waited: bool) -> R<(f64, f64)> {
         let Some(view) = self.st(|s| s.view.clone()) else { return Ok(p) };

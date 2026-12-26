@@ -1,6 +1,6 @@
 //! Works programs on a desktop nobody sees, with the tools of a background job. Every argument is one step:
 //! open:APP|FILE  windows  read:TITLE  look:FILE.jpg|TITLE  act:[STEPS]  act:TITLE|[STEPS]  wait:SECONDS
-use dive_desk::{apart, bench::Bench, browser::Cage};
+use dive_desk::{apart, bench::Bench};
 use dive_types::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -21,7 +21,9 @@ fn main() {
         // --on: this process becomes the one that starts the rest there
         std::process::exit(apart::run_on(&format!("{}-{}", apart::NAME, std::process::id()), 0));
     }
-    let cage = Cage::new().unwrap(); // all that is started from here ends with this program
+    #[cfg(windows)] // all that is started from here ends with this program. On a Mac it does so anyway
+    let cage = dive_desk::browser::Cage::new().unwrap();
+    #[cfg(windows)]
     cage.take(unsafe { windows::Win32::System::Threading::GetCurrentProcess() }).unwrap();
     let mut bench = Bench::new().unwrap();
     for a in args.iter().filter(|a| *a != "--on") {

@@ -98,11 +98,10 @@ fn what_a_button_became_is_judged_anew_and_a_new_page_ends_the_steps() {
 #[test]
 fn a_clipboard_of_its_own() {
     let Some((o, page)) = open("clip", "clip.html") else { return };
-    unsafe extern "system" { fn GetClipboardSequenceNumber() -> u32; }
-    let before = unsafe { GetClipboardSequenceNumber() };
+    let before = dive_desk::canvas::count();
     has(&page, "blue pot 77");
     has(&o.act(json!([{"do":"click","on":"From"},{"do":"keys","keys":"ctrl+a ctrl+c"},{"do":"click","on":"To"},{"do":"keys","keys":"ctrl+v ctrl+v"}])), "\"To\" = \"blue pot 77blue pot 77\"");
-    assert_eq!(unsafe { GetClipboardSequenceNumber() }, before, "the clipboard of the user was touched (or they copied something just now)");
+    assert_eq!(dive_desk::canvas::count(), before, "the clipboard of the user was touched (or they copied something just now)");
     has(&o.act(json!([{"do":"click","on":"To"},{"do":"keys","keys":"ctrl+a ctrl+x"},{"do":"click","on":"Inside"},{"do":"keys","keys":"ctrl+v"}])), "\"Inside\" = \"blue pot 77blue pot 77\"");
     has(&o.act(json!([{"do":"click","on":"Copy code"},{"do":"click","on":"To"},{"do":"keys","keys":"ctrl+v"}])), "\"To\" = \"code 4711\"");
     has(&o.act(json!([{"do":"click","on":"Copy the old way"},{"do":"click","on":"To"},{"do":"keys","keys":"ctrl+a ctrl+v"}])), "\"To\" = \"blue pot 77\"");
@@ -111,7 +110,7 @@ fn a_clipboard_of_its_own() {
     // on another page it is still there
     o.pages.go(&url("orders.html"), true).unwrap();
     has(&o.act(json!([{"do":"click","on":"Name"},{"do":"keys","keys":"ctrl+a ctrl+v"}])), "own cell");
-    assert_eq!(unsafe { GetClipboardSequenceNumber() }, before, "the clipboard of the user was touched (or they copied something just now)");
+    assert_eq!(dive_desk::canvas::count(), before, "the clipboard of the user was touched (or they copied something just now)");
 }
 
 #[test]

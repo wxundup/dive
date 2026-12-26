@@ -1,4 +1,5 @@
 //! Dive goes on in its own window while they use the PC: on a desktop nobody sees, with a pretend mouse in place of theirs. The user's windows, mouse and keyboard are out of reach from it.
+#![cfg(windows)]
 use dive_desk::hands::{Device, Hands};
 use dive_desk::screen::Eyes;
 use dive_desk::win::{self, h};

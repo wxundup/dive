@@ -1,12 +1,9 @@
 //! The same questions as tests/golden/desk.py, and the answers of the Python version.
 use dive_desk::canvas::{self, Board, Box4, Desk, Sketch};
 use dive_desk::commands::{self, Commands, Save};
-use dive_desk::hands::{self, Device, Hands};
+use dive_desk::hands::Hands;
 use dive_desk::{controls, screen, sight, text};
 use dive_types::{Area, Fault, Map, Picture, Result, Value, json};
-use parking_lot::Mutex;
-use std::sync::Arc;
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 fn golden(name: &str) -> Value {
     let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden").join(format!("{name}.json"));
@@ -58,6 +55,28 @@ fn sight_as_python() {
     }
 }
 
+#[test]
+fn apps_as_python() {
+    let g = golden("hands");
+    let apps = list(&g["apps"]).iter().map(|a| (s(&a[0]).to_string(), s(&a[1]).to_string())).collect();
+    let h = Hands::with(Box::new(dive_desk::apart::Posted::default()), apps);
+    for c in list(&g["find"]) {
+        let n = s(&c[0]);
+        check(json!([n, h.find_app(n, false), h.find_app(n, true)]), &json!([c[0], c[1], c[2]]), &n);
+        let (near, want) = (h.near(n), list(&c[3]).iter().map(s).collect::<Vec<_>>()); // a name is told once now, so there is room for more of them
+        assert!(near.len() >= want.len() && near.iter().zip(&want).all(|(a, b)| a == b) && (1..near.len()).all(|i| !near[..i].contains(&near[i])), "{n}: {near:?} {want:?}");
+    }
+}
+
+/// What is sent to Windows.
+#[cfg(windows)]
+mod input {
+use super::*;
+use dive_desk::hands::{self, Device};
+use parking_lot::Mutex;
+use std::sync::Arc;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+
 /// Real answers about the keyboard, pretend input.
 #[derive(Default)]
 struct Fake { log: Mutex<Vec<Value>>, batches: Mutex<Vec<usize>>, at: Mutex<(i32, i32)> }
@@ -86,14 +105,6 @@ fn hands_as_python() {
     unsafe { GetKeyboardLayoutNameW(&mut layout).unwrap() };
     assert_eq!(String::from_utf16_lossy(&layout[..8]), s(&g["layout"]), "the golden file was made with another keyboard layout");
     for c in list(&g["keys"]) { check(tried(hands::parse_keys(s(&c[0])).map(|k| json!(k))), &c[1], &c[0]) }
-    let apps = list(&g["apps"]).iter().map(|a| (s(&a[0]).to_string(), s(&a[1]).to_string())).collect();
-    let h = Hands::with(Box::new(Shared(Arc::default())), apps);
-    for c in list(&g["find"]) {
-        let n = s(&c[0]);
-        check(json!([n, h.find_app(n, false), h.find_app(n, true)]), &json!([c[0], c[1], c[2]]), &n);
-        let (near, want) = (h.near(n), list(&c[3]).iter().map(s).collect::<Vec<_>>()); // a name is told once now, so there is room for more of them
-        assert!(near.len() >= want.len() && near.iter().zip(&want).all(|(a, b)| a == b) && (1..near.len()).all(|i| !near[..i].contains(&near[i])), "{n}: {near:?} {want:?}");
-    }
     let text = |v: &Value| v.as_str().map(String::from);
     // RECORD=1 writes down what is sent to Windows now. Look at the differences first
     let (record, now) = (std::env::var_os("RECORD").is_some(), Mutex::new(g.clone()));
@@ -122,6 +133,7 @@ fn hands_as_python() {
         });
     });
     if record { std::fs::write(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/hands.json"), now.lock().to_string()).unwrap() }
+}
 }
 
 #[test]
@@ -153,10 +165,10 @@ fn map(v: &Value) -> Map<String, Value> { v.as_object().unwrap().clone() }
 #[test]
 fn commands_as_python() {
     let g = golden("commands");
-    assert_eq!(commands::PRELUDE, s(&g["prelude"]));
+    if cfg!(windows) { assert_eq!(commands::PRELUDE, s(&g["prelude"])) }
     for c in list(&g["words"]) { assert_eq!((commands::words(s(&c[0])).as_str(), commands::mark(s(&c[0])).as_str()), (s(&c[1]), s(&c[2]))) }
     for c in list(&g["fill"]) { check(commands::fill(&c[0], &map(&c[1])), &c[2], &c[0]) }
-    for c in list(&g["patterns"]) { check(json!([c[0], commands::REFUSED.is_match(s(&c[0])).unwrap(), commands::ALWAYS_ASK.is_match(s(&c[0])).unwrap()]), c, c) }
+    if cfg!(windows) { for c in list(&g["patterns"]) { check(json!([c[0], commands::REFUSED.is_match(s(&c[0])).unwrap(), commands::ALWAYS_ASK.is_match(s(&c[0])).unwrap()]), c, c) } }
     let folder = std::env::temp_dir().join(format!("dive-golden-{}", std::process::id()));
     let c = Commands::new(&folder);
     let (long, many, t) = ("x".repeat(200), json!(vec!["z".repeat(100); 7]), |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
@@ -172,13 +184,13 @@ fn commands_as_python() {
     c.allow("count", count, &map(&json!({"n": "C:\\b", "m": "a/b", "k": "z"}))).unwrap();
     c.allow("clean", "ToBin $folder", &map(&json!({"folder": "D:\\q"}))).unwrap();
     save("PICK!", "Again", json!(["take {what} please now"]), &["what"], json!([{"a": "key", "k": "a"}]), None);
-    assert_eq!(std::fs::read_to_string(folder.join("data/commands.json")).unwrap(), s(&g["file"]));
+    assert_eq!(std::fs::read_to_string(folder.join("data/commands.json")).unwrap(), if cfg!(windows) { s(&g["file"]).to_string() } else { s(&g["file"]).replace("\r\n", "\n") });
     assert_eq!(Commands::new(&folder).all(), c.all()); // and it reads its own file
     std::fs::remove_dir_all(&folder).unwrap();
     assert_eq!(c.listing(), s(&g["listing"]));
     for m in list(&g["match"]) { check(json!(c.matching(s(&m[0])).map(|(n, i)| json!([n, i]))), &m[1], &m[0]) }
     for m in list(&g["get"]) { check(tried(c.get(s(&m[0]))), &m[1], &m[0]) }
-    for m in list(&g["yes"]) { check(tried(c.needs_yes(s(&m[0]), &map(&m[1]), m[2].as_str())), &m[3], m) }
+    if cfg!(windows) { for m in list(&g["yes"]) { check(tried(c.needs_yes(s(&m[0]), &map(&m[1]), m[2].as_str())), &m[3], m) } }
 }
 
 #[test]
@@ -187,7 +199,7 @@ fn controls_as_python() {
     let wins = |v: &Value| list(v).iter().map(|w| (w[0].as_i64().unwrap() as isize, s(&w[1]).to_string(), s(&w[2]).to_string())).collect::<Vec<_>>();
     let all = controls::told_apart(wins(&g["apart"][0]));
     assert_eq!(all, wins(&g["apart"][1]));
-    for c in list(&g["window"]) {
+    for c in list(&g["window"]).iter().filter(|c| cfg!(windows) || c[0] != "Windows Security") {
         let got = match controls::window(all.clone(), s(&c[0]), c[1].as_bool().unwrap()) { Ok(w) => json!({"ok": [w.0, w.1, w.2]}), Err(controls::No::Say(why)) => json!({"no": why}), Err(e) => panic!("{e:?}") };
         check(got, &c[2], c);
     }
@@ -195,7 +207,7 @@ fn controls_as_python() {
     let got: Vec<Value> = list(&g["labels"][0]).iter().filter_map(|n| labels.label(s(&n[0]), s(&n[1])).map(|l| json!([l, n[0]]))).collect();
     check(got.into(), &g["labels"][1], &"labels");
     assert_eq!(controls::HEAD, s(&g["head"]));
-    for c in list(&g["closed"]) { assert_eq!(json!(controls::CLOSED.is_match(s(&c[0])).unwrap()), c[1], "{c}") }
+    if cfg!(windows) { for c in list(&g["closed"]) { assert_eq!(json!(controls::CLOSED.is_match(s(&c[0])).unwrap()), c[1], "{c}") } }
     for c in list(&g["control"]) { assert_eq!(json!(controls::CONTROL.is_match(s(&c[0])).unwrap()), c[1], "{c}") }
     let mut server = controls::Server::default();
     for c in list(&g["answers"]) { check(json!(server.answer(c[0].as_object().unwrap())), &c[1], &c[0]) }

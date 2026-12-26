@@ -1,4 +1,5 @@
 //! Pictures from memory of our own, reading them, and waiting for them to stand still. Nothing here looks at the real screen.
+#![cfg(windows)]
 use dive_desk::screen::{self, Canvas};
 use dive_desk::sight;
 use dive_types::{Fault, Picture};

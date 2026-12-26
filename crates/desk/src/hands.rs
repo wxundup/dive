@@ -1,6 +1,6 @@
 //! Mouse, keyboard, windows and app launching. Nothing here decides anything.
 use crate::beside::{self, Beside};
-use crate::os::hands::{BLOCKED, Bell, NOT_YOURS, button, held, is_app, last_input, launch, letters, meant, moved, named, open_apart, scan, show, start, ticks, to_screen, typed_with_keys, wheel, whole_pc};
+use crate::os::hands::{BLOCKED, Bell, NOT_YOURS, button, held, instead, is_app, last_input, launch, letters, meant, moved, named, open_apart, scan, show, start, ticks, to_screen, typed_with_keys, wheel, whole_pc};
 use crate::papers;
 use crate::screen::{self, Eyes, front};
 use crate::text::{self, split};
@@ -303,8 +303,10 @@ impl Hands {
     }
     pub fn keys(&self, combo: &str) -> Result {
         self.step()?;
-        let codes = meant(parse_keys(combo)?, self.front());
+        let front = self.front();
+        let codes = meant(parse_keys(combo)?, front);
         if whole_pc(&codes) && self.aside().is_some_and(|b| b.stays()) { return failed(NOT_YOURS) }
+        if let Some(done) = instead(&codes, front) { return done }
         if codes.contains(&0x1B) { self.escaped() }
         self.send(&down(&codes).chain(up(&codes)).collect::<Vec<_>>())
     }
@@ -367,7 +369,7 @@ impl Hands {
         for _ in 0..times.clamp(1, 200) {
             if ms > 0 {
                 self.check()?;
-                let _held = self.holding(meant(parse_keys(combo)?, self.front()))?;
+                let _held = self.holding(parse_keys(combo)?)?;
                 self.pause(ms.min(10000) as f64 / 1000.0)?;
             } else {
                 self.keys(combo)?;
@@ -417,7 +419,7 @@ impl Hands {
         Ok(())
     }
     fn goes_on(&self) -> Result {
-        if self.device.called_off() { return failed("this program leaves dragging to Windows, and that only works with the real mouse, which they are using now. Nothing was moved. Try a menu, or cut and paste, or say what is left to do") }
+        if self.device.called_off() { return failed(format!("this program leaves dragging to {}, and that only works with the real mouse, which they are using now. Nothing was moved. Try a menu, or cut and paste, or say what is left to do", dive_types::here::SYSTEM)) }
         Ok(())
     }
     pub fn scroll(&self, x: f64, y: f64, amount: i32) -> Result {

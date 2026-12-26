@@ -114,7 +114,7 @@ The head of [`docs/media/make.py`](media/make.py) says how the clips of the READ
 	git push origin v1.0.0
 	```
 
-GitHub then builds `dive.zip` and `Dive.dmg`, installs each on a clean machine with the real speech models, removes it again, and publishes the release only if all of that worked. The repository is private, so customers cannot download from it: give them the files, or put `dive.zip` with `dive.zip.sha256` on your own server for `install.ps1 -From`.
+GitHub then builds `dive.zip` and `Dive.dmg`, installs each on a clean machine with the real speech models, removes it again, and publishes the release only if all of that worked. A tag with a dash, such as `v1.0.0-rc.1`, makes a pre-release of the same version to try. The repository is private, so customers cannot download from it: give them the files, or put `dive.zip` with `dive.zip.sha256` on your own server for `install.ps1 -From`.
 
 `package.ps1` builds the same `dive.zip` on your PC, and `package.sh` the same `Dive.dmg` on a Mac.
 

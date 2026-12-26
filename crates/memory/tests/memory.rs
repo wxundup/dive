@@ -669,7 +669,8 @@ fn everything_at_once() {
         s.spawn(move || (0..60).for_each(|i| drop(m.remember(&format!("keeps folder {i}")))));
         s.spawn(move || (0..60).for_each(|_| drop((m.brief(), m.shown(), m.opener(), m.due()))));
         s.spawn(move || (0..60).for_each(|i| drop(m.forget(&format!("folder {}", i - 3)))));
-        s.spawn(move || (0..60).step_by(10).for_each(|_| assert!(m.on() && (m.settle() || !m.due()))));
+        // asked before, because the first thread can put down enough for the next time right after a settle that had nothing to do
+        s.spawn(move || (0..60).step_by(10).for_each(|_| { let due = m.due(); assert!(m.on() && (m.settle() || !due)) }));
     });
     bounded(&b.m);
     serde_json::from_str::<Value>(&b.disk()).unwrap();

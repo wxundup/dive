@@ -18,5 +18,9 @@ block2 = { workspace = true }
 dispatch2 = { workspace = true }
 libc = { workspace = true }
 
+[[test]]
+name = "ends"
+harness = false
+
 [lints]
 workspace = true

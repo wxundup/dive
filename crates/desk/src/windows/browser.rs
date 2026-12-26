@@ -93,3 +93,5 @@ pub fn start(desk: &str, exe: &Path, profile: &Path, switches: &[&str], more: &[
     cage.take(process.0).map_err(said)?;
     Ok((write, read, Running { cage, _desk: desk, process }))
 }
+/// A program that somebody starts comes to the front by itself.
+pub fn comes(_child: &std::process::Child) {}

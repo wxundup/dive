@@ -7,7 +7,7 @@ use crate::controls::{self, Controls, No};
 use crate::hands::Hands;
 use crate::mcp::{self, Said, Tool};
 use crate::text::{dumps, str_};
-use crate::os::bench::{BLIND, alive, big, closed, files_of, is_menu, main_button, only_there, owner, repaint, starts};
+use crate::os::bench::{BLIND, alive, closed, files_of, is_menu, main_button, only_there, owner, repaint, starts, types_path};
 use crate::win;
 use dive_types::{Area, Map, Picture, Value, View, json, re};
 use std::collections::HashMap;
@@ -16,6 +16,10 @@ use std::path::MAIN_SEPARATOR;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// Whether this is a real window of a program, and not the picture it shows while it starts.
+fn big(hwnd: isize) -> bool {
+    apart::edge(hwnd).is_some_and(|e| e.2 - e.0 > 200 && e.3 - e.1 > 100) && !re!(r"(?i)^(?:loading|starting|splash)").is_match(&win::title(hwnd)).unwrap_or(false)
+}
 /// (window, title) of all that is open here, dialogs too.
 fn windows() -> Vec<(isize, String)> {
     controls::windows().into_iter().map(|w| (w.0, w.1)).collect()
@@ -43,7 +47,7 @@ impl Files {
         match self {
             Files::Open => Some(NOT_OPENED.into()),
             Files::Save(_) if what == "type" => (!std::path::Path::new(s["text"].as_str().unwrap_or("").trim().trim_matches('"')).is_absolute()).then(|| format!("Type the whole path, such as {folder}{MAIN_SEPARATOR}name.odt")),
-            Files::Save(_) if what == "choose" || on.starts_with("checkbox") || on.starts_with("combobox") || what == "keys" && s["keys"].as_str().is_some_and(|k| re!(r"(?i)^\s*(?:shift\+)?tab\s*$|^\s*ctrl\+a\s*$").is_match(k).unwrap_or(false)) => None,
+            Files::Save(_) if what == "choose" || on.starts_with("checkbox") || on.starts_with("combobox") || what == "keys" && s["keys"].as_str().is_some_and(|k| re!(r"(?i)^\s*(?:shift\+)?tab\s*$|^\s*(?:ctrl|cmd|command)\+a\s*$").is_match(k).unwrap_or(false)) => None,
             Files::Save(held) if (on.starts_with("button") || on.starts_with("splitbutton")) && held.as_deref().map_or(!typed.is_empty(), known) => None,
             Files::Save(None) if what == "keys" && !typed.is_empty() => None,
             Files::Save(_) => Some(format!("First type the whole path into the field for the file name, such as {folder}{MAIN_SEPARATOR}name.odt, then press the button that saves. Folders and files in the list are not needed")),
@@ -59,7 +63,7 @@ pub fn stranger<'a>(title: &'a str, ours: &[String]) -> Option<&'a str> {
 /// Whether a step saves to the file that is open, without asking where to.
 fn saves(s: &Value) -> bool {
     let is = |k: &str, how: &dive_types::Re| s[k].as_str().is_some_and(|t| how.is_match(t).unwrap_or(false));
-    is("keys", re!(r"(?i)(?:^|\s)(?:ctrl|control)\+s(?:\s|$)")) || is("on", re!(r#"(?i)^\w+ "\W*(?:save|speichern|enregistrer|guardar|salva|salvar|opslaan|zapisz|spara)\b(?! (?:as|a copy|copy|unter|sous|como|con nome|als|jako|som)\b)"#))
+    is("keys", re!(r"(?i)(?:^|\s)(?:ctrl|control|cmd|command)\+s(?:\s|$)")) || is("on", re!(r#"(?i)^\w+ "(?:[^">]+ > )*\W*(?:save|speichern|sichern|enregistrer|guardar|salva|salvar|opslaan|zapisz|spara)\b(?! (?:as|a copy|copy|unter|sous|como|con nome|als|jako|som)\b)"#))
 }
 /// "report" of C:\x\Report.odt
 fn stem(path: &str) -> String {
@@ -99,7 +103,7 @@ fn plain(e: dive_types::Fault) -> String {
 /// Whether a step copies or pastes.
 fn clips(s: &Value) -> bool {
     let is = |k: &str, how: &dive_types::Re| s[k].as_str().is_some_and(|t| how.is_match(t).unwrap_or(false));
-    is("keys", re!(r"(?i)(?:^|\s)(?:ctrl|control)\+(?:shift\+|alt\+)*(?:[cxv]|insert)(?:\s|$)|(?:^|\s)shift\+(?:insert|delete)(?:\s|$)")) || is("on", re!(r"(?i)\b(?:copy|cut|paste|copied)\b"))
+    is("keys", re!(r"(?i)(?:^|\s)(?:ctrl|control|cmd|command)\+(?:shift\+|alt\+|option\+|opt\+)*(?:[cxv]|insert)(?:\s|$)|(?:^|\s)shift\+(?:insert|delete)(?:\s|$)")) || is("on", re!(r"(?i)\b(?:copy|cut|paste|copied)\b"))
 }
 
 impl Bench {
@@ -288,7 +292,9 @@ impl Bench {
             }
             "type" => {
                 let what = text("text");
-                if on.is_empty() {
+                if let Some(done) = types_path(hwnd, &what) {
+                    done?;
+                } else if on.is_empty() {
                     if s["x"].is_number() { let ((x, y), _) = self.place(hwnd, &Value::Null, &s["x"], &s["y"], true)?; self.hands.click(x, y, "left", 1, None).map_err(plain)?; }
                     if self.ui.secret_here() { return Err("Passwords are never typed. The user has to do that part".into()) }
                     self.hands.type_text(&what).map_err(plain)?;
@@ -494,12 +500,14 @@ mod tests {
     use super::*;
     #[test]
     fn files_are_only_opened_as_copies_and_saved_where_it_was_judged() {
-        let typed = ["C:\\job\\Offer.odt".to_string()];
-        let (save, press) = (|held: &str| Files::Save(Some(held.into())), |on: &str| json!({"do": "click", "on": on}));
-        let goes = |f: Files, s: Value| f.no(&s, &typed, "C:\\job").is_none();
+        // the same paths for each system
+        let at = |p: &str| if cfg!(windows) { p.to_string() } else { p.trim_start_matches("C:").trim_start_matches("c:").replace('\\', "/") };
+        let typed = [at("C:\\job\\Offer.odt")];
+        let (save, press) = (|held: &str| Files::Save(Some(at(held))), |on: &str| json!({"do": "click", "on": on}));
+        let goes = |f: Files, s: Value| f.no(&s, &typed, &at("C:\\job")).is_none();
         for s in [press("button \"Cancel\""), json!({"do": "keys", "keys": "escape"})] { assert!(goes(Files::Open, s.clone()) && goes(save("x"), s.clone()), "{s}") }
-        for s in [json!({"do": "type", "on": "edit \"File name:\"", "text": "C:\\Users\\Test\\report.odt"}), press("button \"Open\""), press("item \"report.odt\""), json!({"do": "keys", "keys": "enter"})] { assert!(!goes(Files::Open, s.clone()), "{s}") }
-        assert!(goes(save("Untitled 1"), json!({"do": "type", "text": "C:\\job\\x.odt"})) && !goes(save("Untitled 1"), json!({"do": "type", "text": "x.odt"})));
+        for s in [json!({"do": "type", "on": "edit \"File name:\"", "text": at("C:\\Users\\Test\\report.odt")}), press("button \"Open\""), press("item \"report.odt\""), json!({"do": "keys", "keys": "enter"})] { assert!(!goes(Files::Open, s.clone()), "{s}") }
+        assert!(goes(save("Untitled 1"), json!({"do": "type", "text": at("C:\\job\\x.odt")})) && !goes(save("Untitled 1"), json!({"do": "type", "text": "x.odt"})));
         for held in ["C:\\job\\Offer.odt", "c:\\job\\offer", "C:\\job\\Offer.pdf"] { assert!(goes(save(held), press("button \"Save\"")), "{held}") }
         for held in ["Offer.odt", "report", "C:\\Users\\Test\\Offer.odt", ""] { assert!(!goes(save(held), press("button \"Save\"")), "{held}") }
         assert!(!goes(save("C:\\job\\Offer.odt"), json!({"do": "double", "on": "item \"report.odt\""})));
@@ -509,7 +517,7 @@ mod tests {
         let ours = ["offer".to_string()];
         for t in ["Offer.odt — LibreOffice Writer", "Untitled 1 — LibreOffice Writer", "Untitled - paint.net v5.1.9", "New document 1 - Inkscape", "[Untitled]-1.0 (RGB color, 1 layer)"] { assert_eq!(stranger(t, &ours), None, "{t}") }
         assert_eq!(stranger("Tax 2026.xlsx — LibreOffice Calc", &ours), Some("Tax 2026.xlsx"));
-        for s in [json!({"keys": "ctrl+s"}), json!({"on": "button \"Save\""}), json!({"on": "menuitem \"Save Ctrl+S\""})] { assert!(saves(&s), "{s}") }
-        for s in [json!({"keys": "ctrl+shift+s"}), json!({"on": "menuitem \"Save As...\""}), json!({"on": "button \"Safe\""})] { assert!(!saves(&s), "{s}") }
+        for s in [json!({"keys": "ctrl+s"}), json!({"keys": "cmd+s"}), json!({"on": "menuitem \"File > Save\""}), json!({"on": "button \"Save\""}), json!({"on": "menuitem \"Save Ctrl+S\""})] { assert!(saves(&s), "{s}") }
+        for s in [json!({"keys": "ctrl+shift+s"}), json!({"on": "menuitem \"File > Save As…\""}), json!({"on": "menuitem \"Save As...\""}), json!({"on": "button \"Safe\""})] { assert!(!saves(&s), "{s}") }
     }
 }

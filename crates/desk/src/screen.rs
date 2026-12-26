@@ -14,8 +14,9 @@ use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 pub use crate::os::screen::{Canvas, ROLES, grab_from, small_from};
-#[cfg(windows)]
 pub use crate::os::screen::{filled, frame, inside, screen_scale, work_area};
+#[cfg(target_os = "macos")]
+pub use crate::os::screen::around;
 pub use dive_types::View;
 
 /// More than fits on a screen full of table. What the model reads of it is decided in View::listing.
@@ -55,6 +56,8 @@ pub fn window(at: impl Fn() -> Option<Area> + Send + Sync + 'static) {
     let _ = WINDOW.set(Box::new(at));
 }
 /// Everything of Dive's that lies on this part of the screen, as far as it does. ink: with its drawings too, which may reach over the whole screen.
+/// A Mac leaves all of it out of the picture by itself.
+#[cfg(windows)]
 pub(crate) fn covered(mon: Area, ink: bool) -> Vec<Area> {
     let was: Vec<Area> = WAS.lock().iter().filter(|w| w.2.elapsed() < LAGS && (ink || !w.0.starts_with("ink"))).map(|w| w.1).collect();
     WINDOW.get().and_then(|at| at()).into_iter().chain(was).chain(OWN.lock().iter().filter(|o| ink || !o.0.starts_with("ink")).map(|o| o.1))
@@ -241,6 +244,27 @@ impl Listed {
         }
         out
     }
+}
+/// A browser only starts to describe its page when it is asked for the first time, and until then shows its own buttons alone.
+/// draws: this is the window of a browser, or of an app that is built from one.
+pub(crate) fn patient(hwnd: isize, draws: bool, once: &dyn Fn() -> Vec<Element>) -> Vec<Element> {
+    // windows of this kind that seem to have no page, how often that was so, and until when nobody waits for one: on a busy PC a page only comes late
+    static BARE: Mutex<Vec<(isize, i32, f64)>> = Mutex::new(Vec::new());
+    let page = |found: &[Element]| found.iter().any(|e| e.role == "document");
+    let mut found = once();
+    if !page(&found) && draws && !BARE.lock().iter().any(|b| b.0 == hwnd && now() < b.2) {
+        let begun = Instant::now();
+        while begun.elapsed().as_secs_f64() < 1.3 {
+            std::thread::sleep(Duration::from_millis(70));
+            found = once();
+            if page(&found) { return found }
+        }
+        let mut bare = BARE.lock();
+        let often = bare.iter().position(|b| b.0 == hwnd).map_or(0, |i| bare.remove(i).1 + 1);
+        bare.push((hwnd, often, if often == 0 { 0.0 } else { now() + 4f64.powi(often.min(8)) }));
+        if bare.len() > 100 { bare.remove(0); }
+    }
+    found
 }
 /// Whether what lies behind a dialog cannot be reached. A browser does not say so: a box to confirm something and the window for a new mail look the same to the system.
 /// So it asks what is under the mouse at three controls of the page.

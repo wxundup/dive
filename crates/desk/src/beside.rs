@@ -365,7 +365,7 @@ impl Beside {
         if let Some(a) = &mut *awake { return a.again() }
         *awake = Awake::new();
         drop(awake);
-        std::thread::sleep(Duration::from_millis(260)); // it paints again and lists its controls after that
+        if PAGES_SLEEP { std::thread::sleep(Duration::from_millis(260)) } // it paints again and lists its controls after that
     }
     /// A window that came up after the last step, such as one it opened, is where it goes on. When Windows put it in front of what they are doing, they get theirs back.
     fn arrivals(&self) {
@@ -480,7 +480,7 @@ impl Beside {
     /// A browser only takes keys for its page while it thinks that it is the active one, and at a click it would bring itself to the front to become that.
     fn tell_active(&self) {
         let (w, front) = (self.window(), root(screen::front()));
-        if w == 0 || w == front || !draws_itself(w) { return }
+        if w == 0 || w == front || !wants_telling(w) { return }
         if self.told.lock().is_some_and(|t| t.0 == w && t.1 == front && t.2.elapsed() < Duration::from_secs(2)) { return }
         if self.told.lock().is_some_and(|t| t.0 != w) { self.tell_inactive() }
         *self.told.lock() = Some((w, front, Instant::now()));
@@ -598,7 +598,7 @@ pub fn stay_awake(hwnd: isize, awake: &mut Option<Awake>) {
         Some(a) => a.again(),
         None => {
             *awake = Awake::new();
-            std::thread::sleep(Duration::from_millis(400));
+            if PAGES_SLEEP { std::thread::sleep(Duration::from_millis(400)) }
         }
     }
 }

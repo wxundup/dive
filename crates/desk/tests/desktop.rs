@@ -1,5 +1,6 @@
 //! Real windows, focus, controls and the clipboard, on a desktop of our own that nobody sees: the test starts itself again there.
 //! The user's windows, keyboard focus and clipboard are out of reach from it. No mouse or key is ever sent.
+#![cfg(windows)]
 use dive_desk::controls::Server;
 use dive_desk::{canvas, hands, screen};
 use dive_types::{Element, Value, json};

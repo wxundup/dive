@@ -26,6 +26,20 @@ windows = { workspace = true, features = [
     "Win32_UI_Accessibility", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging",
 ] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+dive-mac = { workspace = true }
+libc = { workspace = true }
+objc2 = { workspace = true }
+objc2-foundation = { workspace = true }
+objc2-app-kit = { workspace = true }
+objc2-core-foundation = { workspace = true }
+objc2-core-graphics = { workspace = true }
+objc2-application-services = { workspace = true }
+objc2-screen-capture-kit = { workspace = true }
+objc2-vision = { workspace = true }
+objc2-core-services = { workspace = true }
+block2 = { workspace = true }
+
 [target.'cfg(windows)'.dev-dependencies]
 windows = { workspace = true, features = ["Win32_UI_Controls"] }
 

@@ -2,6 +2,7 @@
 //! Places are points with the origin at the top left of the main screen, as the mouse and the accessibility of macOS count them. Dive calls them pixels. A picture of the screen has more.
 #![cfg(target_os = "macos")]
 pub mod allowed;
+pub mod keys;
 pub mod main_thread;
 pub mod screens;
 pub mod sound;

@@ -39,6 +39,9 @@ pub(crate) fn gone(h: Hand) {
         it.pane.close();
         // it may be in the middle of telling something, so it stays until that is over
         let _ = Retained::autorelease_ptr(it.pane);
+        // Timers of AppKit itself use it too, and AppKit only lets go of that after an event. While nobody touches anything there is none, so here is one that says nothing.
+        let nothing = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(NSEventType::ApplicationDefined, CGPoint::default(), NSEventModifierFlags::empty(), 0.0, 0, None, 0, 0, 0);
+        if let (Some(m), Some(e)) = (MainThreadMarker::new(), nothing) { NSApplication::sharedApplication(m).postEvent_atStart(&e, false) }
     }
 }
 /// The tree comes with the next turn.
@@ -46,7 +49,7 @@ struct Later;
 impl accesskit::ActivationHandler for Later {
     fn request_initial_tree(&mut self) -> Option<accesskit::TreeUpdate> {
         push(Event::Reader);
-        dive_mac::later(|_| swept(turn));
+        dive_mac::later(|_| turn());
         None
     }
 }

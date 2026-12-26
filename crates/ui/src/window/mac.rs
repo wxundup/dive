@@ -3,13 +3,13 @@ use super::*;
 use crate::field::Move;
 use block2::RcBlock;
 use dive_mac::{main_thread::runs, on_main, screens, windows};
-use objc2::rc::{Retained, autoreleasepool};
+use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AnyThread, ClassType, MainThreadMarker, define_class, msg_send, sel};
 use objc2_app_kit::*;
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::*;
-use objc2_foundation::{NSArray, NSDate, NSNotificationCenter, NSNumber, NSObject, NSObjectProtocol, NSRunLoop, NSDefaultRunLoopMode, NSRunLoopCommonModes, NSString, NSTimer, ns_string};
+use objc2_foundation::{NSArray, NSDate, NSNotificationCenter, NSNumber, NSObject, NSObjectProtocol, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, ns_string};
 use objc2_quartz_core::{CADisplayLink, CALayer, CATransaction};
 use std::cell::Cell;
 use std::ptr::NonNull;
@@ -65,7 +65,7 @@ impl Bell {
         Bell(AtomicBool::new(false))
     }
     pub(super) fn ring(&self) {
-        if !self.0.swap(true, SeqCst) { dive_mac::later(|_| swept(turn)) }
+        if !self.0.swap(true, SeqCst) { dive_mac::later(|_| turn()) }
     }
 }
 pub(super) struct Runs;
@@ -173,17 +173,8 @@ impl Beat {
 }
 /// The screen is ready for the next picture, or something has waited long enough.
 fn beats() {
-    swept(|| {
-        HERE.with(|h| if let Ok(h) = h.try_borrow() && let Some(me) = &*h { me.own.clock.ready.set(true) });
-        turn();
-    })
-}
-/// Does this and lets go of what it has used, for what no event of AppKit began.
-pub(crate) fn swept(f: impl FnOnce()) {
-    // AppKit only lets go of what was used after an event, and while nobody touches anything there is none: a closed window would stay in memory.
-    // In the middle of a menu or a drag it has to stay, because one of its own calls still goes on
-    let at_rest = NSRunLoop::currentRunLoop().currentMode().is_some_and(|m| &*m == unsafe { NSDefaultRunLoopMode });
-    if at_rest { autoreleasepool(|_| f()) } else { f() }
+    HERE.with(|h| if let Ok(h) = h.try_borrow() && let Some(me) = &*h { me.own.clock.ready.set(true) });
+    turn();
 }
 /// When the next turn comes. While something moves the screen says it, and after that a timer. At rest nothing runs.
 struct Clock {

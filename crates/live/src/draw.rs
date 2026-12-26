@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont, point};
 use dive_types::Picture;
+use dive_types::here::MAC;
 
 pub type Rgb = [u8; 3];
 /// "#rgb", "#rrggbb" or the names the games use.
@@ -17,11 +18,11 @@ pub fn color(s: &str) -> Rgb {
 }
 
 fn load(name: &str) -> Option<FontVec> {
-    let folder = std::env::var("WINDIR").unwrap_or_else(|_| "C:/Windows".into());
-    FontVec::try_from_vec(std::fs::read(format!("{folder}/Fonts/{name}")).ok()?).ok()
+    let folder = if MAC { "/System/Library/Fonts/Supplemental".into() } else { format!("{}/Fonts", std::env::var("WINDIR").unwrap_or_else(|_| "C:/Windows".into())) };
+    FontVec::try_from_vec(std::fs::read(format!("{folder}/{name}")).ok()?).ok()
 }
-static REGULAR: LazyLock<Option<FontVec>> = LazyLock::new(|| load("segoeui.ttf"));
-static BOLD: LazyLock<Option<FontVec>> = LazyLock::new(|| load("segoeuib.ttf"));
+static REGULAR: LazyLock<Option<FontVec>> = LazyLock::new(|| load(if MAC { "Arial.ttf" } else { "segoeui.ttf" }));
+static BOLD: LazyLock<Option<FontVec>> = LazyLock::new(|| load(if MAC { "Arial Bold.ttf" } else { "segoeuib.ttf" }));
 
 pub struct Draw(pub Picture);
 impl Draw {

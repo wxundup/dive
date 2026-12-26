@@ -6,14 +6,17 @@ fn main() {
         dive_desk::controls::serve(&std::env::args().skip(2).collect::<Vec<_>>());
         return;
     }
+    #[cfg(windows)]
     if std::env::args().nth(1).is_some_and(|a| a == "--waiting-window") {
         let _ = dive_live::waiting::window();
         return;
     }
+    #[cfg(windows)]
     if std::env::args().nth(1).is_some_and(|a| a == "--quiz-window") {
         let _ = dive_live::quiz::window();
         return;
     }
+    #[cfg(windows)]
     if let [on, desk, _, ..] = &std::env::args().skip(1).collect::<Vec<_>>()[..] && on == "--on-desk" {
         std::process::exit(dive_desk::apart::run_on(desk, 3));
     }
@@ -27,22 +30,32 @@ fn main() {
         "reflexes" if args.0.first().is_some_and(|a| a == "own") => dive_live::reflexes::run_own(&args),
         "reflexes" if args.0.first().is_some_and(|a| a == "agent") => dive_live::reflexes::run_agent(&args),
         "reflexes" if args.0.first().is_none_or(|a| a == "haiku") => dive_live::reflexes::run_model(&args),
+        #[cfg(windows)]
         "access" => dive_live::access::run(&args),
         "answers" => dive_live::answers::run(&args),
         "whom" => dive_live::whom::run(&args),
         "listening" => dive_live::listening::run(&args),
         "hearing" => dive_live::hearing::run(&args),
         "remembering" => dive_live::remembering::run(&args),
+        #[cfg(windows)]
         "background_real" => dive_live::background_real::run(&args),
+        #[cfg(windows)]
         "practice" => dive_live::practice::run(&args.0),
         "coherence" => dive_live::coherence::run(&args),
         "everyday" => dive_live::everyday::run(&args),
+        #[cfg(windows)]
         "quiz" => dive_live::quiz::run(&args),
         "work" => dive_live::work::run(&args),
+        #[cfg(windows)]
         "waiting" => dive_live::waiting::run(&args),
         "sim" => dive_live::sim::run(&args),
         "talking" => dive_live::talking::run(&args),
         "writing" => dive_live::writing::run(&args),
+        #[cfg(not(windows))]
+        "access" | "background_real" | "practice" | "quiz" | "waiting" => {
+            eprintln!("{suite} needs a desktop of Windows");
+            false
+        }
         _ => {
             eprintln!("there is no suite {suite}");
             false

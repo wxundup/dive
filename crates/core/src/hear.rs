@@ -540,7 +540,7 @@ impl Core {
     }
 
     pub fn on_partial(&self, text: &str, forced: bool) {
-        if self.get(|s| s.teaching.is_some()) || self.access_partial(text, forced) {
+        if self.get(|s| s.teaching.is_some() || forced && s.chord) || self.access_partial(text, forced) {
             return;
         }
         let (kind, words) = self.words(text, forced);
@@ -607,7 +607,7 @@ impl Core {
 
     /// Haiku can start on the streamed words. If the careful ones differ, on_pause asks again; if not, that time is won.
     pub fn on_early(&self, text: &str, forced: bool) {
-        if self.get(|s| s.teaching.is_some()) || self.access_early(text, forced) {
+        if self.get(|s| s.teaching.is_some() || forced && s.chord) || self.access_early(text, forced) {
             return;
         }
         let (kind, words) = self.words(text, forced);
@@ -776,6 +776,7 @@ impl Core {
     }
 
     pub fn on_heard(&self, text: &str, forced: bool) {
+        let text = if forced && self.get(|s| s.chord) { "" } else { text }; // they pressed a combination, and somebody happened to talk
         // the sentence on show gets its last form
         if self.get(|s| s.state["raw"].is_string() || s.asking && s.state["heard"].as_str().is_some_and(|h| !h.is_empty())) { self.send(json!({"type": "heard", "text": text})) }
         if self.get(|s| s.teaching.is_some()) {

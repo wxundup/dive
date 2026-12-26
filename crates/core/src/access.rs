@@ -548,6 +548,7 @@ impl Core {
     }
     /// Seconds of quiet that end the sentence, see Core::paused.
     pub fn on_pause(&self, text: &str, forced: bool) -> Option<f64> {
+        if forced && self.get(|s| s.chord) { return None }
         let patience = self.patience();
         if self.get(|s| s.teaching.is_none()) {
             if self.deaf(text, forced) {

@@ -157,6 +157,8 @@ The odd programs are a pigeon loft's stud book, a boatyard, an organ builder's c
 
 **It is not free of errors.** Of the 11 that failed at first, seven were heard wrongly: in three somebody else's talk ran into the sentence, and two are recordings that no speech model we tried understands. One recording asked for something the made-up program could not do. In one the program asked "Split the pair in box 1?" and Dive said that it was done without answering. In one it also shortened the music after a cut, which nobody had asked for. The last one deleted something with nearly the right name after it had asked. The faults of Dive itself were mended afterwards, so this table shows it without that.
 
+With other noise and the versions of 26 December it was much the same at the first try: 128 of the 135 everyday tasks, 41 of the 45 odd ones, and all 50 recordings that were not for Dive left alone. Of those 11 failures eight were heard wrongly or talked over. The other three were an answer that left out one cause, a dial that Haiku gave up on without trying, and circles drawn one row too low after a scroll. The last two are mended.
+
 A finished task takes 11 seconds on average, and the model's first words come after 1.8 seconds.
 
 On a slow PC, with the smaller models that Dive picks there, 126 or 127 of 132 people who said its name were heard, against 130 on a fast one. Of the words, 10 to 16 % come out wrong instead of 9 %.

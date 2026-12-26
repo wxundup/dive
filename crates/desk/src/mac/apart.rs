@@ -199,6 +199,8 @@ impl Device for Posted {
             };
             let (pid, Some(e)) = (win::pid(to.0) as i32, p.wire.event(i)) else { return false };
             if pid == 0 { continue }
+            // a program lifts its window over all others when it is clicked, but not for a click with a number that is higher than that of any real one
+            if matches!(i, Input::Button { .. }) { CGEvent::set_integer_value_field(Some(&e), CGEventField::MouseEventNumber, 2_000_000_000) }
             if let Some(a) = to.1 {
                 for f in [CGEventField(51), CGEventField::MouseEventWindowUnderMousePointer, CGEventField::MouseEventWindowUnderMousePointerThatCanHandleThisEvent] { CGEvent::set_integer_value_field(Some(&e), f, to.0 as i64) }
                 in_window(&e, p.wire.at.0 - f64::from(a.0), p.wire.at.1 - f64::from(a.1));

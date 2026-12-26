@@ -31,19 +31,15 @@ define_class!(
 );
 pub struct Icon {
     item: Retained<NSStatusItem>,
-    listens: Retained<NSMenuItem>,
-    #[allow(dead_code)] // a menu does not hold on to who it tells
-    picks: Retained<Picks>,
+    menu: Menu,
 }
 impl Icon {
     /// say: "open", "listen" with on or off, "quit".
     pub fn start(say: Say) -> Icon {
-        let m = MainThreadMarker::new().expect("the icon belongs to the main thread");
-        let picks: Retained<Picks> = unsafe { msg_send![super(Picks::alloc(m).set_ivars(say)), init] };
-        let (menu, listens) = menu(m, &picks);
+        let menu = Menu::new(say);
         let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
-        item.setMenu(Some(&menu));
-        Icon { item, listens, picks }
+        item.setMenu(Some(&menu.all));
+        Icon { item, menu }
     }
     pub fn show(&self, f: Face) {
         let Some(m) = MainThreadMarker::new() else { return };
@@ -51,7 +47,7 @@ impl Icon {
             b.setImage(picture(if f.listening || f.by_key { &f.awake } else { &f.asleep }).as_deref());
             b.setToolTip(Some(ns_string!("Dive")));
         }
-        said(&self.listens, &f);
+        self.menu.show(&f);
     }
 }
 impl Drop for Icon {
@@ -59,30 +55,40 @@ impl Drop for Icon {
         NSStatusBar::systemStatusBar().removeStatusItem(&self.item);
     }
 }
-/// The menu, and the line of it that changes.
-fn menu(m: MainThreadMarker, picks: &Picks) -> (Retained<NSMenu>, Retained<NSMenuItem>) {
-    let menu = NSMenu::new(m);
-    menu.setAutoenablesItems(false);
-    let line = |name: &str, does| {
-        // SAFETY: Picks has all of these.
-        let i = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(m), &NSString::from_str(name), Some(does), ns_string!("")) };
-        unsafe { i.setTarget(Some(picks)) };
-        i
-    };
-    let listens = line("Stop listening", sel!(stop:));
-    menu.addItem(&line("Open Dive", sel!(open:)));
-    menu.addItem(&listens);
-    menu.addItem(&NSMenuItem::separatorItem(m));
-    menu.addItem(&line("Quit", sel!(quit:)));
-    (menu, listens)
+pub struct Menu {
+    pub all: Retained<NSMenu>,
+    /// the line that changes
+    listens: Retained<NSMenuItem>,
+    #[allow(dead_code)] // a menu does not hold on to who it tells
+    picks: Retained<Picks>,
 }
-fn said(listens: &NSMenuItem, f: &Face) {
-    listens.setTitle(if f.listening { ns_string!("Stop listening") } else { ns_string!("Start listening") });
-    unsafe { listens.setAction(Some(if f.listening { sel!(stop:) } else { sel!(listen:) })) };
-    listens.setEnabled(!f.by_key);
+impl Menu {
+    pub fn new(say: Say) -> Menu {
+        let m = MainThreadMarker::new().expect("a menu belongs to the main thread");
+        let picks: Retained<Picks> = unsafe { msg_send![super(Picks::alloc(m).set_ivars(say)), init] };
+        let all = NSMenu::new(m);
+        all.setAutoenablesItems(false);
+        let line = |name: &str, does| {
+            // SAFETY: Picks has all of these.
+            let i = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(m), &NSString::from_str(name), Some(does), ns_string!("")) };
+            unsafe { i.setTarget(Some(&picks)) };
+            i
+        };
+        let listens = line("Stop listening", sel!(stop:));
+        all.addItem(&line("Open Dive", sel!(open:)));
+        all.addItem(&listens);
+        all.addItem(&NSMenuItem::separatorItem(m));
+        all.addItem(&line("Quit", sel!(quit:)));
+        Menu { all, listens, picks }
+    }
+    pub fn show(&self, f: &Face) {
+        self.listens.setTitle(if f.listening { ns_string!("Stop listening") } else { ns_string!("Start listening") });
+        unsafe { self.listens.setAction(Some(if f.listening { sel!(stop:) } else { sel!(listen:) })) };
+        self.listens.setEnabled(!f.by_key);
+    }
 }
 /// The menu bar takes only the shape and colors it itself: black on a light one, white on a dark one.
-fn picture(s: &Shot) -> Option<Retained<NSImage>> {
+pub fn picture(s: &Shot) -> Option<Retained<NSImage>> {
     let (w, h) = (s.w as usize, s.h as usize);
     let (from, colors) = (CGDataProvider::with_cf_data(Some(&CFData::from_bytes(&s.bgra)))?, CGColorSpace::new_device_rgb()?);
     let how = CGBitmapInfo(CGImageAlphaInfo::PremultipliedFirst.0 | CGImageByteOrderInfo::Order32Little.0);

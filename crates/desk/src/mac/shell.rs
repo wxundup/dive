@@ -43,7 +43,7 @@ Desktop=$HOME/Desktop Documents=$HOME/Documents Downloads=$HOME/Downloads Pictur
 typeset -A a
 for ((DiveIn = 0; DiveIn < DIVE_INPUTS; DiveIn++)) { DiveName=DIVE_NAME_$DiveIn DiveValue=DIVE_VALUE_$DiveIn; a[${(P)DiveName}]=${(P)DiveValue}; [[ ${(P)DiveName} =~ '^[A-Za-z_][A-Za-z0-9_]*$' ]] && (( ! ${(P)+${(P)DiveName}} )) && typeset -- "${(P)DiveName}=${(P)DiveValue}"; unset $DiveName $DiveValue } # a model may write $folder for $a[folder]
 unset DiveIn DiveName DiveValue DIVE_INPUTS
-tobin() { (( $# )) || return 0; /usr/bin/osascript -l JavaScript -e 'function run(all) { ObjC.import("Foundation"); for (const p of all) { const why = Ref(); if (!$.NSFileManager.defaultManager.trashItemAtURLResultingItemURLError($.NSURL.fileURLWithPath(p), null, why)) throw new Error(ObjC.unwrap(why[0].localizedDescription)) } }' -- "${@:a}" > /dev/null }
+tobin() { (( $# )) || return 0; local one; for one { [[ -e $one || -L $one ]] || { print -u2 -r -- "$one does not exist"; return 1 } }; /usr/bin/osascript -l JavaScript -e 'function run(all) { ObjC.import("Foundation"); for (const p of all) { const why = $(); if (!$.NSFileManager.defaultManager.trashItemAtURLResultingItemURLError($.NSURL.fileURLWithPath(p), null, why)) throw new Error(why.localizedDescription.js) } }' -- "${@:a}" > /dev/null }
 mv() { local to="${@[-1]}" one there; if [[ "${*[1]-}" != -*f* ]] { for one in "${@[1,-2]}"; do [[ $one == -* ]] && continue; there=$to; [[ -d $to ]] && there=$to/${${one%/}:t}; if [[ -e $there && ! $there -ef $one ]] { print -u2 -r -- "$there is there already"; return 1 }; done }; command mv "$@" }
 "#;
 
@@ -124,7 +124,7 @@ mod tests {
     }
     #[test]
     fn it_stops_where_something_goes_wrong() {
-        for (s, why) in [("ls /no/such/place; print on", "No such file"), ("print -r -- \"$foldr/x\"", "parameter not set"), ("false\nprint on", "failed"), ("print a\nexit 3", "failed: a"), ("ls /no/such/*.pdf", "no matches")] {
+        for (s, why) in [("ls /no/such/place; print on", "No such file"), ("print -r -- \"$foldr/x\"", "parameter not set"), ("false\nprint on", "failed"), ("print a\nexit 3", "failed: a"), ("ls /no/such/*.pdf", "no matches"), ("tobin /no/such/file; print on", "/no/such/file does not exist")] {
             let e = run(s, json!({})).unwrap_err().to_string();
             assert!(e.starts_with("the script failed: ") && e.contains(why.trim_start_matches("failed: ")) || why == "failed", "{s}: {e}");
         }

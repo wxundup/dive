@@ -71,3 +71,6 @@ pub fn is_menu(hwnd: isize) -> bool { win::title(hwnd).is_empty() || win::class(
 pub fn main_button(hwnd: isize) -> bool { win::class(hwnd) == "#32770" }
 /// A panel that takes the folder apart from the name. Those of Windows take both in one field.
 pub fn types_path(_hwnd: isize, _text: &str) -> Option<Result<String, String>> { None }
+/// On a desktop of their own programs take keys.
+pub fn types(_hwnd: isize, _text: &str) -> Option<Result<(), String>> { None }
+pub fn presses(_hwnd: isize, _combo: &str) -> Option<Result<(), String>> { None }

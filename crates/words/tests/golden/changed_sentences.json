@@ -84,6 +84,30 @@
       "command",
       "this thing is actually crazy it's so much faster than before"
     ],
+    "#20242c / state 6": [
+      "command",
+      "#20242c"
+    ],
+    "#ce2636 / state 6": [
+      "command",
+      "#ce2636"
+    ],
+    "#f4f4f4 / state 6": [
+      "command",
+      "#f4f4f4"
+    ],
+    "#f4f4f4İ / state 6": [
+      "command",
+      "#f4f4f4İ"
+    ],
+    "#f5f5f5 / state 6": [
+      "command",
+      "#f5f5f5"
+    ],
+    "#f7f7f7 / state 6": [
+      "command",
+      "#f7f7f7"
+    ],
     "% of one core / state 6": [
       "command",
       "% of one core"
@@ -144,6 +168,10 @@
       "command",
       "/8 judged right | bad talks max"
     ],
+    "/api/v1/chat/completions / state 6": [
+      "command",
+      "/api/v1/chat/completions"
+    ],
     "0 text 'Frame 239 / ½240'\n1 progressbar 'Rendering' 99%\n2 button 'Cancel render' / state 6": [
       "command",
       "0 text 'Frame 239 / ½240' 1 progressbar 'Rendering' 99% 2 button 'Cancel render'"
@@ -160,9 +188,41 @@
       "command",
       "0 to 200"
     ],
+    "2 / state 6": [
+      "command",
+      "2"
+    ],
+    "20 / state 6": [
+      "command",
+      "20"
+    ],
+    "2½ſ9_ / state 6": [
+      "command",
+      "2½ſ9_"
+    ],
+    "4200Ⓐ / state 6": [
+      "command",
+      "4200Ⓐ"
+    ],
+    "4471' / state 6": [
+      "command",
+      "4471'"
+    ],
+    "5.2f / state 6": [
+      "command",
+      "5.2f"
+    ],
     "50 GB / state 6": [
       "command",
       "50 GB"
+    ],
+    "8302 / state 6": [
+      "command",
+      "8302"
+    ],
+    "9 / state 6": [
+      "command",
+      "9"
     ],
     "; new Hey. for, type late and, then. text go reports. / state 6": [
       "command",
@@ -187,6 +247,10 @@
     "A. plus fine, back folder, wait,. .. four, website? this. not second rains, / state 6": [
       "command",
       "A. plus fine, back folder, wait,. .. four, website? this. not second rains"
+    ],
+    "A101 / state 6": [
+      "command",
+      "A101"
     ],
     "After “Hey Jarvis” / state 6": [
       "command",
@@ -1324,6 +1388,10 @@
       "command",
       "city? new write just. cancel delete, hello? start, a fine, now"
     ],
+    "claude-opus-5-6 / state 6": [
+      "command",
+      "claude-opus-5-6"
+    ],
     "clean.csv written with the columns / state 6": [
       "command",
       "clean.csv written with the columns"
@@ -1416,6 +1484,10 @@
       "command",
       "go, untick do. no,. times to? hmm, free glaciers amazon? field? go.²"
     ],
+    "gpt-2 / state 6": [
+      "command",
+      "gpt-2"
+    ],
     "hang on first open the calculator / state 6": [
       "command",
       "hang on first open the calculator"
@@ -1447,6 +1519,10 @@
     "hey wait,. inbox. close. Dive, type. pandas. / state 6": [
       "command",
       "hey wait,. inbox. close. Dive, type. pandas"
+    ],
+    "https://invented.org/3 / state 6": [
+      "command",
+      "https://invented.org/3"
     ],
     "hundred dIsregard last, onlIne It? leave back a? scratch, and? saId　 / state 6": [
       "command",
@@ -2212,6 +2288,14 @@
       "command",
       "take, calculator over? don't Mira again after search. have? home please it's"
     ],
+    "talk2 / state 6": [
+      "command",
+      "talk2"
+    ],
+    "tall0ak / state 6": [
+      "command",
+      "tall0ak"
+    ],
     "thank? time hmm have. ahead I sorry, last. don't? no / state 6": [
       "command",
       "thank? time hmm have. ahead I sorry, last. don't? no"
@@ -2315,6 +2399,14 @@
     "two or three / state 6": [
       "command",
       "two or three"
+    ],
+    "u1 / state 6": [
+      "command",
+      "u1"
+    ],
+    "u2 / state 6": [
+      "command",
+      "u2"
     ],
     "um Friday. start over / state 6": [
       "command",
@@ -2467,6 +2559,10 @@
     "unsticks the　\nm’ / state 6": [
       "command",
       "unsticks the m’"
+    ],
+    "utf8 / state 6": [
+      "command",
+      "utf8"
     ],
     "we have a report to Kget out / state 6": [
       "command",

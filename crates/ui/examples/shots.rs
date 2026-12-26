@@ -89,7 +89,17 @@ fn main() {
         let mut s = stage(dark, size);
         s.send(state("asking", "Run this script?", json!({"code": script, "hint": "Sorts the files in Downloads into folders", "running": true})));
         snap(&mut s, &format!("{tone}-script"));
+        let mut s = stage(dark, size);
+        s.send(settings(json!({"allowed": {"control": false, "screen": false, "microphone": false}})));
+        snap(&mut s, &format!("{tone}-allow"));
+        s.press("Allow Screen");
+        s.send(settings(json!({"allowed": {"control": true, "screen": false, "microphone": true}})));
+        snap(&mut s, &format!("{tone}-restart"));
     }
+    let mut s = stage(false, (400.0, 420.0));
+    s.send(settings(json!({"allowed": {"control": true, "screen": false, "microphone": false}})));
+    s.press("Allow Screen");
+    snap(&mut s, "small-allow");
     let mut s = stage(false, (400.0, 420.0));
     s.press(LONG);
     snap(&mut s, "small-history");

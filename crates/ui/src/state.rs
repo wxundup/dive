@@ -1,5 +1,5 @@
 //! What Dive is doing, put together from the messages of the core, and all that was picked in the settings.
-use dive_types::{Map, Value, json};
+use dive_types::{MAC, Map, Value, json};
 
 pub fn text(v: &Value, k: &str) -> String {
     match v.get(k) {
@@ -142,6 +142,11 @@ pub struct State {
     pub ink: bool,
     pub fast_problem: String,
     pub decider_problem: String,
+    /// {"control", "screen", "microphone"}: what macOS lets Dive do. Null on Windows, which keeps nothing but the microphone from it
+    pub allowed: Value,
+    /// they were sent to allow Dive to see the screen, and they have done it. macOS tells a program only when it starts
+    pub screen_asked: bool,
+    pub screen_came: bool,
     pub about: Vec<String>,
     pub habits: Vec<String>,
     pub recent: Vec<String>,
@@ -150,13 +155,13 @@ pub struct State {
 }
 impl Default for State {
     fn default() -> State {
-        let settings = json!({"wake": [{"say": "Hey Dive", "heard": []}], "mode": "wake", "talk_key": "right ctrl", 
+        let settings = json!({"wake": [{"say": "Hey Dive", "heard": []}], "mode": "wake", "talk_key": if MAC { "right option" } else { "right ctrl" },
             "hands_free": false, "patience": "normal", "fast": false, "background_model": "opus", "decider": "free", "memory": true});
         let no = String::new;
         State {
             phase: "starting".into(), text: "Starting".into(), hint: no(), kind: no(), code: no(), heard: no(), began: None, running: false, command: no(), steps: vec![], tasks: vec![],
             listening: true, wakes: false, problem: no(), limits: None, cloud: false, claude: false, chatgpt: ChatGpt::default(), notes: Map::new(), commands: vec![], keys: vec![], mics: vec![], overhear: false, teach: None,
-            jobs: vec![], ink: false, fast_problem: no(), decider_problem: no(), about: vec![], habits: vec![], recent: vec![], settings: settings.as_object().cloned().unwrap_or_default(), count: 0,
+            jobs: vec![], ink: false, fast_problem: no(), decider_problem: no(), allowed: Value::Null, screen_asked: false, screen_came: false, about: vec![], habits: vec![], recent: vec![], settings: settings.as_object().cloned().unwrap_or_default(), count: 0,
         }
     }
 }
@@ -204,6 +209,10 @@ impl State {
                 self.notes = m.get("notes").and_then(Value::as_object).cloned().unwrap_or_default();
                 self.commands = list(m.get("commands")).iter().map(|c| Saved { name: text(c, "name"), about: text(c, "about"), asks: !list(c.get("inputs")).is_empty() }).collect();
                 (self.fast_problem, self.decider_problem) = (text(m, "fast_problem"), text(m, "decider_problem"));
+                if let Some(a) = m.get("allowed") {
+                    self.screen_came |= self.allowed["screen"] == false && a["screen"] == true;
+                    self.allowed = a.clone();
+                }
                 if let Some(k) = m.get("memory") {
                     for (name, to) in [("about", &mut self.about), ("habits", &mut self.habits), ("recent", &mut self.recent)] {
                         if k.get(name).is_some() {
@@ -251,6 +260,8 @@ impl State {
 }
 /// "right ctrl" as "Right Ctrl"
 pub fn title(s: &str) -> String {
+    // so it stands on the key
+    if s == "fn" { return s.into() }
     let mut start = true;
     s.chars().map(|c| {
         let word = c.is_alphanumeric() || c == '_';

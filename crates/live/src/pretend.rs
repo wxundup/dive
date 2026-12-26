@@ -1,10 +1,10 @@
 //! The pretend PC under all the worlds: hands that press nothing and eyes that look at made-up windows.
 //! Stopping, holding and waiting are the real code of dive_desk::hands on a mouse that never moves.
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::Duration;
 
 use dive_desk::hands;
-use windows::Win32::UI::Input::KeyboardAndMouse::INPUT;
 use dive_types::{Area, Check, Element, Eyes, Hands, Picture, Result, View, failed};
 
 /// A log entry of a world, written the way Python wrote the tuple.
@@ -89,13 +89,43 @@ pub fn hit(items: &[Element], x: f64, y: f64) -> Option<(usize, &Element)> {
     items.iter().enumerate().find(|(_, e)| e.l as f64 <= x && x <= e.r as f64 && e.t as f64 <= y && y <= e.b as f64)
 }
 
+/// A combo of a Mac the way Windows writes it, because the worlds and their judges know only those. The meanings are the ones of dive_desk's mac/keys.rs, turned round.
+/// What has no key of its own on a Mac (Windows writes "ctrl+l" there too) stays as it is.
+pub fn as_windows(combo: &str) -> Cow<'_, str> {
+    // with Shift the first ones mean the same and select on the way
+    const MOVES: [(&str, &str); 14] = [("control+tab", "ctrl+tab"), ("cmd+tab", "alt+tab"), ("cmd+up", "ctrl+home"), ("cmd+down", "ctrl+end"), ("cmd+left", "home"), ("cmd+right", "end"), ("option+left", "ctrl+left"), ("option+right", "ctrl+right"),
+        ("option+up", "ctrl+up"), ("option+down", "ctrl+down"), ("option+backspace", "ctrl+backspace"), ("option+delete", "ctrl+backspace"), ("cmd+backspace", "delete"), ("cmd+delete", "delete")];
+    const OTHERS: [(&str, &str); 6] = [("cmd+shift+z", "ctrl+y"), ("cmd+q", "alt+f4"), ("cmd+[", "alt+left"), ("cmd+]", "alt+right"), ("cmd+option+f", "ctrl+h"), ("cmd+space", "win")];
+    let small = combo.to_lowercase().replace(' ', "");
+    let (front, last) = match small.strip_suffix("++") { Some(front) => (front, "+"), None => small.rsplit_once('+').unwrap_or(("", &small)) };
+    let mut held: Vec<&str> = front.split('+').chain([last]).filter_map(|k| Some(match k { "cmd" | "command" | "⌘" => "cmd", "control" | "⌃" => "control", "option" | "opt" | "⌥" => "option", "shift" | "ctrl" | "alt" | "win" => k, _ => return None })).collect();
+    if !held.iter().any(|k| ["cmd", "control", "option"].contains(k)) { return combo.into() }
+    held.sort_unstable(); // cmd, control, option, shift
+    let key = if held.contains(&last) || ["command", "opt", "⌘", "⌃", "⌥"].contains(&last) { None } else { Some(last) };
+    let all = |held: &[&str]| held.iter().copied().chain(key).collect::<Vec<_>>().join("+");
+    let whole = all(&held);
+    if let Some((_, there)) = MOVES.iter().chain(&OTHERS).find(|(mac, _)| *mac == whole) { return (*there).into() }
+    if held.last() == Some(&"shift") {
+        let without = all(&held[..held.len() - 1]);
+        if let Some((_, there)) = MOVES.iter().find(|(mac, _)| *mac == without) {
+            let (first, key) = there.rsplit_once('+').unwrap_or(("", there));
+            return if first.is_empty() { format!("shift+{key}") } else { format!("{first}+shift+{key}") }.into();
+        }
+    }
+    let mut there: Vec<&str> = held.iter().map(|k| match *k { "cmd" | "control" => "ctrl", "option" => "alt", k => k }).collect();
+    there.dedup();
+    all(&there).into()
+}
+/// What the hands were asked to press, for a world.
+fn known(combo: &str) -> Cow<'_, str> { if dive_types::here::MAC { as_windows(combo) } else { combo.into() } }
+
 /// A mouse that never moves and keys that are never down, so nobody ever takes over.
 pub struct Still;
 impl hands::Device for Still {
     fn cursor(&self) -> (i32, i32) { (0, 0) }
     fn set_cursor(&self, _: i32, _: i32) {}
     fn down(&self, _: i32) -> bool { false }
-    fn send(&self, _: &[INPUT]) -> bool { panic!("real input") }
+    fn send(&self, _: &[hands::Input]) -> bool { panic!("real input") }
     fn desktop(&self) -> (i32, i32, i32, i32) { (0, 0, 1568, 882) }
 }
 
@@ -124,8 +154,8 @@ impl Hands for FakeHands {
     fn hold_until(&self, at: f64) { self.inner.hold_until(at) }
     fn held_until(&self) -> f64 { self.inner.held_until() }
     fn pause(&self, seconds: f64) -> Result { self.inner.pause(seconds) }
-    fn keys(&self, combo: &str) -> Result { self.world.keys(combo) }
-    fn press(&self, combo: &str, times: u32, _ms: u32) -> Result { self.world.press(combo, times) }
+    fn keys(&self, combo: &str) -> Result { self.world.keys(&known(combo)) }
+    fn press(&self, combo: &str, times: u32, _ms: u32) -> Result { self.world.press(&known(combo), times) }
     fn type_text(&self, text: &str) -> Result { self.world.type_text(text) }
     fn click(&self, x: f64, y: f64, button: &str, count: u32, _hold: Option<&str>) -> Result { self.world.click(x, y, button, count) }
     fn glide(&self, _: f64, _: f64) -> Result { self.check() }
@@ -151,7 +181,7 @@ impl Hands for FakeHands {
         Ok(())
     }
     fn to_screen(&self, _: isize, _: Area) -> Result { Ok(()) }
-    fn raw_key(&self, name: &str, down: bool) { self.world.raw_key(name, down) }
+    fn raw_key(&self, name: &str, down: bool) { self.world.raw_key(&known(name), down) }
     fn raw_click(&self, x: i32, y: i32) { let _ = self.world.click(x as f64, y as f64, "left", 1); }
     fn raw_move(&self, _: i32, _: i32) {}
     fn cursor(&self) -> (i32, i32) { (0, 0) }
@@ -173,4 +203,22 @@ impl Eyes for FakeEyes {
     fn process(&self, hwnd: isize) -> String { self.0.process(hwnd) }
     fn is_elevated(&self, _: isize) -> bool { false }
     fn dpi(&self, _: isize) -> f64 { 1.0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn combos_of_a_mac_are_known_to_the_worlds() {
+        for (mac, there) in [
+            ("cmd+l", "ctrl+l"), ("Cmd+S", "ctrl+s"), ("command + a", "ctrl+a"), ("cmd+shift+t", "ctrl+shift+t"), ("shift+cmd+t", "ctrl+shift+t"), ("cmd+option+1", "ctrl+alt+1"), ("control+c", "ctrl+c"), ("cmd++", "ctrl++"), ("cmd", "ctrl"),
+            ("option+shift+left", "ctrl+shift+left"), ("cmd+shift+up", "ctrl+shift+home"), ("shift+cmd+left", "shift+home"), ("cmd+left", "home"), ("option+delete", "ctrl+backspace"), ("cmd+backspace", "delete"), ("cmd+q", "alt+f4"),
+            // the same on both, and what a model writes the Windows way all the same
+            ("ctrl+l", "ctrl+l"), ("Enter", "Enter"), ("shift+8", "shift+8"), ("+", "+"), ("left", "left"), ("alt+left", "alt+left"),
+        ] { assert_eq!(as_windows(mac), there, "{mac}") }
+    }
+    #[test]
+    fn what_dive_writes_for_a_mac_comes_back_as_it_was() {
+        for combo in ["ctrl+a", "ctrl+z", "ctrl+y", "ctrl+tab", "ctrl+shift+tab", "ctrl+home", "ctrl+end", "ctrl+left", "ctrl+shift+right", "ctrl+backspace", "alt+left", "alt+right", "alt+f4", "ctrl+shift+n", "alt+d"] { assert_eq!(as_windows(&dive_types::here::mac(combo)), combo) }
+    }
 }

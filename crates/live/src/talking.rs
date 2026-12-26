@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use dive_models::claude::Claude;
-use dive_types::{Brain, Re, Value, now, py, re};
+use dive_types::{Brain, Re, Value, here, now, py, re};
 
 use crate::co::World;
 use crate::coherence::open;
@@ -279,7 +279,7 @@ fn grade(turns: &[(&str, Option<String>)]) -> Grade {
     let mut err = String::new();
     for _ in 0..2 {
         let got = (|| -> dive_types::Result<Value> {
-            let b = Claude::new("haiku", |_| {}, RUBRIC, false)?;
+            let b = Claude::new("haiku", |_| {}, &here(RUBRIC), false)?;
             b.warm(40.0);
             b.ask(&format!("<transcript>\n{}\n</transcript>", script(turns)), &[], false, &|| Ok(()))?;
             let mut said = String::new();

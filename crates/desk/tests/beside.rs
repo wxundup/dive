@@ -615,8 +615,13 @@ fn page() {
     LOOKS.store(false, SeqCst);
     assert_eq!(COVERED.load(SeqCst), 0, "their window was covered for a moment");
     let row = v.elements.iter().find(|e| e.name.starts_with("row")).map(|e| (e.l as f64 + 80.0, e.center().1)).unwrap();
-    h.click(row.0, row.1, "left", 1, None).unwrap();
-    says(a, "\"hov\":1");
+    // its button only shows under the mouse. One click in ten was lost once, so once is not enough
+    for n in 1..=8 {
+        h.move_to(row.0, row.1 + 120.0).unwrap();
+        nap(40);
+        h.click(row.0, row.1, "left", 1, None).unwrap();
+        says(a, &format!("\"hov\":{n}"));
+    }
     h.scroll(x, y, -4).unwrap();
     soon("the wheel", || !win::title(a).contains("\"y\":0,"));
     h.scroll(x, y, 30).unwrap();

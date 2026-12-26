@@ -243,6 +243,20 @@ fn post(hwnd: isize, message: u32, w: usize, l: LPARAM) -> bool {
     drop(waiting);
     unsafe { PostMessageW(Some(h(hwnd)), message, WPARAM(w), l) }.is_ok()
 }
+/// While this lives, no other program gets its turn before this thread. On a busy PC one did in the middle of a click, and a button that only shows under the mouse was gone before the click was over.
+struct Urgent(i32);
+impl Urgent {
+    fn new() -> Self {
+        unsafe {
+            let before = GetThreadPriority(GetCurrentThread());
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+            Self(before)
+        }
+    }
+}
+impl Drop for Urgent {
+    fn drop(&mut self) { unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY(self.0)); } }
+}
 /// How many messages went out since the last time everything was read, and when the last one did.
 static WAITING: LazyLock<Mutex<(usize, Instant)>> = LazyLock::new(|| Mutex::new((0, Instant::now())));
 /// Waits until a window has dealt with all of them. A program answers this question each time it goes for its next message, so the answers count them.
@@ -362,7 +376,7 @@ impl Posted {
             let _ = ScreenToClient(h(w), &mut c);
             count == 2 && GetClassLongPtrW(h(w), GCL_STYLE) as u32 & CS_DBLCLKS.0 != 0
         };
-        // Windows takes the mouse away again right after it moved, because the real one is elsewhere. So a button that only shows under the mouse gets both at once
+        // Windows takes the mouse away again right after it moved, because the real one is elsewhere. So a button that only shows under the mouse gets all of the click at once, see Urgent
         post(w, WM_MOUSEMOVE, (keys & !bit) as usize, place(c.x + 1, c.y)); // a browser passes over a move to where the mouse was last
         post(w, if twice { double_m } else { down_m }, keys as usize, place(c.x, c.y));
     }
@@ -525,6 +539,7 @@ impl Device for Posted {
         was
     }
     fn send(&self, items: &[INPUT]) -> bool {
+        let _all_at_once = Urgent::new();
         for i in items {
             unsafe {
                 if i.r#type == INPUT_KEYBOARD {

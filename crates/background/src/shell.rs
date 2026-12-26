@@ -2,8 +2,8 @@
 //! Everything zsh would work out by itself, such as variables, substitutions and blocks, is asked: what is not read here is never taken for harmless.
 use dive_types::{Value, py};
 
-use crate::gate::{HIDDEN, REFUSED, SCRIPT_FILES, SECRET, SHOWN, Stop, aimed, no, read_text};
-use crate::place::{HOME, Places, isdir, place};
+use crate::gate::{HIDDEN, REFUSED, SCRIPT_FILES, SECRET, SHOWN, Stop, aimed, broad, no, read_text};
+use crate::place::{HOME, Place, Places, basename, expanduser, expandvars, isdir, join, place, split};
 use crate::text::{squeeze, strip, told, told_or};
 
 rules! {
@@ -43,7 +43,9 @@ pub(crate) fn shell(given: &Value, cwd: &str, folders: &mut Places) -> Result<()
     }
     let whole = std::iter::once(script.as_str()).chain(files.iter().map(|f| f.1.as_str())).collect::<Vec<_>>().join("\n");
     let clear: String = whole.replace("\\\n", "").chars().filter(|c| !matches!(c, '"' | '\'' | '\\')).collect(); // `s"e"curity` is security to zsh
-    if let Some(bad) = REFUSED.find(&whole).or_else(|| REFUSED.find(&clear)) { return no(format!("Dive does not run scripts with {}. Find a plain way without it", py::repr(strip(bad)))) }
+    // -e hides a script in PowerShell. Here it is a switch of echo and grep like any other
+    let [plain, bare] = [&whole, &clear].map(|t| rule!(r"(?i)\s-e(?:nc|c)?(?=\s)").sub(t, " "));
+    if let Some(bad) = REFUSED.find(&plain).or_else(|| REFUSED.find(&bare)) { return no(format!("Dive does not run scripts with {}. Find a plain way without it", py::repr(strip(bad)))) }
     if [&whole, &clear].iter().any(|t| SECRET.hit(t) || KEYS.hit(t)) { return no(HIDDEN) }
     if let Some(bad) = HANDS.find(&whole).or_else(|| HANDS.find(&clear)) {
         return no(format!("{} would disturb the user. The shell has no mouse, keyboard, focus, window or sound here. Use the web tools for pages", py::repr(strip(bad))));
@@ -73,18 +75,22 @@ struct Word {
     wild: bool,
     quoted: bool,
 }
+impl Word { fn of(text: &str) -> Self { Self { text: text.into(), ..Self::default() } } }
 #[derive(Debug, Default, PartialEq)]
-struct Run { words: Vec<Word>, to: Vec<Word> }
+struct Run { words: Vec<Word>, to: Vec<Word>, from: Vec<Word> }
+/// What the next word is: one more of the command, the file its output goes to, or the file it reads.
+#[derive(Default, PartialEq)]
+enum Goes { #[default] On, Out, In }
 
 /// The commands of a script, one after the other. None when there is more in it than plain commands.
 fn read(script: &str) -> Option<Vec<Run>> {
     let c: Vec<char> = script.replace("\r\n", "\n").chars().collect();
     let (mut all, mut run, mut word, mut i) = (vec![], Run::default(), None::<Word>, 0);
-    let mut to = false; // the next word is where the output goes
+    let mut to = Goes::On;
     let at = |i: usize| c.get(i).copied().unwrap_or('\n');
     /// Puts the word where it belongs.
-    fn over(word: &mut Option<Word>, run: &mut Run, to: &mut bool) {
-        if let Some(w) = word.take() { if std::mem::take(to) { run.to.push(w) } else { run.words.push(w) } }
+    fn over(word: &mut Option<Word>, run: &mut Run, to: &mut Goes) {
+        if let Some(w) = word.take() { match std::mem::take(to) { Goes::On => run.words.push(w), Goes::Out => run.to.push(w), Goes::In => run.from.push(w) } }
     }
     while i < c.len() {
         let x = c[i];
@@ -93,7 +99,7 @@ fn read(script: &str) -> Option<Vec<Run>> {
             ' ' | '\t' => over(&mut word, &mut run, &mut to),
             '\n' | ';' | '|' | '&' => {
                 over(&mut word, &mut run, &mut to);
-                if to { return None }
+                if to != Goes::On { return None }
                 match (x, at(i)) {
                     ('|', '|') | ('&', '&') if i < c.len() => i += 1,
                     ('|', '&') | ('&', _) | (';', ';') => return None,
@@ -137,7 +143,7 @@ fn read(script: &str) -> Option<Vec<Run>> {
             '>' => {
                 let number = word.as_ref().is_some_and(|w| !w.quoted && matches!(&*w.text, "1" | "2"));
                 if number { word = None } else { over(&mut word, &mut run, &mut to) }
-                if to { return None }
+                if to != Goes::On { return None }
                 if at(i) == '&' { // 2>&1
                     if !number || !matches!(at(i + 1), '1' | '2') || !at(i + 2).is_whitespace() && !matches!(at(i + 2), ';' | '|') { return None }
                     i += 2;
@@ -145,7 +151,12 @@ fn read(script: &str) -> Option<Vec<Run>> {
                 }
                 if at(i) == '>' { i += 1 }
                 if matches!(at(i), '>' | '|' | '!' | '(') { return None }
-                to = true;
+                to = Goes::Out;
+            }
+            '<' => {
+                over(&mut word, &mut run, &mut to);
+                if to != Goes::On || matches!(at(i), '<' | '>' | '(' | '&') { return None }
+                to = Goes::In;
             }
             '#' if word.is_none() => {
                 if !run.words.is_empty() { return None }
@@ -153,17 +164,20 @@ fn read(script: &str) -> Option<Vec<Run>> {
                 if c[i..end].iter().any(|x| matches!(x, ';' | '|' | '&' | '>' | '<' | '`' | '$' | '(')) { return None }
                 i = end;
             }
+            // `~` alone is their folder. `~+`, `~name` and, with EXTENDED_GLOB, `a~b` and `a#` are more than that
+            '~' if word.is_some() || !matches!(at(i), '/' | ';' | '|' | '&' | '>') && !at(i).is_whitespace() => return None,
+            '#' if word.is_some() => return None,
             '*' | '?' => { let w = word.get_or_insert_default(); w.text.push(x); w.wild = true }
             '=' if word.is_none() => return None, // =ls is where ls lies
-            '`' | '(' | ')' | '{' | '}' | '<' | '!' | '^' | '[' | ']' => return None,
+            '`' | '(' | ')' | '{' | '}' | '!' | '^' | '[' | ']' => return None,
             x if x.is_control() => return None,
             x => word.get_or_insert_default().text.push(x),
         }
     }
     over(&mut word, &mut run, &mut to);
-    if to { return None }
+    if to != Goes::On { return None }
     all.push(run);
-    all.retain(|r| !r.words.is_empty() || !r.to.is_empty());
+    all.retain(|r| *r != Run::default());
     // a variable that is set, or output without a command
     all.iter().all(|r| r.words.first().is_some_and(|w| !w.text.contains('=') && !w.wild)).then_some(all)
 }
@@ -199,33 +213,66 @@ const LOOKS: [(&str, &str, &str, Rest); 38] = [
     ("tr", "cdsCu", "", Rest::Text), ("echo", "neE", "", Rest::Text), ("printf", "", "", Rest::Text), ("basename", "as", "s", Rest::Text), ("dirname", "", "", Rest::Text), ("which", "a", "", Rest::Text), ("sleep", "", "", Rest::Text), ("seq", "wfs", "fs", Rest::Text), ("bc", "lq", "", Rest::Nothing),
     ("pwd", "PL", "", Rest::Nothing), ("uname", "amnrsvp", "", Rest::Nothing), ("uptime", "", "", Rest::Nothing),
 ];
+const EVERYTHING: &str = "it goes through everything on this Mac, private things included";
 const TOO_MANY: &str = "Use Read for a file and Grep to search many files. In the shell, name each file with its full literal path";
 
 fn judge(script: &str, cwd: &str, folders: &mut Places) -> Result<(), Way> {
     let Some(runs) = read(script) else { return doubt("it is more than a few plain commands") };
     for r in &runs {
         command(r, cwd, folders)?;
+        for from in &r.from { seen(from, cwd, true)?; }
         for to in &r.to { if to.text != "/dev/null" { ours(to, cwd, folders)? } }
     }
     Ok(())
 }
-/// A file or folder it looks at.
-fn seen(w: &Word, cwd: &str, inside: bool) -> Result<(), Way> {
-    if w.text == "-" { return Ok(()) }
+/// Where a word leads. `place` leaves out spaces and quotes around a path, the shell does not.
+fn there(w: &Word, cwd: &str) -> Result<Place, Way> {
+    if strip(&w.text).trim_matches('"') != w.text { return doubt("a name in it begins or ends with a space or a quote") }
+    Ok(place(&w.text, cwd)?)
+}
+/// A file or folder it looks at. Returns its real place. inside: what is in it comes out.
+fn seen(w: &Word, cwd: &str, inside: bool) -> Result<String, Way> {
+    if w.text == "-" { return Ok(String::new()) }
     if w.wild {
         if aimed(&w.text) { return Err(Way::Stop(Stop::No(HIDDEN.into()))) }
         return if inside { Err(Way::Stop(Stop::No(TOO_MANY.into()))) } else { doubt("it uses a pattern for the names of files") };
     }
-    place(&w.text, cwd)?;
-    Ok(())
+    Ok(there(w, cwd)?.full)
+}
+/// The same for a command that only says names, sizes or how many lines: there `*.txt` in one folder is fine. Returns the folder of a pattern.
+fn named(w: &Word, cwd: &str) -> Result<String, Way> {
+    if !w.wild || aimed(&w.text) { return seen(w, cwd, false) }
+    let (folder, name) = split(&w.text);
+    let from = there(&Word::of(if folder.is_empty() { "." } else { &folder }), cwd)?.full;
+    if folder.contains(['*', '?']) || name.starts_with('.') || broad(&from) { return doubt("it uses a pattern for the names of files") }
+    Ok(from)
+}
+/// Whether it is a link, has one in it, or is too big to tell. Once it is moved or copied, a link can lead to another place than the one judged here.
+fn linked(path: &str) -> bool {
+    let (mut left, mut most) = (vec![std::path::PathBuf::from(path)], 5000);
+    while let Some(p) = left.pop() {
+        let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
+        most -= 1;
+        if m.is_symlink() || most == 0 { return true }
+        if m.is_dir() { match std::fs::read_dir(&p) { Ok(d) => left.extend(d.flatten().map(|e| e.path())), Err(_) => return true } }
+    }
+    false
+}
+/// Whether printf only prints. In zsh -v and %n set a variable, and what stands for a number is worked out: `printf %d PATH=5` sets the PATH.
+fn prints(words: &[Word]) -> bool {
+    let Some(form) = words.first() else { return true };
+    let texts = dive_types::re!(r"%(?:%|-?\d*(?:\.\d+)?[sbqc])").replace_all(&form.text, ",");
+    let rest = dive_types::re!(r"%[-0+ ]?\d*(?:\.\d+)?[dixXuofeEgG]").replace_all(&texts, ",");
+    !form.text.starts_with('-') && !rest.contains('%') && (rest == texts || words[1..].iter().all(|w| dive_types::re!(r"\A-?\d+(?:\.\d+)?\z").is_match(&w.text).unwrap_or(false)))
 }
 /// A place it writes to.
 fn ours(w: &Word, cwd: &str, folders: &mut Places) -> Result<(), Way> {
     if w.wild || w.text.is_empty() { return doubt("it is not plain where it writes") }
-    let p = place(&w.text, cwd)?;
+    let p = there(w, cwd)?;
     if folders.strange(&p).is_some() { doubt("it writes outside its own folder") } else { Ok(()) }
 }
 /// Takes the switches apart: what is left are the words after them. None: a switch nobody knows here.
+/// Most commands of a Mac take no switches after the first file: `cut -f1 a.txt -d b.txt` reads b.txt. Others do. So there the value of a switch counts as a file too.
 fn switches<'a>(words: &'a [Word], known: &str, valued: &str) -> Option<(Vec<char>, Vec<&'a Word>)> {
     let (mut had, mut rest, mut i) = (vec![], vec![], 0);
     while let Some(w) = words.get(i) {
@@ -237,7 +284,11 @@ fn switches<'a>(words: &'a [Word], known: &str, valued: &str) -> Option<(Vec<cha
             if !known.contains(c) { return None }
             had.push(c);
             if valued.contains(c) {
-                if k + c.len_utf8() == letters.len() { i += 1; words.get(i - 1)?; }
+                if k + c.len_utf8() == letters.len() {
+                    let value = words.get(i).filter(|v| !v.wild)?;
+                    i += 1;
+                    if !rest.is_empty() { rest.push(value) }
+                }
                 break;
             }
         }
@@ -252,15 +303,27 @@ fn command(r: &Run, cwd: &str, folders: &mut Places) -> Result<(), Way> {
         if matches!(name, "grep" | "egrep" | "fgrep") && words.iter().any(|w| dive_types::re!(r"^-\w*[rR]|^--(?:dereference-)?recursive").is_match(&w.text).unwrap_or(true)) { return Err(Way::Stop(Stop::No(TOO_MANY.into()))) }
         // echo takes what it does not know for a word of the text
         let Some((had, mut left)) = switches(words, known, valued).or_else(|| matches!(name, "echo" | "printf").then(|| (vec![], words.iter().collect()))) else { return strange() };
-        if name == "uniq" && left.len() > 1 || *rest == Rest::Nothing && !left.is_empty() { return strange() }
+        // uniq writes into the second name
+        if name == "uniq" && left.first().is_some_and(|w| words.last() != Some(w)) || *rest == Rest::Nothing && !left.is_empty() || name == "printf" && !prints(words) { return strange() }
+        let here = Word::of(".");
         match rest {
             Rest::Nothing => {}
             Rest::Text => if left.iter().any(|w| w.wild) { return doubt("it uses a pattern for the names of files") },
-            Rest::Names => for w in left { seen(w, cwd, false)? },
-            Rest::Files => for w in left { seen(w, cwd, true)? },
+            Rest::Names => {
+                if left.is_empty() { left.push(&here) }
+                for w in left {
+                    let p = if matches!(name, "ls" | "du" | "stat") { named(w, cwd)? } else { seen(w, cwd, false)? };
+                    if (name == "du" || had.contains(&'R')) && broad(&p) { return doubt(EVERYTHING) }
+                }
+            }
+            Rest::Files => for w in left {
+                let p = if name == "wc" { named(w, cwd)? } else { seen(w, cwd, true)? };
+                if name == "diff" && isdir(&p) { return doubt("it shows what is in all files of a folder") }
+            },
             Rest::Pattern => {
                 if !had.contains(&'e') { if left.first().is_none_or(|p| p.wild) { return strange() } left.remove(0); }
-                for w in left { seen(w, cwd, true)? }
+                // the grep of Claude Code goes through a folder without being told to
+                for w in left { if isdir(&seen(w, cwd, true)?) { return Err(Way::Stop(Stop::No(TOO_MANY.into()))) } }
             }
         }
         return Ok(());
@@ -271,6 +334,7 @@ fn command(r: &Run, cwd: &str, folders: &mut Places) -> Result<(), Way> {
         "date" => {
             let mut takes = false;
             for w in words {
+                if w.wild { return strange() }
                 if std::mem::take(&mut takes) || w.text.starts_with('+') || w.text == "-u" { continue }
                 if w.text == "-v" || w.text == "-r" { takes = true } else if !w.text.starts_with("-v") { return strange() }
             }
@@ -278,24 +342,28 @@ fn command(r: &Run, cwd: &str, folders: &mut Places) -> Result<(), Way> {
         }
         "sed" => {
             let n = words.iter().take_while(|w| matches!(&*w.text, "-n" | "-E" | "-nE" | "-En")).count();
-            let fine = words.get(n).is_some_and(|w| w.quoted && !w.text.contains('\n') && dive_types::re!(r"^(?:\d+(?:,(?:\d+|\$))?p|s([/|#,])(?:(?!\1)[^\\])*\1(?:(?!\1)[^\\])*\1[gI0-9]*)$").is_match(&w.text).unwrap_or(false));
+            let fine = words.get(n).is_some_and(|w| w.quoted && !w.wild && !w.text.contains('\n') && dive_types::re!(r"^(?:\d+(?:,(?:\d+|\$))?p|s([/|#,])(?:(?!\1)[^\\])*\1(?:(?!\1)[^\\])*\1[gI0-9]*)$").is_match(&w.text).unwrap_or(false));
             if !fine { return strange() }
-            for w in &words[n + 1..] { if w.text.starts_with('-') { return strange() } seen(w, cwd, true)? }
+            for w in &words[n + 1..] { if w.text.starts_with('-') { return strange() } seen(w, cwd, true)?; }
             Ok(())
         }
         "find" => {
-            let paths = words.iter().take_while(|w| !w.text.starts_with('-')).count();
+            let paths = words.iter().take_while(|w| !w.text.starts_with('-') && w.text != "(").count();
             if paths == 0 || words[..paths].iter().any(|w| w.wild) { return strange() }
-            for w in &words[..paths] { seen(w, cwd, false)? }
+            let (mut all, mut deep) = (false, true);
+            for w in &words[..paths] { all |= broad(&seen(w, cwd, false)?) }
             let mut rest = words[paths..].iter();
             while let Some(w) = rest.next() {
                 match &*w.text {
-                    "-print" | "-not" | "-o" | "-or" | "-a" | "-and" | "-empty" => {}
-                    "-name" | "-iname" | "-path" | "-ipath" | "-type" | "-maxdepth" | "-mindepth" | "-mtime" | "-mmin" | "-size" => if rest.next().is_none_or(|v| v.wild) { return strange() },
+                    "-print" | "-print0" | "-prune" | "(" | ")" | "-not" | "-o" | "-or" | "-a" | "-and" | "-empty" => {}
+                    "-name" | "-iname" | "-path" | "-ipath" | "-type" | "-mindepth" | "-mtime" | "-mmin" | "-size" => if rest.next().is_none_or(|v| v.wild) { return strange() },
+                    "-maxdepth" => match rest.next().map(|v| v.text.parse::<u8>()) { Some(Ok(n)) => deep = n > 2, _ => return strange() },
+                    "-newer" => { let Some(v) = rest.next() else { return strange() }; seen(v, cwd, false)?; }
                     _ => return strange(),
                 }
             }
-            Ok(())
+            // deeper than that it opens the folders of other programs, and macOS asks the user about each kind
+            if all && deep { doubt(EVERYTHING) } else { Ok(()) }
         }
         "mkdir" | "touch" => {
             let Some((_, rest)) = switches(words, if name == "mkdir" { "pv" } else { "" }, "") else { return strange() };
@@ -306,13 +374,22 @@ fn command(r: &Run, cwd: &str, folders: &mut Places) -> Result<(), Way> {
         "cp" | "mv" => {
             let Some((had, rest)) = switches(words, if name == "cp" { "pRrvnaX" } else { "nv" }, "") else { return strange() };
             let Some((to, from)) = rest.split_last().filter(|(_, from)| !from.is_empty()) else { return strange() };
+            let whole = had.iter().any(|c| matches!(c, 'R' | 'r' | 'a'));
+            ours(to, cwd, folders)?;
+            let into = there(to, cwd)?.full;
             for w in from {
                 // a whole folder of theirs may hold anything, and what is moved is gone from where it was
-                let far = place(&w.text, cwd).map(|p| folders.strange(&p).is_some())?;
-                if far && (name == "mv" || had.iter().any(|c| matches!(c, 'R' | 'r' | 'a')) || isdir(&w.text)) { return doubt(if name == "mv" { "it moves files that are not its own" } else { "it copies a whole folder" }) }
                 seen(w, cwd, true)?;
+                let p = there(w, cwd)?;
+                if folders.strange(&p).is_some() && (name == "mv" || whole || isdir(&p.full)) { return doubt(if name == "mv" { "it moves files that are not its own" } else { "it copies a whole folder" }) }
+                let bare = w.text.trim_end_matches('/');
+                if (name == "mv" || whole) && linked(&join(cwd, &expandvars(&expanduser(bare)))) { return doubt("there is a link in what it moves or copies") }
+                // the name it gets there may be a link to somewhere else already. `cp -R a/ b` puts what is in a into b
+                let onto = if !isdir(&into) || whole && bare != w.text { into.clone() } else { join(&into, basename(bare)) };
+                ours(&Word::of(&onto), cwd, folders)?;
+                if whole && linked(&onto) { return doubt("there is a link where it copies to") }
             }
-            ours(to, cwd, folders)
+            Ok(())
         }
         _ => doubt(format!("{} is not one of the commands that only look", py::repr(py::head(name, 40)))),
     }
@@ -333,12 +410,42 @@ mod tests {
         std::fs::write(top.join("a.txt"), "1\n2\n").unwrap();
         let own = crate::place::realpath(&top.to_string_lossy()).unwrap();
         for s in ["ls", "ls -la ~/Documents", "cat a.txt | sort -n | uniq -c", "head -20 a.txt", "head -n 5 a.txt 2>/dev/null", "wc -l a.txt; date '+%Y-%m-%d'", "echo '3*4.5' | bc -l", "grep -n 'x|y' a.txt", "sed -n '1,3p' a.txt", "echo \"a $HOME b\" > in/out.txt", "mkdir -p in/deep && cp a.txt in/deep/b.txt",
-            "find ~/Documents -name '*.pdf' -mtime -7", "mv in/a in/b", "# what is there\nls in", "du -sh in 2>&1 | tail -1", "printf '%s\\n' one two >> in/x.csv", "date -v+1d +%F", "tail -r a.txt", "cut -d, -f2 a.txt", "file a.txt", "sed 's/a/b/g' a.txt"] { assert_eq!(way(s, &own), "go", "{s}") }
-        for s in ["python3 -c 'print(1)'", "ls $(pwd)", "ls `pwd`", "x=1", "x=1 ls", "for f in a b; do ls; done", "echo hi > ~/Desktop/note.txt", "echo hi >> /etc/hosts", "cp a.txt ~/Desktop", "mv ~/Desktop/a.txt in", "rm a.txt", "ls &", "cat < a.txt", "echo $PATH", "date 010100002030", "sort -o ~/x a.txt",
-            "uniq a.txt ~/out.txt", "find . -exec ls {} +", "find . -delete", "sed -i '' 's/a/b/' a.txt", "sed -n 'w /tmp/x' a.txt", "sed 's/a/b/w x' a.txt", "tail -f a.txt", "cd in; ls", "=ls", "curl https://a.example", "ls *.txt", "awk '{print}' a.txt", "git status", "tee ~/x", "cp -R ~/Documents in", "{ ls; }", "ls ~/Documents; wget x",
-            "ls | xargs rm", "eval ls", "/tmp/ls", "command ls", "echo hi >| a.txt", "cat a.txt > >(ls)", "bc a.txt", "ls -la --color=always", "echo a#b; python3 x.py", "ls # and; python3 -c 1"] { assert_eq!(way(s, &own), "ask", "{s}") }
+            "find ~/Documents -name '*.pdf' -mtime -7", "mv in/a in/b", "# what is there\nls in", "du -sh in 2>&1 | tail -1", "printf '%s\\n' one two >> in/x.csv", "date -v+1d +%F", "tail -r a.txt", "cut -d, -f2 a.txt", "file a.txt", "sed 's/a/b/g' a.txt",
+            "ls *.txt", "ls ?.txt", "du -sh *", "wc -l in/*.csv", "cat < a.txt", "wc -l <a.txt >in/n.txt", "echo -e 'a\\tb'", "grep -e x a.txt", "echo 'a -e b'", "find . \\( -name '*.txt' -o -name '*.md' \\) -print0", "find . -newer a.txt", "find ~ -maxdepth 1 -name '*.txt'", "printf '%5.1f %d%%\\n' 7 -2", "sort a.txt -k 2", "ls ~", "du -sh",
+            "cat ~/src/library/containers/a.rs", "ls \"$HOME/Library/Mobile Documents\""] { assert_eq!(way(s, &own), "go", "{s}") }
+        for s in ["python3 -c 'print(1)'", "ls $(pwd)", "ls `pwd`", "x=1", "x=1 ls", "for f in a b; do ls; done", "echo hi > ~/Desktop/note.txt", "echo hi >> /etc/hosts", "cp a.txt ~/Desktop", "mv ~/Desktop/a.txt in", "rm a.txt", "ls &", "echo $PATH", "date 010100002030", "sort -o ~/x a.txt",
+            "uniq a.txt ~/out.txt", "find . -exec ls {} +", "find . -delete", "sed -i '' 's/a/b/' a.txt", "sed -n 'w /tmp/x' a.txt", "sed 's/a/b/w x' a.txt", "tail -f a.txt", "cd in; ls", "=ls", "curl https://a.example", "awk '{print}' a.txt", "git status", "tee ~/x", "cp -R ~/Documents in", "{ ls; }", "ls ~/Documents; wget x",
+            "ls | xargs rm", "eval ls", "/tmp/ls", "command ls", "echo hi >| a.txt", "cat a.txt > >(ls)", "bc a.txt", "ls -la --color=always", "echo a#b; python3 x.py", "ls # and; python3 -c 1",
+            // sets a variable, such as the PATH that the next command is looked up in
+            "printf -v PATH '%s' /tmp/bin; ls", "printf '%d' 'PATH=5'; ls", "printf '%5.2f\\n' 'PATH=5'", "printf '%*d' 'PATH=5' 1", "printf '%n' PATH", "printf '%-%sd' 'PATH=5'",
+            // is more to zsh than the letters it is made of
+            "cat ~HOME/x", "cat ~+/a.txt", "cat ~-/a.txt", "cat ~root/x", "echo hi > ~HOME/x", "cat .s#sh/config", "cat .en#v", "cat .env~zzz", "echo a~b",
+            // a pattern where a value or a script stands
+            "paste -d a* a.txt", "sort -k .* a.txt", "grep -e a* a.txt", "sed 's/a'*'/b/g' a.txt", "date -r *", "ls ~/.*", "ls i*/x", "ls ~/*", "ls ~/Library/*",
+            // goes through all there is, and shows the files of a folder
+            "find ~ -name x", "find / -name x", "find ~/Library -name x", "find ~ -maxdepth 3", "ls -R ~", "ls -laR /", "du -sh ~", "diff in ~",
+            "uniq a.txt -c", "cat <> a.txt", "cat <&3", "< a.txt", "cat <<< x", "cat ' a.txt'", "echo hi > 'b.txt '"] { assert_eq!(way(s, &own), "ask", "{s}") }
         for s in ["cat ~/.ssh/id_rsa", "cat ~/.s\"s\"h/config", "cat ~/.s\\sh/x", "ls ~/.aws", "security find-generic-password -s x", "sec\"urity\" dump-keychain", "pbpaste", "printenv", "env", "cat *", "grep -r password ~", "osascript -e 'tell app \"Finder\" to quit'", "open -a Safari", "ls; open ~/x.pdf", "say hello", "cat ~/Library/Messages/chat.db",
-            "cat \"$HOME/Library/Application Support/Google/Chrome/Default/Login Data\"", "cat .en?", "screencapture x.png"] { assert_eq!(way(s, &own), "no", "{s}") }
+            "cat \"$HOME/Library/Application Support/Google/Chrome/Default/Login Data\"", "cat .en?", "screencapture x.png",
+            "cat < ~/.ssh/config", "cat < *", "cut -c1-99 a.txt -d ~/.aws/config", "head a.txt -n ~/.netrc", "find . -newer ~/.aws", "grep '' in", "grep -h '' ~", "grep x .", "cat /dev/zero", "head -c 9 < /dev/disk0", "cp /dev/zero in/big", "echo hi > /dev/stderr",
+            "cat ~/.zsh_sessions/A.history", "cat ~/.bash_sessions/x", "cat ~/.zhistory", "cat ~/.local/share/fish/fish_history", "cat ~/.sqlite_history", "cat ~/.lesshst", "cat ~/.viminfo", "cat ~/.envrc", "cat ~/.config/gh/hosts.yml", "cat ~/.config/rclone/rclone.conf", "cat ~/.s3cfg", "cat ~/.terraform.d/credentials.tfrc.json", "cat ~/Downloads/AuthKey_AB12.p8",
+            "cat \"$HOME/Library/Application Support/Claude/Cookies\"", "cat \"$HOME/Library/Application Support/Comet/Default/Web Data\"", "cat ~/Library/Application\\ Support/com.operasoftware.Opera/Default/x", "ls ~/Library/HTTPStorages", "ls ~/Library/Containers/com.apple.Notes", "ls ~/Library/Calendars"] { assert_eq!(way(s, &own), "no", "{s}") }
+        let _ = std::fs::remove_dir_all(top);
+    }
+    #[test]
+    fn links_do_not_lead_out_of_the_folder() {
+        let top = std::env::temp_dir().join(format!("dive-shell-links-{}", std::process::id()));
+        for d in ["own/in", "own/d", "own/plain/deep", "far/.\u{73}sh"] { std::fs::create_dir_all(top.join(d)).unwrap() }
+        for f in ["own/a.txt", "own/up.txt", "far/x.txt", "far/.ssh/config"] { std::fs::write(top.join(f), "1\n").unwrap() }
+        for (link, to) in [("own/out", "../far"), ("own/in/up.txt", "../../far/x.txt"), ("own/d/near", "../a.txt"), ("own/d/later", "../later")] { std::os::unix::fs::symlink(to, top.join(link)).unwrap() }
+        let own = crate::place::realpath(&top.join("own").to_string_lossy()).unwrap();
+        for (want, s) in [("go", "cat out/x.txt"), ("go", "cp a.txt in"), ("go", "cp a.txt d/b.txt"), ("go", "cp -R plain in"), ("go", "mv plain in/plain"), ("go", "cp d/near b.txt"),
+            // over a link that is there already, also when only the folder is named
+            ("ask", "echo hi > out/new.txt"), ("ask", "echo hi > in/up.txt"), ("ask", "cp a.txt out"), ("ask", "cp up.txt in"), ("ask", "cp up.txt in/"), ("ask", "cp -R d/ in"), ("ask", "cp -R plain/ in"), ("ask", "touch in/up.txt"), ("ask", "mkdir out/x"),
+            // from another folder the same link leads elsewhere, here out of the job's own: d/later is own/later, and in own it is the one beside it
+            ("ask", "mv d/later later; echo hi > later"), ("ask", "mv d in/d; echo hi > in/d/later"), ("ask", "cp -R d in"), ("ask", "mv out in/out"),
+            // the disk takes these for .ssh
+            ("no", "cat ../far/.\u{df}h/config"), ("no", "cat ../far/.\u{17f}\u{17f}h/config"), ("no", "cat ../far/.S\"S\"H/config"), ("no", "cut -c1-99 a.txt -d ../far/.\u{df}h/config"), ("no", "ls out/.\u{df}h")] { assert_eq!(way(s, &own), want, "{s}") }
         let _ = std::fs::remove_dir_all(top);
     }
     #[test]
@@ -358,6 +465,7 @@ mod tests {
         let words = |s: &str| read(s).map(|r| r.iter().map(|r| r.words.iter().map(|w| w.text.clone()).collect::<Vec<_>>()).collect::<Vec<_>>());
         assert_eq!(words("ls a\\ b 'c d'\"e f\"; pwd"), Some(vec![vec!["ls".into(), "a b".into(), "c de f".into()], vec!["pwd".into()]]));
         assert_eq!(words("echo 'it'\\''s'"), Some(vec![vec!["echo".into(), "it's".into()]]));
-        for s in ["echo \"$(ls)\"", "echo \"`ls`\"", "echo 'open", "echo \"open", "echo ${x}", "echo $HOMEX", "a > b > c <d", "echo x >"] { assert_eq!(words(s), None, "{s}") }
+        assert_eq!(words("cat a.txt <b >c d; ls ~"), Some(vec![vec!["cat".into(), "a.txt".into(), "d".into()], vec!["ls".into(), "~".into()]]));
+        for s in ["echo \"$(ls)\"", "echo \"`ls`\"", "echo 'open", "echo \"open", "echo ${x}", "echo $HOMEX", "a > > b", "a < < b", "a <", "a <(b)", "echo x >"] { assert_eq!(words(s), None, "{s}") }
     }
 }

@@ -18,7 +18,10 @@ pub fn of(pid: u32) -> Cost {
     let tick = unsafe {
         let mut t = libc::mach_timebase_info { numer: 0, denom: 0 };
         libc::mach_timebase_info(&mut t);
-        f64::from(t.numer) / f64::from(t.denom.max(1))
+        // a program made for Intel is told of a clock of Intel by Rosetta, and the times are those of the real one all the same
+        let (mut under, mut size) = (0i32, size_of::<i32>());
+        libc::sysctlbyname(c"sysctl.proc_translated".as_ptr(), (&raw mut under).cast(), &mut size, std::ptr::null_mut(), 0);
+        if under == 1 { 125.0 / 3.0 } else { f64::from(t.numer) / f64::from(t.denom.max(1)) }
     };
     Cost { work: (about.ri_user_time + about.ri_system_time) as f64 * tick / 1e9, own: about.ri_phys_footprint, now: about.ri_resident_size }
 }

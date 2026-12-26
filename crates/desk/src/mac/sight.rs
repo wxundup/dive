@@ -17,14 +17,20 @@ use std::time::{Duration, Instant};
 /// Nothing else in the same program can be read meanwhile. So another run of this program sees to it, and until then the quick way reads, which knows fewer signs but needs nothing.
 static READY: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
 const PREPARES: &str = "DIVE_PREPARES_SIGHT";
-fn white() -> Picture { Picture { w: 64, h: 64, rgb: vec![255; 64 * 64 * 3] } }
+/// The picture that is read to get ready. It has a word on it, because on an empty one macOS only fits the half that finds text, and not the half that reads it.
+fn word() -> Picture {
+    const TEXT: [&str; 7] = ["##### ##### #...# #####", "..#.. #.... #...# ..#..", "..#.. #.... .#.#. ..#..", "..#.. ####. ..#.. ..#..", "..#.. #.... .#.#. ..#..", "..#.. #.... #...# ..#..", "..#.. ##### #...# ..#.."];
+    let (w, h, dot, edge) = (200, 120, 5, 40);
+    let ink = |x: usize, y: usize| x >= edge && y >= edge && TEXT.get((y - edge) / dot).and_then(|r| r.as_bytes().get((x - edge) / dot)) == Some(&b'#');
+    Picture { w, h, rgb: (0..w * h).flat_map(|i| [if ink(i % w, i / w) { 0 } else { 255 }; 3]).collect() }
+}
 /// Runs before main in every program that reads. The run that only prepares gets no further than this.
 #[used]
 #[unsafe(link_section = "__DATA,__mod_init_func")]
 static BEFORE_MAIN: extern "C" fn() = {
     extern "C" fn prepare() {
         if std::env::var_os(PREPARES).is_none() { return }
-        let done = objc2::rc::autoreleasepool(|_| recognize(&white(), true)).is_ok();
+        let done = objc2::rc::autoreleasepool(|_| recognize(&word(), true)).is_ok();
         unsafe { libc::_exit(i32::from(!done)) }
     }
     prepare
@@ -136,6 +142,7 @@ mod tests {
         }
         assert!(read(&Picture::new(0, 0)).unwrap().is_empty() && read(&Picture::new(200, 100)).unwrap().is_empty());
         assert!(!find(&read(&p).unwrap(), "report").is_empty());
+        assert!(!find(&recognize(&word(), false).unwrap(), "TEXT").is_empty(), "what it gets ready with has to be a word");
     }
     /// How long a whole screen takes: cargo test --release -p dive-desk --lib a_whole_screen -- --ignored --nocapture
     #[test]

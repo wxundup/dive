@@ -2,16 +2,26 @@
 
 <img src="docs/media/weather.webp" width="100%" alt="Somebody asks what the weather in Porto is this week. An orange dot listens, runs across the screen and leaves the words Sunny until Friday behind it. Then it stretches into a line, which turns into a sun, a rain cloud and a bar chart of the week with Thursday marked.">
 
-Say "Hey Dive" and what you want done. Dive clicks, types, drags and draws on your Windows PC while you talk. It hears you with speech models that run on your own machine, and the model you choose decides what to do.
+Say "Hey Dive" and what you want done. Dive clicks, types, drags and draws on your Windows PC or your Mac while you talk. It hears you with speech models that run on your own machine, and the model you choose decides what to do.
 
 All you see of it is one small orange shape. It rests as a dot in a corner, and turns into whatever it does or wants to show you.
 
 ## Install it
 
+**On Windows**, 10 (version 1809 or newer) or 11, 64-bit:
+
 1. Unpack `dive.zip`: right-click it, **Extract All**.
 2. Double-click `Install.cmd` in the new folder. Windows may warn about a file from the internet: choose **More info**, **Run anyway**.
 
-You need 64-bit Windows 10 (version 1809 or newer) or 11 and 9 GB of free space, of which Dive keeps 6.5 GB. A slower PC, or one with less room, gets fewer speech models and keeps 3 GB or half a GB. The installer needs no administrator. Once, it downloads the speech models: 2.6 GB, 1.2 GB on a slower PC, or 280 MB on a very slow one. When it is done, an orange dot appears in the lower right corner of your screen.
+The installer needs no administrator.
+
+**On a Mac** with macOS 14 or newer:
+
+1. Open `Dive.dmg` and drag Dive to **Applications**.
+2. Open Dive from there. The first time, macOS may say that it cannot check it: open System Settings, **Privacy & Security**, scroll down and choose **Open Anyway**.
+3. Dive's window lists the three things macOS wants you to allow: the microphone, Accessibility (so that it can click and type) and Screen Recording (so that it can see). Press **Allow** beside each.
+
+Dive then downloads its speech models once: 2.6 GB, 1.2 GB on a slower machine, or 280 MB on a very slow one. Have 9 GB free. It keeps 6.5 GB of them, or 3 GB or half a GB with fewer models. When it is ready, an orange dot sits in the lower right corner of your screen.
 
 Then click the dot, open Settings and connect one of these:
 
@@ -21,17 +31,18 @@ Then click the dot, open Settings and connect one of these:
 | **ChatGPT** | Your ChatGPT account | Counts against your ChatGPT plan |
 | **OpenRouter** | An [API key](https://openrouter.ai/settings/keys) | $0.08 to $0.31 for 1,000 replies, or free with Nemotron |
 
-To update, do the same with a newer `dive.zip`. Your settings stay.
+To update, do the same with a newer `dive.zip` or `Dive.dmg`. On a Mac, quit Dive first. Your settings stay.
 
 <details>
 <summary>Other ways to install, and how to remove it</summary>
 
 - **From the source:** see [Working on Dive](docs/development.md#build-and-run-it).
-- **To another place:** open PowerShell in the unpacked folder and run `powershell -ExecutionPolicy Bypass -File install.ps1 -Folder D:\Dive`
-- **On many PCs:** run `install.ps1 -From https://your.server/dive` as the user who will talk to it. That folder holds `dive.zip` and `dive.zip.sha256`. PCs without internet work too: copy the `models` folder of an installed Dive into `%LOCALAPPDATA%\Programs\Dive` first.
-- **Remove it:** double-click `Uninstall.cmd` in `%LOCALAPPDATA%\Programs\Dive`. It shows what goes and asks first.
+- **To another place, on Windows:** open PowerShell in the unpacked folder and run `powershell -ExecutionPolicy Bypass -File install.ps1 -Folder D:\Dive`
+- **On many Windows PCs:** run `install.ps1 -From https://your.server/dive` as the user who will talk to it. That folder holds `dive.zip` and `dive.zip.sha256`. PCs without internet work too: copy the `models` folder of an installed Dive into `%LOCALAPPDATA%\Programs\Dive` first.
+- **Remove it from Windows:** double-click `Uninstall.cmd` in `%LOCALAPPDATA%\Programs\Dive`. It shows what goes and asks first.
+- **Remove it from a Mac:** run `/Applications/Dive.app/Contents/MacOS/dive --uninstall` in the Terminal. It shows what goes and asks first.
 
-Everything [install.ps1](install.ps1) installs is in that one folder, plus a Start menu entry and the entry that starts it with Windows. `-NoStartup` leaves that one out.
+On Windows, everything [install.ps1](install.ps1) installs is in that one folder, plus a Start menu entry and the entry that starts it with Windows. `-NoStartup` leaves that one out.
 
 </details>
 
@@ -73,7 +84,7 @@ Ask something else while a task runs and the answer comes at once, with the task
 
 > "In the background, put the launch date Priya posted into my calendar and invite Samira."
 
-Each task gets a hidden Windows desktop with its own browser, mouse and keyboard, and up to four run side by side. Your mouse, your windows and your clipboard stay yours meanwhile. It fills in forms, moves data between websites and files, writes Excel, Word and PDF files, changes the ones you name, and draws on Excalidraw and tldraw. Sign in once in Dive's own browser to the sites it should use. When a task is done, Dive tells you, but never over a game or a film. [What it can do there, and what it cannot](docs/guide.md#work-in-the-background).
+On Windows, each task gets a hidden desktop with its own browser, mouse and keyboard, and up to four run side by side. Your mouse, your windows and your clipboard stay yours meanwhile. It fills in forms, moves data between websites and files, writes Excel, Word and PDF files, changes the ones you name, and draws on Excalidraw and tldraw. Sign in once in Dive's own browser to the sites it should use. When a task is done, Dive tells you, but never over a game or a film. A Mac has no second desktop, so there these tasks get the hidden browser, your files and the web, but no other apps. [What it can do there, and what it cannot](docs/guide.md#work-in-the-background).
 
 ## It looks after your messages
 
@@ -133,7 +144,7 @@ We wrote 35 spoken tasks after the work on Dive was finished, in made-up apps fo
 
 ## One small program
 
-Dive was first written in Python and is now Rust throughout: one `dive.exe` of 50 MB. This is what the whole program takes on a Ryzen 7 9800X3D, with the same recording played into both versions:
+Dive was first written in Python and is now Rust throughout: one `dive.exe` of 50 MB. This is what the whole program takes on Windows with a Ryzen 7 9800X3D, with the same recording played into both versions:
 
 | | Python | Rust |
 | --- | --- | --- |
@@ -152,7 +163,7 @@ The 400 MB are Dive's own while it is in use, and about 230 MB 45 seconds later.
 - **A command does.** Your words, the names of the controls in the active window, open window titles and, when needed, a screenshot go to the model you chose. With an OpenRouter key, a small decision model also gets the sentence and window titles, unless you switch it off.
 - **A background task sends what it reads to Claude:** the web pages, files and windows it opens for that task. When Dive looks after your messages, that is the text of the window it watches.
 - **The names of fonts** you ask to see and don't have go to Google Fonts, which sends the font back.
-- **Keys stay with Windows.** The OpenRouter key is in Credential Manager. The ChatGPT sign-in is encrypted for your user.
+- **Keys stay with your system.** On Windows, the OpenRouter key is in Credential Manager and the ChatGPT sign-in is encrypted for your user. On a Mac both are in the Keychain.
 
 [Models, prices and what each one receives](docs/models.md).
 
@@ -163,7 +174,8 @@ The 400 MB are Dive's own while it is in use, and about 230 MB 45 seconds later.
 - The ChatGPT sign-in has been tested against a stand-in for OpenAI, not yet widely with real accounts. If it fails, connect Claude or OpenRouter instead.
 - Answering messages has been tried on made-up chat apps only. Some services, Discord among them, forbid programs that use a personal account.
 - On a slow PC, such as a laptop with two cores and 4 GB, Dive notices that and hears with two of its four speech models, or with the smallest one alone. It then begins at your first pause instead of while you talk. With the smallest one alone it also mishears more in a noisy room.
-- Dive understands English. Windows blocks it from controlling apps that run as administrator.
+- Dive understands English. Windows blocks it from controlling apps that run as administrator, and macOS from its own password and permission windows.
+- The Mac version is new. The numbers on this page were measured on Windows. [What is different on a Mac](docs/guide.md#on-a-mac)
 
 ## Work on it
 

@@ -1,5 +1,12 @@
 //! What Dive sees of this PC and does on it: the screen and the controls in it, the mouse, the keyboard, windows and apps, words found by sight,
 //! whiteboards, and the commands Dive makes for itself.
+#[cfg(windows)]
+#[path = "windows/mod.rs"]
+mod os;
+#[cfg(target_os = "macos")]
+#[path = "mac/mod.rs"]
+mod os;
+
 pub mod apart;
 pub mod bench;
 pub mod beside;

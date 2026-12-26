@@ -216,14 +216,6 @@ pub fn grab_of(mon: Area, windows: &[isize]) -> Picture {
     out
 }
 
-/// A tiny gray copy, for telling whether anything changed.
-pub fn small(p: &Picture, w: usize, t: usize) -> Vec<u8> {
-    (0..w * t).map(|i| {
-        let [r, g, b] = p.at((i % w) * p.w / w, (i / w) * p.h / t);
-        crate::screen::gray(&[b, g, r, 0])
-    }).collect()
-}
-
 // --- the mouse and the keyboard ---------------------------------------------------------
 
 #[derive(Default)]

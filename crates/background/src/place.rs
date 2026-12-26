@@ -32,7 +32,10 @@ pub fn place(path: &str, cwd: &str) -> Result<Place, Stop> {
     if let Some(why) = odd(&path) {
         return no(why);
     }
+    // on a Mac even a look at where a link leads can bring up a question of macOS, so what is closed anyway is not looked at
+    if dive_types::MAC && SECRET.hit(&path) { return no(HIDDEN) }
     let full_ = real(&join(cwd, &path))?;
+    if dive_types::MAC && full_ != "/dev/null" && device(&full_) { return no("That is a device, not a file") }
     if SECRET.hit(&path) || SECRET.hit(&full_) {
         return no(HIDDEN);
     }

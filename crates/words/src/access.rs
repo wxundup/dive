@@ -97,6 +97,8 @@ pub enum Do {
     Sleep,
     Wake,
     Help,
+    /// Dive's own window with the past and the settings: open, or not any more
+    Menu(bool),
     Numbers(Where),
     /// the numbers that did not fit at first
     More,
@@ -229,6 +231,9 @@ const LINES: &[Line] = &[
     (0, false, "(wake up|start listening)", |_| Some(Do::Wake)),
     (0, true, "(what can i (say|do)|what do i say|show [me] [all] [my] commands|what are [my] commands|list [all] commands|voice commands)", |_| Some(Do::Help)),
     (0, false, "(help|help me|commands)", |_| Some(Do::Help)),
+    // "open settings" alone means those of the system or of an app
+    (0, true, "(open|show [me]|bring up|pull up|go to) (your|dives|dive) [own] (settings|menu|window|panel|history|options|preferences)", |_| Some(Do::Menu(true))),
+    (0, true, "(close|hide|shut|dismiss|get rid of|put away|minimise|minimize) (your|dives|dive) [own] (settings|menu|window|panel|history|options|preferences)", |_| Some(Do::Menu(false))),
     // numbers
     (0, true, "(show|display|give|put up|bring up|turn on) [me] [all] [of] [my] (numbers|labels) [here|everywhere|on everything|on [my] screen|on [this] window|again]", |_| Some(Do::Numbers(Where::Window))),
     (0, false, "(numbers|numbers on|number everything|number [this] (window|screen|buttons|page))", |_| Some(Do::Numbers(Where::Window))),
@@ -1204,7 +1209,7 @@ fn shut(d: &Do, a: &Around) -> bool {
         Do::Stop => a.going || a.held,
         Do::Pick(n) | Do::Open(n) => last_word(*n, a),
         Do::Click { at: At::Number(n), with: None, .. } => (a.grid || a.numbers > 0) && last_word(*n, a),
-        Do::Hide | Do::Sleep | Do::Wake | Do::HandsFree(_) => true,
+        Do::Hide | Do::Sleep | Do::Wake | Do::HandsFree(_) | Do::Menu(_) => true,
         _ => false,
     }
 }

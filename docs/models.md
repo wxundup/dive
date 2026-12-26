@@ -26,7 +26,7 @@ Dive starts your own, unmodified Claude Code, which uses the account you signed 
 
 ### ChatGPT
 
-Dive uses OpenAI's [sign-in for open source apps](https://developers.openai.com/siwc/token-sharing-open-source). Each person registers their own client while signing in, so the code holds no client ID or secret. The tokens are encrypted by Windows for your user in `%LOCALAPPDATA%\Dive\chatgpt.bin`. Dive picks the quickest model your plan has, and **ChatGPT model** in Settings changes it. Usage counts against your plan. **Manage usage** opens the page where you can set a limit for Dive.
+Dive uses OpenAI's [sign-in for open source apps](https://developers.openai.com/siwc/token-sharing-open-source). Each person registers their own client while signing in, so the code holds no client ID or secret. On Windows the tokens are encrypted for your user in `%LOCALAPPDATA%\Dive\chatgpt.bin`, on a Mac they lie in the Keychain. Dive picks the quickest model your plan has, and **ChatGPT model** in Settings changes it. Usage counts against your plan. **Manage usage** opens the page where you can set a limit for Dive.
 
 ### OpenRouter
 
@@ -34,7 +34,7 @@ Dive uses OpenAI's [sign-in for open source apps](https://developers.openai.com/
 
 ### Nemotron
 
-"Nemotron, free" uses NVIDIA Nemotron 3 Nano Omni on OpenRouter's free endpoint. The key is kept in Windows Credential Manager.
+"Nemotron, free" uses NVIDIA Nemotron 3 Nano Omni on OpenRouter's free endpoint. The key is kept in Windows Credential Manager, or in the Keychain of a Mac.
 
 - [`prompt_nemotron.txt`](../crates/models/src/prompt_nemotron.txt) is its own prompt: controls by name, few broad steps, worked examples. `nemotron.rs` turns those steps into Dive's actions and stops steps nobody asked for, such as saving, or deleting when the command was to archive.
 - Harder commands get up to 250 tokens of reasoning, simple ones none.
@@ -57,5 +57,5 @@ With an OpenRouter key, a decision model helps: a small model that only answers 
 
 - A command that goes to Haiku or ChatGPT sends your words, the names of the controls in the active window, open window titles and, when needed, a screenshot of the active screen, or of another screen when the command is about it, to Anthropic or OpenAI. The paid models on OpenRouter get the same through OpenRouter. What a script printed goes to the model too. Audio stays here.
 - Windows blocks control of apps running as administrator.
-- Dive uses the proxy set in Windows, also one that a script or the network itself announces. It cannot sign in to a proxy that asks for a name and a password.
+- Dive uses the proxy set in Windows, also one that a script or the network itself announces, or the fixed one set in macOS. It cannot sign in to a proxy that asks for a name and a password.
 - The checks before risky steps match button names, known chat apps and the model's own warnings. They can miss one.

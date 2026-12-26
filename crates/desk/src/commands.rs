@@ -1,46 +1,23 @@
-//! Commands Dive makes for itself: saved steps, and small PowerShell scripts for what a mouse cannot do.
+//! Commands Dive makes for itself: saved steps, and small scripts for what a mouse cannot do. They are PowerShell on Windows and zsh on a Mac.
 //!
 //! A script runs as the user, not in a sandbox. So the user sees the exact text and says yes before it first runs. After any change to the text it asks again.
 use crate::text::{dumps, is_space, one_line, quoted, str_, strip, truthy};
-use crate::win::Held;
+use crate::os::shell::{Family, called, runs_it, text_of, wait};
 use dive_types::{Check, Fault, Map, Re, Result, Value, failed, json, py, re};
 use parking_lot::Mutex;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
-use std::os::windows::io::AsRawHandle;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::HANDLE;
-use windows::Win32::System::JobObjects::*;
-use windows::Win32::System::Threading::WaitForSingleObject;
+
+pub use crate::os::shell::{ALWAYS_ASK, PRELUDE, REFUSED};
 
 pub const LIMIT: u64 = 120; // seconds a script may run
 pub const SHOWN: usize = 1500; // characters of its output the model gets back
-const NO_WINDOW: u32 = 0x08000000;
-
-/// Hides what it does, fetches code to run, gets more rights, weakens protection, reads secrets, or stays behind. Never offered to the user at all.
-/// This catches honest mistakes and clumsy tricks. The user's yes to the visible text is the real safeguard.
-pub static REFUSED: LazyLock<Re> = LazyLock::new(|| Re::new(concat!(
-    r"(?i)\biex\b|invoke-expression|encodedcommand|\s-e(?:nc|c)?\s|frombase64|downloadstring|downloadfile|\brunas\b|mppreference|set-executionpolicy|\bnetsh\b|bcdedit|vssadmin|",
-    r"diskpart|format-volume|clear-disk|initialize-disk|login data|\.ssh\b|cmdkey|get-credential|credentialmanager|passwordvault|scheduledtask|schtasks|currentversion\\run|",
-    r"new-service|set-service|\bmshta\b|rundll32|regsvr32|certutil|bitsadmin|\b(?:powershell|pwsh|cmd|wscript|cscript)(?:\.exe)?\b|scriptblock\]?::create|invoke-command")).expect("pattern"));
-/// Hard to take back: asked every time, also when the same script was allowed before.
-pub static ALWAYS_ASK: LazyLock<Re> = LazyLock::new(|| Re::new(concat!(
-    r"(?i)remove-item|\b(?:ri|rm|del|erase|rd|rmdir)\b|::delete|\.delete\(|tobin|stop-process|\bkill\b|taskkill|stop-computer|restart-computer|shutdown|logoff|registry|hk(?:cu|lm):|",
-    r"set-itemproperty|invoke-webrequest|invoke-restmethod|\b(?:iwr|irm|curl|wget)\b|webclient|httpclient|send-mailmessage|clear-content|clear-recyclebin|uninstall")).expect("pattern"));
-
-pub const PRELUDE: &str = r#"$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8
-$a = $env:DIVE_INPUT | ConvertFrom-Json
-$Desktop=[Environment]::GetFolderPath('Desktop'); $Documents=[Environment]::GetFolderPath('MyDocuments'); $Pictures=[Environment]::GetFolderPath('MyPictures'); $Videos=[Environment]::GetFolderPath('MyVideos'); $Music=[Environment]::GetFolderPath('MyMusic')
-$Downloads=(New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path
-function ToBin($path) { Add-Type -AssemblyName Microsoft.VisualBasic; foreach ($p in $path) { $f = (Get-Item -LiteralPath $p); if ($f.PSIsContainer) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($f.FullName,'OnlyErrorDialogs','SendToRecycleBin') } else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($f.FullName,'OnlyErrorDialogs','SendToRecycleBin') } } }
-foreach ($DiveIn in $a.PSObject.Properties) { if (-not (Test-Path -LiteralPath "variable:$($DiveIn.Name)")) { Set-Variable -Name $DiveIn.Name -Value $DiveIn.Value } }  # a model may write $folder for $a.folder
-"#;
 
 pub fn words(text: &str) -> String {
     one_line(&re!(r"[^\p{L}\p{N}_\s\x1c-\x1f{}]+").replace_all(text, " ").to_lowercase())
@@ -104,7 +81,7 @@ impl Commands {
             let mut out = vec![];
             all.serialize(&mut serde_json::Serializer::with_formatter(&mut out, serde_json::ser::PrettyFormatter::with_indent(b" ")))?;
             // the line ends of a text file on Windows, as Python wrote them. Those inside of texts are written as \n
-            std::fs::write(&new, String::from_utf8_lossy(&out).replace('\n', "\r\n"))?;
+            std::fs::write(&new, if cfg!(windows) { String::from_utf8_lossy(&out).replace('\n', "\r\n").into_bytes() } else { out })?;
             std::fs::rename(&new, &self.path)
         };
         done().map_err(|e| Fault::Failed(format!("the command could not be saved: {e}")))
@@ -233,14 +210,13 @@ impl Script {
         static N: AtomicU32 = AtomicU32::new(0);
         loop {
             let id = mark(&format!("{} {} {:?}", std::process::id(), N.fetch_add(1, Ordering::Relaxed), std::time::SystemTime::now()));
-            let path = std::env::temp_dir().join(format!("dive_{}.ps1", &id[..12]));
+            let path = std::env::temp_dir().join(called(&id[..12]));
             match std::fs::File::create_new(&path) {
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e),
                 Ok(mut f) => {
                     let me = Self(path);
-                    f.write_all("\u{feff}".as_bytes())?;
-                    f.write_all(text.replace('\n', "\r\n").as_bytes())?;
+                    f.write_all(&text_of(text))?;
                     return Ok(me);
                 }
             }
@@ -262,10 +238,9 @@ pub fn run_for(script: &str, given: &Map<String, Value>, check: Check, limit: u6
     let file = Script::new(&format!("{PRELUDE}{script}")).map_err(broken)?;
     let (mut output, into) = std::io::pipe().map_err(broken)?;
     let mut child = {
-        let mut c = Command::new("powershell.exe");
-        c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File"]).arg(&file.0)
-            .stdin(Stdio::null()).stdout(into.try_clone().map_err(broken)?).stderr(into)
-            .env("DIVE_INPUT", dumps(&Value::Object(given.clone()))).creation_flags(NO_WINDOW);
+        let mut c = runs_it(&file.0);
+        c.stdin(Stdio::null()).stdout(into.try_clone().map_err(broken)?).stderr(into)
+            .env("DIVE_INPUT", dumps(&Value::Object(given.clone())));
         if let Some(home) = std::env::home_dir() { c.current_dir(home); }
         c.spawn().map_err(broken)?
     }; // our own ends of the pipe close here, so the reader sees the end
@@ -287,7 +262,7 @@ pub fn run_for(script: &str, given: &Map<String, Value>, check: Check, limit: u6
         match child.try_wait() { Ok(Some(status)) => break Ok(status), Ok(None) => {} Err(e) => break Err(broken(e)) }
         if let Err(e) = check() { break Err(e) }
         if begun.elapsed().as_secs() >= limit { break failed(format!("the script was stopped after {limit} seconds")) }
-        unsafe { WaitForSingleObject(HANDLE(child.as_raw_handle()), 20); } // wakes up at once when it ends
+        wait(&child, 20); // wakes up at once when it ends
     };
     let status = match waited {
         Ok(s) => s,
@@ -319,21 +294,4 @@ fn spaces(s: &str) -> String {
     }
     if gap { out.push(' ') }
     out
-}
-/// The script and everything it started, to end them together. What it started may outlive it when it ends by itself.
-struct Family(Option<Held>);
-impl Family {
-    fn of(child: &std::process::Child) -> Self {
-        unsafe {
-            let Ok(job) = CreateJobObjectW(None, None).map(Held) else { return Self(None) };
-            Self(AssignProcessToJobObject(job.0, HANDLE(child.as_raw_handle())).is_ok().then_some(job))
-        }
-    }
-    fn end(&self, child: &mut std::process::Child) {
-        let gone = self.0.as_ref().is_some_and(|job| unsafe { TerminateJobObject(job.0, 1) }.is_ok());
-        if !gone {
-            let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &child.id().to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(NO_WINDOW).status();
-        }
-        let _ = child.wait();
-    }
 }

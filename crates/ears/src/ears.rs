@@ -1619,7 +1619,12 @@ fn listen(mut l: Listener, door: &Door) {
             }
         }
         loop {
-            let Some(block) = door.0.lock().audio.pop_front() else { break };
+            let block = {
+                let mut inbox = door.0.lock();
+                if inbox.close { return } // whoever closes Dive does not wait for what has piled up here
+                inbox.audio.pop_front()
+            };
+            let Some(block) = block else { break };
             if catch_unwind(AssertUnwindSafe(|| l.process(&block, now()))).is_err() {
                 l.reset(vec![]); // one bad sentence must never make Dive deaf
             }

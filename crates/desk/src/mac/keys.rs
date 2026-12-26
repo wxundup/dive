@@ -106,6 +106,8 @@ pub fn is_whole(codes: &[u16]) -> bool {
 /// The signs of an American keyboard, by the number of their key: alone and with Shift.
 const SIGNS: [(u16, char, char); 21] = [(0xBA, ';', ':'), (0xBB, '=', '+'), (0xBC, ',', '<'), (0xBD, '-', '_'), (0xBE, '.', '>'), (0xBF, '/', '?'), (0xC0, '`', '~'), (0xDB, '[', '{'), (0xDC, '\\', '|'), (0xDD, ']', '}'), (0xDE, '\'', '"'),
     (0x30, '0', ')'), (0x31, '1', '!'), (0x32, '2', '@'), (0x33, '3', '#'), (0x34, '4', '$'), (0x35, '5', '%'), (0x36, '6', '^'), (0x37, '7', '&'), (0x38, '8', '*'), (0x39, '9', '(')];
+/// What stands on a key, as a menu names it.
+pub fn sign(number: u16) -> Option<char> { signs(number).map(|s| s.0) }
 fn signs(number: u16) -> Option<(char, char)> {
     match number { 0x41..=0x5A => { let c = number as u8 as char; Some((c.to_ascii_lowercase(), c)) } n => SIGNS.iter().find(|s| s.0 == n).map(|s| (s.1, s.2)) }
 }

@@ -6,13 +6,15 @@ use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{NSAlert, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate};
-use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
+use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol, NSString};
 
 /// Whether somebody takes what is sent to the main thread. Without that, waiting for it would never end: in tests, and in `--do`.
 static RUNS: AtomicBool = AtomicBool::new(false);
 
 /// What a click on Dive.app does while Dive runs already.
 static AGAIN: std::sync::Mutex<Option<Box<dyn Fn() + Send>>> = std::sync::Mutex::new(None);
+/// What starts once AppKit is ready.
+static DIVE: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> = std::sync::Mutex::new(None);
 pub fn when_opened_again(f: impl Fn() + Send + 'static) { *AGAIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f)); }
 
 define_class!(
@@ -22,6 +24,11 @@ define_class!(
     struct Hears;
     unsafe impl NSObjectProtocol for Hears {}
     unsafe impl NSApplicationDelegate for Hears {
+        // A program that has a window before this is brought to the front by AppKit and gets the keyboard, whatever kind of window it is. So nothing of Dive runs earlier.
+        #[unsafe(method(applicationDidFinishLaunching:))]
+        fn launched(&self, _: &NSNotification) {
+            if let Some(dive) = DIVE.lock().unwrap_or_else(|e| e.into_inner()).take() { let _ = std::thread::Builder::new().name("dive".into()).spawn(dive); }
+        }
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn opened_again(&self, _: &NSApplication, _: bool) -> bool {
             if let Some(f) = &*AGAIN.lock().unwrap_or_else(|e| e.into_inner()) { f() }
@@ -52,8 +59,8 @@ pub fn run(dive: impl FnOnce() + Send + 'static) -> ! {
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     let hears = Hears::new(first); // the app does not hold on to it
     app.setDelegate(Some(ProtocolObject::from_ref(&*hears)));
+    *DIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(dive));
     RUNS.store(true, SeqCst);
-    let _ = std::thread::Builder::new().name("dive".into()).spawn(dive);
     app.run();
     std::process::exit(0)
 }

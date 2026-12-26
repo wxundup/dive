@@ -2,9 +2,10 @@
 //! They run hidden and are worked through accessibility, so what draws everything itself, such as a game, is nothing for a job here.
 use crate::apart::{self, Posted};
 use crate::bench::Files;
-use crate::hands::{Device, key};
+use crate::hands::{Device, key, parse_keys};
 use crate::os::ax::{self, Part};
-use crate::os::{beside, hands};
+use crate::os::{beside, controls, hands, keys, screen};
+use crate::text::one_line;
 use crate::win;
 use dive_mac::windows;
 use objc2_app_kit::{NSRunningApplication, NSWorkspace};
@@ -88,6 +89,103 @@ fn go_to(hwnd: isize, p: &Part, folder: &Path) -> Result<(), String> {
     Ok(())
 }
 
+// --- the keyboard of a hidden program ----------------------------------------------------------
+
+/// macOS gives keys to a window that has the keyboard, and one that is hidden never has it. So what they would do is done through accessibility, as far as that goes.
+fn hidden(hwnd: isize) -> bool { Part::app(win::pid(hwnd) as i32).waits(1.0).yes("AXHidden") }
+/// Where a job writes in each window: the field, the place in it and how much is selected, in units of UTF-16. A hidden program has no cursor of its own.
+#[derive(Clone)]
+struct Cursor { hwnd: isize, field: Part, at: usize, long: usize }
+static CURSORS: Mutex<Vec<Cursor>> = Mutex::new(vec![]);
+fn keep(c: Cursor) {
+    let mut all = CURSORS.lock();
+    all.retain(|l| l.hwnd != c.hwnd && beside::alive(l.hwnd));
+    all.push(c);
+}
+/// The cursor goes to the end of this field.
+pub(crate) fn worked_in(hwnd: isize, field: &Part) { keep(Cursor { hwnd, field: field.clone(), at: field.text("AXValue").encode_utf16().count(), long: 0 }) }
+fn cursor(hwnd: isize) -> Option<Cursor> { CURSORS.lock().iter().find(|l| l.hwnd == hwnd).cloned().filter(|c| c.field.ask("AXRole").is_ok()) }
+/// Puts text in place of what is selected.
+fn puts(c: Cursor, text: &str) -> Result<(), String> {
+    let e = &c.field;
+    let was = e.text("AXValue");
+    let all: Vec<u16> = was.encode_utf16().collect();
+    let (from, to) = (c.at.min(all.len()), (c.at + c.long).min(all.len()));
+    let want = String::from_utf16_lossy(&all[..from]) + text + &String::from_utf16_lossy(&all[to..]);
+    let there = || { let begun = Instant::now(); while begun.elapsed() < Duration::from_millis(300) { if e.text("AXValue") != was { return true } std::thread::sleep(Duration::from_millis(10)) } false };
+    // in a document only what is new is written, so that the rest keeps its looks
+    let new = || e.role() == "AXTextArea" && ax::a_range(from, to - from).is_some_and(|r| e.set("AXSelectedTextRange", r.as_ref()).is_ok()) && e.ask("AXSelectedTextRange").ok().and_then(|r| ax::range(&r)) == Some((from, to - from))
+        && e.write("AXSelectedText", text).is_ok() && there();
+    if want != was && !new() {
+        e.write("AXValue", &want).map_err(|e| e.message())?;
+        if !there() { return Err("This field takes no text while the program is hidden".into()) }
+    }
+    keep(Cursor { at: from + text.encode_utf16().count(), long: 0, ..c });
+    Ok(())
+}
+/// Types where the cursor is. None: the program takes real keys.
+pub fn types(hwnd: isize, text: &str) -> Option<Result<(), String>> {
+    if !hidden(hwnd) { return None }
+    let Some(c) = cursor(hwnd) else { return Some(Err("This program is hidden, so it has no cursor yet. Say which field is meant with \"on\"".into())) };
+    if screen::secret(&c.field) { return Some(Err("Passwords are never typed. The user has to do that part".into())) }
+    Some(puts(c, text))
+}
+/// Does what a combo would do. None: the program takes real keys.
+pub fn presses(hwnd: isize, combo: &str) -> Option<Result<(), String>> {
+    if !hidden(hwnd) { return None }
+    Some(parse_keys(combo).map_err(|e| e.to_string()).and_then(|k| does(hwnd, combo, &hands::meant(k, hwnd))))
+}
+fn does(hwnd: isize, combo: &str, codes: &[u16]) -> Result<(), String> {
+    let no = || Err(format!("{combo} does nothing in this program while it is hidden. Use its menus, buttons and fields by their names"));
+    let Some(c) = cursor(hwnd) else { return if unless_stuck(hwnd, || shortcut(hwnd, codes))? || codes == [0x1B] && cancels(hwnd) { Ok(()) } else { no() } };
+    let all: Vec<u16> = c.field.text("AXValue").encode_utf16().collect();
+    let (at, long) = (c.at.min(all.len()), c.long.min(all.len() - c.at.min(all.len())));
+    // one sign can be several units, such as 😀
+    let before = String::from_utf16_lossy(&all[..at]).chars().next_back().map_or(0, char::len_utf16);
+    let after = String::from_utf16_lossy(&all[at..]).chars().next().map_or(0, char::len_utf16);
+    let goes = |at: usize, long: usize| { keep(Cursor { at, long, ..c.clone() }); Ok(()) };
+    match codes {
+        [keys::COMMAND, 0x41] => goes(0, all.len()),
+        [0x08 | 0x2E] if long > 0 => puts(c, ""),
+        [0x08] => puts(Cursor { at: at - before, long: before, ..c }, ""),
+        [0x2E] => puts(Cursor { at, long: after, ..c }, ""),
+        [0x25] => goes(if long > 0 { at } else { at - before }, 0),
+        [0x27] => goes(if long > 0 { at + long } else { at + after }, 0),
+        [keys::COMMAND, 0x26] => goes(0, 0),
+        [keys::COMMAND, 0x28] => goes(all.len(), 0),
+        [0x0D] if c.field.role() == "AXTextArea" => puts(c, "\n"),
+        [0x0D] => c.field.act("AXConfirm").or_else(|_| no()),
+        [0x1B] if cancels(hwnd) => Ok(()),
+        _ if unless_stuck(hwnd, || shortcut(hwnd, codes))? => Ok(()),
+        _ => no(),
+    }
+}
+/// Whether a window waits for a dialog that hangs on it, but cannot be seen. macOS does not bring such a dialog up while the program is hidden, and the window can only be closed again after it.
+pub(crate) fn stuck(hwnd: isize) -> bool { apart::here() && ax::window(hwnd).is_some_and(|w| { let w = w.waits(1.0); w.parts("AXSheets").is_empty() && w.part("AXCloseButton").is_some_and(|b| b.ask("AXEnabled").is_ok_and(|v| !ax::yes(&v))) }) }
+pub(crate) const STUCK: &str = "The program wants to show a dialog on this window, and macOS does not do that while the program is hidden. The window waits for it now, so nothing more can be done in it. Open the program again and do it without this step: files are made and saved with a script or the file tools";
+/// Does this, and says so when the window is stuck after it.
+pub(crate) fn unless_stuck<T>(hwnd: isize, press: impl FnOnce() -> T) -> Result<T, String> {
+    let was = stuck(hwnd);
+    let done = press();
+    if was || !apart::here() { return Ok(done) }
+    std::thread::sleep(Duration::from_millis(120));
+    if stuck(hwnd) { Err(STUCK.into()) } else { Ok(done) }
+}
+/// Escape presses the button of a dialog that ends it.
+fn cancels(hwnd: isize) -> bool {
+    ax::window(hwnd).is_some_and(|w| { let w = w.waits(1.0); w.parts("AXSheets").into_iter().chain([w]).find_map(|w| w.part("AXCancelButton")).and_then(|b| screen::press(&b)).is_some_and(|d| d.is_ok()) })
+}
+/// Uses the entry in the menus of the program that has these keys.
+fn shortcut(hwnd: isize, codes: &[u16]) -> bool {
+    let Some((sign, held)) = codes.split_last() else { return false };
+    let Some(sign) = keys::sign(*sign) else { return false };
+    // Shift, option and control are counted, and that cmd is not there
+    let kind = held.iter().fold(8, |n, c| match *c { keys::SHIFT => n | 1, keys::OPTION => n | 2, keys::CONTROL => n | 4, keys::COMMAND => n & !8, _ => n });
+    if kind & 8 != 0 { return false }
+    controls::menus(win::pid(hwnd) as i32).into_iter().find(|(_, n)| one_line(&n.part.text("AXMenuItemCmdChar")).eq_ignore_ascii_case(&sign.to_string()) && n.part.number("AXMenuItemCmdModifiers").unwrap_or(0.0) as i32 == kind)
+        .and_then(|(_, n)| screen::press(&n.part)).is_some_and(|d| d.is_ok())
+}
+
 // --- programs --------------------------------------------------------------------------------
 
 /// A program that was started.
@@ -115,6 +213,8 @@ pub fn starts(exe: &str, _args: &str, office: Option<&str>, file: &str) -> std::
     let started = hands::open(&files, Some(&at), true, true, Some(&more)).map_err(|e| no(e.to_string()))?.ok_or_else(|| no("macOS did not start it in time".into()))?;
     let pid = started.processIdentifier();
     apart::ours(pid);
+    // some programs show themselves as they come up, however they were started
+    std::thread::spawn(move || { let (app, begun) = (Part::app(pid).waits(1.0), Instant::now()); while begun.elapsed() < Duration::from_secs(15) { if app.ask("AXHidden").is_ok_and(|h| !ax::yes(&h)) { let _ = app.switch("AXHidden", true); } std::thread::sleep(Duration::from_millis(30)) } });
     // it ends with the job, also when that is ended by force. The number of a program can belong to another one later, so the time it began is looked at too
     let _ = Command::new("/bin/sh").args(["-c", "b=$(ps -o lstart= -p $2); while kill -0 $1 2>/dev/null; do sleep 1; done; [ \"$b\" = \"$(ps -o lstart= -p $2)\" ] && kill $2 && sleep 4 && [ \"$b\" = \"$(ps -o lstart= -p $2)\" ] && kill -9 $2", "sh"])
         .args([std::process::id().to_string(), pid.to_string()]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn();

@@ -7,7 +7,7 @@ use crate::controls::{self, Controls, No};
 use crate::hands::Hands;
 use crate::mcp::{self, Said, Tool};
 use crate::text::{dumps, str_};
-use crate::os::bench::{BLIND, alive, closed, files_of, is_menu, main_button, only_there, owner, repaint, starts, types_path};
+use crate::os::bench::{BLIND, alive, closed, files_of, is_menu, main_button, only_there, owner, presses, repaint, starts, types, types_path};
 use crate::win;
 use dive_types::{Area, Map, Picture, Value, View, json, re};
 use std::collections::HashMap;
@@ -297,7 +297,7 @@ impl Bench {
                 } else if on.is_empty() {
                     if s["x"].is_number() { let ((x, y), _) = self.place(hwnd, &Value::Null, &s["x"], &s["y"], true)?; self.hands.click(x, y, "left", 1, None).map_err(plain)?; }
                     if self.ui.secret_here() { return Err("Passwords are never typed. The user has to do that part".into()) }
-                    self.hands.type_text(&what).map_err(plain)?;
+                    self.writes(hwnd, &what)?;
                 } else {
                     match self.ui.fill_in(hwnd, title, on, &what, s["replace"] == true) {
                         Ok(_) => {}
@@ -306,8 +306,8 @@ impl Bench {
                             if !e.contains("without the keyboard") { return Err(e.replace("call fill again with replace true", "say \"replace\": true")) }
                             let (x, y) = self.middle(hwnd, on)?;
                             self.hands.click(x, y, "left", 1, None).map_err(plain)?;
-                            if s["replace"] == true { self.hands.keys("ctrl+a").map_err(plain)?; }
-                            self.hands.type_text(&what).map_err(plain)?;
+                            if s["replace"] == true { self.keys(hwnd, "ctrl+a", 1)?; }
+                            self.writes(hwnd, &what)?;
                         }
                     }
                 }
@@ -364,6 +364,7 @@ impl Bench {
         drop(theirs);
         done
     }
+    fn writes(&self, hwnd: isize, what: &str) -> Res<()> { types(hwnd, what).unwrap_or_else(|| self.hands.type_text(what).map_err(plain)) }
     /// Enter and space on a button press it, and Enter in a dialog presses its main button. That is done by name, so that it can be judged.
     fn keys(&self, hwnd: isize, combo: &str, times: u32) -> Res<()> {
         let low = combo.to_lowercase();
@@ -372,6 +373,10 @@ impl Bench {
             let button = on.as_ref().filter(|f| matches!(f.0, "button" | "link" | "menuitem" | "checkbox" | "radio" | "splitbutton"));
             if let Some((role, name)) = button { return Err(format!("{combo} would work {role} \"{name}\" now. Use it by its name")) }
             if low != "space" && main_button(hwnd) { return Err("Enter would press the main button of this dialog. Press that button by its name".into()) }
+        }
+        for i in 0..times.min(200) {
+            match presses(hwnd, combo) { Some(done) => done?, None => break }
+            if i + 1 == times.min(200) { return Ok(()) }
         }
         if times > 1 { self.hands.press(combo, times.min(200), 30).map_err(plain) } else { self.hands.keys(combo).map_err(plain) }
     }

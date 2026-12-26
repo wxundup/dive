@@ -57,7 +57,8 @@ pub fn picture(folder: &Path, to: &Path) -> Result {
     let Some((folder, first)) = page(folder) else { return failed("There is no page in it") };
     let _lit = crate::light::Keep::on(); // with the screen off, a browser draws nothing
     let own = std::env::temp_dir().join(format!("dive_look_{}_{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.subsec_nanos())));
-    let browser = Browser::start(&format!("{}-look-{}", crate::apart::NAME, std::process::id()), &own, &["\"--host-resolver-rules=MAP * ~NOTFOUND\"", "--force-prefers-reduced-motion"])?;
+    // its profile is thrown away, so nobody has to be asked for the keys of their Mac because of it
+    let browser = Browser::start(&format!("{}-look-{}", crate::apart::NAME, std::process::id()), &own, &["\"--host-resolver-rules=MAP * ~NOTFOUND\"", "--force-prefers-reduced-motion", "--use-mock-keychain"])?;
     let got = takes(&browser, &folder, &first);
     browser.close();
     for _ in 0..20 { if std::fs::remove_dir_all(&own).is_ok() { break } std::thread::sleep(Duration::from_millis(100)); }

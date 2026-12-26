@@ -273,7 +273,8 @@ pub fn ticks() -> u32 {
     (unsafe { clock_gettime_nsec_np(libc::CLOCK_UPTIME_RAW) } / 1_000_000) as u32
 }
 pub fn last_input() -> Option<u32> {
-    let ago = CGEventSource::seconds_since_last_event_type(CGEventSourceStateID::HIDSystemState, CGEventType(u32::MAX)); // of any kind
+    // of any kind. What is counted for the hardware also starts again with the first event that is sent to one program alone, as working beside them does
+    let ago = CGEventSource::seconds_since_last_event_type(CGEventSourceStateID::CombinedSessionState, CGEventType(u32::MAX));
     (ago.is_finite() && ago >= 0.0).then(|| ticks().wrapping_sub((ago * 1000.0) as u32))
 }
 static WIRE: Mutex<Wire> = Mutex::new(Wire::new());

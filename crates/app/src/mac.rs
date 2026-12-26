@@ -22,10 +22,10 @@ dive --version";
 pub fn main(begin: fn()) {
     let shows = std::env::args().nth(1).is_none_or(|a| a == "--hidden");
     if shows && elsewhere() {
-        return dive_mac::main_thread::run(|| {
+        dive_mac::main_thread::run(|| {
             warn("Drag Dive into the Applications folder first, and open it there. What you allow it here would not last.");
             std::process::exit(0)
-        });
+        })
     }
     their_path();
     if shows { dive_mac::main_thread::run(begin) } else { begin() }

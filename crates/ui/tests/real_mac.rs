@@ -24,7 +24,7 @@ mod mac {
     use super::common::{settings, tasks};
     use dive_mac::{on_main, windows};
     use dive_types::{Value, json};
-    use dive_ui::{Dot, Options, Ui};
+    use dive_ui::{Dot, Options, Ui, tray};
     use objc2::rc::Retained;
     use objc2::runtime::{AnyObject, Sel};
     use objc2::{MainThreadOnly, msg_send, sel};
@@ -35,10 +35,10 @@ mod mac {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
-    pub const ALL: [(&str, fn()); 8] = [
+    pub const ALL: [(&str, fn()); 9] = [
         ("a_click_on_the_dot_opens_the_window", a_click_on_the_dot_opens_the_window), ("the_window_is_carried_and_pulled", the_window_is_carried_and_pulled), ("carried_over_the_screen", carried_over_the_screen), ("answers", answers),
         ("written_and_copied", written_and_copied), ("a_screen_reader_finds_it", a_screen_reader_finds_it), ("quiet_when_nothing_happens", quiet_when_nothing_happens),
-        ("the_picture_fits_the_window_while_it_is_pulled", the_picture_fits_the_window_while_it_is_pulled),
+        ("the_picture_fits_the_window_while_it_is_pulled", the_picture_fits_the_window_while_it_is_pulled), ("picked_in_the_menu", picked_in_the_menu),
     ];
 
     fn wait(ms: u64) { std::thread::sleep(Duration::from_millis(ms)) }
@@ -475,6 +475,25 @@ mod mac {
             pressed
         }));
         until("the page", || list(h).iter().any(|(_, name)| name == "Fast mode"));
+    }
+    /// What is picked in the menu of the icon. It is never shown here, because the menu bar is the user's.
+    fn picked_in_the_menu() {
+        let said: Calls = Default::default();
+        let to = said.clone();
+        on_main(move |_| {
+            let menu = tray::Menu::new(Arc::new(move |name: &str, v: Value| to.lock().unwrap().push((name.to_string(), v))));
+            for (listening, by_key) in [(true, false), (false, false), (false, true)] {
+                menu.show(&tray::Face { awake: tray::dot(36, true), asleep: tray::dot(36, false), listening, by_key });
+                let lines: Vec<_> = menu.all.itemArray().iter().map(|i| (i.title().to_string(), i.isEnabled())).collect();
+                assert_eq!(lines[1], (if listening { "Stop listening" } else { "Start listening" }.to_string(), !by_key));
+                assert_eq!((lines.len(), &*lines[0].0, &*lines[3].0), (4, "Open Dive", "Quit"));
+                if !by_key { menu.all.performActionForItemAtIndex(1) }
+            }
+            menu.all.performActionForItemAtIndex(0);
+            menu.all.performActionForItemAtIndex(3);
+        });
+        let all: Vec<_> = said.lock().unwrap().iter().map(|c| (c.0.clone(), c.1.clone())).collect();
+        assert_eq!(all, [("listen".to_string(), json!(false)), ("listen".into(), json!(true)), ("open".into(), Value::Null), ("quit".into(), Value::Null)]);
     }
     /// A window that is still costs nothing: it draws only when something changes.
     fn quiet_when_nothing_happens() {

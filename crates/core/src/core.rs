@@ -1550,7 +1550,7 @@ impl Core {
     /// Acts on keys, and on what was to happen at some moment. Between them it sleeps.
     fn watch(&self) {
         let (mut swept, mut woke, mut rests) = (0.0, self.now(), false);
-        let (mut waits, mut alone, mut asked) = (missing(&self.get(|s| s.allowed.clone())), true, 0.0);
+        let (mut waits, mut alone, mut asked) = (missing(&self.get(|s| s.allowed.clone())), self.alone(), 0.0);
         loop {
             let seen = self.clock.rings();
             if self.closed() {
@@ -1594,7 +1594,7 @@ impl Core {
                     self.go("memory", |c| if c.memory.settle() { c.send(c.settings_event()) });
                 }
             }
-            if (waits || alone) && now - asked >= PERMITS { (waits, alone, asked) = (waits && self.permits(), alone && self.alone(), now) }
+            if (waits || alone) && now - asked >= PERMITS { (waits, alone, asked) = (waits && self.permits(), alone && self.looks_for_claude(), now) }
             self.over_ends();
             self.fades();
             if self.get(|s| s.teaching.as_ref().is_some_and(|t| now >= t.until)) {
@@ -1631,12 +1631,19 @@ impl Core {
         }
         missing(&now)
     }
-    /// While nothing is there that could answer them: whether Claude Code has come meanwhile. True when there is still nobody.
+    /// Whether nobody is there who could answer them. A cloud model is only chosen with a key.
     fn alone(&self) -> bool {
-        let (model, there) = (self.get(|s| s.cfg("model").to_string()), (self.pc.has_claude)());
-        let signed_out = model == "chatgpt" && !self.account.on();
-        if !there { return signed_out || CLAUDES.contains(&model.as_str()) }
-        if signed_out { self.change(Map::from_iter([("model".to_string(), json!("auto"))])) }
+        let model = self.get(|s| s.cfg("model").to_string());
+        !(self.pc.has_claude)() && (CLAUDES.contains(&model.as_str()) || model == "chatgpt" && !self.account.on())
+    }
+    /// While that is so: whether Claude Code has been installed meanwhile. True when there is still nobody.
+    fn looks_for_claude(&self) -> bool {
+        if self.alone() { return true }
+        if self.get(|s| s.cfg("model") == "chatgpt") && !self.account.on() {
+            self.change(Map::from_iter([("model".to_string(), json!("auto"))]));
+        } else {
+            self.send(self.settings_event());
+        }
         false
     }
     /// The user clicked somewhere, themselves. If something is on show, the interface finds out whether that was beside it.

@@ -194,7 +194,7 @@ Dive does the same things on a Mac with macOS 14 or newer, with Apple chips or I
 | | Windows | Mac |
 |---|---|---|
 | The key to hold while you talk | Right Ctrl | Right Option |
-| Other keys to choose from | Right Alt, Right Shift, Caps Lock, F8, F9, F10 | Right Command, Fn (the globe key), Right Shift, Right Control, F13 |
+| Other keys to choose from | Right Alt, Right Shift, Caps Lock, F8, F9, F10 | Right Command, fn (the globe key), Right Shift, Right Control, F13 |
 | Dive's menu, with **Quit** | Beside the clock in the taskbar | Beside the clock in the menu bar |
 | Copy, paste, save and the like | Ctrl | Command. Say "press copy" or "press command c" |
 | Scripts | PowerShell | zsh |
@@ -202,13 +202,13 @@ Dive does the same things on a Mac with macOS 14 or newer, with Apple chips or I
 | Its settings and data | The folder it is installed in | `~/Library/Application Support/Dive` |
 | Its keys and sign-ins | Credential Manager | Keychain |
 
-**What macOS asks you.** Three things have to be allowed once in System Settings, **Privacy & Security**. Dive's window lists what is missing, with a button that opens the right page, and goes on by itself when you have allowed it.
+**What macOS asks you.** Three things have to be allowed once in System Settings, **Privacy & Security**. Dive's window lists what is missing, with a button that opens the right page, and goes on by itself when you have allowed it. Only for Screen Recording it has to start again, with the button beside it.
 
 - **Microphone**, to hear you.
 - **Accessibility**, to click, type and notice the key you hold.
 - **Screen Recording**, to see what is on the screen. macOS may ask about this again from time to time. Dive takes a picture when a command needs one, and keeps none.
 
-**The Fn key.** macOS uses it for itself. Before you choose it, open System Settings, **Keyboard**, and set **Press globe key to** to **Do Nothing**. The function keys F1 to F12 change brightness and sound on a MacBook, so Dive does not offer them.
+**The fn key.** macOS uses it for itself. Before you choose it, open System Settings, **Keyboard**, and set **Press globe key to** to **Do Nothing**. The function keys F1 to F12 change brightness and sound on a MacBook, so Dive does not offer them.
 
 **What a Mac cannot do yet**
 

@@ -2,7 +2,7 @@
 mod common;
 use std::sync::Arc;
 
-use common::{DEFAULTS, START, Stage, stage};
+use common::{DEFAULTS, START, Stage, TALK_KEYS, stage, stage_with};
 use dive_core::{Clock, quiet};
 use dive_types::{Value, json};
 use parking_lot::Mutex;
@@ -57,11 +57,10 @@ fn a_task_holds_still_for_a_moment_when_a_correction_may_be_coming() {
 }
 #[test]
 fn a_talk_key_that_does_not_exist_becomes_the_usual_one() {
-    for (saved, want) in [("a potato", DEFAULTS_KEY), ("f8", "f8")] {
+    for (saved, want) in [("a potato", TALK_KEYS[0].1), (TALK_KEYS[1].1, TALK_KEYS[1].1)] {
         with(json!({"cfg": {"talk_key": saved}}), |s| assert_eq!(s.core.get(|s| s.cfg["talk_key"].clone()), want));
     }
 }
-const DEFAULTS_KEY: &str = "right ctrl";
 #[test]
 fn a_long_answer_stays_as_long_as_it_takes_to_read() {
     for (letters, secs) in [(10, 4.0), (100, 7.0), (900, 15.0)] {
@@ -182,4 +181,49 @@ fn the_name_said_a_moment_after_a_request_still_belongs_to_it() {
             assert_eq!(s.w.log.lock().iter().filter(|e| e[1] == "agent" && e[2] == "run").count(), runs, "{later}");
         });
     }
+}
+/// The first start: the core is there long before the speech models are, and everything but hearing works.
+#[test]
+fn it_can_be_typed_to_before_it_can_hear() {
+    let _one = ONE.lock();
+    let s = stage_with(common::Virtual::new(START), &DEFAULTS, &json!({"ears": false, "plan": [["do", 0.5, "Open it", "open"], ["end", "It is open."]]}), Arc::new(Value::Null), Arc::new(|_, _| ()), |_, o| o.listen = true);
+    let now = || s.core.get(|s| s.state.clone());
+    let hears = || s.core.snapshot().into_iter().find(|m| m["type"] == "listening").unwrap();
+    assert_eq!((&now()["phase"], &now()["text"], &hears()["on"], &hears()["loads"]), (&json!("starting"), &json!("Starting"), &json!(false), &json!("Starting")));
+    s.core.loads(Some(("Getting the speech models: 1 %", "They are large")));
+    assert_eq!((&now()["text"], &now()["hint"]), (&json!("Getting the speech models: 1 %"), &json!("They are large")));
+    s.core.submit("open the calculator");
+    wait(&s, 0.4);
+    s.core.loads(Some(("Getting the speech models: 2 %", "They are large")));
+    assert_eq!(now()["phase"], "working", "it does not get in the way of a task");
+    wait(&s, 30.0);
+    assert_eq!((&now()["phase"], &now()["text"]), (&json!("starting"), &json!("Getting the speech models: 2 %")), "and comes back after it");
+    s.core.loads(None);
+    assert_eq!((&now()["phase"], &hears()["on"], &hears()["loads"]), (&json!("idle"), &json!(true), &Value::Null));
+    s.close();
+}
+/// Somebody who starts without any model installs Claude Code, as the window tells them.
+#[test]
+fn claude_code_is_noticed_once_it_is_there() {
+    let model = |s: &Stage| s.core.get(|s| s.cfg["model"].clone());
+    for (saved, then) in [("chatgpt", "auto"), ("haiku", "haiku")] {
+        with(json!({"claude": false, "cfg": {"model": saved}}), |s| {
+            wait(s, 5.0);
+            assert_eq!(model(s), saved);
+            s.w.log.lock().clear();
+            s.w.now.lock()["claude"] = json!(true);
+            wait(s, 2.0);
+            assert_eq!(model(s), then);
+            assert!(s.w.log.lock().iter().any(|e| e[2]["type"] == "settings" && e[2]["claude"] == true), "the window hears of it, {saved}");
+        });
+    }
+}
+#[test]
+#[cfg(target_os = "macos")]
+fn fn_is_written_as_on_the_key() {
+    with(json!({"ears": false, "cfg": {"mode": "key", "talk_key": "fn"}, "plan": [["ask", "Send it", ""], ["end", "Sent"]]}), |s| {
+        s.core.submit("send the letter");
+        wait(s, 1.0);
+        assert_eq!(s.core.get(|s| s.state["hint"].clone()), "Hold fn and say yes or no");
+    });
 }

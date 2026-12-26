@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use chrono::TimeZone;
 use dive_memory::memory::Memory;
-use dive_types::{Brain, Re, Value, now, py};
+use dive_types::{Brain, Re, Value, here, now, py};
 use parking_lot::Mutex;
 
 use crate::util::{Args, median, side_by_side, temp};
@@ -161,7 +161,7 @@ pub fn run(args: &Args) -> bool {
     }
     let answers = side_by_side(&asks, args.side_by_side(), || (), |_, &(i, command, need, with)| {
         let before = if with { format!("{}\n\n", lives[i].brief) } else { String::new() };
-        let out = haiku(ASKED, &format!("{before}The user says: {command}")).unwrap_or_else(|e| format!("(failed: {e})"));
+        let out = haiku(&here(ASKED), &format!("{before}The user says: {command}")).unwrap_or_else(|e| format!("(failed: {e})"));
         (need.iter().all(|p| found(p, &out)), out)
     }, |_, _| {}, |_| {});
     println!("\nFollow-ups, right handle with / without memory");

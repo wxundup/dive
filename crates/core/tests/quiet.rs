@@ -461,6 +461,19 @@ fn a_word_about_what_was_just_done_is_judged_by_what_it_says() {
     });
 }
 #[test]
+fn a_sentence_that_sounds_unfinished_is_not_lost() {
+    // it waits for more, and when nothing comes the judge says whose it was. "Split" is no verb that Dive knows by itself
+    with(json!({"newest": [["pair", "dive"], ["pub", "other"]]}), |s| {
+        said(s, "hey dive put the two of them together in box four");
+        said(s, "and split up the pair in box one that they like to sit on");
+        s.wait(6.0);
+        assert_eq!(s.ran().len(), 2);
+        said(s, "and then we all went to the pub that he was so keen on");
+        s.wait(6.0);
+        assert_eq!(s.ran().len(), 2, "that was for somebody else");
+    });
+}
+#[test]
 fn somebody_else_cannot_say_yes_but_can_say_stop() {
     with(json!({"plan": [["ask", "send it", ""], ["end", "It is sent."]]}), |s| {
         let result = || s.core.get(|s| s.history.first().map(|h| h["status"].clone()));

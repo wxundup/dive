@@ -91,6 +91,8 @@ Measured with nothing going on and a recording of a quiet room.
 
 Then Windows gives the processor and the memory to every other program first. The first word for Dive lifts that. When people talk near the microphone, the speech model has to listen for the name, which takes about three quarters of one core while they talk. Push to talk avoids that: the microphone stays closed.
 
+On a MacBook with an M5 Max, the dot is there after 0.4 seconds and Dive listens after 1.7. It takes 320 to 460 MB, and up to 700 to 890 MB while somebody talks. When nothing goes on it needs about 3 % of one core. Much of that memory is speech models that macOS maps from the disk and takes back when other programs need the room.
+
 To repeat the measurement of the whole program, run `cargo run --release -p dive --example cost`.
 
 ## How much real work it finishes
@@ -138,6 +140,26 @@ On the morning of 24 December the 135 tasks in front of you came out at 124. The
 These are single runs, and a model does not answer the same way twice: expect two or three tasks more or less. What still fails: it gives up early, asks something it could look up, or draws circles a little apart that should touch. Nemotron does the first of several steps well and then loses the thread, so Haiku checks what it did and takes over what it hands back.
 
 To repeat it, see [Working on Dive](development.md).
+
+### Said aloud, in rooms that are not quiet
+
+In the tests above the words came as text. On 25 December 2026 all of it was done again from sound, from the microphone's end to the finished task: 275 tasks, spoken in 70 voices copied from recordings of real people, among them Jamaican, Indian, Nigerian, Irish, Scottish, Vietnamese and Italian English. They pause, slip and correct themselves, at a desk, in a kitchen, across the room, in a café, in a car, or with somebody else talking nearby. In half of them the voice is less than 17 dB louder than the noise. Dive had to hear its name, tell who was speaking, write down the words, notice when the sentence was over, and then do it. The models were chosen by Dive itself, Haiku for small things and Sonnet for the rest.
+
+| | First try | After saying it once more |
+| --- | --- | --- |
+| Everyday work, 135 tasks | 128 | 130 |
+| Odd programs with words of their own, 45 tasks used while improving Dive | 45 | 45 |
+| Odd programs, 45 tasks never looked at before | 41 | 42 |
+| Talk that is not for Dive, 50 recordings | 50 left alone | |
+| **All 275** | **264, 96 %** | **267, 97 %** |
+
+The odd programs are a pigeon loft's stud book, a boatyard, an organ builder's console, a museum's control desk, a kiln, stage lights and others that nobody has a manual for. People ask there for what they want and not for the button: "it's coming up really stiff" to a knitting machine.
+
+**It is not free of errors.** Of the 11 that failed at first, seven were heard wrongly: in three somebody else's talk ran into the sentence, and two are recordings that no speech model we tried understands. One recording asked for something the made-up program could not do. In one the program asked "Split the pair in box 1?" and Dive said that it was done without answering. In one it also shortened the music after a cut, which nobody had asked for. The last one deleted something with nearly the right name after it had asked. The faults of Dive itself were mended afterwards, so this table shows it without that.
+
+A finished task takes 11 seconds on average, and the model's first words come after 1.8 seconds.
+
+On a slow PC, with the smaller models that Dive picks there, 126 or 127 of 132 people who said its name were heard, against 130 on a fast one. Of the words, 10 to 16 % come out wrong instead of 9 %.
 
 ## Parts
 

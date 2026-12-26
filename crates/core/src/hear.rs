@@ -1030,10 +1030,10 @@ impl Core {
         if self.free() { self.show("say", text, "", 3.0, &[("small", json!(true))]) }
     }
 
-    /// Nothing followed a loose end. Enough of a command is carried out as it is; the rest is dropped.
+    /// Nothing followed a loose end. Enough of a command is carried out as it is, once it is known to be for Dive; the rest is dropped.
     pub(crate) fn let_go(&self) {
         let Some((rest, sure)) = self.set(|s| s.carry.take()) else { return };
-        if rest.split_whitespace().count() > if sure { 5 } else { usize::MAX } || rest.split_whitespace().count() > 2 && instructs(&rest) || intent::NO_WORDS_YET.is_match(&rest) {
+        if rest.split_whitespace().count() > 5 || rest.split_whitespace().count() > 2 && instructs(&rest) || intent::NO_WORDS_YET.is_match(&rest) {
             if !sure {
                 return self.settle(rest, String::new(), false);
             }

@@ -506,7 +506,8 @@ impl Mind for FakeMind {
         self.w.clock.sleep(self.w.num("judge_takes"));
         if judge {
             let words = text.split('\n').next_back().unwrap().to_lowercase();
-            let said = self.w.first("judge", &words).unwrap_or_else(|| self.w.at("judge_else"));
+            let newest = text.split('\n').rfind(|l| l.starts_with("Newest words")).unwrap_or("").to_lowercase(); // right after a task they are not the last line
+            let said = self.w.first("newest", &newest).or_else(|| self.w.first("judge", &words)).unwrap_or_else(|| self.w.at("judge_else"));
             return said.as_str().filter(|s| !s.is_empty()).map(Into::into).ok_or(Fault::Failed("no model".into()));
         }
         match self.w.at("true").as_str() {

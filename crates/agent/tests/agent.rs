@@ -520,7 +520,7 @@ fn a_question_of_the_app_is_answered_before_it_is_done() {
     };
     let dialog = |inside: Value| json!([["dialog", "Split pair", 100, 100, 300, 200, ""], ["button", "Cancel", 120, 160, 190, 190, ""], ["button", "Split", 200, 160, 280, 190, ""], ["text", "Split the pair in box 1?", 120, 120, 280, 140, ""], inside]);
     assert_eq!(ends(dialog(json!(["button", "Close", 280, 102, 298, 112, ""]))), (true, 2));
-    assert_eq!(ends(dialog(json!(["edit", "Reason", 120, 142, 280, 158, ""]))).0, false, "a form is what they wanted to see");
+    assert!(!ends(dialog(json!(["edit", "Reason", 120, 142, 280, 158, ""]))).0, "a form is what they wanted to see");
     assert_eq!(ends(json!([split])), (false, 1));
 }
 #[test]

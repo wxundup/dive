@@ -48,6 +48,7 @@ fn a_loose_end_is_not_a_command_yet() {
     for t in ["two signs for the twentieth, P O J", "Two signs for the 20th. P O Juniper H", "the code is A F", "put it down as K E B"] { assert!(unfinished(t), "{t}") }
     for t in ["Hey Dive, heads up", "head up", "hey dive, quick question", "one more thing", "guess what", "just one last thing"] { assert!(unfinished(t), "{t}") }
     for t in ["the last one", "other one", "look it up", "that thing there", "clear column C", "go with plan B", "the PO is JU-8001", "order number 4471", "open the PO", "the postcode is AF3 9QT", "put it on the TV"] { assert!(!unfinished(t), "{t}") }
+    for t in ["split up the pair in box one, they're not getting on", "leave the gate, she's not coming in", "take out the ones we're not working on", "in box one but not getting on"] { assert!(!unfinished(t), "{t}") }
     for t in ["And", "And then", "I have", "Open the", "go to", "So I", "okay", "type in", "Hey Dive, put", "can you open a new thread and see", "open the chat and click on", "can you tell Paula", "say in the group chat", "tell my sister that", "ask him", "we were looking at", "put the notes I wrote in"] {
         assert!(unfinished(t), "{t}");
     }

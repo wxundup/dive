@@ -38,7 +38,7 @@ pub fn alive(pid: u32) -> bool {
 /// Waits for something that has to come. On a slow PC with a dozen tests at once a program alone can take 15 seconds to start, so nobody waits for less than a minute.
 #[track_caller]
 pub fn wait<T>(secs: f64, what: &str, mut cond: impl FnMut() -> Option<T>) -> T {
-    let secs = secs.max(60.0);
+    let secs = secs.max(240.0); // a small machine that runs all the tests at once needs that long, and nobody waits it out when it works
     let end = Instant::now() + Duration::from_secs_f64(secs);
     while Instant::now() < end {
         if let Some(v) = cond() {

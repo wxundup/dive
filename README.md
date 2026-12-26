@@ -142,6 +142,8 @@ The [guide](docs/guide.md) has the rest.
 
 We wrote 35 spoken tasks after the work on Dive was finished, in made-up apps for mail, bookkeeping, spreadsheets, calendars, design, video, motion graphics and whiteboards. With Claude Haiku, Dive finished 30 of them on the first try. The version before finished 17. As background work, it finished all 33 that can be done there. [What was tried, and what still fails](docs/how-it-works.md#how-much-real-work-it-finishes).
 
+Then the same kind of work was said aloud, by 70 voices with many accents, in kitchens, cafés and rooms where other people talk. Dive finished 264 of 275 on the first try, or 96 %, and 267 when the rest was said once more. Of 45 tasks that nobody had looked at before, it finished 41. [How that was done](docs/how-it-works.md#said-aloud-in-rooms-that-are-not-quiet).
+
 ## One small program
 
 Dive was first written in Python and is now Rust throughout: one `dive.exe` of 50 MB. This is what the whole program takes on Windows with a Ryzen 7 9800X3D, with the same recording played into both versions:

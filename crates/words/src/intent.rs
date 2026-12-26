@@ -384,10 +384,12 @@ pub fn decide(text: &str, state: State) -> (&'static str, String) {
 /// Ends on a word that needs another one. Questions may end that way: "what does it say", "what is this for".
 pub fn dangles(rest: &str) -> bool {
     // "that document we were working on" is whole
-    let whole = p!(r"(?i)\b(?:that|the|those|these|this|my|our|a|an|what|which|who|everything|anything)\b.*\b(?:i|we|you|they|he|she)(?:'m|'re|'s|\s+(?:am|are|is|was|were|have been|had been|just|both|last)\b)*\s+(?:\w+ing|work(?:ed)?|talk(?:ed)?|asked|look(?:ed)?|told (?:you|me)|heard|play(?:ed)?)\s+(?:in|on|with|about|at|for|from|to)$");
+    let whole = p!(r"(?i)\b(?:that|the|those|these|this|my|our|a|an|what|which|who|everything|anything)\b.*\b(?:i|we|you|they|he|she)(?:'m|'re|'s|\s+(?:am|are|is|was|were|have been|had been|just|both|last|not|never|still|always|really|all)\b)*\s+(?:\w+ing|work(?:ed)?|talk(?:ed)?|asked|look(?:ed)?|told (?:you|me)|heard|play(?:ed)?)\s+(?:in|on|with|about|at|for|from|to)$");
+    // "they're not getting on" says all there is to it
+    let goes_on = p!(r"(?i)(?:'m|'re|'s|\b(?:am|are|is|was|were|been|be|keeps?|isn't|aren't|wasn't|weren't|not|never))(?:\s+(?:not|never|still|always|really|all|just|already|even))*\s+(?:getting|going|coming|moving|carrying|holding|hanging|kicking|settling|joining|logging|signing|logged|signed|plugged)\s+(?:on|in)$");
     // "put it in" is whole, "put the notes I wrote in" goes on
     let phrasal = PHRASAL.is_match(rest) && !p!(r"(?i)\b(?:i|we|you|they|he|she)\s+\w+\s+(?:on|in)$").is_match(rest);
-    spelling(rest) || DANGLING.is_match(rest) && !phrasal && !whole.is_match(rest) && !(ASKS.is_match(rest) && !p!(r"(?i)\b(?:and then|and|the|a|an|or|but|my|your|some)$|,$").is_match(rest))
+    spelling(rest) || DANGLING.is_match(rest) && !phrasal && !whole.is_match(rest) && !goes_on.is_match(rest) && !(ASKS.is_match(rest) && !p!(r"(?i)\b(?:and then|and|the|a|an|or|but|my|your|some)$|,$").is_match(rest))
 }
 
 /// In the middle of a code that is spelled out: "for the twentieth, P O J", where "U 8001" is still to come. Those come with long gaps.

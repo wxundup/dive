@@ -27,17 +27,18 @@ mod mac {
     use dive_ui::{Dot, Options, Ui};
     use objc2::rc::Retained;
     use objc2::runtime::{AnyObject, Sel};
-    use objc2::{msg_send, sel};
+    use objc2::{MainThreadOnly, msg_send, sel};
     use objc2_app_kit::*;
-    use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
+    use objc2_core_foundation::{CFArray, CFRetained, CGPoint, CGRect, CGSize};
     use objc2_core_graphics::*;
     use objc2_foundation::{NSArray, NSRange, NSString};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
-    pub const ALL: [(&str, fn()); 7] = [
+    pub const ALL: [(&str, fn()); 8] = [
         ("a_click_on_the_dot_opens_the_window", a_click_on_the_dot_opens_the_window), ("the_window_is_carried_and_pulled", the_window_is_carried_and_pulled), ("carried_over_the_screen", carried_over_the_screen), ("answers", answers),
         ("written_and_copied", written_and_copied), ("a_screen_reader_finds_it", a_screen_reader_finds_it), ("quiet_when_nothing_happens", quiet_when_nothing_happens),
+        ("the_picture_fits_the_window_while_it_is_pulled", the_picture_fits_the_window_while_it_is_pulled),
     ];
 
     fn wait(ms: u64) { std::thread::sleep(Duration::from_millis(ms)) }
@@ -111,12 +112,16 @@ mod mac {
         view(h, |v| unsafe { msg_send![v, setMarkedText: &*NSString::from_str(s), selectedRange: at, replacementRange: NOWHERE] })
     }
     #[link(name = "CoreGraphics", kind = "framework")]
-    unsafe extern "C" { fn CGWindowListCreateImage(at: CGRect, list: u32, window: u32, how: u32) -> *mut CGImage; }
-    /// What macOS shows of a window, also off the screen: how wide and high it is, and red, green, blue and how solid.
-    pub fn photo(h: isize) -> (usize, usize, Vec<u8>) {
+    unsafe extern "C" { fn CGWindowListCreateImageFromArray(at: CGRect, windows: &CFArray, how: u32) -> *mut CGImage; }
+    /// What macOS shows of these windows, also off the screen, and nothing around them: how wide and high it is, and red, green, blue and how solid.
+    fn photo(of: &[isize]) -> (usize, usize, Vec<u8>) {
         let everything = CGRect { origin: CGPoint { x: f64::INFINITY, y: f64::INFINITY }, size: CGSize::default() };
-        // SAFETY: the window by itself, without its frame, and nobody else holds the picture
-        let image = std::ptr::NonNull::new(unsafe { CGWindowListCreateImage(everything, 1 << 3, h as u32, 1) }).map(|i| unsafe { CFRetained::from_raw(i) }).expect("a picture of the window");
+        let mut of: Vec<*const std::ffi::c_void> = of.iter().map(|h| *h as *const _).collect();
+        // SAFETY: these are plain numbers, which nobody has to hold, and nobody else holds the picture
+        let image = unsafe {
+            let list = CFArray::new(None, of.as_mut_ptr(), of.len() as isize, std::ptr::null()).unwrap();
+            CFRetained::from_raw(std::ptr::NonNull::new(CGWindowListCreateImageFromArray(everything, &list, 1)).expect("a picture of the window"))
+        };
         let (wide, tall) = (CGImage::width(Some(&image)), CGImage::height(Some(&image)));
         let mut raw = vec![0u8; wide * tall * 4];
         let colors = unsafe { CGColorSpace::with_name(Some(kCGColorSpaceSRGB)) };
@@ -127,7 +132,7 @@ mod mac {
     }
     fn save(name: &str, h: isize) {
         if let Ok(to) = std::env::var("UI_SHOTS") {
-            let (w, t, p) = photo(h);
+            let (w, t, p) = photo(&[h]);
             image::save_buffer(format!("{to}/{name}.png"), &p, w as u32, t as u32, image::ExtendedColorType::Rgba8).unwrap();
         }
     }
@@ -158,7 +163,7 @@ mod mac {
         // it is really there, and looks as it should
         wait(900);
         save("open", h);
-        let (w, t, p) = photo(h);
+        let (w, t, p) = photo(&[h]);
         let k = w as f32 / (480.0 + 28.0);
         assert!(t as f32 == (640.0 + 28.0) * k && k >= 1.0, "{w} {t}");
         let dot_at = |x: f32, y: f32| { let i = (((y + 14.0) * k) as usize * w + ((x + 14.0) * k) as usize) * 4; [p[i], p[i + 1], p[i + 2], p[i + 3]] };
@@ -238,6 +243,48 @@ mod mac {
         until("gone", || !is(h));
         assert_eq!(tucks(), [true, false], "the shape is back before it goes");
     }
+    /// macOS changes the window and what is in it at different times, if nobody sees to it. Then the edge that stands still would shake.
+    fn the_picture_fits_the_window_while_it_is_pulled() {
+        let (ui, ..) = start((-14_000, 80), None);
+        ui.open();
+        until("open", || ui.seen().open);
+        let h = ui.seen().window;
+        wait(900);
+        // a window behind it that stays as it is, through the head
+        let back = on_main(|m| {
+            let at = CGRect { origin: CGPoint { x: -14_400.0, y: high() - 900.0 }, size: CGSize { width: 960.0, height: 900.0 } };
+            let w = unsafe { NSWindow::initWithContentRect_styleMask_backing_defer(NSWindow::alloc(m), at, NSWindowStyleMask::Borderless, NSBackingStoreType::Buffered, false) };
+            unsafe { w.setReleasedWhenClosed(false) };
+            w.setBackgroundColor(Some(&NSColor::whiteColor()));
+            w.setAnimationBehavior(NSWindowAnimationBehavior::None);
+            w.orderFrontRegardless();
+            Retained::into_raw(w) as usize // the test ends with it
+        }).unwrap();
+        let behind = on_main(|_| unsafe { &*(back as *const NSWindow) }.windowNumber()).unwrap();
+        until("the one behind", || windows::shown().iter().any(|w| w.id == behind));
+        mouse(h, NSEventType::LeftMouseDown, -14_001, 400, 1);
+        let pulls = std::thread::spawn(move || for n in 0..150 { mouse(h, NSEventType::LeftMouseDragged, -14_001 - n * 2, 400, 1); wait(6) });
+        let (mut all, mut apart, mut lefts) = (0, 0, std::collections::HashSet::new());
+        while !pulls.is_finished() {
+            let (w, _, p) = photo(&[h, behind]);
+            assert_eq!(w % 960, 0);
+            let k = w / 960;
+            // a row through the head of the window
+            let p = &p[140 * k * w * 4..][..w * 4];
+            let orange = |x: usize| p[x * 4] > 200 && p[x * 4 + 1] < 140;
+            let (first, last) = ((0..w).find(|x| orange(*x)).unwrap(), (0..w).rev().find(|x| orange(*x)).unwrap());
+            // the right edge stands still
+            if last + 1 != 880 * k { apart += 1 }
+            // its shadow is there up to its end
+            assert!(p[(first - 10 * k) * 4] < 255 && p[(first - 12 * k) * 4] == 255, "{first} after {all} photos");
+            all += 1;
+            lefts.insert(first);
+        }
+        pulls.join().unwrap();
+        // on a busy machine macOS now and then shows the new place one picture before what is in it, in whatever order it is told: 2 to 4 of 100 were seen
+        assert!(apart * 10 <= all, "{apart} of {all} photos");
+        assert!(lefts.len() > 10, "{} places in {all} photos", lefts.len());
+    }
     /// Carried along with the mouse, let go elsewhere, and put back.
     fn carried_over_the_screen() {
         let (ui, calls, at_once) = start((-20_000, 80), None);
@@ -315,14 +362,14 @@ mod mac {
         assert!(l > f[0] && t > f[1] && r < f[2] && b < f[3] && r - l > 40 && b - t == 40, "{l} {t} {r} {b} in {f:?}");
         wait(900);
         // two fingers slide the script along
-        let before = photo(h).2;
+        let before = photo(&[h]).2;
         let e = CGEvent::new_scroll_wheel_event2(None, CGScrollEventUnit::Pixel, 1, -120, 0, 0).unwrap();
         CGEvent::set_integer_value_field(Some(&e), CGEventField::ScrollWheelEventIsContinuous, 1);
         CGEvent::set_location(Some(&e), CGPoint { x: f64::from((f[0] + f[2]) / 2), y: f64::from(t - 120) });
         with(h, |w| w.contentView().unwrap().scrollWheel(&NSEvent::eventWithCGEvent(&e).unwrap()));
         wait(120);
         save("script", h);
-        assert!(before != photo(h).2, "it was slid along");
+        assert!(before != photo(&[h]).2, "it was slid along");
         calls.lock().unwrap().clear();
         click(h, (l + r) / 2, (t + b) / 2);
         until("allowed", || last() == Some(("answer".into(), json!(true))));

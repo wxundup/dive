@@ -291,6 +291,10 @@ impl<'a> Canvas<'a> {
             self.dc.PopAxisAlignedClip();
         }
     }
+    /// Something else will cover what is in here. The graphics card draws it all the same as fast.
+    pub fn around(&self, _: Rect, draw: impl Fn(&Self)) {
+        draw(self);
+    }
     /// Only what is inside of these round corners shows.
     pub fn inside(&self, r: Rect, radius: f32, draw: impl FnOnce(&Self)) {
         unsafe {

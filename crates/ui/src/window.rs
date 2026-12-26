@@ -10,7 +10,7 @@ use crate::reader;
 use crate::state::State;
 use crate::tray::{self, Face, Icon};
 use accesskit::ActionRequest;
-use dive_types::{Value, json};
+use dive_types::{MAC, Value, json};
 use parking_lot::Mutex;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -652,9 +652,12 @@ impl Window {
             r.app.inner = inner;
             r.app.change();
         }
-        r.app.off = ((p.left - whole.left) as f32 / k, (p.top - whole.top) as f32 / k);
+        let (off, size) = (((p.left - whole.left) as f32 / k, (p.top - whole.top) as f32 / k), |a: Area| (a.right - a.left, a.bottom - a.top));
+        // a window that is only carried takes its picture along. On a Mac the processor draws, so that is worth something
+        let carried = MAC && off == r.app.off && size(whole) == size(r.whole);
+        r.app.off = off;
         if whole != r.whole {
-            (r.whole, r.all) = (whole, true);
+            (r.whole, r.all) = (whole, r.all || !carried);
             put_at(r.h, whole);
         }
         r.next = 0.0;

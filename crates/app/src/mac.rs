@@ -31,7 +31,12 @@ pub fn main(begin: fn()) {
     if shows { dive_mac::main_thread::run(begin) } else { begin() }
 }
 /// Started from the disk image it came in, or from the hidden place where macOS runs a download that was never moved.
-fn elsewhere() -> bool { std::env::current_exe().is_ok_and(|e| e.starts_with("/Volumes/Dive") || e.components().any(|c| c.as_os_str() == "AppTranslocation")) }
+fn elsewhere() -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    // a second image that is open at the same time is called "Dive 1"
+    let image = |name: &str| name.strip_prefix("Dive").is_some_and(|n| n.trim_start().chars().all(|c| c.is_ascii_digit()));
+    exe.strip_prefix("/Volumes").is_ok_and(|e| e.iter().next().and_then(|n| n.to_str()).is_some_and(image)) || exe.iter().any(|c| c == "AppTranslocation")
+}
 /// A program that is started from the Finder does not know where the user keeps Claude Code and other tools. Their shell does. To be called before any other thread runs.
 fn their_path() {
     if std::env::var_os("TERM").is_some() { return }

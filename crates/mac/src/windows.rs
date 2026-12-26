@@ -45,6 +45,6 @@ pub fn shown() -> Vec<Win> { all_of(CGWindowListOption::OptionOnScreenOnly | CGW
 pub fn all() -> Vec<Win> { all_of(CGWindowListOption::OptionAll | CGWindowListOption::ExcludeDesktopElements) }
 pub fn one(id: isize) -> Option<Win> {
     let list = CGWindowListOption::OptionIncludingWindow;
-    let Some(all) = CGWindowListCopyWindowInfo(list, id as u32) else { return None };
+    let all = CGWindowListCopyWindowInfo(list, id as u32)?;
     (all.count() > 0).then(|| self::all().into_iter().find(|w| w.id == id))?
 }

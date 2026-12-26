@@ -153,7 +153,9 @@ fn stories() {
                 d.eq(at, json!(mem.brief()), &want["brief"]);
                 d.eq(at, mem.shown(), &want["shown"]);
                 let disk = std::fs::read(&path).ok().map(|b| relative(&String::from_utf8_lossy(&b)));
-                d.eq(at, json!(disk), &want["file"]);
+                // written down on Windows, where a line ends with two characters
+                let kept = want["file"].as_str().map(|f| if cfg!(windows) { f.to_string() } else { f.replace("\r\n", "\n") });
+                d.eq(at, json!(disk), &json!(kept));
             }
             if d.0.len() > before {
                 break; // what follows would only repeat it

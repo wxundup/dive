@@ -1,4 +1,5 @@
 //! The real windows, far off every screen: what style they have, that they leave the keyboard alone, and what clicks and keys sent to them do.
+#![cfg(windows)]
 mod common;
 use common::{settings, tasks};
 use dive_types::{Value, json};

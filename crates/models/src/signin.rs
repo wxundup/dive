@@ -148,7 +148,7 @@ impl Account {
         Self::at(folder, AUTH, API)
     }
     pub fn at(folder: Option<PathBuf>, auth: &str, api: &str) -> Account {
-        let folder = folder.unwrap_or_else(|| sys::private_folder());
+        let folder = folder.unwrap_or_else(sys::private_folder);
         let path = folder.join("chatgpt.bin");
         // none yet, or made by another Windows user
         let data = std::fs::read(&path).ok().and_then(|sealed| sys::unseal(&sealed)).and_then(|raw| serde_json::from_slice::<Map<String, Value>>(&raw).ok()).unwrap_or_default();

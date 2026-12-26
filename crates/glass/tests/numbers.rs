@@ -1,7 +1,7 @@
 //! Numbers on made-up windows, drawn in memory: none covers another one, they count the way people read, and GLASS_SHOTS keeps the pictures to look at.
 use dive_glass::numbers::*;
 use dive_glass::sketch::Area;
-use dive_glass::surface::{Color, Paint, Plate, REGULAR, tools};
+use dive_glass::surface::{Color, Paint, Plate, REGULAR, Result, tools};
 use dive_types::Picture;
 
 const W: f64 = 1280.0;
@@ -43,7 +43,7 @@ fn window(s: f64) -> Vec<(Area, &'static str)> {
     }
     out
 }
-fn paint(p: &Paint, all: &[(Area, &str)], t: &Theme, s: f64) -> windows::core::Result<()> {
+fn paint(p: &Paint, all: &[(Area, &str)], t: &Theme, s: f64) -> Result<()> {
     let face = tools()?.face(13.0 * s, REGULAR, true)?;
     for (a, name) in all {
         p.rounded((a.0 + 0.5, a.1 + 0.5, a.2 - 0.5, a.3 - 0.5), 3.0, None, Some((t.line, 1.0)))?;
@@ -65,7 +65,7 @@ fn save(name: &str, p: &Picture) {
 }
 const LIGHT: Theme = Theme { paper: Color(252, 252, 252, 255), ink: Color(40, 42, 46, 255), line: Color(222, 224, 228, 255) };
 const DARK: Theme = Theme { paper: Color(30, 31, 34, 255), ink: Color(225, 226, 230, 255), line: Color(62, 64, 70, 255) };
-fn picture(name: &str, t: &Theme, s: f64, over: impl Fn(&Paint) -> windows::core::Result<()>) {
+fn picture(name: &str, t: &Theme, s: f64, over: impl Fn(&Paint) -> Result<()>) {
     let mut blank = Picture::new((W * s) as usize, (H * s) as usize);
     blank.rgb.chunks_exact_mut(3).for_each(|c| c.copy_from_slice(&[t.paper.0, t.paper.1, t.paper.2]));
     let plate = Plate::new(&blank).unwrap();

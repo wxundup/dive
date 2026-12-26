@@ -1,4 +1,5 @@
 //! The film on Windows: on a desktop nobody sees, a real browser and hands and eyes that work in it. The shape comes from its window, the page from below it.
+use std::io::Write;
 use std::process::{Child, Command, Stdio};
 use std::thread::JoinHandle;
 
@@ -37,10 +38,10 @@ impl Stage {
             .args(["--no-first-run", "--no-default-browser-check", "--mute-audio", "--disable-sync", "--allow-browser-signin=false", "--disable-gpu", "--force-device-scale-factor=1", "--force-renderer-accessibility", "--disable-backgrounding-occluded-windows",
                 "--disable-renderer-backgrounding", "--disable-features=CalculateNativeWinOcclusion,Translate", "--window-position=0,-31"]).arg(format!("--window-size={},{}", whole.2 - whole.0, whole.3 - whole.1 + 31)); // its title bar is above the screen
         if scene.open { browser.arg("--start-fullscreen"); }
-        let mut browser = browser.stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("the browser starts");
+        let browser = browser.stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("the browser starts");
         let begun = Instant::now();
         let there = loop {
-            if let Some(w) = apart::shown().into_iter().find(|w| ["Trains", "Harbor Bakery"].iter().any(|t| win::title(*w).contains(t))) { break w }
+            if let Some(w) = apart::shown().into_iter().find(|w| win::title(*w).contains(scene.title)) { break w }
             assert!(begun.elapsed() < Duration::from_secs(40), "the page did not come up");
             std::thread::sleep(Duration::from_millis(100));
         };

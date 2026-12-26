@@ -140,7 +140,7 @@ impl Default for Setup {
         let me = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         Self {
             on_change: Box::new(|_| ()), on_done: Box::new(|_| ()), confirm: Box::new(|_, _| false), folder: None, claude: Box::new(|| Ok(vec![dive_models::claude::claude_exe()?.to_string_lossy().into_owned()])),
-            controls: vec![me.clone(), "--controls".into()], desk: vec![me, "--on-desk".into()], web: Arc::default(), connectors: true, worker: dive_words::persona::WORKER.into(), silent: SILENT, thinks: THINKS,
+            controls: vec![me.clone(), "--controls".into()], desk: if MAC { vec![] } else { vec![me, "--on-desk".into()] }, web: Arc::default(), connectors: true, worker: dive_words::persona::WORKER.into(), silent: SILENT, thinks: THINKS,
         }
     }
 }
@@ -1409,6 +1409,12 @@ pub fn judge_address(url: &str, task: &str, saw: bool, shown: &[&str], own: &[&s
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_job_is_told_of_a_desktop_only_where_it_has_one() {
+        let desk = !Setup::default().desk.is_empty();
+        let told = system(desk);
+        assert_eq!((desk, told.contains("- desk:"), told.contains("our own desktop, everything")), (!MAC, !MAC, !MAC));
+    }
     #[test]
     fn what_goes_out_and_what_is_only_written() {
         let on = |what: &'static str, name: &str| vec![Meaning { what, name: name.into(), ..Meaning::default() }];

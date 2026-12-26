@@ -24,9 +24,30 @@ pub fn memory() -> f64 { ask(c"hw.memsize").try_into().map_or(0.0, |b| u64::from
 /// macOS takes the room of mapped files by itself as soon as somebody else needs it.
 pub fn give_back(_: &[String]) {}
 
+/// onnxruntime asks this for the folder of a model, to find the weights beside it. The one of macOS has a single place for its answer, whichever thread asks, so models that
+/// were opened side by side looked for their weights in a folder whose name was made of two, and did not open. The linker takes this one before that of macOS.
+#[unsafe(no_mangle)]
+extern "C" fn dirname(path: *const libc::c_char) -> *mut libc::c_char {
+    unsafe extern "C" { fn dirname_r(path: *const libc::c_char, to: *mut libc::c_char) -> *mut libc::c_char; }
+    thread_local! { static ANSWER: std::cell::UnsafeCell<[libc::c_char; libc::PATH_MAX as usize]> = const { std::cell::UnsafeCell::new([0; libc::PATH_MAX as usize]) } }
+    ANSWER.with(|a| unsafe { dirname_r(path, a.get().cast()) })
+}
+
 fn ask(name: &std::ffi::CStr) -> Vec<u8> {
     let (mut out, mut long) = (vec![0u8; 512], 512);
     if unsafe { libc::sysctlbyname(name.as_ptr(), out.as_mut_ptr().cast(), &mut long, std::ptr::null_mut(), 0) } != 0 { return vec![] }
     out.truncate(long);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    /// Asked the way onnxruntime does, by the name alone.
+    #[test]
+    fn every_thread_gets_its_own_folder() {
+        unsafe extern "C" { fn dirname(path: *const libc::c_char) -> *mut libc::c_char; }
+        std::thread::scope(|s| for (path, folder) in [(c"/m/parakeet-tdt-110m/fast/encoder.onnx", c"/m/parakeet-tdt-110m/fast"), (c"/m/nemotron-speech-streaming-en-0.6b/fast/encoder.onnx", c"/m/nemotron-speech-streaming-en-0.6b/fast")] {
+            s.spawn(move || for _ in 0..1_000_000 { assert_eq!(unsafe { std::ffi::CStr::from_ptr(dirname(path.as_ptr())) }, folder) });
+        });
+    }
 }

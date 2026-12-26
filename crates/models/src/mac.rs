@@ -28,7 +28,7 @@ pub fn usual_places() -> Vec<PathBuf> {
     let home = home();
     [".local/bin", ".claude/local", ".npm-global/bin", ".volta/bin", ".bun/bin"].iter().map(|p| home.join(p)).chain(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from)).collect()
 }
-/// Its own group, so that everything it starts can be ended with it. When Dive itself is killed, Claude Code sees its input close and ends.
+/// Its own group, so that everything it starts can be ended with it. When Dive itself is killed, Claude Code sees its input close and ends, which is at once here, where it has no tools.
 pub fn apart(c: &mut Command) { c.process_group(0); }
 
 pub fn local() -> (u16, u16, u16, u32) {

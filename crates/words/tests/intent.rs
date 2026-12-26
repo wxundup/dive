@@ -64,6 +64,9 @@ fn what_to_write_often_comes_after_a_breath() {
 
 #[test]
 fn a_new_thing_without_a_word_about_it_goes_on() {
+    // what is to be done with it is still to come
+    for t in ["and the other one.", "and the blue one", "oh, and for the last two", "and then my other one,"] { assert_eq!(silence_needed(t, Some(0.98)), 1.2, "{t}") }
+    for t in ["delete the other one.", "and open the other one.", "the other one.", "and that's the one."] { assert!(silence_needed(t, Some(0.98)) < 1.0, "{t}") }
     for t in ["hey dive, add someone", "set a timer", "book a meeting", "can you create a new event"] { assert_eq!(silence_needed(t, Some(0.95)), 1.2, "{t}") }
     for t in ["add someone to the CRM", "set a timer for ten minutes", "open a new tab", "draw a circle", "make it a bit bigger", "add a row at the top"] { assert!(silence_needed(t, Some(0.95)) < 1.0, "{t}") }
 }

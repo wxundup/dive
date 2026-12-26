@@ -74,6 +74,8 @@ pats! {
     /// "add someone", "set a timer": what it is about is still to come
     pub BARE = r"(?i)^(?:(?:please|now|okay|ok|so|and|then|just|also|um|uh|(?:can|could|would|will) you)[, ]+)*(?:add|create|book|schedule|set|set up|log|put in|start|make|register|invite)(?: (?:me|us))? (?:(?:an?|some|another|one)(?: new)? (?!bit\b|little\b|copy\b|screenshot\b)\w+|someone|somebody|something|a new one)$";
     pub PHRASAL = r"(?i)\b(?:turn|switch|log|sign|zoom|carry|keep|move|put|hold|hang|get|come|bring|hop|plug)\b.*\b(?:on|in)$";
+    /// "and the other one ... the one with my drill, say I'll grab it": it names something, and what is to be done with it comes next
+    pub ONE_MORE = r"(?i)^(?:(?:oh|um|uh|okay|ok|so)[, ]+)*(?:and|then|also|plus)(?:[, ]+(?:then|also))?(?: (?:for|to|with|about|on|in))? (?:the|that|this|my|his|her|their|our|your) (?:\w+ ){0,2}(?:one|ones|two|others?)\W*$";
     pub SUBJECT = r"(?i)^(?:(?:and|so|but|then|oh|okay|well)[, ]+)*(?:i|you|he|she|it|we|they|there|this|that)(?:'\w+| have| am| is| was| want| need| will| can| think| just)?$";
     /// the right words come next
     pub CORRECTING = r"(?i)\w\W+(?:actually|no|wait|hold on|hang on|i mean|i meant|(?:or|but) rather|or actually|on second thoughts?|oops|whoops|my bad|let me start (?:over|again)|make that)[\s,.…]*$";
@@ -428,7 +430,7 @@ pub fn silence_needed(text: &str, done: Option<f64>) -> f64 {
         return if done.is_some_and(|d| d < 0.5 || HUMMING.is_match(&rest) || dangles(&rest)) { 1.8 } else { 1.2 };
     }
     if WRITES_TO.is_match(&rest) || reads_out(&rest) { return 1.4 }
-    if BARE.is_match(&rest) { return 1.2 }
+    if BARE.is_match(&rest) || ONE_MORE.is_match(&rest) { return 1.2 }
     let Some(done) = done.filter(|d| !(0.15..0.85).contains(d)) else { return 0.65 };
     if done < 0.15 {
         1.4

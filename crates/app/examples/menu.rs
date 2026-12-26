@@ -57,7 +57,7 @@ fn main() {
     let folder = std::env::temp_dir().join(format!("dive_menu_{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("a folder to work in");
     std::fs::write(folder.join("config.json"), json!({"model": "haiku", "decider": "off", "mode": "wake", "microphone": "none", "memory": false}).to_string()).expect("the settings");
-    let app = dive_app::App::start_with(folder.clone(), Default::default(), |why| { eprintln!("ended: {why:?}"); std::process::exit(1) }, |folder| dive_core::Options { folder, listen: false, ..Default::default() });
+    let app = dive_app::App::start_with(folder.clone(), Default::default(), |why| { eprintln!("ended: {why:?}"); std::process::exit(1) }, |world| world, |folder| dive_core::Options { folder, listen: false, ..Default::default() });
     let begun = Instant::now();
     while app.core().is_none() || app.cues().one.seen().dot.is_none() { assert!(begun.elapsed() < Duration::from_secs(20), "it did not start"); std::thread::sleep(Duration::from_millis(20)); }
     std::thread::sleep(Duration::from_secs(2));

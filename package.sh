@@ -61,7 +61,13 @@ if [ -n "${NOTARY:-}" ]; then
 fi
 
 ln -s /Applications dist/mac/Applications
-hdiutil create -quiet -volname Dive -srcfolder dist/mac -format UDZO dist/Dive.dmg
+# macOS sometimes still looks through the new files, and then says that it is busy
+tries=1
+until hdiutil create -ov -volname Dive -srcfolder dist/mac -format UDZO dist/Dive.dmg; do
+  [ "$tries" -lt 5 ] || exit 1
+  sleep $((tries * 3))
+  tries=$((tries + 1))
+done
 if [ -n "${SIGN_AS:-}" ]; then codesign --timestamp --sign "$SIGN_AS" dist/Dive.dmg; fi
 if [ -n "${NOTARY:-}" ]; then
   xcrun notarytool submit dist/Dive.dmg --keychain-profile "$NOTARY" --wait

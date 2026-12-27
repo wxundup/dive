@@ -642,7 +642,11 @@ impl Core {
             }
         } else if let Some(view) = view && self.get(|s| s.early < 3) {
             let quick = self.agent.fast_actions(&rest, Some(&view));
-            if does(&quick) { return self.ahead(&rest, &quick.unwrap_or_default()) }
+            if does(&quick) {
+                // whose voice it is shows only at the pause. Until then the name has to say that it is for Dive
+                if forced || strip_wake(text).0 || self.get(|s| s.named) { self.ahead(&rest, &quick.unwrap_or_default()) }
+                return;
+            }
             self.set(|s| s.early += 1);
             self.tell_agent();
             self.guess(&rest, view, true);
@@ -653,7 +657,7 @@ impl Core {
     fn ahead(&self, rest: &str, quick: &[Value]) {
         let [one] = quick else { return };
         let Some(app) = one["app"].as_str().filter(|_| one["a"] == "open") else { return };
-        if self.get(|s| !s.sure || s.running || s.asking || s.upto > 0 || s.ahead.is_some() || s.deciding > 0) { return }
+        if self.get(|s| !s.sure || s.running || s.asking || s.call || s.upto > 0 || s.ahead.is_some() || s.deciding > 0) { return }
         if let Some(was) = self.agent.open_now(app) {
             self.times.ahead(self.now());
             self.set(|s| (s.ahead, s.view) = (Some((app.into(), judge::plain(rest), was)), None)); // what was seen is of the other window

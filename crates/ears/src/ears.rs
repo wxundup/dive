@@ -800,12 +800,15 @@ impl Listener {
         self.utt = Some((self.big.as_ref().filter(|_| !self.light).and_then(|b| b.rest.as_ref()).map(|r| r.0.create_stream()), String::new()));
         self.worked = (0.0, 0.0);
     }
-    fn feed(&mut self, sound: &[f32]) {
-        let from = Instant::now();
+    /// Gives sound to the streaming model, see feed().
+    fn feed(&mut self, sound: &[f32]) -> bool {
+        let (from, mut ready) = (Instant::now(), false);
         if let Some(utt) = &mut self.utt && let Some((rec, _)) = self.big.as_ref().and_then(|b| b.rest.as_ref()) && feed(rec, utt, sound) {
             self.raw.clone_from(&utt.1);
+            ready = true;
         }
         self.worked = (self.worked.0 + from.elapsed().as_secs_f64(), self.worked.1 + sound.len() as f64 / RATE as f64);
+        ready
     }
     /// Nobody speaks, on a PC that was too slow: whether it still is.
     fn faster(&mut self) {
@@ -1363,8 +1366,10 @@ impl Listener {
             if paused {
                 sound.push(&nothing);
             }
-            self.feed(&sound.concat());
-            if paused && self.raw.is_empty() { // a single short word such as "no" needs a longer push
+            let ready = self.feed(&sound.concat());
+            // A single short word such as "no" needs a longer push. So does a sentence of which too little is there yet to be worth hearing again: the model works on
+            // 1.12 s at a time, which the first push does not always fill up, and "Open Ego Browser" was "Open" and then forgotten
+            if paused && (self.raw.is_empty() || !ready && !(self.calls.worth)(&self.words(), self.forced)) {
                 self.feed(&nothing);
             }
             if words(&self.raw) > before { self.grew.push((self.loud.len(), words(&self.raw))) }

@@ -123,9 +123,16 @@ pub fn not_theirs() {
 pub(crate) fn mine() { NOT_THEIRS.store(ticks(), Ordering::SeqCst); }
 /// Seconds since they last used the mouse or the keyboard.
 pub fn since_theirs() -> f64 {
-    let after = |a: u32, b: u32| a.wrapping_sub(b) as i32; // the clock starts again after 49 days
-    if let Some(last) = last_input() && after(last, NOT_THEIRS.load(Ordering::SeqCst)) > 30 && after(last, THEIRS.load(Ordering::SeqCst)) > 0 { THEIRS.store(last, Ordering::SeqCst) }
-    after(ticks(), THEIRS.load(Ordering::SeqCst)).max(0) as f64 / 1000.0
+    let (last, mine, theirs) = (last_input(), NOT_THEIRS.load(Ordering::SeqCst), THEIRS.load(Ordering::SeqCst));
+    let now = ticks(); // after the others, so that none of them is later
+    let new = last.map_or(theirs, |last| later(now, last, mine, theirs));
+    if new != theirs { THEIRS.store(new, Ordering::SeqCst) }
+    f64::from(now.wrapping_sub(new)) / 1000.0
+}
+/// When they last did something, as it is known now: at `last`, unless that was Dive. The clock starts again after 49 days, so what counts is how long ago each was. Which number is larger says nothing: the zero from the start would lie in the future from the 25th day on.
+fn later(now: u32, last: u32, mine: u32, theirs: u32) -> u32 {
+    let ago = |t: u32| now.wrapping_sub(t);
+    if ago(last).saturating_add(30) < ago(mine) && ago(last) < ago(theirs) { last } else { theirs }
 }
 
 pub struct Hands {
@@ -640,4 +647,21 @@ impl dive_types::Hands for Hands {
     }
     fn raw_move(&self, x: i32, y: i32) { self.put(x, y) }
     fn cursor(&self) -> (i32, i32) { self.device.cursor() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn their_input_counts_however_long_the_computer_runs() {
+        const DAY: u32 = 86_400_000;
+        for now in [DAY / 24, 10 * DAY, 39 * DAY, 49 * DAY] { // nothing is known yet
+            assert_eq!(later(now, now - 7000, 0, 0), now - 7000, "after {now} ms");
+        }
+        let now = 39 * DAY;
+        assert_eq!(later(now, now - 100, now - 90, now - 9000), now - 9000, "what Dive did is not theirs");
+        assert_eq!(later(now, now - 100, now - 5000, now - 9000), now - 100, "they went on after it");
+        assert_eq!(later(500, 200, 300u32.wrapping_sub(DAY), 100u32.wrapping_sub(DAY)), 200, "the clock began again");
+    }
 }

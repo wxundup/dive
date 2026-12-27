@@ -518,8 +518,10 @@ fn feed(rec: &OnlineRecognizer, utt: &mut (Option<OnlineStream>, String), sound:
     let Some(stream) = &utt.0 else { return false };
     stream.accept_waveform(RATE as i32, sound);
     let ready = rec.is_ready(stream);
+    // For each of our threads ONNX Runtime remembers which of its own did which share of the work, whatever model that was for. After another model two shares can wait
+    // for the same one, and as the others sleep nobody takes one over: 1.12 s of sound then took 0.23 s instead of 0.14 s, each time. A new thread remembers nothing.
     while rec.is_ready(stream) {
-        rec.decode(stream);
+        thread::scope(|s| { s.spawn(|| rec.decode(stream)); });
     }
     if ready && let Some(r) = rec.get_result(stream) {
         utt.1 = r.text.trim().to_string();

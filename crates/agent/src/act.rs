@@ -106,7 +106,7 @@ impl Agent {
     pub(crate) fn named_control(&self, name: &Value) -> R<Element> {
         let Some(name) = name.as_str() else { return val(format!("expected string or bytes-like object, got '{}'", kind_of(name))) };
         let end = self.now() + 4.0;
-        let (mut last, mut steady) = (String::new(), self.now());
+        let (mut last, mut steady, hasty) = (String::new(), self.now(), self.st(|s| s.hasty));
         loop {
             let view = self.look();
             match nemotron::find(name, &view, &[]) {
@@ -115,7 +115,7 @@ impl Agent {
                     let (now, shows) = (self.now(), format!("{}{}", view.title, view.listing()));
                     if shows != last { (last, steady) = (shows, now) }
                     // a screen that lists a lot and has stopped changing will not bring it any more
-                    if now > end || now - steady > 0.9 && view.controls() >= RICH { return val(r.why) }
+                    if now > end || hasty && now - steady > 1.8 && view.controls() >= RICH { return val(r.why) }
                     self.hands.pause(0.06)?;
                 }
             }
@@ -1157,8 +1157,9 @@ impl Agent {
         let hint = format!(" (its window was already open: {}. New writing goes in a new tab or document there)", py::repr(&self.eyes.title(front)));
         self.st(|s| {
             s.careful = Some(front);
+
             for list in [&mut s.aside, &mut s.missed] { if let Some(n) = list.iter_mut().rev().find(|n| **n == note) { n.push_str(&hint) } }
-            if let Some(n) = s.recent.iter_mut().rev().find(|n| n.contains(&py::repr(&note)) && n.ends_with("Done")) { n.push_str(&hint) }
+            if let Some(n) = s.recent.iter_mut().rev().find(|n| n.contains(&py::repr(&note)) && n.ends_with("Done")) { n.push_str(&hint) } else { s.hint.clone_from(&hint) } // that command goes on, and is noted with this at its end
         });
     }
 

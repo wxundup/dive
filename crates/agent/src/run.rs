@@ -556,6 +556,7 @@ impl Agent {
 
     /// The first message of a step: what it has to know, and what they said.
     pub(crate) fn opening(&self, command: &str, fresh: bool, kind: &str, talking: Option<bool>, t: &Arc<Talk>, view: Option<&View>) -> String {
+        self.peeked();
         let mut note: Vec<String> = vec![];
         let memory = self.st(|s| s.memory.clone());
         if fresh && let Some(known) = memory.map(|m| m()).filter(|k| !k.is_empty()) { note.push(known) }
@@ -1355,7 +1356,9 @@ impl Agent {
                 return Ok(Next::Break);
             }
         }
+        self.st(|s| s.hasty = action["a"] != "use");
         let done = if action["a"] == "reflex" && t.tries >= if GOAL.is_match(&t.command) { 20 } else { 4 } { Err(E::Run("that is enough tries. Say how far it got".into())) } else { self.act(&mut action, 0) };
+        self.st(|s| s.hasty = false);
         self.trace("acted", "");
         match done {
             Ok(()) => {}

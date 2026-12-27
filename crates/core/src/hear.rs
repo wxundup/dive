@@ -70,7 +70,7 @@ pub fn needs_thought(text: &str) -> bool {
 pub fn plainly_small(rest: &str) -> bool {
     let small = re!(concat!(r"(?i)^(?:(?:please|now|okay|ok|so|and|then|also|can you|could you|would you|will you|go ahead and)[, ]+)*(?:open|close|play|pause|skip|go (?:to|back)|scroll|click|double click|right click|press|hit|copy|paste|undo|redo|save|switch (?:to|back)|show(?! me how)|hide|minimi[sz]e|maximi[sz]e|",
         r"(?:mute|unmute|turn(?: (?:up|down|off|on))?|send|select)(?: (?:the|my|all|this|that))?(?: (?:it|that|this|all|everything|sound|audio|volume|music|song|video|speakers?|pc|computer|mic|microphone|again|on|off|up|down))+(?=\W*$)|start|launch|stop|next|previous|refresh|reload|new tab|zoom|type|search|google|louder|quieter|volume|yes|no|do (?:it|that)|again|make (?:it|that|this) (?:a (?:bit|little) )?(?:louder|quieter|softer|bigger|smaller|brighter|darker)(?=\W*$)|write (?!(?:a|an|the|me|my|up|some|to|back|down|it|that)\b))\b"));
-    rest.split_whitespace().count() <= 8 && (hit(small, rest) || hit(small, &plain::bare(rest))) && !needs_thought(rest)
+    rest.split_whitespace().count() <= 8 && (hit(small, rest) || !hit(re!(r"(?i)^\W*hey\b"), rest) && hit(small, &plain::bare(rest))) && !needs_thought(rest)
 }
 
 /// Where position `at` between the old words lies between the new ones.

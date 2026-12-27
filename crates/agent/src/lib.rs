@@ -235,6 +235,8 @@ struct State {
     careful: Option<isize>,
     /// the check of what was done is only a glance by the quickest one, who changes nothing
     glance: bool,
+    /// the name of the next control is a guess of the model, who can look again when there is none. Those in saved commands are known to come
+    hasty: bool,
     /// one of the plain commands runs, for which no model reads the screen
     plain: bool,
     /// whether the window that a plain command brought to the front has work in it, which is looked up while they go on, and how that command was noted

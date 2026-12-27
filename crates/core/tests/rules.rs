@@ -99,7 +99,7 @@ fn a_voice_that_goes_on_is_not_cut_short() {
 #[test]
 fn what_comes_after_an_app_was_brought_up_may_take_it_back() {
     let count = |s: &Stage, what: &str| s.w.log.lock().iter().filter(|e| e[1] == "agent" && e[2] == what).count();
-    for (then, back, ran) in [("No wait, don't", 1, 1), ("Not now", 1, 1), ("is what I told him yesterday", 1, 1), ("and then scroll down", 0, 2)] {
+    for (then, back, ran) in [("No wait, don't", 1, 1), ("Not now", 1, 1), ("Undo that", 1, 1), ("undo the last step", 0, 2), ("is what I told him yesterday", 1, 1), ("and then scroll down", 0, 2)] {
         with(json!({"plan": [["end", "Done"]], "brings": "open discord"}), |s| {
             s.core.on_heard("Hey Dive, open Discord", false);
             wait(s, 0.7);
@@ -220,6 +220,31 @@ fn the_name_said_a_moment_after_a_request_still_belongs_to_it() {
             s.core.on_heard("Hey Dive", false);
             wait(s, 3.0);
             assert_eq!(s.w.log.lock().iter().filter(|e| e[1] == "agent" && e[2] == "run").count(), runs, "{later}");
+        });
+    }
+}
+/// The list of times says how Dive was called, also when the name came just before the request. Without all of that nothing is done.
+#[test]
+fn it_is_noted_how_dive_was_called() {
+    let calc = "open the calculator";
+    // (what is said, whether the key is held, the quiet after it), and then for each task: named, with the key
+    for (said, noted) in [
+        (vec![("Hey Dive open the calculator", false, 0.0)], vec![(true, false)]),
+        (vec![("Hey Dive", false, 3.0), (calc, false, 0.0)], vec![(true, false)]),
+        (vec![("Hey Dive open the", false, 1.0), ("calculator", false, 0.0)], vec![(true, false)]),
+        (vec![(calc, true, 0.0)], vec![(false, true)]),
+        (vec![("Hey Dive open the calculator", false, 5.0), (calc, false, 0.0)], vec![(true, false), (false, false)]), // it listens on after a task
+        (vec![("Hey Dive", false, 9.0), (calc, false, 0.0)], vec![]),
+        (vec![(calc, false, 0.0)], vec![]),
+    ] {
+        with(json!({}), |s| {
+            for (text, key, quiet) in &said {
+                s.say(text, *key);
+                wait(s, *quiet);
+            }
+            wait(s, 15.0);
+            let rows: Vec<Value> = std::fs::read(s.folder.join("data/times.json")).map_or(vec![], |b| serde_json::from_slice(&b).unwrap());
+            assert_eq!(rows.iter().map(|r| (r["named"] == true, r["key"] == true)).collect::<Vec<_>>(), noted, "{said:?}");
         });
     }
 }

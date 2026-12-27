@@ -1,5 +1,5 @@
 //! How long each command took and where the time went, for finding out what was slow. Only numbers are kept, never what was said or done.
-use crate::files::write_json;
+use crate::{core::AFTER_NAME, files::write_json};
 use dive_types::{Value, json};
 use parking_lot::Mutex;
 use std::path::PathBuf;
@@ -16,10 +16,13 @@ struct Sentence {
     pause: f64,
     heard: f64,
     named: bool,
+    key: bool,
 }
 #[derive(Default)]
 struct Now {
     ear: Sentence,
+    /// when they last said the name, until something is done for it
+    called: f64,
     /// with when it began, whether the screen was locked then, and its steps
     task: Option<(Sentence, f64, bool, Vec<f64>)>,
 }
@@ -39,13 +42,19 @@ impl Times {
     pub fn early(&self, now: f64, spoke: (f64, f64)) { self.ear(spoke, |e| e.early = now) }
     /// The careful models have heard it.
     pub fn pause(&self, now: f64, spoke: (f64, f64)) { self.ear(spoke, |e| e.pause = now) }
-    /// The sentence is over. named: with the name in front.
-    pub fn heard(&self, now: f64, spoke: (f64, f64), named: bool) { self.ear(spoke, |e| (e.heard, e.named) = (now, named)) }
+    /// The sentence is over. since: when it began. called: the name is in it. It may also have come just before, alone or with a loose end. key: they held the key.
+    pub fn heard(&self, now: f64, spoke: (f64, f64), since: f64, called: bool, key: bool) {
+        self.ear(spoke, |e| (e.heard, e.key) = (now, key));
+        let mut n = self.now.lock();
+        if called { n.called = now }
+        n.ear.named = since - n.called < AFTER_NAME;
+    }
     /// An app came to the front before that.
     pub fn ahead(&self, now: f64) { self.now.lock().ear.ahead = now }
     pub fn begins(&self, now: f64, locked: bool) {
         let mut n = self.now.lock();
         let ear = Some(n.ear.clone()).filter(|e| now - e.heard < 5.0).unwrap_or_default(); // or it was typed
+        n.called = 0.0;
         n.task = Some((ear, now, locked, vec![]));
     }
     pub fn step(&self, now: f64) { if let Some(t) = &mut self.now.lock().task { t.3.push(now) } }
@@ -57,7 +66,7 @@ impl Times {
         let row = json!({
             "at": began.round() as i64, "spoken": ear.heard > 0.0, "behind": (ear.behind * 1000.0).round() as i64, "early": ms(ear.early), "ahead": ms(ear.ahead), "pause": ms(ear.pause), "heard": ms(ear.heard),
             "began": ms(began), "steps": steps.iter().take(60).map(|s| ms(*s)).collect::<Vec<_>>(), "done": ms(now), "well": well, "level": level,
-            "named": ear.named, "locked": locked,
+            "named": ear.named, "key": ear.key, "locked": locked,
         });
         let mut all: Vec<Value> = std::fs::read(&self.at).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         all.push(row);
@@ -77,7 +86,7 @@ mod tests {
         t.early(100.2, (100.0, 0.0));
         t.ahead(100.21);
         t.pause(100.3, (100.0, 0.03));
-        t.heard(100.32, (100.0, 0.0), true);
+        t.heard(100.32, (100.0, 0.0), 99.0, true, false);
         t.begins(100.33, false);
         t.step(100.35);
         t.ends(100.4, true, "quick");

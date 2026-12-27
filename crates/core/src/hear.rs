@@ -679,7 +679,7 @@ impl Core {
         let (soon, recent, off, begins, last) = self.get(|s| (s.same_thought && !s.question, now - s.heard_at < TAKES_BACK, !s.running && now - s.called_off < CUT, s.running || s.deciding > 0, s.told.last().cloned()));
         if off && (plain::not_now(words) || plain::only_no(words)) { return Some((None, true)) } // the rest of the words that called it off
         let later = soon && plain::not_now(words);
-        if !(later || recent && takes_back(words) || soon && plain::no_order(words)) { return None }
+        if !(later || recent && (takes_back(words) || plain::undoes(words)) || soon && plain::no_order(words)) { return None }
         let (brought, later) = (last.filter(|l| self.agent.only_brings_up(l)), later && begins);
         (brought.is_some() || later).then_some((brought, later))
     }
@@ -851,7 +851,7 @@ impl Core {
             s.cut &= !strip_wake(text).0; // with the name it is a sentence of its own
         });
         let (mut kind, words) = self.words(text, forced);
-        self.times.heard(self.now(), self.spoke(), strip_wake(text).0);
+        self.times.heard(self.now(), self.spoke(), self.get(|s| s.began), strip_wake(text).0 && kind != "ignore", forced);
         self.was_ahead(kind, &join(&words));
         let (named, speaker) = (strip_wake(text).0, self.speaker(forced));
         let ends = matches!(kind, "stop" | "no") || STOP.is_match(&join(&words)); // anybody may stop it

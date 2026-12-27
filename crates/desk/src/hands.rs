@@ -94,6 +94,8 @@ pub trait Device: Send + Sync {
     fn fills(&self) -> bool { false }
     /// Whether the PC plays something they can hear.
     fn sounds(&self) -> bool { false }
+    /// Whether the screen is locked. Then it takes nothing but the keys for the sound.
+    fn locked(&self) -> bool { false }
     /// Work begins (true) that needs the screen to be on, or is over.
     fn lights(&self, _on: bool) {}
     /// Whether a drag had to be called off, because it would have ended where the real mouse is.
@@ -103,6 +105,9 @@ pub trait Device: Send + Sync {
     /// left, top, width and height of all screens together
     fn desktop(&self) -> (i32, i32, i32, i32);
 }
+const LOCKED: &str = "The screen is locked, so nothing can be pressed or typed until they unlock it";
+/// Keys for the sound and for music work on a locked screen too.
+pub(crate) fn for_sound(number: u16) -> bool { (0xAD..=0xB3).contains(&number) }
 /// What gets out of the way before the real mouse goes anywhere: Dive's own character, which can be carried around.
 static WAY: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 pub fn before_the_mouse(f: impl Fn() + Send + Sync + 'static) {
@@ -306,7 +311,7 @@ impl Hands {
 
     // --- input ------------------------------------------------------------
     fn send(&self, items: &[Input]) -> Result {
-        if self.device.send(items) { Ok(()) } else { failed(BLOCKED) }
+        if self.device.send(items) { Ok(()) } else { failed(if self.device.locked() { LOCKED } else { BLOCKED }) }
     }
     /// Before each own step.
     fn step(&self) -> Result {
@@ -622,10 +627,11 @@ impl dive_types::Hands for Hands {
     fn find_app(&self, name: &str, strict: bool) -> Option<String> { self.find_app(name, strict) }
     fn apps_there(&self) -> (Vec<String>, Vec<String>) { if self.real { (running(), self.apps()) } else { (vec![], vec![]) } }
     fn main_browser(&self) -> Option<String> { browser().filter(|_| self.real).map(|b| crate::win::stem(&b)) }
+    fn locked(&self) -> bool { self.device.locked() }
     fn window_before(&self) -> Option<String> { if self.real { before() } else { None } }
     fn open_now(&self, name: &str) -> Option<(isize, isize)> {
         // whoever types, plays or watches something keeps their window until all of the sentence is there
-        if !self.real || since_theirs() < beside::AT_IT || self.device.fills() { return None }
+        if !self.real || since_theirs() < beside::AT_IT || self.device.fills() || self.device.locked() { return None }
         let (was, there) = (front(), window_of(name)?);
         if was == there { return None }
         *self.switched.lock() = Some((was, there));

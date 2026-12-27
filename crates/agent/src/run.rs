@@ -657,6 +657,7 @@ impl Agent {
             note.push("They ask you something themselves, so find the answer, in whatever chat, mail or page it is, and tell them with one say. Whoever wants it from them needs no looking for".into());
         } else if SOMEBODY.is_match(command) { note.push("Somebody wrote that in a chat, a mail or a thread. Read it there first. If it is not in what is open now, look in the others, first in those with unread messages, and answer there".into()) }
         if !named && !in_talk { note.push(NOT_NAMED.into()) }
+        if self.hands.locked() { note.push(BEHIND_LOCK.into()) }
         note.join("\n") + if talking.unwrap_or_else(|| self.talking()) { STILL } else { "" }
     }
 
@@ -698,6 +699,8 @@ impl Agent {
         } else {
             self.quick(text, self.st(|s| s.view.clone()).as_deref())
         }.unwrap_or_default();
+        let behind = |a: &Value| !matches!(a["a"].as_str(), Some("say" | "research" | "unmark")) && !a["k"].as_str().is_some_and(|k| SOUND.contains(&k));
+        if self.hands.locked() && (quick.iter().any(behind) || quick.is_empty() && !replies && instructs(text) && !asks(text)) { return Ok(Said(LOCKED.into())) }
         if quick.is_empty() { return self.work(text, kind, replies) }
         self.forget();
         self.st(|s| (s.output, s.peek) = (None, None));

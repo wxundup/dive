@@ -1,5 +1,5 @@
 //! The mouse, the keyboard, windows and apps of Windows.
-use crate::hands::{Device, mine, since_theirs, typed, way_free};
+use crate::hands::{Device, for_sound, mine, since_theirs, typed, way_free};
 use crate::light;
 use crate::screen;
 use crate::text;
@@ -10,6 +10,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Security::*;
 use windows::Win32::System::Registry::*;
+use windows::Win32::System::RemoteDesktop::{WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW, WTSSessionInfoEx};
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -110,6 +111,18 @@ pub fn last_input() -> Option<u32> {
     let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
     unsafe { GetLastInputInfo(&mut last) }.as_bool().then_some(last.dwTime)
 }
+/// Whether this session is locked.
+fn locked() -> bool {
+    let (mut info, mut size) = (windows::core::PWSTR::null(), 0);
+    // SAFETY: Windows makes room for what it tells, and it is given back below.
+    unsafe {
+        if WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSSessionInfoEx, &mut info, &mut size).is_err() || info.is_null() { return false }
+        let about = info.0.cast::<WTSINFOEXW>();
+        let locked = size as usize >= size_of::<WTSINFOEXW>() && (*about).Level == 1 && (*about).Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK as i32;
+        WTSFreeMemory(about.cast());
+        locked
+    }
+}
 pub struct Real;
 impl Device for Real {
     fn cursor(&self) -> (i32, i32) { win::cursor() }
@@ -118,6 +131,7 @@ impl Device for Real {
     fn clicked(&self) -> bool { [1, 2, 4].map(|b| unsafe { GetAsyncKeyState(b) } != 0).contains(&true) }
     fn caps(&self) -> bool { unsafe { GetKeyState(0x14) & 1 != 0 } }
     fn send(&self, items: &[INPUT]) -> bool {
+        if locked() && !items.iter().all(|i| i.r#type == INPUT_KEYBOARD && unsafe { i.Anonymous.ki.dwFlags.contains(KEYEVENTF_KEYUP) || for_sound(i.Anonymous.ki.wVk.0) }) { return false }
         if items.iter().any(|i| i.r#type == INPUT_MOUSE) { way_free() }
         since_theirs();
         let sent = unsafe { SendInput(items, size_of::<INPUT>() as i32) as usize == items.len() };
@@ -127,6 +141,7 @@ impl Device for Real {
     fn quiet(&self) -> f64 { since_theirs() }
     fn fills(&self) -> bool { screen::filled() }
     fn sounds(&self) -> bool { win::sounds() }
+    fn locked(&self) -> bool { locked() }
     fn lights(&self, on: bool) {
         static KEPT: Mutex<Vec<light::Keep>> = Mutex::new(vec![]);
         if !on { drop(KEPT.lock().pop()); return }

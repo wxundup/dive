@@ -183,6 +183,11 @@ pub const STILL: &str = "\nStill talking.";
 /// Working without the mouse, see beside.rs of the desk.
 pub const ASIDE: &str = "\nThey have the mouse and the keyboard themselves now. You go on without them in your own window, also while another one lies over it: every action works as before and disturbs nobody. Choose from a dropdown with set. If dragging something on a web page changes nothing, use its menu or its keys instead.";
 pub const TAKEN: &str = "They are working in that window themselves right now, and did not ask for anything in it. Leave it alone and go on in the others. If it cannot be done without it, say in one short line what you need from it";
+/// Keys that work on a locked screen too.
+pub const SOUND: [&str; 6] = ["playpause", "nexttrack", "prevtrack", "mute", "volumedown", "volumeup"];
+/// What is said to an order while the screen is locked, without asking a model.
+pub const LOCKED: &str = "The screen is locked. Unlock it and ask me again";
+pub const BEHIND_LOCK: &str = "The screen is locked, so you see nothing of what they work with, and cannot press, type or open anything. Answer what can be answered without that. For the rest say in one short line that they have to unlock it first. Do not wait for it with when.";
 pub const NOT_NAMED: &str = "They did not say your name.";
 /// Between two ways the same words were heard.
 pub const OR: &str = " / ";

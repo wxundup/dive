@@ -79,6 +79,17 @@ fn a_step_that_is_handed_back_is_noticed() {
     for t in ["send mom something nice", "write them a note", "did they send anything"] { assert!(!SEND_ORDER.is_match(t), "{t}") }
 }
 #[test]
+fn behind_the_lock_nothing_is_opened_or_pressed() {
+    let window = json!([{"h": 1, "title": "Notes", "elements": [["button", "Save", 0, 0, 100, 40, ""]]}]);
+    let all = |locked: bool, say: &str| whole(json!({"front": 1, "locked": locked, "windows": window}), json!(["{\"a\":\"done\"}"]), json!([say]));
+    let told = |said: &[Value]| said.iter().any(|t| t.to_string().contains(LOCKED));
+    for say in ["open notepad", "press the save button", "write a letter to Sam"] {
+        assert!(told(&all(true, say)), "{say}");
+        assert!(!told(&all(false, say)), "{say}");
+    }
+    for say in ["volume up", "what's twelve times twelve"] { assert!(!told(&all(true, say)), "{say} works all the same"); }
+}
+#[test]
 fn a_quick_fact_is_no_report() {
     let report = |t: &str| IN_DEPTH.is_match(t) || !(VISUAL.is_match(t) || ONE_FACT.is_match(t));
     for t in ["look up how many cups that is", "what's the capital of Peru", "can you visualize how a voice assistant uses tokens", "check when the shop opens"] { assert!(!report(t), "{t}") }

@@ -204,6 +204,7 @@ impl FakeHands {
     }
 }
 impl Hands for FakeHands {
+    fn locked(&self) -> bool { self.g.get("locked") == true }
     fn copy_all(&self) -> Result<String> { self.act(json!(["copy all"]), "copy")?; Ok(self.g.get("copied").as_str().unwrap_or("").into()) }
     fn select_text(&self, words: &str) -> Result {
         self.act(json!(["select", words]), "select")?;

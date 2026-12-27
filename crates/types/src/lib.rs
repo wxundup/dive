@@ -277,6 +277,8 @@ pub trait Hands: Send + Sync {
     fn apps_there(&self) -> (Vec<String>, Vec<String>) { (vec![], vec![]) }
     /// What opens their pages, in small letters.
     fn main_browser(&self) -> Option<String> { None }
+    /// The screen is locked: nothing on it can be seen or reached, and what is typed would end up where the password goes.
+    fn locked(&self) -> bool { false }
     /// The title of the window they were in before this one.
     fn window_before(&self) -> Option<String> { None }
     /// Brings an app that shows a window to the front before the command has begun, while the end of the sentence is still being heard. The window from before and this one, or None when nothing was done.

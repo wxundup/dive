@@ -1,5 +1,5 @@
 //! The mouse, the keyboard, windows and apps of macOS.
-use crate::hands::{Device, mine, since_theirs, typed, way_free};
+use crate::hands::{Device, for_sound, mine, since_theirs, typed, way_free};
 use crate::light;
 use crate::os::ax::{self, Fail};
 use crate::os::keys::{self, Act, In, Layout, Meaning, SHIFT, WIN};
@@ -255,6 +255,17 @@ impl Wire {
         Some(e)
     }
 }
+/// Whether macOS asks for the password now. What is posted then goes to its window.
+fn locked() -> bool {
+    use objc2_core_foundation::{CFDictionary, CFString, CFType};
+    #[link(name = "ApplicationServices", kind = "framework")]
+    unsafe extern "C" { fn CGSessionCopyCurrentDictionary() -> *mut CFDictionary; }
+    // SAFETY: made for the caller, or null where nobody is signed in at a screen.
+    let Some(d) = std::ptr::NonNull::new(unsafe { CGSessionCopyCurrentDictionary() }) else { return true };
+    // SAFETY: its keys are strings.
+    let d = unsafe { CFRetained::cast_unchecked::<CFDictionary<CFString, CFType>>(CFRetained::from_raw(d)) };
+    d.get(&CFString::from_static_str("CGSSessionScreenIsLocked")).is_some()
+}
 /// The keys for the volume and for music are no keys for macOS but messages of its own.
 fn media(number: u16, up: bool) -> Option<CFRetained<CGEvent>> {
     use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
@@ -295,6 +306,7 @@ impl Device for Real {
     }
     fn send(&self, items: &[Input]) -> bool {
         if !dive_mac::allowed::control() { return false }
+        if locked() && !items.iter().all(|i| matches!(i, Input::Key { up: true, .. } | Input::Letter { up: true, .. } | Input::Button { up: true, .. }) || matches!(i, Input::Key { number, .. } if for_sound(*number))) { return false }
         if items.iter().any(|i| !matches!(i, Input::Key { .. } | Input::Letter { .. })) { way_free() }
         since_theirs();
         let mut wire = WIRE.lock();
@@ -316,6 +328,7 @@ impl Device for Real {
     fn quiet(&self) -> f64 { since_theirs() }
     fn fills(&self) -> bool { screen::filled() }
     fn sounds(&self) -> bool { win::sounds() }
+    fn locked(&self) -> bool { locked() }
     fn lights(&self, on: bool) {
         static KEPT: Mutex<Vec<light::Keep>> = Mutex::new(vec![]);
         if !on { drop(KEPT.lock().pop()); return }

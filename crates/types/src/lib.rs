@@ -283,6 +283,8 @@ pub trait Hands: Send + Sync {
     fn open_now(&self, _name: &str) -> Option<(isize, isize)> { None }
     /// They meant something else after all.
     fn back_now(&self, _was: (isize, isize)) {}
+    /// Takes back the last switch to an app that was open: the window from before is in front again. False when there was none, or when they are somewhere else by now.
+    fn switch_back(&self) -> bool { false }
     /// Names of installed apps that sound like this one.
     fn near(&self, name: &str) -> Vec<String>;
     /// Whether it was open already and was only brought to the front.

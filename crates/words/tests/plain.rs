@@ -80,6 +80,16 @@ fn all_of_it_or_nothing() {
 }
 
 #[test]
+fn what_comes_after_a_request_may_call_it_off() {
+    for (said, first) in [("open Discord later, not now", "open Discord"), ("Open Discord later.", "Open Discord"), ("open Discord, but not now", "open Discord"), ("switch to Finder some other time", "switch to Finder")] { assert_eq!(plain::put_off(said).as_deref(), Some(first), "{said}") }
+    for said in ["open Discord", "open Discord later today at five", "open the later one", "later", "remind me later about the milk"] { assert_eq!(plain::put_off(said), None, "{said}") }
+    for said in ["Not now.", "later", "Later, not now", "but not yet", "no, not right now", "maybe later"] { assert!(plain::not_now(said), "{said}") }
+    for said in ["now", "not now but at five", "later today write to Sam", "not that one", ""] { assert!(!plain::not_now(said), "{said}") }
+    for said in ["is what I told him yesterday", "was all he said", "is not what I meant"] { assert!(plain::no_order(said), "{said}") }
+    for said in ["is what I wrote there?", "is the music on", "is it raining", "what is that", "and is what I need there"] { assert!(!plain::no_order(said), "{said}") }
+}
+
+#[test]
 fn a_doubt_goes_to_the_model() {
     for t in ["open it", "open the other one", "open notepad and write a list", "search google for that", "google the same thing again", "turn off the newsletter", "put this in the name field", "put milk in the note", "open the budget", "open notepad if it is not open",
         "open the calculator yeah no I'm on my computer", "go to the settings page", "what's this times four", "open spotify and play the focus mix", "put Oslo in the home city and Bergen in the name", "divide five by zero", "what's five over zero"] {

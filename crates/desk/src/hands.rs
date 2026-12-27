@@ -149,6 +149,8 @@ pub struct Hands {
     apps: Arc<RwLock<Vec<(String, String)>>>,
     /// the window these hands belong to, and the eyes for it. None: all goes to the device as it is
     beside: Option<(Arc<Beside>, Arc<Eyes>)>,
+    /// The last switch to an app that was open: the window from before, and the one that came
+    switched: Mutex<Option<(isize, isize)>>,
     /// Whether these are for the real windows and apps.
     real: bool,
 }
@@ -188,7 +190,7 @@ impl Hands {
     }
     /// With another mouse and keyboard, and these apps.
     pub fn with(device: Box<dyn Device>, apps: Vec<(String, String)>) -> Self {
-        Self { device, stop: AtomicBool::new(false), bell: Bell::new(), held_until: AtomicU64::new(0), own_escape: AtomicU64::new(0), expected: Mutex::new(None), apps: Arc::new(RwLock::new(apps)), beside: None, real: false }
+        Self { device, stop: AtomicBool::new(false), bell: Bell::new(), held_until: AtomicU64::new(0), own_escape: AtomicU64::new(0), expected: Mutex::new(None), apps: Arc::new(RwLock::new(apps)), beside: None, switched: Mutex::new(None), real: false }
     }
 
     // --- safety -----------------------------------------------------------
@@ -489,9 +491,12 @@ impl Hands {
         self.check()?;
         // one that shows a window needs none of the titles, which every app has to be asked for
         if let Some(hwnd) = self.real.then(|| window_of(&name.to_lowercase())).flatten().or_else(|| self.find_window(name).map(|w| w.0)) {
+            let was = self.front();
+            if was != hwnd { *self.switched.lock() = Some((was, hwnd)) } // else open_now() was here before
             self.focus(hwnd)?;
             return Ok(true);
         }
+        *self.switched.lock() = None;
         let app = self.app_to_open(name)?;
         if let Some(b) = self.mode() { b.others_aside(); b.stays(); b.opening() }
         launch(&app, self.aside().is_some())?;
@@ -623,10 +628,17 @@ impl dive_types::Hands for Hands {
         if !self.real || since_theirs() < beside::AT_IT || self.device.fills() { return None }
         let (was, there) = (front(), window_of(name)?);
         if was == there { return None }
+        *self.switched.lock() = Some((was, there));
         to_front(there);
         Some((was, there))
     }
     fn back_now(&self, (was, there): (isize, isize)) { if was != 0 && front() == there { to_front(was) } }
+    fn switch_back(&self) -> bool {
+        let Some((was, there)) = self.switched.lock().take() else { return false };
+        let can = self.real && self.aside().is_none() && was != 0 && front() == there;
+        if can { to_front(was) }
+        can
+    }
     fn near(&self, name: &str) -> Vec<String> { self.near(name) }
     fn open_app(&self, name: &str) -> Result<bool> { self.open_app(name) }
     fn open_file(&self, name: &str) -> Result<bool> { self.open_file(name) }

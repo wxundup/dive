@@ -559,6 +559,12 @@ impl Mind for FakeMind {
             }
         }
     }
+    fn only_brings_up(&self, command: &str) -> bool { self.w.at("brings").as_str() == Some(command.to_lowercase().as_str()) }
+    fn switch_back(&self, command: &str) -> bool {
+        let there = self.only_brings_up(command);
+        if there { self.note("switch back", vec![]) }
+        there
+    }
     fn level(&self) -> String { self.s.lock().level.clone() }
     fn set_level(&self, level: &str) { self.s.lock().level = level.into() }
     fn gpt(&self) -> String { self.s.lock().gpt.clone() }

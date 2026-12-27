@@ -34,6 +34,8 @@ static WHERE: LazyLock<String> = LazyLock::new(|| SEARCH.map(|s| s.0).join("|"))
 
 static NUMBER: LazyLock<String> = LazyLock::new(|| format!("(?:{})", ONES.iter().chain(&TENS).copied().chain(BIG.map(|b| b.0)).collect::<Vec<_>>().join("|")));
 
+const LATER: &str = r"(?:later(?: on)?|not (?:right )?now|not yet|some other time|another time)";
+
 pats! {
     pub SPOKEN = format!(r"(?i)\b{n}(?:(?:[\s-]+(?:and[\s-]+)?|[\s-]+point[\s-]+|[\s-]+oh[\s-]+){n})*\b", n = *NUMBER);
     pub POLITE = r"(?i)^(?:(?:please|hey|okay|ok|alright|all right|well|yeah|cool|great|so|now|just|uh|um|and|then|also|can you|could you|would you|will you|can we|could we|i want you to|i need you to|i'd like you to|i want to|i wanna|i need to|i'd like to|go ahead and|let's|let me|quickly|real quick)[, ]+)+";
@@ -54,6 +56,10 @@ pats! {
     /// Only what runs can be switched to, so there a name may also merely sound like it. "Open Notion" with Motion open means another app.
     SWITCHES = r"\A(?:switch|(?:alt|cmd|command)?[ -]?tab|jump|hop|flip|back to)\b";
     BACK = r"\A(?:(?:(?:go|switch|tab|flip|jump|get|take me|change)(?: back)?(?: to)?|back to)(?: the| my)? (?:last|previous|other) (?:app|window)|(?:switch|tab|flip|jump) back|alt[ -]?tab|switch (?:apps|windows))$";
+    /// Not for now, and without a time: "later", "not now". With a time it is something to wait for.
+    PUT_OFF = format!(r"(?i)\A(.+?)[\s,.;]+(?:(?:but |just |maybe )?{LATER}[\s,.;!]*)+\z");
+    NOT_NOW = format!(r"(?i)\A\W*(?:(?:but|or|no|just|actually|wait|well|uh|um|maybe|perhaps|please)\W+)*(?:{LATER}\W*)+\z");
+    NO_ORDER = r"(?i)\A\W*(?:is|was|isn't|wasn't) (?:(?:not|exactly|just|basically) )?(?:what|how|where|why|something|all)\b[^?]*\z";
     PUTS = r"(?i)\A(?:put|type|write|enter) (.+) (?:in|into|as|for)(?: the)? (.+?)(?: (?:field|box))?$";
     TICKS = r"\A(?:(?:turn|switch) (on|off)(?: the)? (.+)$|(?:turn|switch)(?: the)? (.+) (on|off)$|(check|tick|enable|uncheck|untick|disable)(?: the)? (.+)$)";
 }
@@ -324,6 +330,13 @@ fn without_ending(c: Cow<str>) -> String {
 
 /// A request without what is only polite: "alright, can you open a new tab please?" is "open a new tab".
 pub fn bare(text: &str) -> String { without_ending(POLITE.replace(strip_of(text, " ,.!;?"), "")).trim_end_matches([' ', ',']).into() }
+
+/// "Open Discord later, not now": the part before it.
+pub fn put_off(text: &str) -> Option<String> { PUT_OFF.captures(text).map(|m| m[1].to_string()) }
+/// Said right after a request, this puts it off: "not now".
+pub fn not_now(text: &str) -> bool { NOT_NOW.is_match(text) }
+/// Said right after "open Discord", this shows that it was no request: "is what I told him yesterday".
+pub fn no_order(text: &str) -> bool { NO_ORDER.is_match(text) }
 
 /// The actions for one part, or None. before: what the parts before it came to.
 fn one(part: &str, hands: &dyn Hands, view: Option<&View>, before: &[Value]) -> Option<Vec<Value>> {

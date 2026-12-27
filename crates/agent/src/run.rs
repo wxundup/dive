@@ -664,6 +664,9 @@ impl Agent {
     /// Brings the app of a plain command to the front already.
     pub fn open_now(&self, app: &str) -> Option<(isize, isize)> { self.hands.open_now(app) }
     pub fn back_now(&self, was: (isize, isize)) { self.hands.back_now(was) }
+    pub fn switch_back(&self, command: &str) -> bool {
+        self.quick(command, None).is_some_and(|q| matches!(&q[..], [one] if one["a"] == "open" && one["app"].is_string())) && self.hands.switch_back()
+    }
     /// "Switch to Chrome", with Chrome open, or "open a new tab": meant for nobody else, and harmless.
     pub fn only_brings_up(&self, text: &str) -> bool {
         let new_tab = here("ctrl+t");

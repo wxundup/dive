@@ -97,6 +97,26 @@ fn a_voice_that_goes_on_is_not_cut_short() {
     }
 }
 #[test]
+fn what_comes_after_an_app_was_brought_up_may_take_it_back() {
+    let count = |s: &Stage, what: &str| s.w.log.lock().iter().filter(|e| e[1] == "agent" && e[2] == what).count();
+    for (then, back, ran) in [("No wait, don't", 1, 1), ("Not now", 1, 1), ("is what I told him yesterday", 1, 1), ("and then scroll down", 0, 2)] {
+        with(json!({"plan": [["end", "Done"]], "brings": "open discord"}), |s| {
+            s.core.on_heard("Hey Dive, open Discord", false);
+            wait(s, 0.7);
+            s.core.on_heard(then, false);
+            wait(s, 1.0);
+            assert_eq!((count(s, "switch back"), count(s, "run")), (back, ran), "{then}");
+        });
+    }
+    with(json!({"plan": [["end", "Done"]], "brings": "open discord"}), |s| {
+        s.core.on_heard("Hey Dive, open Discord later,", false);
+        wait(s, 0.7);
+        s.core.on_heard("Not now", false);
+        wait(s, 1.0);
+        assert_eq!(count(s, "run"), 0, "neither half does anything");
+    });
+}
+#[test]
 fn how_loud_it_is_and_not_too_often() {
     with(json!({}), |s| {
         for level in [0.256, 0.9, 0.0] {

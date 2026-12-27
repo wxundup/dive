@@ -6,9 +6,9 @@ use dive_background::Job;
 use dive_types::{Fault, Value, View, json, py, re};
 use dive_words::intent::{STOP, approval, hailed, interrupts, strip_wake};
 use dive_words::lanes::{asks_model, follows, stays_there, wants_mouse};
-use dive_words::persona;
+use dive_words::{persona, plain};
 
-use crate::core::{AFTER_QUESTION, AFTER_TASK, Core, EVER, STEPS, hit, list, tenth};
+use crate::core::{AFTER_NAME, AFTER_QUESTION, AFTER_TASK, Core, EVER, STEPS, hit, list, tenth};
 use crate::hear::{NEW_TALK, plainly_small};
 use crate::quiet;
 
@@ -62,6 +62,11 @@ impl Core {
         if self.ends(&text) {
             let now = self.now();
             return self.set(|s| (s.orders, s.heard_at) = (s.orders + 1, now));
+        }
+        if !along && plain::put_off(&text).is_some_and(|first| self.agent.only_brings_up(&first)) {
+            let now = self.now();
+            self.set(|s| (s.called_off, s.heard_at) = (now, now)); // "open Discord later" ... "not now"
+            return if !self.get(|s| s.running) { self.show("listening", "", "Dropped", AFTER_NAME, &[]) };
         }
         if self.set(|s| {
             s.orders += 1;

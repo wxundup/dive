@@ -62,6 +62,8 @@ pub trait Mind: Send + Sync {
     /// Brings an app that is open to the front before the command begins, see Hands.
     fn open_now(&self, _app: &str) -> Option<(isize, isize)> { None }
     fn back_now(&self, _was: (isize, isize)) {}
+    /// Takes this command back, if it did no more than bring an app to the front that was open.
+    fn switch_back(&self, _command: &str) -> bool { false }
     /// Whether these words do no more than bring up an app that is there, or a new tab. Then nobody has to be asked whether they were for Dive.
     fn only_brings_up(&self, _command: &str) -> bool { false }
 
@@ -135,6 +137,7 @@ impl Mind for Agent {
     fn fast_actions(&self, command: &str, view: Option<&View>) -> Option<Vec<Value>> { self.quick(command, view) }
     fn open_now(&self, app: &str) -> Option<(isize, isize)> { self.open_now(app) }
     fn back_now(&self, was: (isize, isize)) { self.back_now(was) }
+    fn switch_back(&self, command: &str) -> bool { self.switch_back(command) }
     fn only_brings_up(&self, command: &str) -> bool { self.only_brings_up(command) }
 
     fn level(&self) -> String { self.level() }

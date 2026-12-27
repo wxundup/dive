@@ -40,6 +40,8 @@ const ON_CALL: f64 = 45.0;
 const MOVED_ON: u32 = 3;
 /// seconds between two sentences that may be one, cut in two by a pause: "open a new thread in" ... "the garden app"
 const CUT: f64 = 4.0;
+/// seconds in which "no wait, don't" takes back that an app came to the front
+const TAKES_BACK: f64 = 10.0;
 /// seconds in which a yes, or the name alone, answers "Was that for me?"
 const UNSURE: f64 = 8.0;
 /// seconds after a task in which words without the name are looked at twice before they are dropped
@@ -670,6 +672,27 @@ impl Core {
         self.agent.back_now(was);
     }
 
+    /// What comes right after a command may take it back: "no wait, don't", "not now", or "is what I told him yesterday" after "open Discord". Bringing an app to the front is taken back here, at once and without a model.
+    fn unsaid(&self, words: &str) -> bool {
+        let now = self.now();
+        let (soon, recent, running, begins) = self.get(|s| (s.same_thought && !s.question, now - s.heard_at < TAKES_BACK, s.running, s.deciding > 0 || now - s.called_off < CUT));
+        let later = soon && plain::not_now(words);
+        if !(later || recent && takes_back(words) || soon && plain::no_order(words)) { return false }
+        let back = self.get(|s| s.told.last().cloned()).is_some_and(|last| self.agent.switch_back(&last));
+        if !back && !(later && (running || begins)) { return false }
+        if back { self.agent.push_aside("they took back what they asked last, so the window from before is in front again") }
+        self.set(|s| {
+            s.begin_anew();
+            s.vouched.clear();
+            s.called_off = now;
+        });
+        self.agent.speaking(false);
+        self.prick(false);
+        self.release();
+        if running { self.stop() } else { self.show("listening", "", "Dropped", AFTER_NAME, &[]) }
+        true
+    }
+
     /// The words without what they took back. "" when nothing is left.
     fn mended(&self, rest: &str) -> String {
         if takes_back(rest) {
@@ -849,6 +872,7 @@ impl Core {
             return self.answered(kind, &join(&words), forced);
         }
         if self.for_a_message(text, kind, &join(&words), forced) { return }
+        if speaker != Speaker::Another && self.get(|s| s.upto == 0) && self.unsaid(&join(&words)) { return }
         let upto = self.get(|s| s.upto);
         let (along, mut rest, now) = (upto > 0, join(from(&words, upto)), self.now());
         if kind == "ignore" && !rest.is_empty() { self.agent.overhear(&rest) }

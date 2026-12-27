@@ -90,7 +90,7 @@ fn a_doubt_goes_to_the_model() {
 #[test]
 fn an_app_comes_to_the_front_however_they_say_it() {
     for (said, app) in [("open ego browser", "ego lite"), ("Alright, can you tab into ego browser?", "ego lite"), ("tab to ego browser", "ego lite"), ("switch over to discord please", "discord"), ("go back to my browser", "ego lite"),
-        ("open up the browser", "ego lite"), ("take me to Discord", "discord"), ("jump to disk cord", ""), ("switch to disk cord", "discord"), ("hop into discord", "discord"), ("pull up spotify", "spotify"), ("okay so open the notes app", "notes"),
+        ("open up the browser", "ego lite"), ("take me to Discord", "discord"), ("jump to disk cord", "discord"), ("open disk cord", ""), ("switch to disk cord", "discord"), ("hop into discord", "discord"), ("pull up spotify", "spotify"), ("okay so open the notes app", "notes"),
         ("go to the settings page", ""), ("go to note", ""), ("open the budget", ""), ("open it", ""), ("open the door", ""), ("switch to that one", ""), ("go to save", "")] {
         let got = with(said, true).and_then(|a| match &a[..] { [one] if one["a"] == "open" => one["app"].as_str().map(String::from), _ => None }).unwrap_or_default();
         assert_eq!(got, app, "{said}");

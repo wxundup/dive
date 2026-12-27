@@ -51,6 +51,8 @@ pats! {
     /// To an app that is open already, said in one of the many ways there are for it.
     TURNS_TO = r"\A(?:(?:(?:alt[ -]?)?tab|cmd[ -]?tab|command[ -]?tab|switch|change|jump|hop|flip|swap|move|go|get|take me|bring me|get me)(?: (?:over|back))* (?:in ?)?to|(?:tab|hop|jump|go) (?:back )?in|back to|return to|focus(?: on)?|show me)(?: the| my)? (.+?)(?: (?:app|window|again))*$";
     STARTS_IT = r"\A(?:open(?: up)?|launch|start(?: up)?|fire up|pop open|load up|boot up|bring up|pull up|switch (?:over )?to|(?:alt[ -]?)?tab (?:over )?(?:in ?)?to)(?: the| my)? (.+?)(?: (?:app|for me|again))*$";
+    /// Only what runs can be switched to, so there a name may also merely sound like it. "Open Notion" with Motion open means another app.
+    SWITCHES = r"\A(?:switch|(?:alt|cmd|command)?[ -]?tab|jump|hop|flip|back to)\b";
     BACK = r"\A(?:(?:(?:go|switch|tab|flip|jump|get|take me|change)(?: back)?(?: to)?|back to)(?: the| my)? (?:last|previous|other) (?:app|window)|(?:switch|tab|flip|jump) back|alt[ -]?tab|switch (?:apps|windows))$";
     PUTS = r"(?i)\A(?:put|type|write|enter) (.+) (?:in|into|as|for)(?: the)? (.+?)(?: (?:field|box))?$";
     TICKS = r"\A(?:(?:turn|switch) (on|off)(?: the)? (.+)$|(?:turn|switch)(?: the)? (.+) (on|off)$|(check|tick|enable|uncheck|untick|disable)(?: the)? (.+)$)";
@@ -414,7 +416,7 @@ fn turns(low: &str, hands: &dyn Hands, view: Option<&View>) -> Option<Value> {
     if starts.is_none() && view.is_some_and(|v| v.elements.iter().any(|e| e.role != "text" && plain(&e.name) == plain(&name))) { return None }
     let (open, all) = hands.apps_there();
     if open.is_empty() && all.is_empty() { return None }
-    let app = called(&name, &open, if starts.is_some() { &all } else { &[] }, hands.main_browser().as_deref(), starts.is_some())?;
+    let app = called(&name, &open, if starts.is_some() { &all } else { &[] }, hands.main_browser().as_deref(), SWITCHES.is_match(low))?;
     Some(json!({"a": "open", "app": app}))
 }
 

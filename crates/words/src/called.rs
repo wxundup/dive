@@ -17,8 +17,8 @@ fn only<'a>(all: &[&'a str], fits: impl Fn(&str) -> bool) -> Option<&'a str> {
 }
 fn bare(name: &str) -> String { name.to_lowercase().split(|c: char| !c.is_alphanumeric() && !"+#.&".contains(c)).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ").trim_matches('.').into() }
 
-/// said: what they call it. open: the apps that run, front first. all: every app there is. browser: what opens their pages. sure: they said "switch to" or "open" and not "go to", so it is an app
-/// and may also sound like one. The name is one of those given.
+/// said: what they call it. open: the apps that run, front first. all: every app there is. browser: what opens their pages. sure: they said "switch to" and not "open" or "go to", so it is one that runs
+/// and may also merely sound like it. The name is one of those given.
 pub fn called(said: &str, open: &[String], all: &[String], browser: Option<&str>, sure: bool) -> Option<String> {
     let said = bare(said);
     let open: Vec<&str> = open.iter().map(String::as_str).filter(|a| !a.is_empty()).collect();

@@ -289,6 +289,9 @@ struct Shared {
     /// the name at the beginning may have been something else
     doubtful: AtomicBool,
     done: AtomicU64,
+    /// when the last of their voice came in, by the clock, and how much sound waits
+    spoke: AtomicU64,
+    waits: AtomicU64,
     /// how the last words sounded to the other models, the likeliest first
     others: Mutex<Vec<String>>,
     /// what Dive knows of their voice, and the voice of the words that were heard last with how long it was heard
@@ -1339,6 +1342,7 @@ impl Listener {
             }
         }
         self.quiet = if talking == Some(true) { 0.0 } else if short { VAD_HANGOVER + STEP } else { self.quiet.max(if heard { 0.0 } else { VAD_HANGOVER }) + STEP };
+        self.shared.spoke.store((now - f64::from_bits(self.shared.waits.load(Relaxed)) - self.quiet).to_bits(), Relaxed);
         let mut ended = false;
         if !self.flushed {
             self.stretch(&blocks);
@@ -1530,6 +1534,8 @@ impl Ears {
     pub fn begin_anew(&self) {
         self.wake(|i| { i.anew = true; i.audio.clear() });
     }
+    /// When the last of their voice came in, by the clock, and how many seconds of sound are waiting to be heard.
+    pub fn spoke(&self) -> (f64, f64) { (f64::from_bits(self.shared.spoke.load(Relaxed)), f64::from_bits(self.shared.waits.load(Relaxed))) }
     /// Sound from somewhere else than the microphone, 16 kHz mono in blocks of BLOCK, for tests.
     pub fn play(&self, block: Vec<f32>) {
         put(&self.door, block);
@@ -1619,12 +1625,13 @@ fn listen(mut l: Listener, door: &Door) {
             }
         }
         loop {
-            let block = {
+            let (block, waits) = {
                 let mut inbox = door.0.lock();
                 if inbox.close { return } // whoever closes Dive does not wait for what has piled up here
-                inbox.audio.pop_front()
+                (inbox.audio.pop_front(), inbox.audio.len())
             };
             let Some(block) = block else { break };
+            l.shared.waits.store((waits as f64 * STEP).to_bits(), Relaxed);
             if catch_unwind(AssertUnwindSafe(|| l.process(&block, now()))).is_err() {
                 l.reset(vec![]); // one bad sentence must never make Dive deaf
             }

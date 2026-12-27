@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 
 use dive_types::{Hands, Value, View, json};
 
+use crate::called::called;
 use crate::intent::STEP;
 use crate::pat::{Pat, split_space, strip, strip_of};
 
@@ -35,7 +36,7 @@ static NUMBER: LazyLock<String> = LazyLock::new(|| format!("(?:{})", ONES.iter()
 
 pats! {
     pub SPOKEN = format!(r"(?i)\b{n}(?:(?:[\s-]+(?:and[\s-]+)?|[\s-]+point[\s-]+|[\s-]+oh[\s-]+){n})*\b", n = *NUMBER);
-    pub POLITE = r"(?i)^(?:(?:please|hey|okay|ok|so|now|just|uh|um|and|then|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|go ahead and|let's|quickly)[, ]+)+";
+    pub POLITE = r"(?i)^(?:(?:please|hey|okay|ok|alright|all right|well|yeah|cool|great|so|now|just|uh|um|and|then|also|can you|could you|would you|will you|can we|could we|i want you to|i need you to|i'd like you to|i want to|i wanna|i need to|i'd like to|go ahead and|let's|let me|quickly|real quick)[, ]+)+";
     pub ENDING = r"(?i)(?:,? (?:please|for me|real quick|quickly|now|right now|thanks|thank you))+$";
     pub DOUBT = r"(?i)\b(?:this|that|it|its|these|those|them|they|here|there|one|ones|same|other|another|not|don't|actually|wait|no|mean|meant|uh|um|if|when|because|my|your|his|her|instead|sorry|again|every|all|or)\b";
     pub SUM = r"\A(?:calculate|compute|work out|what's|what is|how much is|type in|type|enter)? ?((?:\d+(?:\.\d+)?)(?: [-+*/] \d+(?:\.\d+)?)+)$";
@@ -47,6 +48,10 @@ pats! {
     MINUS = r"\s+(?:minus)\s+";
     ASKS_SEARCH = format!(r"\A(?:google (?!maps|docs|drive)(?P<a>.+)|(?:search|look) (?:on |up |in |through )?(?P<on>{w}) for (?P<b>.+)|(?:search(?: for)?|look up|find|look for) (?P<c>.+?) (?:on |in )?(?P<at>{w}))$", w = *WHERE);
     OPENS_IT = r"\A(?:open|launch|start|go to|pull up|bring up|take me to|switch to|go back to|show me)(?: up)?(?: the)? (.+?)(?: (?:website|site|app|page))?(?: in (?:a|the) (?:new tab|browser))?$";
+    /// To an app that is open already, said in one of the many ways there are for it.
+    TURNS_TO = r"\A(?:(?:(?:alt[ -]?)?tab|cmd[ -]?tab|command[ -]?tab|switch|change|jump|hop|flip|swap|move|go|get|take me|bring me|get me)(?: (?:over|back))* (?:in ?)?to|(?:tab|hop|jump|go) (?:back )?in|back to|return to|focus(?: on)?|show me)(?: the| my)? (.+?)(?: (?:app|window|again))*$";
+    STARTS_IT = r"\A(?:open(?: up)?|launch|start(?: up)?|fire up|pop open|load up|boot up|bring up|pull up|switch (?:over )?to|(?:alt[ -]?)?tab (?:over )?(?:in ?)?to)(?: the| my)? (.+?)(?: (?:app|for me|again))*$";
+    BACK = r"\A(?:(?:(?:go|switch|tab|flip|jump|get|take me|change)(?: back)?(?: to)?|back to)(?: the| my)? (?:last|previous|other) (?:app|window)|(?:switch|tab|flip|jump) back|alt[ -]?tab|switch (?:apps|windows))$";
     PUTS = r"(?i)\A(?:put|type|write|enter) (.+) (?:in|into|as|for)(?: the)? (.+?)(?: (?:field|box))?$";
     TICKS = r"\A(?:(?:turn|switch) (on|off)(?: the)? (.+)$|(?:turn|switch)(?: the)? (.+) (on|off)$|(check|tick|enable|uncheck|untick|disable)(?: the)? (.+)$)";
 }
@@ -315,9 +320,12 @@ fn without_ending(c: Cow<str>) -> String {
     ENDING.replace(body, "").into_owned() + newline
 }
 
+/// A request without what is only polite: "alright, can you open a new tab please?" is "open a new tab".
+pub fn bare(text: &str) -> String { without_ending(POLITE.replace(strip_of(text, " ,.!;?"), "")).trim_end_matches([' ', ',']).into() }
+
 /// The actions for one part, or None. before: what the parts before it came to.
 fn one(part: &str, hands: &dyn Hands, view: Option<&View>, before: &[Value]) -> Option<Vec<Value>> {
-    let c = without_ending(POLITE.replace(strip_of(part, " ,.!?;"), ""));
+    let c = bare(part);
     let c = c.as_str();
     let low = c.to_lowercase();
     if let Some(expression) = sum_of(c) {
@@ -342,6 +350,7 @@ fn one(part: &str, hands: &dyn Hands, view: Option<&View>, before: &[Value]) -> 
         let base = SEARCH.iter().find(|s| s.0 == at)?.1;
         return Some(vec![json!({"a": "url", "u": format!("{base}{}", quote_plus(&digits(&what)))})]);
     }
+    if before.is_empty() && let Some(a) = turns(&low, hands, view) { return Some(vec![a]) }
     if let Some(m) = OPENS_IT.captures(&low) {
         let name = digits(&m[1]);
         let opens = p!(r"\A(?:open|launch|start|pull up|bring up)").is_match(&low);
@@ -393,6 +402,20 @@ fn one(part: &str, hands: &dyn Hands, view: Option<&View>, before: &[Value]) -> 
         }
     }
     None
+}
+
+/// One of their apps, by whatever they call it. None: it may be something else, such as a page of the app in front.
+fn turns(low: &str, hands: &dyn Hands, view: Option<&View>) -> Option<Value> {
+    if BACK.is_match(low) { return hands.window_before().map(|title| json!({"a": "focus", "title": title})) }
+    let starts = STARTS_IT.captures(low);
+    let name = starts.as_ref().or(TURNS_TO.captures(low).as_ref())?[1].to_string();
+    if DOUBT.is_match(&name) || split_space(&name).count() > 4 { return None }
+    // "go to settings" is most likely the page in front of them that is called that
+    if starts.is_none() && view.is_some_and(|v| v.elements.iter().any(|e| e.role != "text" && plain(&e.name) == plain(&name))) { return None }
+    let (open, all) = hands.apps_there();
+    if open.is_empty() && all.is_empty() { return None }
+    let app = called(&name, &open, if starts.is_some() { &all } else { &[] }, hands.main_browser().as_deref(), starts.is_some())?;
+    Some(json!({"a": "open", "app": app}))
 }
 
 /// All of the request as actions, or None when any part of it needs a closer look.

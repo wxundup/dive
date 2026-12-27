@@ -296,6 +296,8 @@ pub struct State {
     pub dropped: bool,
     pub speech: String,
     pub guesses: u32,
+    /// the app that came to the front before the sentence was over, for which words, and the windows from before and after
+    pub ahead: Option<(String, String, (isize, isize))>,
     pub early: u32,
     pub began: f64,
     pub view: Option<Arc<View>>,
@@ -421,6 +423,8 @@ pub struct Core {
     pub(crate) on_cue: OnCue,
     config_path: PathBuf,
     pub history_path: PathBuf,
+    /// how long everything took, without a word of what it was
+    pub(crate) times: crate::times::Times,
     reports: PathBuf,
     pub hands: Arc<dyn Hands>,
     pub eyes: Arc<dyn Eyes>,
@@ -568,7 +572,7 @@ impl Core {
             history, muted: false, mic_problem: None, loads: o.listen.then(|| ("Starting".into(), String::new())), allowed: (pc.allowed)(), limits: Value::Null, notes: Map::new(), gpts: vec![], state: json!({"type": "state", "phase": "starting", "text": "Starting", "hint": "", "running": false}), idle_at: None, steps: vec![], closed: false,
             jobs: vec![], used: vec![], halted: f64::NEG_INFINITY, reading: false, kept: None, kept_told: false, drawn: false, teaching: None, orders: 0,
             heard_at: 0.0, talking: false, same_thought: false, window_until: 0.0, strikes: 0, cut: false, linger: o.linger, question: false, named: false, carry: None, carry_until: 0.0, before: Default::default(), sure: true, everyday: String::new(), vouched: String::new(),
-            aside: false, deciding: 0, pricked: false, told: vec![], ended_at: 0.0, call: false, called_at: 0.0, said: vec![], unnamed: Default::default(), half: Default::default(), quietly: String::new(), unsure_until: 0.0, others: (0.0, 0.0), called_off: 0.0, upto: 0, mark: 0, dropped: false, speech: String::new(), guesses: 0, early: 0,
+            aside: false, deciding: 0, pricked: false, told: vec![], ended_at: 0.0, call: false, called_at: 0.0, said: vec![], unnamed: Default::default(), half: Default::default(), quietly: String::new(), unsure_until: 0.0, others: (0.0, 0.0), called_off: 0.0, upto: 0, mark: 0, dropped: false, speech: String::new(), guesses: 0, early: 0, ahead: None,
             began: 0.0, view: None, view_at: 0.0, scout_on: false, turn: (0, 0), releases: vec![], keys: vec![], held: false, tapped: 0.0, down_at: f64::INFINITY, chord: false, pressed: None,
             running: false, handing: 0, ending: false, command: String::new(), started: 0.0, was_open: (0.0, false), task_at: 0.0, stepped_aside: false, lanes: vec![], lane_ids: 0, over: None, read_until: 0.0, unread: vec![], turns: vec![], set_apart: false, asker: 0, escaped: 0.0, lead: String::new(), turned_down: HashSet::new(),
             asking: false, answered: None, one_question: false, about: Default::default(), about_id: 0, ask_until: 0.0, asked_at: 0.0, note: String::new(), noted: false, weighing: 0, weighed: Map::new(), job: None, written: Written::default(), cfg,
@@ -624,7 +628,7 @@ impl Core {
             quiet.work.set_fast(fast);
             let folder = |name: &str| o.folder.join("data").join(name);
             Core {
-                me: me.clone(), connects: Default::default(), clock: clock.clone(), send: o.send, on_cue: o.on_cue, config_path: o.folder.join("config.json"), history_path: folder("history.json"), reports: folder("research"), hands, eyes, theirs: agent.hands(), sides, starting: Mutex::new(()), made_of: (o.folder.clone(), o.brains.clone()), pc, agent, dive, memory, account,
+                me: me.clone(), connects: Default::default(), clock: clock.clone(), send: o.send, on_cue: o.on_cue, config_path: o.folder.join("config.json"), history_path: folder("history.json"), times: crate::times::Times::new(folder("times.json")), reports: folder("research"), hands, eyes, theirs: agent.hands(), sides, starting: Mutex::new(()), made_of: (o.folder.clone(), o.brains.clone()), pc, agent, dive, memory, account,
                 post: Post::new(me.clone()), made: if ours { PathBuf::from(dive_background::documents()).join("Dive") } else { o.folder.join("made") },
                 decider: decides, judge, readings, replies, quiet, access: Mutex::default(), ears: Mutex::new(o.ears), s: Mutex::new(state), level_at: Mutex::new(0.0), keys: Mutex::new(None), threads: AtomicUsize::new(0),
             }
@@ -915,6 +919,7 @@ impl Core {
     }
     pub(crate) fn add_step(&self, text: &str, kind: &str) {
         let now = self.now();
+        self.times.step(now);
         let step = self.set(|s| {
             let step = json!({"text": text, "kind": kind, "t": tenth(now - s.started)});
             s.steps.push(step.clone());

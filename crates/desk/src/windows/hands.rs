@@ -238,6 +238,23 @@ pub fn windows() -> Vec<(isize, String)> {
         (cloaked == 0 && win::class(hwnd) != "Progman").then_some((hwnd, title))
     }).collect()
 }
+/// The programs that show a window, front first. Each also goes by the end of its title, which has the name people know: "msedge" is Microsoft Edge.
+pub fn running() -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for (hwnd, title) in windows() {
+        for name in [process_name(hwnd), title.rsplit(" - ").next().unwrap_or("").replace('\u{200b}', "").to_lowercase()] {
+            if !name.is_empty() && name.chars().count() < 40 && !out.contains(&name) { out.push(name) }
+        }
+    }
+    out
+}
+/// The front window of the program with this name.
+pub fn window_of(name: &str) -> Option<isize> { windows().into_iter().find(|w| is_app(w.0, name)).map(|w| w.0) }
+/// The title of the window they were in before this one.
+pub fn before() -> Option<String> {
+    let front = screen::front();
+    windows().into_iter().find(|w| w.0 != front && !unsafe { IsIconic(h(w.0)) }.as_bool()).map(|w| w.1)
+}
 /// Every app in the start menu: its name in small letters, what Windows calls it, and the item itself. Asked from the shell: that takes milliseconds, where PowerShell took a second.
 fn each_app(take: &mut dyn FnMut(String, String, IShellItem)) -> windows::core::Result<()> {
     use windows::Win32::System::Com::*;

@@ -20,6 +20,7 @@ pub mod post;
 pub mod quiet;
 mod run;
 pub mod side;
+mod times;
 mod typing;
 pub mod written;
 

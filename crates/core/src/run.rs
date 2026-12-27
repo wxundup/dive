@@ -183,6 +183,7 @@ impl Core {
             view = None; // that was of their window
             self.agent.push_aside(&format!("these words sound like more about that, so you are in the window {} again. The user is in {} now. Only if the words are plainly about that one, focus it", py::repr(&self.eyes.title(there)), py::repr(&self.eyes.title(self.eyes.front()))));
         }
+        self.times.begins(now);
         self.go("command", move |c| c.run(text, view.map(Arc::unwrap_or_clone)));
     }
     /// "No, put it back" is about what was done last. That may be in a window behind theirs, and nothing in theirs is touched for it. 0: it is a command like any other.
@@ -268,6 +269,7 @@ impl Core {
         if self.closed() {
             return;
         }
+        self.times.ends(self.now(), ended.is_ok(), &self.agent.level());
         let (card, refused) = (self.agent.card(), self.agent.refused());
         let (result, status) = match ended {
             Ok(Some(result)) => (result, "done"),

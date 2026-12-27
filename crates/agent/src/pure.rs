@@ -118,8 +118,8 @@ pub(crate) use pat;
 
 /// Commands with only one sensible meaning, matched without a model. None means ask a model.
 pub fn fast_actions(command: &str, hands: &dyn Hands, view: Option<&View>) -> Option<Vec<Value>> {
-    let c = pat!(r"(?i)^(?:please|can you|could you|hey|okay|ok)[, ]+").replace(strip(command), "").trim_end_matches(['.', '!', '?', ' ']).to_string();
-    let low = pat!(r",? please$").replace(&c.to_lowercase(), "").into_owned();
+    let c = plain::bare(command);
+    let low = c.to_lowercase();
     if let Some((_, keys)) = FAST.iter().find(|(p, _)| p.is_match(&low)) {
         return Some(keys.iter().map(|k| json!({"a": "key", "k": here(k)})).collect());
     }

@@ -273,6 +273,16 @@ pub trait Hands: Send + Sync {
     fn drag(&self, points: &[(f64, f64)], button: &str, hold: Option<&str>) -> Result;
     fn scroll(&self, x: f64, y: f64, amount: i32) -> Result;
     fn find_app(&self, name: &str, strict: bool) -> Option<String>;
+    /// The apps that run now, front first, and all that are installed, in small letters.
+    fn apps_there(&self) -> (Vec<String>, Vec<String>) { (vec![], vec![]) }
+    /// What opens their pages, in small letters.
+    fn main_browser(&self) -> Option<String> { None }
+    /// The title of the window they were in before this one.
+    fn window_before(&self) -> Option<String> { None }
+    /// Brings an app that shows a window to the front before the command has begun, while the end of the sentence is still being heard. The window from before and this one, or None when nothing was done.
+    fn open_now(&self, _name: &str) -> Option<(isize, isize)> { None }
+    /// They meant something else after all.
+    fn back_now(&self, _was: (isize, isize)) {}
     /// Names of installed apps that sound like this one.
     fn near(&self, name: &str) -> Vec<String>;
     /// Whether it was open already and was only brought to the front.

@@ -71,6 +71,9 @@ pub(crate) fn target(view: &dive_types::View, p: (f64, f64)) -> Option<&Element>
 /// characters of a text that are given to the model at once
 const READS: usize = 40_000;
 
+/// Whether there is something of theirs in the window in front.
+fn works_in(eyes: &dyn dive_types::Eyes) -> bool { eyes.look(GLANCE, None, &[]).elements.iter().any(|e| e.role == "document" || e.role == "edit" && filled(e)) }
+
 impl Agent {
     /// Where on the screen. end "2" is the second end of a drag.
     fn point(&self, a: &Value, end: &str) -> R<Option<(f64, f64)>> {
@@ -103,12 +106,18 @@ impl Agent {
     pub(crate) fn named_control(&self, name: &Value) -> R<Element> {
         let Some(name) = name.as_str() else { return val(format!("expected string or bytes-like object, got '{}'", kind_of(name))) };
         let end = self.now() + 4.0;
+        let (mut last, mut steady) = (String::new(), self.now());
         loop {
             let view = self.look();
             match nemotron::find(name, &view, &[]) {
                 Ok(i) => return Ok(view.elements[i].clone()),
-                Err(r) if self.now() > end => return val(r.why),
-                Err(_) => self.hands.pause(0.15)?,
+                Err(r) => {
+                    let (now, shows) = (self.now(), format!("{}{}", view.title, view.listing()));
+                    if shows != last { (last, steady) = (shows, now) }
+                    // a screen that lists a lot and has stopped changing will not bring it any more
+                    if now > end || now - steady > 0.9 && view.controls() >= RICH { return val(r.why) }
+                    self.hands.pause(0.06)?;
+                }
             }
         }
     }
@@ -958,10 +967,15 @@ impl Agent {
                 let app = match &file { Some(f) => f, None => text(a, "app")? };
                 let watch = self.watch();
                 if if file.is_some() { h.open_file(app)? } else { h.open_app(app)? } {
-                    h.pause(0.04)?;
-                    let reused = file.is_none() && self.has_work(); // a document they named is the one they want to work in
-                    let careful = reused.then(|| self.eyes.front());
-                    self.st(|s| (s.reused, s.careful) = (reused, careful));
+                    if self.st(|s| s.plain) { // it is there, and nobody waits to hear what is in it
+                        if file.is_none() { self.peeks() }
+                        self.st(|s| (s.reused, s.careful) = (false, None));
+                    } else {
+                        h.pause(0.04)?;
+                        let reused = file.is_none() && self.has_work(); // a document they named is the one they want to work in
+                        let careful = reused.then(|| self.eyes.front());
+                        self.st(|s| (s.reused, s.careful) = (reused, careful));
+                    }
                 } else {
                     self.st(|s| s.reused = false);
                     self.wait_for_window(before, watch)?;
@@ -1128,8 +1142,24 @@ impl Agent {
         if BROWSERS.is_match(&process) || self.messaging() || self.assistant() || TERMINALS.is_match(&process) { return }
         let _ = self.papers.wrote_in(&title); // without it, only the name is asked for once more
     }
-    fn has_work(&self) -> bool {
-        self.eyes.look(GLANCE, None, &[]).elements.iter().any(|e| e.role == "document" || e.role == "edit" && filled(e))
+    fn has_work(&self) -> bool { works_in(&*self.eyes) }
+    /// Looks what is in the window in front while they go on.
+    fn peeks(&self) {
+        let (tell, told) = std::sync::mpsc::channel();
+        let (eyes, front) = (self.eyes.clone(), self.eyes.front());
+        let began = std::thread::Builder::new().name("peek".into()).spawn(move || { let _ = tell.send(works_in(&*eyes)); });
+        if began.is_ok() { self.st(|s| s.peek = Some((front, String::new(), told))) }
+    }
+    /// What came of that look, before a model needs to know it.
+    pub(crate) fn peeked(&self) {
+        let Some((front, note, told)) = self.st(|s| s.peek.take()) else { return };
+        if !told.recv_timeout(std::time::Duration::from_secs(1)).unwrap_or(false) { return }
+        let hint = format!(" (its window was already open: {}. New writing goes in a new tab or document there)", py::repr(&self.eyes.title(front)));
+        self.st(|s| {
+            s.careful = Some(front);
+            for list in [&mut s.aside, &mut s.missed] { if let Some(n) = list.iter_mut().rev().find(|n| **n == note) { n.push_str(&hint) } }
+            if let Some(n) = s.recent.iter_mut().rev().find(|n| n.contains(&py::repr(&note)) && n.ends_with("Done")) { n.push_str(&hint) }
+        });
     }
 
     // --- waiting for windows -------------------------------------------------

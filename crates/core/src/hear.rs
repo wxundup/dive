@@ -70,7 +70,7 @@ pub fn needs_thought(text: &str) -> bool {
 pub fn plainly_small(rest: &str) -> bool {
     let small = re!(concat!(r"(?i)^(?:(?:please|now|okay|ok|so|and|then|also|can you|could you|would you|will you|go ahead and)[, ]+)*(?:open|close|play|pause|skip|go (?:to|back)|scroll|click|double click|right click|press|hit|copy|paste|undo|redo|save|switch (?:to|back)|show(?! me how)|hide|minimi[sz]e|maximi[sz]e|",
         r"(?:mute|unmute|turn(?: (?:up|down|off|on))?|send|select)(?: (?:the|my|all|this|that))?(?: (?:it|that|this|all|everything|sound|audio|volume|music|song|video|speakers?|pc|computer|mic|microphone|again|on|off|up|down))+(?=\W*$)|start|launch|stop|next|previous|refresh|reload|new tab|zoom|type|search|google|louder|quieter|volume|yes|no|do (?:it|that)|again|make (?:it|that|this) (?:a (?:bit|little) )?(?:louder|quieter|softer|bigger|smaller|brighter|darker)(?=\W*$)|write (?!(?:a|an|the|me|my|up|some|to|back|down|it|that)\b))\b"));
-    rest.split_whitespace().count() <= 8 && hit(small, rest) && !needs_thought(rest)
+    rest.split_whitespace().count() <= 8 && (hit(small, rest) || hit(small, &plain::bare(rest))) && !needs_thought(rest)
 }
 
 /// Where position `at` between the old words lies between the new ones.
@@ -187,7 +187,7 @@ impl Core {
         let writing = self.about_writing(&rest).is_some();
         // "What should I write?" What comes right after that is the text. On a call it may be for the others, so there the judge is asked
         let dictates = k.window && !k.running && rest.split_whitespace().nth(1).is_some() && !someone_else(text) && self.get(|s| at - s.ended_at < AFTER_QUESTION && judge::wants_words(&s.asked(at))) && !self.calls();
-        let sure = writing || dictates || self.answers(&rest) || k.invited || k.same && then(&rest) && instructs(&rest) || k.sure || named == 2 || (k.running || k.window) && self.names_a_thing(&rest) || self.sides.is_some() && (k.running && wants_mouse(&rest) || named > 0 && asks_model(&rest));
+        let sure = writing || dictates || self.answers(&rest) || k.invited || k.same && then(&rest) && instructs(&rest) || k.sure || named == 2 || (k.running || k.window) && self.names_a_thing(&rest) || k.window && !k.running && !someone_else(text) && self.get(|s| !s.call) && self.agent.only_brings_up(&rest) || self.sides.is_some() && (k.running && wants_mouse(&rest) || named > 0 && asks_model(&rest));
         self.set(|s| {
             s.everyday = if named == 1 { text.into() } else { String::new() }; // begins with the name, but it may be just the ordinary word
             s.sure = sure;
@@ -629,6 +629,7 @@ impl Core {
         if silence_needed(&rest, None) > 1.0 || self.about_writing(&rest).is_some() {
             return;
         }
+        self.times.early(self.now(), self.spoke());
         if upto == 0 && self.apart(&rest) {
             if sure && let Some(view) = view && self.get(|s| s.early < 3) {
                 self.set(|s| s.early += 1);
@@ -639,11 +640,30 @@ impl Core {
             if sure && !FIX.is_match(&rest) && !STOP.is_match(&rest) && !self.needs_more(&rest) {
                 self.agent.set_tentative(&rest); // the next step of what is under way
             }
-        } else if let Some(view) = view && self.get(|s| s.early < 3) && !does(&self.agent.fast_actions(&rest, Some(&view))) {
+        } else if let Some(view) = view && self.get(|s| s.early < 3) {
+            let quick = self.agent.fast_actions(&rest, Some(&view));
+            if does(&quick) { return self.ahead(&rest, &quick.unwrap_or_default()) }
             self.set(|s| s.early += 1);
             self.tell_agent();
             self.guess(&rest, view, true);
         }
+    }
+
+    /// "Go to Chrome" is as good as certain at the first pause, and to bring a window to the front harms nothing. So it is there while the careful models still listen to the sentence.
+    fn ahead(&self, rest: &str, quick: &[Value]) {
+        let [one] = quick else { return };
+        let Some(app) = one["app"].as_str().filter(|_| one["a"] == "open") else { return };
+        if self.get(|s| !s.sure || s.running || s.asking || s.upto > 0 || s.ahead.is_some() || s.deciding > 0) { return }
+        if let Some(was) = self.agent.open_now(app) {
+            self.times.ahead(self.now());
+            self.set(|s| (s.ahead, s.view) = (Some((app.into(), judge::plain(rest), was)), None)); // what was seen is of the other window
+        }
+    }
+    /// The whole sentence is there. When it was about something else, the window from before comes back.
+    fn was_ahead(&self, kind: &str, rest: &str) {
+        let Some((app, early, was)) = self.set(|s| s.ahead.take()) else { return };
+        if kind == "command" && (judge::plain(rest).starts_with(&early) || self.agent.fast_actions(rest, None).is_some_and(|q| matches!(&q[..], [one] if one["app"] == app.as_str()))) { return }
+        self.agent.back_now(was);
     }
 
     /// The words without what they took back. "" when nothing is left.
@@ -657,6 +677,9 @@ impl Core {
         self.agent.set_mended(&note(&m));
         m.text
     }
+
+    /// When they last spoke, and how far the ears are behind.
+    fn spoke(&self) -> (f64, f64) { self.ears().map_or((0.0, 0.0), |e| e.spoke()) }
 
     /// How sure it is that these words are for Dive, and what they sounded like the other time.
     fn tell_agent(&self) {
@@ -735,7 +758,10 @@ impl Core {
         }
         let now = self.now();
         let view = self.get(|s| s.fresh_view(now));
+        self.times.pause(now, self.spoke());
+        if !running { self.tell_agent() } // with the other ways it was heard, one of which may name an app that is there
         if let Some(quick) = self.agent.fast_actions(&rest, view.as_deref()).filter(|q| !q.is_empty()) {
+            self.ahead(&rest, &quick);
             let harmless = quick.iter().all(|a| matches!(a["a"].as_str(), Some("scroll" | "open")) || a["k"].as_str().is_some_and(|k| EASY.iter().any(|e| here(e) == k)));
             if self.ears().is_some_and(|e| e.done() < 0.5) {
                 return None; // the voice says there is more to come
@@ -788,6 +814,8 @@ impl Core {
             s.cut &= !strip_wake(text).0; // with the name it is a sentence of its own
         });
         let (mut kind, words) = self.words(text, forced);
+        self.times.heard(self.now(), self.spoke());
+        self.was_ahead(kind, &join(&words));
         let (named, speaker) = (strip_wake(text).0, self.speaker(forced));
         let ends = matches!(kind, "stop" | "no") || STOP.is_match(&join(&words)); // anybody may stop it
         if named && kind != "ignore" && !(speaker == Speaker::Another && self.calls()) && let Some(ears) = self.ears() { if self.get(|s| s.everyday.is_empty()) { ears.called() } else { ears.perhaps_called() } }

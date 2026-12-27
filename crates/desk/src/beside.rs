@@ -31,7 +31,7 @@ const AGAIN: Duration = Duration::from_secs(60);
 /// Seconds without a key that make a pause in their typing.
 const PAUSE: f64 = 0.5;
 /// They did something with the mouse or the keyboard less than this many seconds before a command: then they are in the middle of something.
-const AT_IT: f64 = 1.0;
+pub(crate) const AT_IT: f64 = 1.0;
 /// Seconds without anything from them after which the real mouse can be used again, where its window is in front anyway. Each time they take it back this grows three times as long.
 const STILL: f64 = 3.0;
 /// The same when its window would come up over the one they had in front: then nobody seems to be there.

@@ -1,6 +1,6 @@
 //! Mouse, keyboard, windows and app launching. Nothing here decides anything.
 use crate::beside::{self, Beside};
-use crate::os::hands::{BLOCKED, Bell, NOT_YOURS, button, held, instead, is_app, last_input, launch, letters, meant, moved, named, open_apart, scan, show, start, ticks, to_screen, typed_with_keys, wheel, whole_pc};
+use crate::os::hands::{BLOCKED, Bell, before, NOT_YOURS, button, held, instead, is_app, last_input, launch, letters, meant, moved, named, open_apart, scan, show, start, ticks, to_screen, typed_with_keys, wheel, whole_pc, window_of};
 use crate::papers;
 use crate::screen::{self, Eyes, front};
 use crate::text::{self, split};
@@ -14,7 +14,7 @@ use std::time::Instant;
 pub use crate::os::hands::absolute;
 #[cfg(target_os = "macos")]
 pub use crate::os::hands::{Corner, corner, executable};
-pub use crate::os::hands::{Input, Real, browser, installed, is_elevated, key, opens, process_name, programs, windows};
+pub use crate::os::hands::{Input, Real, browser, installed, is_elevated, key, opens, process_name, programs, running, windows};
 #[cfg(windows)]
 pub use crate::os::hands::OURS;
 pub(crate) use crate::os::hands::to_front;
@@ -142,6 +142,8 @@ pub struct Hands {
     apps: Arc<RwLock<Vec<(String, String)>>>,
     /// the window these hands belong to, and the eyes for it. None: all goes to the device as it is
     beside: Option<(Arc<Beside>, Arc<Eyes>)>,
+    /// Whether these are for the real windows and apps.
+    real: bool,
 }
 /// Keys such as ctrl or shift stay down meanwhile, and always come up again.
 struct Holding<'a>(&'a Hands, Vec<Input>);
@@ -174,11 +176,12 @@ impl Hands {
             apps
         });
         self.apps = APPS.clone();
+        self.real = true;
         self
     }
     /// With another mouse and keyboard, and these apps.
     pub fn with(device: Box<dyn Device>, apps: Vec<(String, String)>) -> Self {
-        Self { device, stop: AtomicBool::new(false), bell: Bell::new(), held_until: AtomicU64::new(0), own_escape: AtomicU64::new(0), expected: Mutex::new(None), apps: Arc::new(RwLock::new(apps)), beside: None }
+        Self { device, stop: AtomicBool::new(false), bell: Bell::new(), held_until: AtomicU64::new(0), own_escape: AtomicU64::new(0), expected: Mutex::new(None), apps: Arc::new(RwLock::new(apps)), beside: None, real: false }
     }
 
     // --- safety -----------------------------------------------------------
@@ -477,7 +480,8 @@ impl Hands {
     /// True when it was open already: it may hold the user's work, so the caller should look before typing.
     pub fn open_app(&self, name: &str) -> Result<bool> {
         self.check()?;
-        if let Some((hwnd, _)) = self.find_window(name) {
+        // one that shows a window needs none of the titles, which every app has to be asked for
+        if let Some(hwnd) = self.real.then(|| window_of(&name.to_lowercase())).flatten().or_else(|| self.find_window(name).map(|w| w.0)) {
             self.focus(hwnd)?;
             return Ok(true);
         }
@@ -604,6 +608,18 @@ impl dive_types::Hands for Hands {
     fn drag(&self, points: &[(f64, f64)], button: &str, hold: Option<&str>) -> Result { self.drag(points, button, hold) }
     fn scroll(&self, x: f64, y: f64, amount: i32) -> Result { self.scroll(x, y, amount) }
     fn find_app(&self, name: &str, strict: bool) -> Option<String> { self.find_app(name, strict) }
+    fn apps_there(&self) -> (Vec<String>, Vec<String>) { if self.real { (running(), self.apps()) } else { (vec![], vec![]) } }
+    fn main_browser(&self) -> Option<String> { browser().filter(|_| self.real).map(|b| crate::win::stem(&b)) }
+    fn window_before(&self) -> Option<String> { if self.real { before() } else { None } }
+    fn open_now(&self, name: &str) -> Option<(isize, isize)> {
+        // whoever types, plays or watches something keeps their window until all of the sentence is there
+        if !self.real || since_theirs() < beside::AT_IT || self.device.fills() { return None }
+        let (was, there) = (front(), window_of(name)?);
+        if was == there { return None }
+        to_front(there);
+        Some((was, there))
+    }
+    fn back_now(&self, (was, there): (isize, isize)) { if was != 0 && front() == there { to_front(was) } }
     fn near(&self, name: &str) -> Vec<String> { self.near(name) }
     fn open_app(&self, name: &str) -> Result<bool> { self.open_app(name) }
     fn open_file(&self, name: &str) -> Result<bool> { self.open_file(name) }

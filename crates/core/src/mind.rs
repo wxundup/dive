@@ -59,6 +59,11 @@ pub trait Mind: Send + Sync {
     fn say_first(&self, line: &str, why: &str, yes: &str);
     fn messaging(&self) -> bool;
     fn fast_actions(&self, command: &str, view: Option<&View>) -> Option<Vec<Value>>;
+    /// Brings an app that is open to the front before the command begins, see Hands.
+    fn open_now(&self, _app: &str) -> Option<(isize, isize)> { None }
+    fn back_now(&self, _was: (isize, isize)) {}
+    /// Whether these words do no more than bring up an app that is there, or a new tab. Then nobody has to be asked whether they were for Dive.
+    fn only_brings_up(&self, _command: &str) -> bool { false }
 
     fn level(&self) -> String;
     fn set_level(&self, level: &str);
@@ -127,7 +132,10 @@ impl Mind for Agent {
     fn learn_about(&self, question: &str, found: &str, asked: &str) { self.learn_about(question, found, asked) }
     fn say_first(&self, line: &str, why: &str, yes: &str) { self.say_first(line, why, yes) }
     fn messaging(&self) -> bool { self.messaging() }
-    fn fast_actions(&self, command: &str, view: Option<&View>) -> Option<Vec<Value>> { dive_agent::fast_actions(command, &*self.hands, view) }
+    fn fast_actions(&self, command: &str, view: Option<&View>) -> Option<Vec<Value>> { self.quick(command, view) }
+    fn open_now(&self, app: &str) -> Option<(isize, isize)> { self.open_now(app) }
+    fn back_now(&self, was: (isize, isize)) { self.back_now(was) }
+    fn only_brings_up(&self, command: &str) -> bool { self.only_brings_up(command) }
 
     fn level(&self) -> String { self.level() }
     fn set_level(&self, level: &str) { self.set_level(level) }
@@ -168,6 +176,8 @@ pub trait Hearing: Send + Sync {
     fn other(&self) -> String;
     /// All the other hearings, the likeliest first.
     fn others(&self) -> Vec<String> { vec![self.other()] }
+    /// When the last sound of their voice reached the microphone, in seconds since 1970, and how many seconds of sound are waiting to be heard. 0: not known.
+    fn spoke(&self) -> (f64, f64) { (0.0, 0.0) }
     /// How finished the voice sounded at the last pause, 0 to 1.
     fn done(&self) -> f64;
     /// The name at the beginning of the newest words may have been something else, such as "Hey Dave".
@@ -196,6 +206,7 @@ impl Hearing for Ears {
     fn set_expecting(&self, on: bool) { self.set_expecting(on) }
     fn other(&self) -> String { self.other() }
     fn others(&self) -> Vec<String> { self.others() }
+    fn spoke(&self) -> (f64, f64) { self.spoke() }
     fn done(&self) -> f64 { self.done() }
     fn doubtful(&self) -> bool { self.doubtful() }
     fn speaker(&self) -> Speaker { self.speaker() }

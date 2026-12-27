@@ -489,6 +489,31 @@ pub fn windows() -> Vec<(isize, String)> {
     }
     out
 }
+/// The windows on show, front first, without what the system draws and our own.
+fn on_show() -> Vec<all_windows::Win> {
+    let me = std::process::id() as i32;
+    all_windows::shown().into_iter().filter(|w| w.layer == 0 && w.pid != me && w.alpha > 0.0 && w.area.2 - w.area.0 > 60 && w.area.3 - w.area.1 > 40 && !beside::is_system(w.pid as u32)).collect()
+}
+/// The apps that run, by the names people know: first those that show a window, the front one first.
+pub fn running() -> Vec<String> {
+    let me = std::process::id() as i32;
+    let mut pids: Vec<i32> = on_show().iter().map(|w| w.pid).collect();
+    pids.extend(NSWorkspace::sharedWorkspace().runningApplications().iter().filter(|a| a.activationPolicy() == NSApplicationActivationPolicy::Regular).map(|a| a.processIdentifier()).filter(|p| *p != me));
+    let mut out: Vec<String> = vec![];
+    for p in pids {
+        let name = win::program(p as u32);
+        if !name.is_empty() && !out.contains(&name) { out.push(name) }
+    }
+    out
+}
+/// The front one of the windows that the app with this name shows now. No app is asked for anything, which takes a third of a second when one of them is busy.
+pub fn window_of(name: &str) -> Option<isize> { on_show().into_iter().find(|w| win::program(w.pid as u32) == name).map(|w| w.id) }
+/// The title of the front window of the app they were in before this one.
+pub fn before() -> Option<String> {
+    let now = all_windows::active();
+    let id = on_show().into_iter().find(|w| w.pid != now)?.id;
+    windows().into_iter().find(|w| w.0 == id).map(|w| w.1)
+}
 /// Where apps lie. In those of the system and of the user, and in folders in them.
 fn folders() -> Vec<PathBuf> {
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());

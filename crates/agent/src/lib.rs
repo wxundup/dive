@@ -233,6 +233,12 @@ struct State {
     loading: Option<(HashSet<String>, f64)>,
     /// a window that was already open when they asked for that app: what is in it is theirs
     careful: Option<isize>,
+    /// the check of what was done is only a glance by the quickest one, who changes nothing
+    glance: bool,
+    /// one of the plain commands runs, for which no model reads the screen
+    plain: bool,
+    /// whether the window that a plain command brought to the front has work in it, which is looked up while they go on, and how that command was noted
+    peek: Option<(isize, String, std::sync::mpsc::Receiver<bool>)>,
     /// what a script printed, and what the last reflex or board tells the model
     output: Option<String>,
     report: Option<String>,
@@ -327,7 +333,7 @@ impl Agent {
         let papers = Papers::new(&folder);
         let agent = Arc::new_cyclic(|me| Agent {
             papers,
-            trace: Some(folder.join("data").join("trace.jsonl")).filter(|f| f.is_file()),
+            trace: std::env::var_os("DIVE_TRACE").map(Into::into).or_else(|| Some(folder.join("data").join("trace.jsonl"))).filter(|f: &std::path::PathBuf| f.is_file()),
             commands: commands.unwrap_or_else(|| Arc::new(Commands::new(&folder))), hands, eyes, me: me.clone(), st: Mutex::new(st), refilling: Mutex::default(), warm: pure::WARM.into(), guessing: Mutex::default(), bell: Bell::default(),
             on_step, confirm, on_cue, on_limits, brains, pc, single,
         });

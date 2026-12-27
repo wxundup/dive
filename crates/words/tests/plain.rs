@@ -2,7 +2,8 @@
 use dive_types::{Element, Hands, Value, View, json};
 use dive_words::plain;
 
-struct Desk;
+/// Whether apps run and are installed there.
+struct Desk(bool);
 impl Hands for Desk {
     fn find_app(&self, name: &str, _: bool) -> Option<String> {
         ["spotify", "notepad", "calculator"].contains(&name).then(|| name.to_string())
@@ -10,6 +11,12 @@ impl Hands for Desk {
     fn windows(&self) -> Vec<(isize, String)> {
         vec![(1, "Inbox - Mozilla Firefox".into()), (2, "Spotify Free".into()), (3, "Reports - File Explorer".into())]
     }
+    fn apps_there(&self) -> (Vec<String>, Vec<String>) {
+        let s = |all: &[&str]| if self.0 { all.iter().map(|a| a.to_string()).collect() } else { vec![] };
+        (s(&["ego lite", "discord", "finder"]), s(&["ego lite", "discord", "finder", "spotify", "notes", "settings"]))
+    }
+    fn main_browser(&self) -> Option<String> { self.0.then(|| "ego lite".into()) }
+    fn window_before(&self) -> Option<String> { self.0.then(|| "Inbox - Mozilla Firefox".into()) }
     fn begin(&self) {}
     fn check(&self) -> dive_types::Result { Ok(()) }
     fn stop(&self) {}
@@ -37,10 +44,11 @@ impl Hands for Desk {
     fn cursor(&self) -> (i32, i32) { (0, 0) }
 }
 
-fn run(text: &str) -> Option<Vec<Value>> {
+fn run(text: &str) -> Option<Vec<Value>> { with(text, false) }
+fn with(text: &str, apps: bool) -> Option<Vec<Value>> {
     let elements = [("edit", "Name", "value=''"), ("edit", "Home city", ""), ("checkbox", "Newsletter", "off"), ("button", "Save", ""), ("edit", "Note", ""), ("edit", "Note", "")];
     let view = View { elements: elements.iter().map(|(r, n, s)| Element::new(r, n, (0, 0, 9, 9), s)).collect(), ..View::default() };
-    plain::steps(text, &Desk, Some(&view))
+    plain::steps(text, &Desk(apps), Some(&view))
 }
 
 #[test]
@@ -77,4 +85,19 @@ fn a_doubt_goes_to_the_model() {
         "open the calculator yeah no I'm on my computer", "go to the settings page", "what's this times four", "open spotify and play the focus mix", "put Oslo in the home city and Bergen in the name", "divide five by zero", "what's five over zero"] {
         assert_eq!(run(t), None, "{t}");
     }
+}
+
+#[test]
+fn an_app_comes_to_the_front_however_they_say_it() {
+    for (said, app) in [("open ego browser", "ego lite"), ("Alright, can you tab into ego browser?", "ego lite"), ("tab to ego browser", "ego lite"), ("switch over to discord please", "discord"), ("go back to my browser", "ego lite"),
+        ("open up the browser", "ego lite"), ("take me to Discord", "discord"), ("jump to disk cord", ""), ("switch to disk cord", "discord"), ("hop into discord", "discord"), ("pull up spotify", "spotify"), ("okay so open the notes app", "notes"),
+        ("go to the settings page", ""), ("go to note", ""), ("open the budget", ""), ("open it", ""), ("open the door", ""), ("switch to that one", ""), ("go to save", "")] {
+        let got = with(said, true).and_then(|a| match &a[..] { [one] if one["a"] == "open" => one["app"].as_str().map(String::from), _ => None }).unwrap_or_default();
+        assert_eq!(got, app, "{said}");
+    }
+    for said in ["switch back", "alt tab", "go back to the last app", "switch to the previous window"] {
+        assert_eq!(with(said, true), Some(vec![json!({"a": "focus", "title": "Inbox - Mozilla Firefox"})]), "{said}");
+    }
+    assert_eq!(with("open ego browser", false), None);
+    assert_eq!(plain::bare("Alright, can you open a new tab please?"), "open a new tab");
 }

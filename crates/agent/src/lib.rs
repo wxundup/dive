@@ -233,8 +233,6 @@ struct State {
     loading: Option<(HashSet<String>, f64)>,
     /// a window that was already open when they asked for that app: what is in it is theirs
     careful: Option<isize>,
-    /// the check of what was done is only a glance by the quickest one, who changes nothing
-    glance: bool,
     /// the name of the next control is a guess of the model, who can look again when there is none. Those in saved commands are known to come
     hasty: bool,
     /// one of the plain commands runs, for which no model reads the screen

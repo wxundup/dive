@@ -49,11 +49,6 @@ struct Task {
     look: bool,
     /// the screen it wants to see
     place: Option<Value>,
-    /// what is left to do after that look, in the words of the one who planned it
-    left: Option<String>,
-    /// Haiku carries out what Sonnet has planned; and: it could not, so Sonnet does the rest itself
-    relayed: bool,
-    returned: bool,
     troubles: usize,
     /// what it said when it could not see something on the other screen
     blind: String,
@@ -107,11 +102,6 @@ fn mark(what: &impl std::hash::Hash) -> u64 {
     h.finish()
 }
 
-/// For comparing in the lab: this way of working is switched off there.
-fn lab(off: &str) -> bool {
-    static OFF: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| std::env::var("DIVE_LAB").unwrap_or_default());
-    OFF.split(',').any(|o| o == off)
-}
 /// Notes when something is over, however it ends.
 struct Traced<'a>(&'a Agent, &'static str);
 impl Drop for Traced<'_> { fn drop(&mut self) { self.0.trace(self.1, "") } }
@@ -268,18 +258,6 @@ impl Agent {
             self.st(|s| (s.unseen, s.view) = (false, None));
             let asked = self.st(|s| s.asked.clone());
             self.st(|s| s.nothing = nothing);
-            // Haiku reads the screen as well as Sonnet, in a third of the time. Only when it finds something is there more to think about
-            if self.model() == "auto" && !nothing && self.st(|s| s.who.iter().any(|w| w == "sonnet")) && !lab("nocheck") {
-                let was = self.st(|s| (std::mem::replace(&mut s.level, "quick".into()), s.on.take(), std::mem::replace(&mut s.glance, true)));
-                let saw = self.work(&asked, "check", false);
-                let on = was.1.filter(|t| t.kind() == "sonnet");
-                self.st(|s| (s.level, s.on, s.glance) = (if on.is_some() { was.0 } else { "careful".into() }, on, false));
-                match saw {
-                    Err(E::Stop) => return Err(E::Stop),
-                    Ok(Said(_)) => break,
-                    _ => self.st(|s| (s.unseen, s.view, s.nothing) = (false, None, nothing)),
-                }
-            }
             out = match self.work(&asked, "check", false) {
                 Ok(Said(now)) => Said(if now == "Done" { told } else { now }),
                 Err(E::Stop) => return Err(E::Stop),
@@ -778,7 +756,7 @@ impl Agent {
             (s.halted.take().filter(|h| !h.is_empty()), !s.ink.is_empty() || !s.kept.is_empty())
         });
         let mut t = Task {
-            broad: small && talk.brain.broad(), talk, small, command: command.into(), kind: kind.into(), named: self.named(), by_name: self.by_name(), note, replies, partial: false, every: vec![], look: false, place: None, left: None, relayed: false, returned: false, troubles: 0, blind: String::new(), idle: false,
+            broad: small && talk.brain.broad(), talk, small, command: command.into(), kind: kind.into(), named: self.named(), by_name: self.by_name(), note, replies, partial: false, every: vec![], look: false, place: None, troubles: 0, blind: String::new(), idle: false,
             looks: 0, picture: check.then_some(true), sharp: check, tries: 0, nudged: check, compared: false, pushed_at: None, announced: false, promised: false, pushed: check, silent: 0, tidy: false, before, fixes: vec![], open_fixes: vec![], since: 0, halted,
             seen: HashMap::new(), fruitless: 0, broken: 0, sent_on: None, other_way: false, selects: false, doubted: false,
         };
@@ -796,26 +774,7 @@ impl Agent {
             let front = self.eyes.front();
             self.st(|s| (s.went, s.view, s.fronted) = (false, view, front));
             t.replies = false;
-            self.relays(&mut t)?;
         }
-    }
-
-    /// Sonnet has understood what they want and said what is left. Haiku sees and clicks just as well and answers in a third of the time, so it does that, and gives it back when something is not as expected.
-    fn relays(&self, t: &mut Task) -> R {
-        let Some(left) = t.left.take() else { return Ok(()) };
-        if t.small || t.relayed || t.returned || t.troubles > 0 || t.fruitless > 0 || t.kind == "check" || self.talking() || self.model() != "auto" || t.talk.kind() != "sonnet" || asks(&t.command) || !t.note.starts_with(|c: char| c.is_ascii_digit()) || lab("norelay") { return Ok(()) }
-        self.st(|s| (s.level, s.on) = ("quick".into(), None));
-        let (talk, fresh) = self.conversation()?;
-        self.goes_on_with(t, talk, fresh);
-        t.relayed = true;
-        t.note += &format!("\nWhat is left, by the one who read their words and began it: {}. Carry out exactly that, with as many steps in one reply as you can, and then reply done. If the screen does not fit it, reply only {{\"a\":\"look\"}}.", py::repr(&left));
-        Ok(())
-    }
-    /// It is for Sonnet again.
-    fn gives_back(&self, t: &mut Task) -> E {
-        (t.relayed, t.returned) = (false, true);
-        self.st(|s| (s.level, s.on) = ("careful".into(), None));
-        E::Down("the quick one could not go on".into())
     }
 
     /// A long task outlives its conversation: a new one goes on with it before the old one has become slow and expensive.
@@ -884,9 +843,7 @@ impl Agent {
         });
         t.fixes.extend(steers.clone()); // a second part does not replace the first
         t.open_fixes.extend(steers);
-        let back = t.relayed;
-        if back { let _ = self.gives_back(t); }
-        if (t.broad || back) && self.main().is_some() { // a change of course is where a small model goes wrong
+        if t.broad && self.main().is_some() { // a change of course is where a small model goes wrong
             let (talk, fresh) = self.conversation()?;
             (t.small, t.broad) = (false, false);
             self.takes_over(t, talk, asked);
@@ -916,7 +873,7 @@ impl Agent {
     /// One message, the reply to it, and what follows from that. None: go on with t.note.
     fn turn(&self, t: &mut Task) -> R<Option<Out>> {
         let (mut finished, mut acted, mut problem) = (false, Vec::<Value>::new(), None::<String>);
-        (t.look, t.place, t.left) = (false, None, None);
+        (t.look, t.place) = (false, None);
         self.st(|s| (s.reused, s.output, s.report) = (false, None, None));
         let mut view = self.seen_or_look();
         if view.elements.is_empty() && view.hwnd != 0 && !t.replies { view = self.show_view(self.eyes.look(1.2, Some(view.screen), &self.hands.windows())) } // a large page needs longer than a glance to list its controls
@@ -1006,7 +963,6 @@ impl Agent {
         // Dive watches now and does the rest itself. Waiting next to it would do everything twice
         finished = finished || problem.is_none() && acted.iter().any(|a| a["a"] == "when" || a["a"] == "inbox") && acted.last().is_some_and(|a| a["a"] == "when" || a["a"] == "inbox" || a["a"] == "say");
         t.troubles += problem.as_ref().is_some_and(|p| *p != here(OPEN_ALREADY) && p != GO_ON && p != GO_NOW && !p.contains(MEDDLED)) as usize;
-        if t.relayed && !finished && (problem.is_some() || acted.is_empty()) { return Err(self.gives_back(t)) }
         let down = |other: &str| Err(E::Down(problem.clone().unwrap_or(other.into())));
         if t.small && !t.broad {
             let (n, reported) = (t.every.len(), self.st(|s| s.report.as_ref().is_some_and(|r| !r.is_empty())));
@@ -1156,11 +1112,6 @@ impl Agent {
             self.st(|s| (s.level, s.on) = ("careful".into(), None));
             return Err(E::Down("it was given up without a try".into()));
         }
-        if t.kind == "check" && self.st(|s| s.glance) && !["prose", "done"].contains(&kind(&action).as_str()) { return Ok(Next::Out(Held)) } // it saw something, and who understands it looks again
-        if t.relayed && action["a"] == "say" {
-            let s = word(&action, "text");
-            if s.contains('?') || [&*REFUSES, &*LACKS, &*NOT_THERE, &*CANNOT_SEE, &*DEFERS, &*FELL_SHORT].iter().any(|p| p.is_match(&s)) { return Err(self.gives_back(t)) }
-        }
         match kind(&action).as_str() {
             "prose" => { // words instead of an action. Read on: the actions may still come
                 *prose = strip(&format!("{prose} {}", word(&action, "text"))).into();
@@ -1198,7 +1149,7 @@ impl Agent {
             }
             "hold" => return Ok(if acted.is_empty() { Next::Out(Held) } else { Next::Finished }),
             "look" => {
-                (t.look, t.place, t.left) = (true, some(&action, "screen").cloned(), some(&action, "then").map(str_).filter(|l| l.split_whitespace().count() > 1));
+                (t.look, t.place) = (true, some(&action, "screen").cloned());
                 return Ok(Next::Break);
             }
             "done" => return Ok(Next::Finished),

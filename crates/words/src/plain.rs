@@ -59,6 +59,7 @@ pats! {
     /// Not for now, and without a time: "later", "not now". With a time it is something to wait for.
     PUT_OFF = format!(r"(?i)\A(.+?)[\s,.;]+(?:(?:but |just |maybe )?{LATER}[\s,.;!]*)+\z");
     NOT_NOW = format!(r"(?i)\A\W*(?:(?:but|or|no|just|actually|wait|well|uh|um|maybe|perhaps|please)\W+)*(?:{LATER}\W*)+\z");
+    ONLY_NO = r"(?i)\A\W*(?:(?:no|nope|nah|don't|do not|wait|please|sorry|actually)\b\W*)+\z";
     NO_ORDER = r"(?i)\A\W*(?:is|was|isn't|wasn't) (?:(?:not|exactly|just|basically) )?(?:what|how|where|why|something|all)\b[^?]*\z";
     PUTS = r"(?i)\A(?:put|type|write|enter) (.+) (?:in|into|as|for)(?: the)? (.+?)(?: (?:field|box))?$";
     TICKS = r"\A(?:(?:turn|switch) (on|off)(?: the)? (.+)$|(?:turn|switch)(?: the)? (.+) (on|off)$|(check|tick|enable|uncheck|untick|disable)(?: the)? (.+)$)";
@@ -335,6 +336,8 @@ pub fn bare(text: &str) -> String { without_ending(POLITE.replace(strip_of(text,
 pub fn put_off(text: &str) -> Option<String> { PUT_OFF.captures(text).map(|m| m[1].to_string()) }
 /// Said right after a request, this puts it off: "not now".
 pub fn not_now(text: &str) -> bool { NOT_NOW.is_match(text) }
+/// The rest of "no wait ... don't", cut in two by a pause.
+pub fn only_no(text: &str) -> bool { ONLY_NO.is_match(text) }
 /// Said right after "open Discord", this shows that it was no request: "is what I told him yesterday".
 pub fn no_order(text: &str) -> bool { NO_ORDER.is_match(text) }
 

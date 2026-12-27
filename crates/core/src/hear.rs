@@ -676,7 +676,8 @@ impl Core {
     /// Whether these words take back what was asked just before: the command, if it did no more than bring up an app, and whether they put off something that has only begun.
     fn unsays(&self, words: &str) -> Option<(Option<String>, bool)> {
         let now = self.now();
-        let (soon, recent, begins, last) = self.get(|s| (s.same_thought && !s.question, now - s.heard_at < TAKES_BACK, s.running || s.deciding > 0 || now - s.called_off < CUT, s.told.last().cloned()));
+        let (soon, recent, off, begins, last) = self.get(|s| (s.same_thought && !s.question, now - s.heard_at < TAKES_BACK, !s.running && now - s.called_off < CUT, s.running || s.deciding > 0, s.told.last().cloned()));
+        if off && (plain::not_now(words) || plain::only_no(words)) { return Some((None, true)) } // the rest of the words that called it off
         let later = soon && plain::not_now(words);
         if !(later || recent && takes_back(words) || soon && plain::no_order(words)) { return None }
         let (brought, later) = (last.filter(|l| self.agent.only_brings_up(l)), later && begins);

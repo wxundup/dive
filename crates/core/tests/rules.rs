@@ -117,6 +117,13 @@ fn what_comes_after_an_app_was_brought_up_may_take_it_back() {
         wait(s, 1.0);
         assert_eq!(count(s, "run"), 0, "neither half does anything");
     });
+    with(json!({"plan": [["end", "Done"]], "brings": "open discord"}), |s| {
+        for (said, secs) in [("Hey Dive, open Discord", 0.7), ("No wait", 0.6), ("Don't", 1.0)] {
+            s.core.on_heard(said, false);
+            wait(s, secs);
+        }
+        assert_eq!((count(s, "switch back"), count(s, "run")), (1, 1), "a pause in the middle of it changes nothing");
+    });
 }
 #[test]
 fn early_words_are_not_mixed_with_the_sentence_before() {

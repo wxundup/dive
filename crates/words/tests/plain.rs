@@ -85,6 +85,8 @@ fn what_comes_after_a_request_may_call_it_off() {
     for said in ["open Discord", "open Discord later today at five", "open the later one", "later", "remind me later about the milk"] { assert_eq!(plain::put_off(said), None, "{said}") }
     for said in ["Not now.", "later", "Later, not now", "but not yet", "no, not right now", "maybe later"] { assert!(plain::not_now(said), "{said}") }
     for said in ["now", "not now but at five", "later today write to Sam", "not that one", ""] { assert!(!plain::not_now(said), "{said}") }
+    for said in ["Don't.", "no", "no, please don't", "wait, no"] { assert!(plain::only_no(said), "{said}") }
+    for said in ["don't close it", "no, open Spotify", "nothing", "note", ""] { assert!(!plain::only_no(said), "{said}") }
     for said in ["is what I told him yesterday", "was all he said", "is not what I meant"] { assert!(plain::no_order(said), "{said}") }
     for said in ["is what I wrote there?", "is the music on", "is it raining", "what is that", "and is what I need there"] { assert!(!plain::no_order(said), "{said}") }
 }

@@ -1438,7 +1438,9 @@ impl Core {
     pub(crate) fn afterwards(&self, then: &str, hwnd: isize) {
         // with a question open, "send it" would count as the yes
         // what others say in the room holds up nothing: the price that was to be sold at is gone by then
-        if !self.until(self.now() + 600.0, || self.get(|s| !(s.at_work() || s.asking || s.talking && s.sure))) {
+        let late = self.now() + 600.0;
+        self.unlocked(); // behind the lock nothing can be done, and nobody sees what is said there
+        if !self.until(late, || self.now() < late && self.get(|s| !(s.at_work() || s.asking || s.talking && s.sure))) {
             return if self.closed() { } else { self.say(&format!("Still to do: {then}"), 20.0) };
         }
         let there = hit(dive_types::re!(r"(?i)\b(?:it|this|that|there|the (?:window|tab|app|program|page|game))\b"), then);
@@ -1451,13 +1453,17 @@ impl Core {
         }
         self.submit(then);
     }
+    /// Waits for the end of the lock, if the screen is locked.
+    pub(crate) fn unlocked(&self) {
+        while self.hands.locked() && !self.closed() { self.until(self.now() + LOOKS, || false); }
+    }
     /// Nothing runs, nobody talks and no question is open.
     pub fn free(&self) -> bool {
         self.get(|s| !(s.at_work() || s.talking || s.asking))
     }
-    /// Whether they are in the middle of something that fills the screen, such as a game, a film or a presentation.
+    /// Whether they are in the middle of something that fills the screen, such as a game, a film or a presentation, or have locked it.
     pub(crate) fn away(&self) -> bool {
-        (self.pc.busy)()
+        (self.pc.busy)() || self.hands.locked()
     }
     /// Shows something nobody waits for in front of the screen: now, or once they are back from what fills their screen.
     pub(crate) fn surface(&self, show: impl FnOnce(&Core) + Send + 'static) {

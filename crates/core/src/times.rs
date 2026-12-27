@@ -15,11 +15,13 @@ struct Sentence {
     ahead: f64,
     pause: f64,
     heard: f64,
+    named: bool,
 }
 #[derive(Default)]
 struct Now {
     ear: Sentence,
-    task: Option<(Sentence, f64, Vec<f64>)>,
+    /// with when it began, whether the screen was locked then, and its steps
+    task: Option<(Sentence, f64, bool, Vec<f64>)>,
 }
 pub struct Times {
     at: PathBuf,
@@ -37,24 +39,25 @@ impl Times {
     pub fn early(&self, now: f64, spoke: (f64, f64)) { self.ear(spoke, |e| e.early = now) }
     /// The careful models have heard it.
     pub fn pause(&self, now: f64, spoke: (f64, f64)) { self.ear(spoke, |e| e.pause = now) }
-    /// The sentence is over.
-    pub fn heard(&self, now: f64, spoke: (f64, f64)) { self.ear(spoke, |e| e.heard = now) }
+    /// The sentence is over. named: with the name in front.
+    pub fn heard(&self, now: f64, spoke: (f64, f64), named: bool) { self.ear(spoke, |e| (e.heard, e.named) = (now, named)) }
     /// An app came to the front before that.
     pub fn ahead(&self, now: f64) { self.now.lock().ear.ahead = now }
-    pub fn begins(&self, now: f64) {
+    pub fn begins(&self, now: f64, locked: bool) {
         let mut n = self.now.lock();
         let ear = Some(n.ear.clone()).filter(|e| now - e.heard < 5.0).unwrap_or_default(); // or it was typed
-        n.task = Some((ear, now, vec![]));
+        n.task = Some((ear, now, locked, vec![]));
     }
-    pub fn step(&self, now: f64) { if let Some(t) = &mut self.now.lock().task { t.2.push(now) } }
+    pub fn step(&self, now: f64) { if let Some(t) = &mut self.now.lock().task { t.3.push(now) } }
     pub fn ends(&self, now: f64, well: bool, level: &str) {
-        let Some((ear, began, steps)) = self.now.lock().task.take() else { return };
+        let Some((ear, began, locked, steps)) = self.now.lock().task.take() else { return };
         // in milliseconds, from the end of their voice, or from the moment it was typed
         let from = if ear.spoke > 0.0 { ear.spoke } else if ear.heard > 0.0 { ear.heard } else { began };
         let ms = |at: f64| if at > 0.0 { json!(((at - from) * 1000.0).round() as i64) } else { Value::Null };
         let row = json!({
             "at": began.round() as i64, "spoken": ear.heard > 0.0, "behind": (ear.behind * 1000.0).round() as i64, "early": ms(ear.early), "ahead": ms(ear.ahead), "pause": ms(ear.pause), "heard": ms(ear.heard),
             "began": ms(began), "steps": steps.iter().take(60).map(|s| ms(*s)).collect::<Vec<_>>(), "done": ms(now), "well": well, "level": level,
+            "named": ear.named, "locked": locked,
         });
         let mut all: Vec<Value> = std::fs::read(&self.at).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         all.push(row);
@@ -74,16 +77,17 @@ mod tests {
         t.early(100.2, (100.0, 0.0));
         t.ahead(100.21);
         t.pause(100.3, (100.0, 0.03));
-        t.heard(100.32, (100.0, 0.0));
-        t.begins(100.33);
+        t.heard(100.32, (100.0, 0.0), true);
+        t.begins(100.33, false);
         t.step(100.35);
         t.ends(100.4, true, "quick");
-        t.begins(200.0); // typed
+        t.begins(200.0, true); // typed
         t.step(200.5);
         t.ends(201.0, false, "");
         let all: Vec<Value> = serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
         let _ = std::fs::remove_file(at);
         assert_eq!((&all[0]["early"], &all[0]["ahead"], &all[0]["heard"], &all[0]["steps"], &all[0]["done"]), (&json!(200), &json!(210), &json!(320), &json!([350]), &json!(400)));
         assert_eq!((&all[1]["spoken"], &all[1]["heard"], &all[1]["steps"], &all[1]["done"]), (&json!(false), &Value::Null, &json!([500]), &json!(1000)));
+        assert_eq!((&all[0]["named"], &all[0]["locked"], &all[1]["named"], &all[1]["locked"]), (&json!(true), &json!(false), &json!(false), &json!(true)));
     }
 }

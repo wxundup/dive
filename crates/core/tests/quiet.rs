@@ -288,6 +288,20 @@ fn waits_then_does_it() {
     });
 }
 #[test]
+fn what_comes_true_behind_the_lock_is_done_after_it() {
+    for (secs, ran) in [(300.0, 1), (3000.0, 0)] { // later than ten minutes it may not be right any more, so it is only told
+        with(json!({"screen": "Export finished", "true": "finished", "locked": true}), |s| {
+            s.core.quiet.when(EXPORT, "close the window", 1, "Editor").unwrap();
+            s.wait(secs);
+            assert!(s.ran().is_empty() && s.core.quiet.watches().is_empty());
+            s.w.now.lock()["locked"] = json!(false);
+            s.wait(5.0);
+            assert_eq!(s.ran().len(), ran);
+            if ran == 0 { assert_eq!(s.core.get(|s| s.state["text"].clone()), json!("Still to do: close the window")) }
+        });
+    }
+}
+#[test]
 fn an_app_that_comes_up_is_gone_on_in_at_once() {
     const LOADED: &str = "Premiere Pro's loading placeholders are gone";
     // the place to go on may be another window than the one that was there while it loaded, and has nothing to read

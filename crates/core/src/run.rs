@@ -188,7 +188,7 @@ impl Core {
             view = None; // that was of their window
             self.agent.push_aside(&format!("these words sound like more about that, so you are in the window {} again. The user is in {} now. Only if the words are plainly about that one, focus it", py::repr(&self.eyes.title(there)), py::repr(&self.eyes.title(self.eyes.front()))));
         }
-        self.times.begins(now);
+        self.times.begins(now, self.hands.locked());
         self.go("command", move |c| c.run(text, view.map(Arc::unwrap_or_clone)));
     }
     /// "No, put it back" is about what was done last. That may be in a window behind theirs, and nothing in theirs is touched for it. 0: it is a command like any other.
@@ -534,7 +534,12 @@ impl Core {
         }
         self.until(self.now() + 60.0, || self.free());
         if !self.closed() {
-            self.say(&quiet::cap(&format!("it’s time: {condition}")), 20.0);
+            let say = || self.say(&quiet::cap(&format!("it’s time: {condition}")), 20.0);
+            say();
+            if self.hands.locked() { // it may have been heard, but not seen
+                self.unlocked();
+                say();
+            }
         }
     }
 }

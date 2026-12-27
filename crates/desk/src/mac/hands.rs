@@ -257,14 +257,15 @@ impl Wire {
 }
 /// Whether macOS asks for the password now. What is posted then goes to its window.
 fn locked() -> bool {
-    use objc2_core_foundation::{CFDictionary, CFString, CFType};
+    use objc2_core_foundation::{CFBoolean, CFDictionary, CFString, CFType};
     #[link(name = "ApplicationServices", kind = "framework")]
     unsafe extern "C" { fn CGSessionCopyCurrentDictionary() -> *mut CFDictionary; }
     // SAFETY: made for the caller, or null where nobody is signed in at a screen.
     let Some(d) = std::ptr::NonNull::new(unsafe { CGSessionCopyCurrentDictionary() }) else { return true };
     // SAFETY: its keys are strings.
     let d = unsafe { CFRetained::cast_unchecked::<CFDictionary<CFString, CFType>>(CFRetained::from_raw(d)) };
-    d.get(&CFString::from_static_str("CGSSessionScreenIsLocked")).is_some()
+    // it is only there while it is locked. A no would count as one all the same
+    d.get(&CFString::from_static_str("CGSSessionScreenIsLocked")).is_some_and(|v| v.downcast_ref::<CFBoolean>().is_none_or(CFBoolean::as_bool))
 }
 /// The keys for the volume and for music are no keys for macOS but messages of its own.
 fn media(number: u16, up: bool) -> Option<CFRetained<CGEvent>> {
@@ -608,6 +609,20 @@ mod tests {
             let e = wire.event(i).expect("an event");
             (CGEvent::r#type(Some(&e)), CGEvent::integer_value_field(Some(&e), CGEventField::KeyboardEventKeycode), CGEvent::flags(Some(&e)).0 & 0x9F_0000)
         }).collect()
+    }
+    /// Only a locked Mac can show this. Should it not refuse, a lone shift is all that arrives.
+    #[test]
+    #[ignore = "the Mac has to be locked"]
+    fn a_locked_mac_takes_no_key() {
+        assert!(locked(), "it is not locked");
+        let begun = Instant::now();
+        for _ in 0..1000 { locked(); }
+        println!("asking takes {:.1} µs, and Dive may control this Mac: {}", begun.elapsed().as_secs_f64() * 1e3, dive_mac::allowed::control());
+        let came = || CGEventSource::counter_for_event_type(CGEventSourceStateID::CombinedSessionState, CGEventType::FlagsChanged);
+        let before = came();
+        assert!(!Real.send(&[key(0x10, false), key(0x10, true)]));
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(came(), before, "it arrived");
     }
     #[test]
     fn keys_say_what_is_held_with_them() {

@@ -105,7 +105,7 @@ pub trait Device: Send + Sync {
     /// left, top, width and height of all screens together
     fn desktop(&self) -> (i32, i32, i32, i32);
 }
-const LOCKED: &str = "The screen is locked, so nothing can be pressed or typed until they unlock it";
+pub(crate) const LOCKED: &str = "The screen is locked, so nothing can be pressed or typed until they unlock it";
 /// Keys for the sound and for music work on a locked screen too.
 pub(crate) fn for_sound(number: u16) -> bool { (0xAD..=0xB3).contains(&number) }
 /// What gets out of the way before the real mouse goes anywhere: Dive's own character, which can be carried around.
@@ -313,6 +313,11 @@ impl Hands {
     fn send(&self, items: &[Input]) -> Result {
         if self.device.send(items) { Ok(()) } else { failed(if self.device.locked() { LOCKED } else { BLOCKED }) }
     }
+    /// Before anything that reaches their windows, also by the ways that need neither the keyboard nor the mouse.
+    fn reach(&self) -> Result {
+        self.check()?;
+        if self.device.locked() { failed(LOCKED) } else { Ok(()) }
+    }
     /// Before each own step.
     fn step(&self) -> Result {
         self.check()?;
@@ -323,6 +328,7 @@ impl Hands {
         Ok(())
     }
     pub fn keys(&self, combo: &str) -> Result {
+        if !parse_keys(combo).is_ok_and(|codes| codes.iter().all(|c| for_sound(*c))) { self.reach()? }
         self.step()?;
         let front = self.front();
         let codes = meant(parse_keys(combo)?, front);
@@ -339,6 +345,7 @@ impl Hands {
         let (mut rest, mut starts, begun) = (text, true, now());
         while !rest.is_empty() {
             if self.meddled(begun)? == Some(true) { return failed(format!("{MEDDLED}. {} of {n} letters of this text were typed before that", n - rest.chars().count())) }
+            self.reach()?;
             self.step()?;
             let whole = self.beside.as_ref().filter(|b| b.0.on() && beside::needs_asking(b.0.focused()));
             let part = py::head(rest, if whole.is_some() { 40 } else { few });
@@ -352,6 +359,7 @@ impl Hands {
     }
     /// Python: move()
     pub fn move_to(&self, x: f64, y: f64) -> Result {
+        self.reach()?;
         self.step()?;
         self.put(x as i32, y as i32);
         Ok(())
@@ -493,7 +501,7 @@ impl Hands {
     }
     /// True when it was open already: it may hold the user's work, so the caller should look before typing.
     pub fn open_app(&self, name: &str) -> Result<bool> {
-        self.check()?;
+        self.reach()?;
         // one that shows a window needs none of the titles, which every app has to be asked for
         if let Some(hwnd) = self.real.then(|| window_of(&name.to_lowercase())).flatten().or_else(|| self.find_window(name).map(|w| w.0)) {
             let was = self.front();
@@ -510,7 +518,7 @@ impl Hands {
     /// Opens a document by its name: the window that has it, or else the file of that name they had open last. True when it was open already.
     /// With its whole path it is that file and no other: a window only tells the name.
     pub fn open_file(&self, name: &str) -> Result<bool> {
-        self.check()?;
+        self.reach()?;
         if crate::apart::here() { return failed("their documents can only be opened on their own desktop") }
         let whole = papers::at(name);
         let called = name.rsplit(['\\', '/']).next().unwrap_or(name);
@@ -529,7 +537,7 @@ impl Hands {
         Ok(false)
     }
     pub fn open_url(&self, url: &str) -> Result {
-        self.check()?;
+        self.reach()?;
         let url = web_address(url)?;
         if let Some(b) = self.mode() {
             b.others_aside();
@@ -556,12 +564,12 @@ impl Hands {
     }
     /// Moves a window to the screen with this work area. It keeps its size where that fits, and stays maximized if it was.
     pub fn to_screen(&self, hwnd: isize, area: Area) -> Result {
-        self.check()?;
+        self.reach()?;
         to_screen(hwnd, area)?;
         self.focus(hwnd)
     }
     pub fn focus(&self, hwnd: isize) -> Result {
-        self.check()?;
+        self.reach()?;
         if let Some(b) = self.mode() {
             if b.stays_behind(hwnd) { return Ok(()) } // it is worked in where it lies
             b.others_aside();
@@ -670,7 +678,36 @@ impl dive_types::Hands for Hands {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicUsize;
 
+    /// A mouse and a keyboard behind the lock. It counts what comes to them.
+    struct Locked(Arc<AtomicUsize>);
+    impl Device for Locked {
+        fn cursor(&self) -> (i32, i32) { (5, 5) }
+        fn set_cursor(&self, _: i32, _: i32) { self.0.fetch_add(1, Ordering::SeqCst); }
+        fn down(&self, _: i32) -> bool { false }
+        fn send(&self, _: &[Input]) -> bool { self.0.fetch_add(1, Ordering::SeqCst); true }
+        fn quiet(&self) -> f64 { 0.0 }
+        fn locked(&self) -> bool { true }
+        fn desktop(&self) -> (i32, i32, i32, i32) { (0, 0, 4000, 4000) }
+    }
+    #[test]
+    fn behind_the_lock_no_way_leads_to_their_windows() {
+        for always in [false, true] { // with the mouse, and beside them
+            let came = Arc::new(AtomicUsize::new(0));
+            let (h, _, _) = beside::with(always, Box::new(Locked(came.clone())));
+            assert!(dive_types::Hands::locked(&*h));
+            let ways: [(&str, Result); 9] = [
+                ("key", h.keys("enter")), ("a key that is done without the keyboard", h.keys("win+v")), ("text", h.type_text("a")), ("click", h.click(9.0, 9.0, "left", 1, None)), ("drag", h.drag(&[(9.0, 9.0), (50.0, 50.0)], "left", None)),
+                ("window", h.focus(1)), ("app", h.open_app("no app is called this").map(drop)), ("document", h.open_file("no document is called this.txt").map(drop)), ("page", h.open_url("https://dive.invalid")),
+            ];
+            for (way, done) in ways { assert_eq!(done, Err(Fault::Failed(LOCKED.into())), "{way}") }
+            assert_eq!(came.load(Ordering::SeqCst), 0);
+            if always { continue } // it has no window to work in yet
+            h.keys("volumeup").unwrap();
+            assert_eq!(came.load(Ordering::SeqCst), 1, "the sound can be changed all the same");
+        }
+    }
     #[test]
     fn their_input_counts_however_long_the_computer_runs() {
         const DAY: u32 = 86_400_000;

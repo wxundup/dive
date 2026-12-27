@@ -229,6 +229,7 @@ impl Hands for FakeHands {
     }
     fn held_until(&self) -> f64 { *self.held.lock() }
     fn aside(&self) -> isize { self.w.num("aside") as isize }
+    fn locked(&self) -> bool { self.w.now.lock().get("locked") == Some(&json!(true)) }
     fn left(&self) -> isize { self.w.num("left") as isize }
     fn begin_in(&self, hwnd: isize) -> bool {
         if self.w.at("front")[0] == "Letter" { self.w.note("hands", &[json!("begin in"), json!(hwnd)]); }

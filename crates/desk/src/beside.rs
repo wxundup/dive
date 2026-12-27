@@ -572,9 +572,10 @@ impl Device for Either {
     fn caps(&self) -> bool { !self.0.on() && self.0.real.caps() }
     fn called_off(&self) -> bool { self.0.on() && self.0.posted.called_off() }
     fn desktop(&self) -> (i32, i32, i32, i32) { if self.0.on() { self.0.posted.desktop() } else { self.0.real.desktop() } }
+    fn locked(&self) -> bool { self.0.real.locked() }
     fn send(&self, items: &[Input]) -> bool {
         let mut held = self.0.held.lock();
-        if !self.0.on() {
+        if !self.0.on() || self.locked() { // the real one says what may still go out then
             remember(&mut held, items);
             return self.0.real.send(items);
         }

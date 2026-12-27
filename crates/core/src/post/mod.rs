@@ -344,7 +344,7 @@ impl Post {
         let mut h = self.here.lock();
         if h.gone && idle > 30.0 { h.still = true }
         if h.gone && h.still && idle < 5.0 { h.gone = false }
-        let away = h.gone || idle > AWAY && now - core.get(|s| s.heard_at) > AWAY && !core.away(); // a film needs no mouse
+        let away = h.gone || idle > AWAY && now - core.get(|s| s.heard_at) > AWAY && !(core.pc.busy)(); // a film needs no mouse
         let back = h.was_away && !away;
         if away && !h.was_away { self.did.lock().clear() }
         h.was_away = away;

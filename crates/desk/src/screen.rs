@@ -1,6 +1,7 @@
 //! What the model sees: a screenshot of one screen plus the controls in the window in front there.
 use crate::apart;
 use crate::beside::Beside;
+use crate::hands::{Device as _, LOCKED, Real};
 use crate::text::{self, one_line, quoted};
 use crate::os::beside::minimised;
 use crate::os::screen::{Reader, Small, areas, in_front, monitor, with_dive, without_dive};
@@ -343,6 +344,7 @@ impl Eyes {
     }
     /// Puts a slider or number at a value without the mouse. Returns what it is now. An error if it cannot.
     pub fn set_value(&self, x: i32, y: i32, value: &str) -> Result<String> {
+        if !apart::here() && Real.locked() { return failed(LOCKED) }
         if let Some(b) = &self.beside { b.steps()? }
         let ((of, _), value) = (self.places(0), value.to_string());
         let mut answer = self.ask_app(move |u| u.put_value(x, y, &value, &of));

@@ -119,6 +119,17 @@ fn what_comes_after_an_app_was_brought_up_may_take_it_back() {
     });
 }
 #[test]
+fn early_words_are_not_mixed_with_the_sentence_before() {
+    use dive_core::mind::Mind as _;
+    with(json!({"ears": true, "others": [], "front": ["Editor", []]}), |s| {
+        s.mind.set_again("open Discord"); // so the last one was heard too
+        let (now, view) = (s.w.clock.now(), Arc::new(s.w.view()));
+        s.core.set(|s| (s.view, s.view_at) = (Some(view), now));
+        s.core.on_early("Hey Dive, scroll down", false);
+        assert_eq!(s.mind.again(), "");
+    });
+}
+#[test]
 fn how_loud_it_is_and_not_too_often() {
     with(json!({}), |s| {
         for level in [0.256, 0.9, 0.0] {

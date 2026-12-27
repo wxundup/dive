@@ -644,6 +644,7 @@ impl Core {
                 self.agent.set_tentative(&rest); // the next step of what is under way
             }
         } else if let Some(view) = view && self.get(|s| s.early < 3) {
+            self.tell_agent(); // how the sentence before this one was heard says nothing about these words
             let quick = self.agent.fast_actions(&rest, Some(&view));
             if does(&quick) {
                 // whose voice it is shows only at the pause. Until then the name has to say that it is for Dive
@@ -651,7 +652,6 @@ impl Core {
                 return;
             }
             self.set(|s| s.early += 1);
-            self.tell_agent();
             self.guess(&rest, view, true);
         }
     }

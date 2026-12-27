@@ -235,6 +235,8 @@ impl Listed {
         if !name.is_empty() || matches!(role, "edit" | "number" | "dialog") { self.out.push(Element::new(role, name, at, &state())) }
         self.out.len() < MAX_ELEMENTS
     }
+    /// Whether a page is in it. Asked before done(), which leaves nothing but the dialog when one covers the page.
+    pub fn page(&self) -> bool { self.out.iter().any(|e| e.role == "document") }
     /// The whole list: what lies on top comes first. behind: other windows lie over this one. name_at: what the system says is at a point.
     pub fn done(self, behind: bool, name_at: &dyn Fn(i32, i32) -> Option<String>) -> Vec<Element> {
         let Self { mut out, dialog, mut over, .. } = self;
@@ -246,18 +248,17 @@ impl Listed {
     }
 }
 /// A browser only starts to describe its page when it is asked for the first time, and until then shows its own buttons alone.
-/// draws: this is the window of a browser, or of an app that is built from one.
-pub(crate) fn patient(hwnd: isize, draws: bool, once: &dyn Fn() -> Vec<Element>) -> Vec<Element> {
+/// draws: this is the window of a browser, or of an app that is built from one. once: reads it, and tells whether there is a page.
+pub(crate) fn patient(hwnd: isize, draws: bool, once: &dyn Fn() -> (Vec<Element>, bool)) -> Vec<Element> {
     // windows of this kind that seem to have no page, how often that was so, and until when nobody waits for one: on a busy PC a page only comes late
     static BARE: Mutex<Vec<(isize, i32, f64)>> = Mutex::new(Vec::new());
-    let page = |found: &[Element]| found.iter().any(|e| e.role == "document");
-    let mut found = once();
-    if !page(&found) && draws && !BARE.lock().iter().any(|b| b.0 == hwnd && now() < b.2) {
+    let (mut found, mut page) = once();
+    if !page && draws && !BARE.lock().iter().any(|b| b.0 == hwnd && now() < b.2) {
         let begun = Instant::now();
         while begun.elapsed().as_secs_f64() < 1.3 {
             std::thread::sleep(Duration::from_millis(70));
-            found = once();
-            if page(&found) { return found }
+            (found, page) = once();
+            if page { return found }
         }
         let mut bare = BARE.lock();
         let often = bare.iter().position(|b| b.0 == hwnd).map_or(0, |i| bare.remove(i).1 + 1);
@@ -345,7 +346,6 @@ impl Eyes {
         if let Some(b) = &self.beside { b.steps()? }
         let ((of, _), value) = (self.places(0), value.to_string());
         let mut answer = self.ask_app(move |u| u.put_value(x, y, &value, &of));
-        // a browser answers two seconds after it moved the slider of a page
         answer(4.0).unwrap_or_else(|| failed("this control did not answer"))
     }
     pub fn text_in(&self, at: Option<(i32, i32)>) -> Option<String> {

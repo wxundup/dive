@@ -188,6 +188,7 @@ impl Reader {
     pub fn new() -> windows::core::Result<Self> {
         unsafe {
             let auto = create()?;
+            auto.SetAutoSetFocus(false)?; // otherwise Windows brings the window to the front before each action, and where it cannot it waits two seconds
             auto.SetConnectionTimeout(700)?;
             auto.SetTransactionTimeout(1500)?; // a large table on a busy PC takes that long
             let tree = auto.CreateCacheRequest()?;
@@ -211,8 +212,8 @@ impl Reader {
     pub fn controls(&self, hwnd: isize, on: Area, behind: bool, most: usize) -> Vec<Element> {
         patient(hwnd, win::class(hwnd).starts_with("Chrome_WidgetWin"), &|| self.once(hwnd, on, behind, most))
     }
-    fn once(&self, hwnd: isize, on: Area, behind: bool, most: usize) -> Vec<Element> {
-        let Ok(root) = (unsafe { self.auto.ElementFromHandleBuildCache(h(hwnd), &self.tree) }) else { return vec![] }; // no readable controls: the screenshot still works
+    fn once(&self, hwnd: isize, on: Area, behind: bool, most: usize) -> (Vec<Element>, bool) {
+        let Ok(root) = (unsafe { self.auto.ElementFromHandleBuildCache(h(hwnd), &self.tree) }) else { return (vec![], false) }; // no readable controls: the screenshot still works
         let mut out = Listed::new(on, most);
         walk(root, &mut |e, deep| {
             out.rises(deep);
@@ -226,7 +227,8 @@ impl Reader {
             } else if let Some((_, role)) = ROLES.iter().find(|r| r.0 == kind) { role } else { return true };
             out.add(role, &name(unsafe { e.CachedName() }), win::area(r), || state(&Told(e), role))
         });
-        out.done(behind, &|x, y| unsafe { self.auto.ElementFromPoint(POINT { x, y }).and_then(|e| e.CurrentName()) }.ok().map(|b| name(Ok(b))))
+        let page = out.page();
+        (out.done(behind, &|x, y| unsafe { self.auto.ElementFromPoint(POINT { x, y }).and_then(|e| e.CurrentName()) }.ok().map(|b| name(Ok(b)))), page)
     }
 
     /// The words they selected. Most controls have none.

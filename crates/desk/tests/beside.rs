@@ -641,3 +641,30 @@ fn page() {
     assert!(theirs.contains("\"i\":\"\"") && theirs.contains("\"wheel\":0") && theirs.contains("\"drops\":0"), "{theirs}");
     assert_eq!((m.sent.load(SeqCst), apart::front()), (0, b), "nothing went to them");
 }
+
+#[test]
+fn a_dialog_over_a_page_does_not_keep_anybody_waiting() {
+    if browser::program().is_none() { return }
+    let _on = (!apart::here()).then(|| { let on = light::Keep::on(); light::wake(); on });
+    there("a_dialog_over_a_page_does_not_keep_anybody_waiting", dialog)
+}
+fn dialog() {
+    let (_one, w) = open("dialog.html", "Orders", "100,100", "1000,860", "d");
+    bring(w);
+    let eyes = Eyes::new();
+    let read = || eyes.read(w, dive_desk::screen::screens()[0], 5.0).unwrap();
+    soon("the page", || read().iter().any(|e| e.name == "Print"));
+    let t = Instant::now();
+    while !win::title(w).contains("dialog open") { assert!(t.elapsed() < Duration::from_secs(8)); nap(20) }
+    nap(300);
+    for _ in 0..2 {
+        let (t, all) = (Instant::now(), read());
+        assert!(all.iter().any(|e| e.name == "Save") && !all.iter().any(|e| e.name == "Print"), "only the dialog: {all:?}");
+        assert!(t.elapsed() < Duration::from_millis(900), "read after {:?}", t.elapsed());
+    }
+    let (x, y) = at(&read(), "Kind");
+    let t = Instant::now();
+    assert_eq!(eyes.set_value(x as i32, y as i32, "pick up").as_deref(), Ok("Pick up"));
+    assert!(t.elapsed() < Duration::from_millis(900), "chosen after {:?}", t.elapsed());
+    soon("what it shows", || read().iter().any(|e| e.role == "combobox" && e.state.contains("Pick up")));
+}

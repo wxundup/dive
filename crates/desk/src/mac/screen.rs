@@ -211,10 +211,10 @@ impl Reader {
         if draws { ax::wake(win::pid(hwnd) as i32) }
         patient(hwnd, draws, &|| self.once(hwnd, on, behind, most))
     }
-    fn once(&self, hwnd: isize, on: Area, behind: bool, most: usize) -> Vec<Element> {
-        let Some(w) = ax::window(hwnd) else { return vec![] }; // no readable controls: the screenshot still works
+    fn once(&self, hwnd: isize, on: Area, behind: bool, most: usize) -> (Vec<Element>, bool) {
+        let Some(w) = ax::window(hwnd) else { return (vec![], false) }; // no readable controls: the screenshot still works
         let all = ax::tree(&w, ANSWERS, MOST, 70, &into);
-        let Some(whole) = all.first().and_then(Node::area) else { return vec![] };
+        let Some(whole) = all.first().and_then(Node::area) else { return (vec![], false) };
         let cut = |a: Area, b: Area| (a.0.max(b.0), a.1.max(b.1), a.2.min(b.2), a.3.min(b.3));
         // what has scrolled out of its frame is told with a place that is outside of it
         let mut frames: Vec<(usize, Area)> = vec![(0, cut(whole, on))];
@@ -237,10 +237,11 @@ impl Reader {
             let more = || { let is = state(&Told(n), s.role); if s.more.is_empty() || is.contains(s.more) { is } else if is.is_empty() { s.more.into() } else { format!("{is} {}", s.more) } };
             if !out.add(s.role, &s.name, seen, more) { break }
         }
+        let page = out.page();
         let mut found = out.done(behind, &|x, y| self.name_at(x, y, &[]).ok());
         let open = open_menus(&w, on, most);
         if !open.is_empty() { found.splice(0..0, open); }
-        found
+        (found, page)
     }
 
     /// The words they selected. Most controls have none.

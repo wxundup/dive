@@ -17,6 +17,8 @@ impl Fail {
     pub const GONE: Fail = Fail(-25202);
     pub const NOTHING: Fail = Fail(-25212);
     pub const REFUSED: Fail = Fail(-25200);
+    /// What Chrome answers when it is asked to describe its pages. It does so all the same, two seconds later.
+    pub const NOT_KNOWN: Fail = Fail(-25208);
     pub fn message(&self) -> String {
         match self.0 {
             -25211 => "macOS does not let Dive use other apps yet. It is allowed in System Settings, Privacy & Security, Accessibility",
@@ -304,11 +306,12 @@ pub fn window(hwnd: isize) -> Option<Part> {
     met.push((hwnd, found.clone()));
     Some(found)
 }
-/// Has an app describe itself that only does so for a program that asks for it: Chrome and all that is built from Chromium. Once for each is enough.
+/// Has an app describe itself that only does so for a program that asks for it: Chrome and all that is built from Chromium.
+/// Only once for each: Chrome begins to count its two seconds anew whenever it is asked again, so that its pages would never come.
 pub fn wake(pid: i32) {
     static AWAKE: Mutex<Vec<i32>> = Mutex::new(vec![]);
     if AWAKE.lock().contains(&pid) { return }
     let app = Part::app(pid);
     let done = ["AXManualAccessibility", "AXEnhancedUserInterface"].map(|name| app.switch(name, true));
-    if done.iter().any(Result::is_ok) { let mut awake = AWAKE.lock(); if awake.len() > 100 { awake.remove(0); } awake.push(pid) }
+    if done.iter().any(|d| matches!(d, Ok(()) | Err(Fail::NOT_KNOWN))) { let mut awake = AWAKE.lock(); if awake.len() > 100 { awake.remove(0); } awake.push(pid) }
 }

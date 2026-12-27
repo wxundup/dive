@@ -48,7 +48,9 @@ fn a_form_a_question_a_dialog_a_drag_and_a_frame() {
     has(&sent, "sent Zoë Müller Pick up 2026-03-14");
     assert!(!sent.contains("Ann Lee"), "only what changed is told again");
     // a question of the page is answered in a step of its own, after somebody has read it
+    let begun = std::time::Instant::now();
     let asked = o.act(json!([{"do":"click","on":"Delete all"},{"do":"answer","yes":true}]));
+    assert!(begun.elapsed().as_secs() < 5, "a page that asks something answers nothing else, so nothing may wait for it: {:?}", begun.elapsed());
     has(&asked, "The page asks: “Delete all 3 orders?”");
     let m = o.pages.mean(&[json!({"do":"answer","yes":true})]).unwrap();
     assert_eq!((m[0][0].what, m[0][0].name.as_str(), m[0][0].value.as_str()), ("answer", "Delete all", "Delete all 3 orders?"));

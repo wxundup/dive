@@ -311,11 +311,14 @@ impl Pages {
     /// Runs one line of ours in a frame.
     fn run(&self, t: &Tab, part: &Part, line: &str) -> Result<Value> {
         let world = || -> Result<Value> {
-            let made = self.browser.ask_for(&part.session, "Page.createIsolatedWorld", json!({"frameId": part.id, "worldName": "dive"}), 5.0)?;
+            let ask = |method: &str, params: Value, seconds: f64| {
+                self.browser.ask_until(&part.session, method, params, seconds, &|| self.stuck(t))
+                    .unwrap_or_else(|| failed(if self.stuck(t) { "The page shows a question first" } else { "The page did not answer" }))
+            };
+            let made = ask("Page.createIsolatedWorld", json!({"frameId": part.id, "worldName": "dive"}), 5.0)?;
             let context = &made["executionContextId"];
             let ask = |code: String| -> Result<Value> {
-                let answer = self.browser.ask_until(&part.session, "Runtime.evaluate", json!({"expression": code, "contextId": context, "returnByValue": true}), 8.0, &|| self.stuck(t))
-                    .unwrap_or_else(|| failed(if self.stuck(t) { "The page shows a question first" } else { "The page did not answer" }))?;
+                let answer = ask("Runtime.evaluate", json!({"expression": code, "contextId": context, "returnByValue": true}), 8.0)?;
                 match answer.get("exceptionDetails") {
                     Some(e) => failed(format!("The page could not be read: {}", py::head(&text(&e["exception"]["description"]), 200))),
                     None => Ok(answer["result"]["value"].clone()),
@@ -996,17 +999,19 @@ impl Pages {
         self.settle(t, 0.06);
         let begun = Instant::now(); // small files are there a moment later
         while !t.fetches.is_empty() && begun.elapsed().as_secs_f64() < 2.0 { std::thread::sleep(Duration::from_millis(50)); self.catch_up(t) }
-        if let Ok(new) = evaluate(&self.browser, &t.session, COPIED) { newer(&new, &mut self.copied.lock()) } // a button of the page that copies
-        if let Some(at) = evaluate(&self.browser, &t.session, "__clip.printed").ok().and_then(|v| v.as_f64()).filter(|at| *at > t.printed) {
-            t.printed = at;
-            t.notes.push("The page wants to print. The step {\"do\":\"pdf\"} saves it as a file".into());
-        }
-        if let Ok(Value::Array(said)) = self.run(t, &Self::main(t), "dive.passed()") {
-            for (words, still) in said.iter().map(|s| (text(&s[0]), s[1] == true)) {
-                let done = dive_types::re!(r"(?i)\b(?:saved|sent|rendered|exported|created|added|updated|published|scheduled|booked|ordered|placed|submitted|uploaded|imported|posted|invited|done|completed?|finished|success\w*|confirmed)\b").is_match(words.as_str()).unwrap_or(false)
-                    && !dive_types::re!(r"(?i)\b(?:not|errors?|fail\w*|could ?n.t|can.?t|cannot|invalid|undo ?ne)\b").is_match(words.as_str()).unwrap_or(true);
-                if still && !done { continue } // it stands in the page below
-                t.notes.push(format!("The page {}: “{words}”.{}", if still { "says" } else { "said for a moment" }, if done { " That is the proof, so do not look for it on the disk and do not do it again" } else { "" }));
+        if t.question.is_none() { // until that is answered the page says nothing, and each of these would wait to its limit. They are asked after the next step
+            if let Ok(new) = evaluate(&self.browser, &t.session, COPIED) { newer(&new, &mut self.copied.lock()) } // a button of the page that copies
+            if let Some(at) = evaluate(&self.browser, &t.session, "__clip.printed").ok().and_then(|v| v.as_f64()).filter(|at| *at > t.printed) {
+                t.printed = at;
+                t.notes.push("The page wants to print. The step {\"do\":\"pdf\"} saves it as a file".into());
+            }
+            if let Ok(Value::Array(said)) = self.run(t, &Self::main(t), "dive.passed()") {
+                for (words, still) in said.iter().map(|s| (text(&s[0]), s[1] == true)) {
+                    let done = dive_types::re!(r"(?i)\b(?:saved|sent|rendered|exported|created|added|updated|published|scheduled|booked|ordered|placed|submitted|uploaded|imported|posted|invited|done|completed?|finished|success\w*|confirmed)\b").is_match(words.as_str()).unwrap_or(false)
+                        && !dive_types::re!(r"(?i)\b(?:not|errors?|fail\w*|could ?n.t|can.?t|cannot|invalid|undo ?ne)\b").is_match(words.as_str()).unwrap_or(true);
+                    if still && !done { continue } // it stands in the page below
+                    t.notes.push(format!("The page {}: “{words}”.{}", if still { "says" } else { "said for a moment" }, if done { " That is the proof, so do not look for it on the disk and do not do it again" } else { "" }));
+                }
             }
         }
         self.opened(&mut tabs);

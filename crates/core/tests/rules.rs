@@ -103,6 +103,8 @@ fn what_comes_after_an_app_was_brought_up_may_take_it_back() {
         with(json!({"plan": [["end", "Done"]], "brings": "open discord"}), |s| {
             s.core.on_heard("Hey Dive, open Discord", false);
             wait(s, 0.7);
+            s.core.on_partial(then, false);
+            if back > 0 { assert_eq!(s.core.on_pause(then, false), Some(0.3), "{then}: nothing more has to come"); }
             s.core.on_heard(then, false);
             wait(s, 1.0);
             assert_eq!((count(s, "switch back"), count(s, "run")), (back, ran), "{then}");

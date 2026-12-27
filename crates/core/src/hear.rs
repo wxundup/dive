@@ -611,6 +611,7 @@ impl Core {
             return;
         }
         let (kind, words) = self.words(text, forced);
+        if self.get(|s| s.upto == 0 && !s.asking) && self.unsays(&join(&words)).is_some() { return } // no model is needed for that
         let now = self.now();
         let (upto, view) = self.get(|s| (s.upto, s.fresh_view(now)));
         let mut rest = join(from(&words, upto));
@@ -672,14 +673,21 @@ impl Core {
         self.agent.back_now(was);
     }
 
+    /// Whether these words take back what was asked just before: the command, if it did no more than bring up an app, and whether they put off something that has only begun.
+    fn unsays(&self, words: &str) -> Option<(Option<String>, bool)> {
+        let now = self.now();
+        let (soon, recent, begins, last) = self.get(|s| (s.same_thought && !s.question, now - s.heard_at < TAKES_BACK, s.running || s.deciding > 0 || now - s.called_off < CUT, s.told.last().cloned()));
+        let later = soon && plain::not_now(words);
+        if !(later || recent && takes_back(words) || soon && plain::no_order(words)) { return None }
+        let (brought, later) = (last.filter(|l| self.agent.only_brings_up(l)), later && begins);
+        (brought.is_some() || later).then_some((brought, later))
+    }
     /// What comes right after a command may take it back: "no wait, don't", "not now", or "is what I told him yesterday" after "open Discord". Bringing an app to the front is taken back here, at once and without a model.
     fn unsaid(&self, words: &str) -> bool {
-        let now = self.now();
-        let (soon, recent, running, begins) = self.get(|s| (s.same_thought && !s.question, now - s.heard_at < TAKES_BACK, s.running, s.deciding > 0 || now - s.called_off < CUT));
-        let later = soon && plain::not_now(words);
-        if !(later || recent && takes_back(words) || soon && plain::no_order(words)) { return false }
-        let back = self.get(|s| s.told.last().cloned()).is_some_and(|last| self.agent.switch_back(&last));
-        if !back && !(later && (running || begins)) { return false }
+        let Some((brought, later)) = self.unsays(words) else { return false };
+        let (now, running) = (self.now(), self.get(|s| s.running));
+        let back = brought.is_some_and(|last| self.agent.switch_back(&last));
+        if !back && !later { return false }
         if back { self.agent.push_aside("they took back what they asked last, so the window from before is in front again") }
         self.set(|s| {
             s.begin_anew();
@@ -753,6 +761,7 @@ impl Core {
                 _ => None,
             };
         }
+        if kind != "stop" && upto == 0 && self.unsays(&join(&words)).is_some() { return Some(0.3) }
         if kind == "no" {
             return Some(0.5);
         }

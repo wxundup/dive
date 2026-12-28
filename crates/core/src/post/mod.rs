@@ -759,6 +759,7 @@ impl Post {
             (outside.build(&title, &folder, whole, &over)?, folder)
         } else {
             // without T3 Code, Dive's own workers do it
+            if let Some(why) = core.no_work() { return failed(why) }
             let job = core.quiet.work.start(whole, "sonnet", "")?;
             let id = job.id.clone();
             let find = || core.quiet.work.all().into_iter().find(|j| j.id == id);

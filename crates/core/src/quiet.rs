@@ -352,8 +352,8 @@ impl Quiet {
     }
 
     fn mode(&self, core: &Core, on: bool) -> bool {
-        if on && !core.can_work() {
-            core.say("Background work needs Claude Code", 0.0);
+        if let Some(why) = core.no_work().filter(|_| on) {
+            core.say(why, 0.0);
             return true;
         }
         self.on.store(on, SeqCst);
@@ -372,8 +372,8 @@ impl Quiet {
     // --- jobs ---------------------------------------------------------------------
     pub fn start(&self, text: &str) -> Option<Job> {
         let core = self.core.upgrade()?;
-        if !core.can_work() {
-            core.say("Background work needs Claude Code", 0.0);
+        if let Some(why) = core.no_work() {
+            core.say(why, 0.0);
             return None;
         }
         let job = self.work.start(text, &core.job_tier(text), &core.surroundings()).ok()?;

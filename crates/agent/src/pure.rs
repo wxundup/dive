@@ -116,6 +116,11 @@ macro_rules! pat {
 }
 pub(crate) use pat;
 
+/// Whether it depends on what is selected or in front what these words do.
+pub(crate) fn needs_a_look(text: &str) -> bool {
+    let low = plain::bare(text).to_lowercase();
+    SELECTED.iter().any(|(p, _)| p.is_match(&low)) || ON_A_PAGE.iter().any(|(p, ..)| p.is_match(&low))
+}
 /// Commands with only one sensible meaning, matched without a model. None means ask a model.
 pub fn fast_actions(command: &str, hands: &dyn Hands, view: Option<&View>) -> Option<Vec<Value>> {
     let c = plain::bare(command);
@@ -126,7 +131,7 @@ pub fn fast_actions(command: &str, hands: &dyn Hands, view: Option<&View>) -> Op
     if let Some(view) = view {
         let key = |k: &str| json!({"a": "key", "k": here(k)});
         if !view.selected.is_empty() && let Some((_, k)) = SELECTED.iter().find(|(p, _)| p.is_match(&low)) { return Some(vec![key(k)]) }
-        if view.elements.iter().any(|e| e.role == "document") && pat!(r"(?i)[-–—] (?:google chrome|mozilla firefox|microsoft.? edge|brave|opera|vivaldi)\W*$").is_match(&view.title) && !ZOOMS_ITSELF.is_match(&view.title)
+        if view.browser && view.elements.iter().any(|e| e.role == "document") && !ZOOMS_ITSELF.is_match(&view.title)
             && let Some((_, k, n)) = ON_A_PAGE.iter().find(|(p, ..)| p.is_match(&low)) { return Some(vec![key(k); *n]) }
     }
     if dive_words::intent::NO_WORDS_YET.is_match(&c) { // whom or where, and not what

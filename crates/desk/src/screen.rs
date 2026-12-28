@@ -99,16 +99,20 @@ pub fn cover(px: &mut [u8], (w, h): (usize, usize), each: usize, mon: Area, b: A
 
 // --- windows that hold passwords --------------------------------------------------
 
+/// Whether this program shows web pages.
+pub fn is_browser(program: &str) -> bool {
+    static BROWSER: std::sync::LazyLock<dive_types::Re> = std::sync::LazyLock::new(|| dive_types::Re::new(r"(?i)\b(?:chrome|msedge|edge|firefox|brave|opera|vivaldi|zen|librewolf|waterfox|arc|thorium|chromium|safari|orion|helium|duckduckgo|ego)\b").expect("pattern"));
+    BROWSER.is_match(program).unwrap_or(false)
+}
 /// Whether a window shows passwords: a password manager, or the question of the system for one. No picture of it goes to a model.
 /// A browser says in its title what the page is about, and an article on password managers is not one.
 pub fn holds_passwords(program: &str, title: &str) -> bool {
-    static PAGE: std::sync::LazyLock<dive_types::Re> = std::sync::LazyLock::new(|| dive_types::Re::new(r"(?i)^(?:(?:saved |your |my )?passwords?(?: manager)?|google password manager|(?:[\w.]+ )?(?:web )?vault|(?:all )?items(?=.*1password))\b(?=\s*(?:$|[-–—|:]))").expect("pattern"));
-    static BROWSER: std::sync::LazyLock<dive_types::Re> = std::sync::LazyLock::new(|| dive_types::Re::new(r"(?i)\b(?:chrome|msedge|edge|firefox|brave|opera|vivaldi|zen|librewolf|waterfox|arc|thorium|chromium|safari|orion|helium|duckduckgo|ego)\b").expect("pattern"));
+    static PAGE: std::sync::LazyLock<dive_types::Re> = std::sync::LazyLock::new(|| dive_types::Re::new(r"(?i)^(?:(?:saved |your |my )?passwords?(?: manager)?|google password manager|(?:[\w.]+ )?(?:web )?vaults?|(?:[^|]+ \| )?bitwarden web vault|(?:all )?items(?=.*1password))\b(?=\s*(?:$|[-–—|:]))").expect("pattern"));
     // these bring messages of macOS, such as "this app is damaged". They are closed to jobs, but there is no password on them
     if cfg!(target_os = "macos") && ["usernotificationcenter", "coreservicesuiagent", "ssmenuagent", "universalaccessauthwarn"].contains(&program) { return false }
     if crate::controls::CLOSED.is_match(program).unwrap_or(true) { return true }
     // on a Mac some pages of the settings are closed to jobs as well. There is no password on them, so they can be seen
-    if BROWSER.is_match(program).unwrap_or(false) || cfg!(target_os = "macos") && program.eq_ignore_ascii_case("system settings") { return PAGE.is_match(title).unwrap_or(true) }
+    if is_browser(program) || cfg!(target_os = "macos") && program.eq_ignore_ascii_case("system settings") { return PAGE.is_match(title).unwrap_or(true) }
     crate::controls::CLOSED.is_match(title).unwrap_or(true)
 }
 /// The same for a window that is there.
@@ -400,6 +404,7 @@ impl Eyes {
         self.points.ask(move |u| u.takes_text(x, y, &of)).recv_timeout(wait).is_ok_and(|r| r.unwrap_or(false))
     }
     pub fn written(&self) -> Option<String> {
+        if guarded(self.front()) { return None }
         let (of, wait) = self.places(600);
         self.points.ask(move |u| u.written(&of)).recv_timeout(wait).ok()?.ok()
     }
@@ -480,7 +485,7 @@ impl Eyes {
         View {
             jpeg: String::new(),
             size: (py::round(shot.w as f64 * scale) as usize, py::round(shot.h as f64 * scale) as usize),
-            origin: (mon.0, mon.1), scale, title: if hwnd != 0 { win::title(hwnd) } else { String::new() }, hwnd: active, elements,
+            origin: (mon.0, mon.1), scale, title: if hwnd != 0 { win::title(hwnd) } else { String::new() }, browser: is_browser(&crate::hands::process_name(hwnd)), hwnd: active, elements,
             shot: Some(Arc::new(shot)), at: started, screen, mouse: Some(self.beside.as_ref().filter(|b| b.on()).map_or_else(win::cursor, |b| b.posted.at())), selected,
         }
     }
@@ -589,7 +594,7 @@ mod tests {
     #[test]
     fn windows_with_passwords() {
         for (program, title) in [("1password", "All Items"), ("KeePassXC", "x.kdbx"), ("bitwarden", ""), if cfg!(windows) { ("explorer", "Windows Security") } else { ("securityagent", "") }, ("notepad", "passwords.txt - Notepad"), ("chrome", "Passwords - Google Chrome"),
-            ("chrome", "Google Password Manager - Google Chrome"), ("msedge", "Vaults | Bitwarden Web Vault".strip_prefix("Vaults | ").unwrap()), ("firefox", "Vault | 1Password — Mozilla Firefox")] {
+            ("chrome", "Google Password Manager - Google Chrome"), ("msedge", "Vaults | Bitwarden Web Vault"), ("safari", "Send | Bitwarden Web Vault"), ("firefox", "Vault | 1Password — Mozilla Firefox")] {
             assert!(holds_passwords(program, title), "{program} {title}");
         }
         for (program, title) in [("chrome", "How to choose a password manager - Google Chrome"), ("msedge", "Bitwarden raises prices | News - Microsoft Edge"), ("firefox", "Keeper of the Lost Cities — Mozilla Firefox"), ("notepad", "shopping.txt - Notepad"), ("", "")] {

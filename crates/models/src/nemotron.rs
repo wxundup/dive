@@ -450,6 +450,10 @@ pub trait Flavor: Send + Sync + Sized + 'static {
     const NEEDS_END: bool = false;
     const KIND: &'static str;
     fn model(&self) -> String;
+    /// Whether it is still the one that is chosen.
+    fn current(&self) -> bool {
+        true
+    }
     /// Why nobody can be asked at all.
     fn error(&self) -> Option<String>;
     /// How this model's trouble is reported: Down lets another one take over.
@@ -675,7 +679,7 @@ impl<F: Flavor> Brain for Chat<F> {
         F::NEEDS_END
     }
     fn alive(&self) -> bool {
-        true
+        self.inner.flavor.current()
     }
     fn turns(&self) -> usize {
         self.inner.state.lock().turns

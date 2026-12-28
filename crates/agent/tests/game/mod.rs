@@ -300,7 +300,7 @@ impl Eyes for FakeEyes {
         let shown = shot.map(|(w, h)| { let mut p = Picture::new(w, h); p.rgb.as_chunks_mut::<3>().0.fill([90 + 40 * (n(&g.get("pressed")) as i64 % 3) as u8, 120, 200]); Arc::new(p) });
         let mouse = g.get("mouse");
         let view = View {
-            jpeg: String::new(), size: shot.unwrap_or(((mon.2 - mon.0) as usize, (mon.3 - mon.1) as usize)), origin: (mon.0, mon.1), scale: 1.0, title: texts(&w["title"]), hwnd, shot: shown, at: *g.now.lock(), screen: at,
+            jpeg: String::new(), size: shot.unwrap_or(((mon.2 - mon.0) as usize, (mon.3 - mon.1) as usize)), origin: (mon.0, mon.1), scale: 1.0, title: texts(&w["title"]), browser: dive_desk::screen::is_browser(&texts(&w["process"])), hwnd, shot: shown, at: *g.now.lock(), screen: at,
             elements: array(&w["elements"]).iter().map(element).collect(),
             mouse: mouse.is_array().then(|| (n(&mouse[0]) as i32, n(&mouse[1]) as i32)), selected: texts(&w["selected"]),
         };

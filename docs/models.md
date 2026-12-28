@@ -41,7 +41,7 @@ Settings, **Your own model**, looks for LM Studio, Ollama, llama.cpp and vLLM on
 - A model that sees pictures does much better. One without gets the list of controls only.
 - A key, if the server wants one, is kept with the keys of your system and goes to that address only.
 - Expect less from a small model. Gemma 4 12B in 4 bit, in llama.cpp on an RTX 5070 Ti, got 5 of 12 made-up tasks right, at 10 seconds each. It found a phone number, starred a mail and switched an ad back on with a new budget. It also moved a mail nobody had asked about and left a meeting on the wrong day. Take the largest model your computer can hold, and stay with Claude for anything that matters.
-- Background tasks and looking after your messages still need Claude Code.
+- Research, background tasks and tasks from other agents go to Claude, so Dive does none of them while your own model is chosen.
 
 ### Nemotron
 

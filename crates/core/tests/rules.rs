@@ -371,6 +371,13 @@ fn tasks_from_other_programs() {
         for tool in ["look_at_task", "add_to_task", "stop_task"] {
             assert!(call("cursor", tool, json!({"id": job.id, "text": "go on"})).unwrap_err().contains("no task"), "{tool}");
         }
+        let count = || s.core.quiet.work.all().len();
+        let before = s.core.set(|s| s.cfg.insert("model".into(), json!("own")));
+        assert!(call("codex", "start_task", json!({"task": "sort my mail"})).unwrap_err().contains("goes to Claude"), "with a model of their own nothing goes to another one");
+        s.core.submit("find three cheap printers in the background");
+        wait(s, 0.3);
+        assert_eq!(count(), 1);
+        s.core.set(|s| s.cfg.insert("model".into(), before.unwrap()));
         s.core.submit("find three cheap printers in the background");
         wait(s, 0.3);
         let theirs = s.core.quiet.work.all().into_iter().find(|j| j.by.is_empty()).unwrap();

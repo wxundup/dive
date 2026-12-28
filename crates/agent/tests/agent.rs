@@ -38,15 +38,26 @@ fn fast_commands() {
 /// "Bold" is an order only when there is something to make bold, and a map or a drawing board zooms by itself.
 #[test]
 fn bold_and_zoom_know_where_they_are() {
-    let page = |title: &str, selected: &str| View { title: title.into(), selected: selected.into(), elements: vec![button("document", "", 0, 0, 900, 900)], ..View::default() };
+    let page = |title: &str, selected: &str| View { title: title.into(), browser: !title.contains("Excel") || title.contains("Chrome"), selected: selected.into(), elements: vec![button("document", "", 0, 0, 900, 900)], ..View::default() };
     let key = |k: &str| json!({"a": "key", "k": here(k)});
     let news = page("News - Google Chrome", "");
     assert_eq!(fast("make this bold", Some(&page("Letter - Word", "Dear Sam"))), json!([key("ctrl+b")]));
     assert_eq!(fast("Zoom in.", Some(&news)), json!([key("ctrl+plus"), key("ctrl+plus")]));
     assert_eq!(fast("reset zoom", Some(&news)), json!([key("ctrl+0")]));
+    assert_eq!(fast("zoom out", Some(&page("News", ""))), json!([key("ctrl+minus"), key("ctrl+minus")]), "Safari does not put its name in the title");
     for (say, view) in [("make this bold", Some(&news)), ("zoom in", None), ("zoom in", Some(&page("Budget.xlsx - Excel", ""))), ("zoom in", Some(&page("Lisbon - Google Maps - Google Chrome", ""))), ("zoom in on the chart", Some(&news))] {
         assert_eq!(fast(say, view), Value::Null, "{say}");
     }
+}
+/// Nobody has looked at the screen yet, and what is selected is on it. The words of a window with passwords are read out to nobody.
+#[test]
+fn it_looks_before_it_asks_a_model() {
+    let world = |process: &str| json!({"front": 1, "windows": [{"h": 1, "title": "Letter", "process": process, "selected": "Dear Sam", "elements": [["edit", "Text", 0, 0, 390, 290, "value='Dear Sam' focused"]]}]});
+    let all = whole(world("winword"), json!([]), json!(["make this bold"]));
+    assert!(all.iter().any(|t| t[0] == "keys" && t[1] == *here("ctrl+b")) && !all.iter().any(|t| t[0] == "ask"), "{all:?}");
+    let all = whole(world("keepassxc"), json!(["{\"a\":\"read\"}\n{\"a\":\"done\"}"]), json!(["what does it say here"]));
+    let told: Vec<_> = all.iter().filter(|t| t[0] == "ask").skip(1).map(|t| t.to_string()).collect();
+    assert!(!told.is_empty() && told.iter().all(|t| t.contains("holds passwords")), "{all:?}");
 }
 #[cfg(target_os = "macos")]
 #[test]

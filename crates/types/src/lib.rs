@@ -117,6 +117,8 @@ pub struct View {
     pub origin: (i32, i32),
     pub scale: f64,
     pub title: String,
+    /// it belongs to a browser
+    pub browser: bool,
     pub hwnd: isize,
     pub elements: Vec<Element>,
     /// the full picture, only shrunk and encoded when a model needs it
@@ -130,7 +132,7 @@ pub struct View {
 }
 impl Default for View {
     fn default() -> Self {
-        Self { jpeg: String::new(), size: (1, 1), origin: (0, 0), scale: 1.0, title: String::new(), hwnd: 0, elements: vec![], shot: None, at: now(), screen: 1, mouse: None, selected: String::new() }
+        Self { jpeg: String::new(), size: (1, 1), origin: (0, 0), scale: 1.0, title: String::new(), browser: false, hwnd: 0, elements: vec![], shot: None, at: now(), screen: 1, mouse: None, selected: String::new() }
     }
 }
 impl View {

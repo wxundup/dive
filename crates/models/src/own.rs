@@ -1,5 +1,6 @@
 //! A model on the user's own computer or server: LM Studio, Ollama, vLLM, llama.cpp or whatever else speaks like OpenAI.
 //! What they say and what is on their screen goes there and nowhere else, so no other model takes over when it fails.
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
 use dive_types::{Fault, Result, Value, json, py};
@@ -23,6 +24,9 @@ pub const WHOLE: f64 = 180.0;
 /// A server forgets the instructions when others use it. They are read again with the next conversation after this long.
 const AGAIN: Duration = Duration::from_secs(600);
 
+/// 64 by 64 gray pixels, as a PNG
+const GRAY: &str = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAS0lEQVR42u3PMQ0AAAwDoEqv9ErYvQQckD4XAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAYHLAB8+AWnmfUycAAAAAElFTkSuQmCC";
+
 /// The server and its model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Server {
@@ -42,12 +46,15 @@ impl Server {
     }
 }
 static NOW: RwLock<Option<Server>> = RwLock::new(None);
+/// how often another one was chosen, or its key changed
+static TIMES: AtomicUsize = AtomicUsize::new(0);
 /// The one from the settings.
 pub fn now() -> Option<Server> {
     NOW.read().clone()
 }
 pub fn set(server: Option<Server>) {
     *NOW.write() = server;
+    TIMES.fetch_add(1, SeqCst); // no conversation with the one before goes on
 }
 
 /// The address as it is used, from what somebody typed: "localhost:1234" is enough. Err: what is wrong with it.
@@ -123,30 +130,40 @@ pub fn try_out(url: &str, model: &str, key: &str) -> std::result::Result<Server,
     if !said["choices"][0]["message"].is_object() { return Err("That server does not answer like OpenAI does".into()) }
     let root = url.trim_end_matches("/v1");
     let quick = |path: &str, body: Option<Value>| get(&format!("{root}{path}"), key, body, 4.0).ok().filter(|(code, _)| *code == 200).map(|x| x.1);
-    let (mut room, mut sees) = (None, true);
+    let (mut room, mut sees) = (None, None);
     if let Some(all) = quick("/api/v0/models", None) { // LM Studio
         if let Some(m) = all["data"].as_array().into_iter().flatten().find(|m| m["id"] == model) {
-            (room, sees) = (m["loaded_context_length"].as_u64(), m["type"] != "llm");
+            (room, sees) = (m["loaded_context_length"].as_u64(), Some(m["type"] != "llm"));
         }
     } else if let Some(all) = quick("/api/ps", None) { // Ollama
         room = all["models"].as_array().into_iter().flatten().find(|m| m["model"] == model || m["name"] == model).and_then(|m| m["context_length"].as_u64());
-        if let Some(can) = quick("/api/show", Some(json!({"model": model}))).and_then(|m| m["capabilities"].as_array().cloned()) { sees = can.contains(&json!("vision")) }
+        if let Some(can) = quick("/api/show", Some(json!({"model": model}))).and_then(|m| m["capabilities"].as_array().cloned()) { sees = Some(can.contains(&json!("vision"))) }
     }
     if let Some(room) = room.filter(|r| *r < ROOM) { return Err(format!("The model has room for {room} tokens there, and Dive needs {ROOM}. Load it with a longer context length")) }
+    // the others do not say, so it is shown a small gray picture. One without eyes refuses it
+    let sees = match sees {
+        Some(sees) => sees,
+        None => {
+            let ask = json!({"model": model, "messages": [{"role": "user", "content": [{"type": "text", "text": "Reply with the word ok."}, {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{GRAY}")}}]}], "max_tokens": 16, "temperature": 0, "stream": false});
+            get(&format!("{url}/chat/completions"), key, Some(ask), 180.0)?.0 == 200
+        }
+    };
     Ok(Server { url: url.into(), model: model.into(), sees })
 }
 
 pub struct Mine {
     server: Option<Server>,
     key: String,
+    since: usize,
 }
 pub type Own = Chat<Mine>;
 impl Chat<Mine> {
     /// The one from the settings. Without one it says so when it is asked.
     pub fn new(system: &str) -> Self {
+        let since = TIMES.load(SeqCst);
         let server = now();
         let key = server.as_ref().map(|s| key(&s.url)).unwrap_or_default();
-        let made = Self::at(system, server, key);
+        let made = Self::made(system, server, key, since);
         made.read_ahead();
         made
     }
@@ -156,7 +173,7 @@ impl Chat<Mine> {
         let mine = self.flavor();
         let Some(server) = mine.server.clone() else { return };
         let settings = self.settings();
-        let which = { use std::hash::{Hash, Hasher}; let mut h = std::hash::DefaultHasher::new(); (&server.url, &server.model, &settings.prompt).hash(&mut h); h.finish() };
+        let which = { use std::hash::{Hash, Hasher}; let mut h = std::hash::DefaultHasher::new(); (&server.url, &server.model, &mine.key, &settings.prompt).hash(&mut h); h.finish() };
         {
             let mut read = READ.lock();
             read.retain(|r| r.1.elapsed() < AGAIN);
@@ -168,15 +185,19 @@ impl Chat<Mine> {
         let (url, key) = (mine.url(), mine.key.clone());
         std::thread::spawn(move || { let _ = get(&url, &key, Some(body), WHOLE); });
     }
-    pub fn at(system: &str, server: Option<Server>, key: String) -> Self {
+    pub fn at(system: &str, server: Option<Server>, key: String) -> Self { Self::made(system, server, key, TIMES.load(SeqCst)) }
+    fn made(system: &str, server: Option<Server>, key: String, since: usize) -> Self {
         let prompt = dive_types::here(system).replace(PIXELS, GRID) + WHOLE_COMMAND;
-        Chat::with(Mine { server, key }, Settings { prompt, first_word: Some(FIRST), whole: WHOLE, alone: false })
+        Chat::with(Mine { server, key, since }, Settings { prompt, first_word: Some(FIRST), whole: WHOLE, alone: false })
     }
 }
 impl Flavor for Mine {
     const KIND: &'static str = "small";
     fn model(&self) -> String {
         NAME.into()
+    }
+    fn current(&self) -> bool {
+        self.since == TIMES.load(SeqCst)
     }
     fn error(&self) -> Option<String> {
         self.server.is_none().then(|| "Choose your own model in Settings first".into())

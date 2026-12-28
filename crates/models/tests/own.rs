@@ -63,6 +63,26 @@ fn a_model_without_eyes_gets_plain_text() {
     assert!(sent.as_array().unwrap().iter().all(|m| m["content"].is_string()), "{sent}");
     assert!(sent[1]["content"].as_str().unwrap().contains("cannot get pictures"));
 }
+/// llama.cpp and vLLM do not say what a model can do. One without eyes refuses the picture it is tried with, and gets none later.
+#[test]
+fn a_server_that_says_nothing_is_tried_with_a_picture() {
+    for sees in [true, false] {
+        let server = serve(move |r| match r.path.as_str() {
+            "/v1/chat/completions" if !sees && r.json().to_string().contains("image_url") => Reply::Send(500, vec![], b"{\"error\":{\"message\":\"image input is not supported\"}}".to_vec()),
+            "/v1/chat/completions" => ok(json!({"choices": [{"message": {"role": "assistant", "content": "ok"}}]}).to_string()),
+            _ => Reply::Send(404, vec![], b"{}".to_vec()),
+        });
+        assert_eq!(own::try_out(&v1(&server), "m", "").unwrap().sees, sees);
+    }
+}
+/// Once another server is chosen, no conversation with the one before goes on.
+#[test]
+fn a_change_of_server_ends_what_was_begun() {
+    let b = Own::at("SYS", None, String::new());
+    assert!(b.alive());
+    own::set(None);
+    assert!(!b.alive());
+}
 #[test]
 fn too_little_room_is_said_before_it_is_chosen() {
     let (server, _) = studio(4096, "vlm");

@@ -44,7 +44,7 @@ impl Core {
         let text = |k: &str| args[k].as_str().unwrap_or("").trim();
         let work = &self.quiet.work;
         if tool == "start_task" {
-            if !self.can_work() { return Err("Background work needs Claude Code, which is not set up in Dive".into()) }
+            if let Some(why) = self.no_work() { return Err(format!("Dive cannot do that now: {why}")) }
             static ONE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
             let _one = ONE.lock(); // two at the same moment would both find room for the last one
             if work.live().iter().filter(|j| !j.by.is_empty()).count() >= MOST { return Err(format!("{MOST} tasks are under way already. Wait until one is done")) }

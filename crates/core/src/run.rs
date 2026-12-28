@@ -434,8 +434,10 @@ impl Core {
     }
 
     // --- work in the background, see quiet.rs -------------------------------------
-    pub(crate) fn can_work(&self) -> bool {
-        (self.pc.has_claude)()
+    /// Why nothing can be done in the background. What somebody says to a model of their own goes nowhere else, and these tasks go to Claude.
+    pub(crate) fn no_work(&self) -> Option<&'static str> {
+        if self.get(|s| s.cfg("model") == dive_models::own::NAME) { return Some("Background work goes to Claude, and you chose a model of your own. Pick another one in Settings for it") }
+        (!(self.pc.has_claude)()).then_some("Background work needs Claude Code")
     }
     pub(crate) fn job_tier(&self, text: &str) -> String {
         let chosen = self.get(|s| s.cfg("background_model").to_string());

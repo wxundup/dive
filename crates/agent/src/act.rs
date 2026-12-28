@@ -1081,6 +1081,7 @@ impl Agent {
             "read" => {
                 let hwnd = self.eyes.front();
                 if TERMINALS.is_match(&self.eyes.process(hwnd)) { return run("that is a terminal, where copying ends what runs. Look at it instead") }
+                if dive_desk::screen::holds_passwords(&self.eyes.process(hwnd), &self.eyes.title(hwnd)) { return run("that window holds passwords, so nothing in it is read") }
                 let mut text = self.eyes.written().unwrap_or_default();
                 if text.trim().is_empty() { text = h.copy_all()? }
                 let all = text.trim().chars().count();

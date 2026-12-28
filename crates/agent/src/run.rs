@@ -11,7 +11,7 @@ use dive_words::plain;
 use crate::act::holds;
 use crate::lines::{lines_to_actions, said};
 use crate::patterns::*;
-use crate::pure::{FRUITLESS, RICH, SAME, clears, combo, describe, fast_actions, hard_to_hear, is_small, pat, same, telling, wants_picture};
+use crate::pure::{FRUITLESS, RICH, SAME, clears, combo, describe, fast_actions, hard_to_hear, is_small, needs_a_look, pat, same, telling, wants_picture};
 use crate::py::{E, R, dump_list, dumps, last, need, rows, some, str_, strip, truthy, val, word};
 use crate::talks::{KEEP_TURNS, Talk, is};
 use crate::Agent;
@@ -663,7 +663,7 @@ impl Agent {
     }
     fn step(&self, text: &str, kind: &str, replies: bool) -> R<Out> {
         self.st(|s| s.fixing = kind == "fix");
-        if PRESS.is_match(&text.to_lowercase()) && !self.current(self.st(|s| s.view.clone())) { self.look(); }
+        if (PRESS.is_match(&text.to_lowercase()) || needs_a_look(text)) && !self.current(self.st(|s| s.view.clone())) { self.look(); }
         let on_show = self.st(|s| !s.ink.is_empty() || !s.kept.is_empty());
         let mut quick = if on_show && clears(text) {
             Some(vec![json!({"a": "unmark"})])

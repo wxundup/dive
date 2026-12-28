@@ -546,6 +546,7 @@ impl Agent {
     /// Who reads the web for research: the Claude or ChatGPT that is there, or a paid OpenRouter model. Err: nobody here can.
     pub fn reader(&self) -> Result<Reader> {
         let (model, gpt, account) = self.st(|s| (s.model.clone(), s.gpt.clone(), s.account.clone()));
+        if model == own::NAME { return failed("Research goes to Claude or ChatGPT, and you chose a model of your own. Pick another one in Settings for it") }
         let signed_in = account.filter(|a| a.on());
         let saw = |saw: research::Saw| -> cloud::Saw { Arc::new(move |kind: &str, value: Option<&str>| saw(kind, value.unwrap_or(""))) };
         let claude = (self.pc.has_claude)();

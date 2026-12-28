@@ -28,8 +28,10 @@ pub const MODELS: [About; 4] = [
     About { name: "deepseek", id: "deepseek/deepseek-v4.1-flash-1214", grid: true, ..PLAIN },
     About { name: "qwen", id: "qwen/qwen4-35b-a3b", grid: true, examples: true, order: Some(&["coreweave", "deepinfra", "morph"]), ..PLAIN },
 ];
+/// The user's own model, see own.rs. Most that see pictures were trained on a grid.
+static OWN: About = About { name: crate::own::NAME, grid: true, examples: true, ..PLAIN };
 pub fn about(name: &str) -> Option<&'static About> {
-    MODELS.iter().find(|m| m.name == name)
+    MODELS.iter().chain([&OWN]).find(|m| m.name == name)
 }
 
 pub const PIXELS: &str = "- Coordinates are pixels in the screenshot.";
@@ -223,7 +225,7 @@ impl Chat<Paid> {
         Self::at(system, model, Arc::new(keystore::load), format!("https://{}{}", nemotron::HOST, nemotron::PATH))
     }
     pub fn at(system: &str, model: &str, key: Key, url: String) -> Option<Self> {
-        let about = about(model)?;
+        let about = about(model).filter(|a| !a.id.is_empty())?;
         let system = dive_types::here(system);
         let prompt = if about.grid { system.replace(PIXELS, GRID) } else { system.to_string() } + if about.examples { WHOLE_COMMAND } else { "" };
         let error = key().is_empty().then(|| "There is no OpenRouter key yet".to_string());
@@ -260,24 +262,28 @@ pub(crate) fn recent(history: &[Msg]) -> Vec<(&'static str, &str, &[String])> {
     out
 }
 
+/// The conversation as these servers take it. sees: with its pictures.
+pub(crate) fn rows(history: &[Msg], sees: bool) -> impl Iterator<Item = Value> {
+    recent(history).into_iter().map(move |(role, text, pictures)| {
+        let pictures = pictures.iter().filter(|_| sees).map(|p| {
+            let mut image = json!({"type": "image_url", "image_url": {}});
+            image["image_url"]["url"] = Value::String(format!("data:image/jpeg;base64,{p}"));
+            image
+        });
+        let content = Value::Array(pictures.chain([json!({"type": "text", "text": text})]).collect());
+        let mut row = json!({"role": role});
+        row["content"] = content;
+        row
+    })
+}
+
 impl Paid {
     /// The examples point at numbered controls. Beside a picture without a list they only distract.
     fn system(&self, prompt: &str) -> String {
         if self.listed.load(Ordering::Relaxed) { prompt.to_string() } else { prompt.replace(WHOLE_COMMAND, "") }
     }
     pub fn messages(&self, prompt: &str, history: &[Msg]) -> Vec<Value> {
-        let rows = recent(history).into_iter().map(|(role, text, pictures)| {
-            let pictures = pictures.iter().map(|p| {
-                let mut image = json!({"type": "image_url", "image_url": {}});
-                image["image_url"]["url"] = Value::String(format!("data:image/jpeg;base64,{p}"));
-                image
-            });
-            let content = Value::Array(pictures.chain([json!({"type": "text", "text": text})]).collect());
-            let mut row = json!({"role": role});
-            row["content"] = content;
-            row
-        });
-        [json!({"role": "system", "content": self.system(prompt)})].into_iter().chain(rows).collect()
+        [json!({"role": "system", "content": self.system(prompt)})].into_iter().chain(rows(history, true)).collect()
     }
 }
 

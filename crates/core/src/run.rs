@@ -3,6 +3,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 use dive_background::Job;
+use dive_models::own;
 use dive_types::{Fault, Value, View, json, py, re};
 use dive_words::intent::{STOP, approval, hailed, interrupts, strip_wake};
 use dive_words::lanes::{asks_model, follows, stays_there, wants_mouse};
@@ -132,6 +133,7 @@ impl Core {
             "luna" => "I’m running on GPT-6 Luna".into(),
             "deepseek" => "I’m running on DeepSeek 4.1 Flash".into(),
             "qwen" => "I’m running on Qwen4".into(),
+            own::NAME => own::now().map_or("Your own model is not set up".into(), |s| format!("I’m running on {}, a model of your own", s.model)),
             tier => format!("I’m running on {}", label(tier)),
         }
     }
@@ -499,6 +501,7 @@ impl Core {
         })));
         self.write_history();
         self.send(self.history_event());
+        if !job.by.is_empty() { return } // whoever gave it gets the answer, and it says nothing about the user
         self.memory.note(&job.task, &job.result, job.status, &steps);
         if job.status == "stopped" {
             return;

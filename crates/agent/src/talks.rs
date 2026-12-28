@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
 use dive_memory::research;
 use dive_models::claude::{Claude, claude_exe};
-use dive_models::{chatgpt::ChatGPT, cloud, cloud::Cloud, nemotron, nemotron::Nemotron};
+use dive_models::{chatgpt::ChatGPT, cloud, cloud::Cloud, nemotron, nemotron::Nemotron, own, own::Own};
 use dive_types::{Brain, Check, Fault, Result, View, failed, json, py};
 use dive_words::{judge, wake};
 
@@ -100,6 +100,7 @@ impl Agent {
     pub(crate) fn main(&self) -> Option<String> {
         let (model, account) = self.st(|s| (s.model.clone(), s.account.clone()));
         if model == "chatgpt" { return Some(model) }
+        if model == own::NAME { return None } // what goes to their own computer goes nowhere else, also when it fails
         if (self.pc.has_claude)() { return Some(self.tier()) }
         (!is_claude(&model) && account.is_some_and(|a| a.on())).then(|| "chatgpt".into())
     }
@@ -123,6 +124,10 @@ impl Agent {
         let alone = !asks.is_empty(); // every question stands alone
         let brain: Arc<dyn Brain> = match kind {
             "nemotron" => Arc::new(Nemotron::new(Default::default())),
+            own::NAME => {
+                let b = Own::new(system);
+                Arc::new(if alone { b.alone() } else { b })
+            }
             "chatgpt" => {
                 let (account, gpt, model) = self.st(|s| (s.account.clone(), s.gpt.clone(), s.model.clone()));
                 // the last resort, and what is chosen for somebody who has connected nothing yet
@@ -201,6 +206,7 @@ impl Agent {
     /// Who answers now, as (conversation, whether it is a new one).
     pub(crate) fn conversation(&self) -> R<(Arc<Talk>, bool)> {
         let Some(kind) = self.main() else {
+            if self.model() == own::NAME { return run("Your own model is not set up. Choose it in Settings") }
             return run(if is_claude(&self.model()) { "Claude Code is not installed. Pick another model in Settings" } else { "This needs a stronger model. Sign in to ChatGPT in Settings, or install Claude Code" });
         };
         let b = {
@@ -264,7 +270,7 @@ impl Agent {
         if is_claude(&self.model()) { self.judges(text, prompt, "sonnet") } else { failed("There is no better one") }
     }
     fn judges(&self, text: &str, prompt: &str, claude: &str) -> Result<String> {
-        let kind = match self.model().as_str() { "chatgpt" => "chatgpt", m if is_claude(m) => claude, _ => "luna" };
+        let kind = match self.model().as_str() { "chatgpt" => "chatgpt", own::NAME => own::NAME, m if is_claude(m) => claude, _ => "luna" };
         let mut b = self.st(|s| {
             let i = s.judges.iter().position(|b| b.asks == prompt && (b.brain.kind() == kind || b.brain.model() == kind))?;
             Some(s.judges.remove(i))
@@ -286,7 +292,8 @@ impl Agent {
     /// The same for what needs judgement and may take a few seconds.
     pub fn ask_well(&self, system: &str, text: &str) -> Result<String> { self.ask_one("sonnet", system, text) }
     fn ask_one(&self, claude: &str, system: &str, text: &str) -> Result<String> {
-        let kind = if self.model() == "chatgpt" { "chatgpt" } else if (self.pc.has_claude)() { claude } else { "luna" };
+        let model = self.model();
+        let kind = if model == "chatgpt" || model == own::NAME { &model } else if (self.pc.has_claude)() { claude } else { "luna" };
         let b = self.make(kind, system, false, "")?;
         let end = self.now() + 60.0;
         let answer = whole(&*b.brain, text, &|| if self.st(|s| s.closed) || self.now() > end { failed("too late") } else { Ok(()) });
@@ -554,7 +561,7 @@ impl Agent {
             }));
         }
         if claude { return mine(Arc::new(|question, heard, stop| research::with_claude(question, &*heard, stop, &claude_exe()?))) }
-        if cloud::about(&model).is_some() && (self.pc.has_key)() {
+        if cloud::about(&model).is_some_and(|a| !a.id.is_empty()) && (self.pc.has_key)() {
             return mine(Arc::new(move |question, heard, stop| {
                 research::with_model(|heard| {
                     let Some(b) = Cloud::new(&research::prompt(), &model) else { return failed(format!("there is no model called {model}")) };

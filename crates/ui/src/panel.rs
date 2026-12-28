@@ -47,6 +47,9 @@ const TINY: Type = Type::new(Face::Text, 13.0);
 pub const LINE: Id = 21;
 pub const KEY: Id = 23;
 pub const PHRASE: Id = 25;
+/// The address of their own model server, and its key.
+pub const ADDRESS: Id = 27;
+pub const OWN_KEY: Id = 29;
 pub const YES: Id = 17;
 pub const NO: Id = 19;
 
@@ -59,6 +62,8 @@ pub struct Panel {
     pub phrase: Field,
     /// the key was sent and nothing came back yet
     busy: bool,
+    address: Field,
+    own_key: Field,
     wakes: usize,
     kind: &'static str,
     /// what was asked twice about, and until when a second click counts
@@ -66,7 +71,7 @@ pub struct Panel {
 }
 impl Default for Panel {
     fn default() -> Panel {
-        Panel { open: String::new(), line: Field::new(2000, false), key: Field::new(300, true), phrase: Field::new(60, false), busy: false, wakes: 0, kind: "about", sure: HashMap::new() }
+        Panel { open: String::new(), line: Field::new(2000, false), key: Field::new(300, true), phrase: Field::new(60, false), address: Field::new(300, false), own_key: Field::new(300, true), busy: false, wakes: 0, kind: "about", sure: HashMap::new() }
     }
 }
 impl Panel {
@@ -78,6 +83,8 @@ impl Panel {
             LINE => Some(&mut self.line),
             KEY => Some(&mut self.key),
             PHRASE => Some(&mut self.phrase),
+            ADDRESS => Some(&mut self.address),
+            OWN_KEY => Some(&mut self.own_key),
             _ => None,
         }
     }
@@ -86,6 +93,10 @@ impl Panel {
         self.busy = false;
         if s.cloud && s.note("openrouter").is_empty() {
             self.key.clear();
+        }
+        if s.own.busy || !s.own.models.is_empty() {
+            self.address.clear();
+            self.own_key.clear();
         }
         let n = s.wake().len();
         if n > self.wakes {
@@ -97,6 +108,8 @@ impl Panel {
     pub fn left(&mut self) {
         self.key.clear();
         self.phrase.clear();
+        self.address.clear();
+        self.own_key.clear();
         self.sure.clear();
         (self.busy, self.kind) = (false, "about");
     }
@@ -156,6 +169,13 @@ impl App {
                 let line = self.panel.phrase.text.trim().to_string();
                 if !line.is_empty() {
                     self.call("new_wake", json!(line));
+                }
+            }
+            ADDRESS | OWN_KEY if !self.s.own.busy => {
+                let (line, to) = if id == ADDRESS { (&self.panel.address, "find_own") } else { (&self.panel.own_key, "own_key") };
+                let line = line.text.trim().to_string();
+                if !line.is_empty() {
+                    self.call(to, json!(line));
                 }
             }
             KEY => {
@@ -265,7 +285,7 @@ impl App {
             });
         });
         n.w = None;
-        let mut n = n.rest().named(id, if id == KEY { Role::PasswordInput } else { Role::TextInput }, name);
+        let mut n = n.rest().named(id, if id == KEY || id == OWN_KEY { Role::PasswordInput } else { Role::TextInput }, name);
         (n.kind_of, n.value) = (Use::Field, Some(long));
         let mut kids = vec![n];
         kids.extend(send);
@@ -556,6 +576,40 @@ impl App {
         }
         out
     }
+    /// A model on their own computer or server.
+    fn own_row(&mut self) -> Node {
+        let (own, model) = (self.s.own.clone(), self.s.own_model());
+        let now = if !own.loads.is_empty() { "Loading".into() } else if own.busy { "Looking".into() } else if model.is_empty() { "Not set up".into() } else { model.clone() };
+        self.setting("own", "Your own model", now, "", move |a| {
+            let mut kids: Vec<Node> = vec![];
+            for name in &own.models {
+                let on = *name == model;
+                let row = vec![Node::text(name.clone(), if on { BOLD } else { PICK }, ALL, a.l.ink).rest(), Node::icon("check-bold", 15.0, if on { a.l.accent } else { Color::NONE })];
+                let pick = name.clone();
+                let mut n = a.pick(nth("own", name), name, on, row, move |a| a.call("pick_own", json!(pick)));
+                (n.role, n.checked, n.off) = (Role::RadioButton, Some(on), own.busy);
+                kids.push(n);
+            }
+            if !own.loads.is_empty() { kids.push(a.note(format!("Loading {}. The first time that can take a minute.", own.loads), true)) }
+            kids.extend(a.alert(a.s.note("own")));
+            if own.locked {
+                let send = (!a.panel.own_key.text.trim().is_empty()).then(|| a.send(nth("send", 4), "check-bold", "Save the key", |a| a.enter_in(OWN_KEY, Default::default())));
+                kids.push(a.field_box(OWN_KEY, "Paste its key", "Key of your server", send).margin(2.0, 0.0, 6.0, 0.0));
+            }
+            let mut find = a.act_row(nth("own", "find"), "magnifying-glass-bold", &here("Look on this PC"), |a| a.call("find_own", json!("")));
+            find.off = own.busy;
+            kids.push(find);
+            let send = (!a.panel.address.text.trim().is_empty()).then(|| {
+                let mut n = a.send(nth("send", 3), "check-bold", "Ask this address", |a| a.enter_in(ADDRESS, Default::default()));
+                n.off = own.busy;
+                n
+            });
+            kids.push(a.field_box(ADDRESS, "Or type an address, like localhost:1234", "Address of your server", send).margin(2.0, 0.0, 6.0, 0.0));
+            kids.push(a.note("LM Studio, Ollama, llama.cpp, vLLM or any server that speaks like OpenAI. Your commands and your screen then go there only.", true));
+            if !model.is_empty() { kids.push(a.act_row(nth("own", "drop"), "trash-bold", "Stop using it", |a| a.call("drop_own", Value::Null))) }
+            kids
+        })
+    }
     /// A row that is only a switch. under: what to know while it is on.
     fn switched(&mut self, key: &'static str, name: &'static str, on: bool, under: &str) -> Node {
         let id = nth("row", key);
@@ -594,6 +648,8 @@ impl App {
         rows.push(self.choice("mic", "Microphone", mic, mics, "", "", "microphone"));
         rows.push(self.switched("captions", "Show what I say", self.s.settings.get("captions") != Some(&json!(false)), ""));
         let (model, mut ready) = (set(&self.s, "model", ""), owned(&self.ready()));
+        let own = self.s.own_model();
+        if !own.is_empty() { ready.push(["own".into(), own, String::new(), String::new(), "Yours".into()]) }
         if ready.is_empty() {
             rows.push(self.note("Dive needs a model. Sign in or add a key below.", false).pad(16.0, 0.0, 16.0, 0.0));
         } else {
@@ -611,14 +667,16 @@ impl App {
         if self.s.claude {
             rows.push(self.choice("behind", "Background model", set(&self.s, "background_model", "opus"), owned(&BEHIND), "", "", "background_model"));
             rows.push(self.browser_row());
+            rows.push(self.switched("agents", "Tasks from other agents", self.s.is_on("agents"), &here("Claude Code, Codex and other programs on this PC may give Dive work in the background. It still asks you before anything that counts. The guide says how to connect them.")));
             let problem = Some(self.s.fast_problem.clone()).filter(|p| !p.is_empty());
             rows.push(self.switched("fast", "Fast mode", self.s.is_on("fast"), problem.as_deref().unwrap_or("Paid with usage credits, not your plan")));
         }
         let (decider, problem) = (set(&self.s, "decider", "free"), self.s.decider_problem.clone());
         let problem = if decider == "off" { String::new() } else { problem };
-        rows.push(self.choice("decide", "Decisions", decider, owned(&DECIDERS), &problem, "Checks if you are talking to Dive and if you are done.", "decider"));
+        if model != "own" { rows.push(self.choice("decide", "Decisions", decider, owned(&DECIDERS), &problem, "Checks if you are talking to Dive and if you are done.", "decider")) }
         rows.push(self.chatgpt_row());
         rows.push(self.openrouter_row());
+        rows.push(self.own_row());
         rows.push(self.memory_row());
         if !self.s.commands.is_empty() {
             rows.push(self.commands_row());

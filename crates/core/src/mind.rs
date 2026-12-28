@@ -226,6 +226,8 @@ pub trait Work: Send + Sync {
     fn all(&self) -> Vec<Job>;
     fn live(&self) -> Vec<Job>;
     fn start(&self, task: &str, tier: &str, context: &str) -> Result<Job>;
+    /// The same for another program, see Jobs::start_for.
+    fn start_for(&self, _task: &str, _tier: &str, _by: &str) -> Result<Job> { dive_types::failed("Background work needs Claude Code") }
     fn add(&self, id: &str, text: &str, theirs: Option<&str>) -> bool;
     fn stop(&self, id: &str) -> bool;
     fn set_fast(&self, on: bool);
@@ -238,6 +240,7 @@ impl Work for Jobs {
     fn all(&self) -> Vec<Job> { self.all() }
     fn live(&self) -> Vec<Job> { self.live() }
     fn start(&self, task: &str, tier: &str, context: &str) -> Result<Job> { self.start(task, tier, context, "") }
+    fn start_for(&self, task: &str, tier: &str, by: &str) -> Result<Job> { self.start_for(task, tier, "", "", by) }
     fn add(&self, id: &str, text: &str, theirs: Option<&str>) -> bool { self.add(id, text, theirs) }
     fn stop(&self, id: &str) -> bool { self.stop(id) }
     fn set_fast(&self, on: bool) { self.set_fast(on) }

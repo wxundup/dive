@@ -18,6 +18,7 @@ dive --do \"COMMAND\"   run one typed command and exit
 dive --get-models     download what is missing of the speech model and the font
 dive --forget-key     remove the stored OpenRouter key
 dive --uninstall      remove what Dive keeps outside of Dive.app
+dive --mcp            let Claude Code, Codex and the like give Dive tasks, see docs/guide.md
 dive --version";
 
 /// The first thread belongs to AppKit while Dive runs with its shape and window.
@@ -152,6 +153,22 @@ impl Door {
         });
     }
 }
+/// The way from `dive --mcp` to the Dive that runs, open to this user alone.
+fn way() -> PathBuf { place().join("agents") }
+/// Answers what comes there, each visit on a thread of its own.
+pub fn agents(answer: impl Fn(&str) -> String + Send + Sync + 'static) {
+    use std::os::unix::fs::PermissionsExt;
+    let answer = std::sync::Arc::new(answer);
+    let _ = std::fs::remove_file(way());
+    let Ok(door) = UnixListener::bind(way()) else { return };
+    if std::fs::set_permissions(way(), std::fs::Permissions::from_mode(0o600)).is_err() { return }
+    for visit in door.incoming().flatten() {
+        let answer = answer.clone();
+        std::thread::spawn(move || crate::agents::visit(&visit, |line| answer(line)));
+    }
+}
+/// Asks the Dive that runs. None: none does.
+pub fn ask(line: &str) -> Option<String> { crate::agents::ask(&UnixStream::connect(way()).ok()?, line) }
 pub fn warn(text: &str) {
     eprintln!("{text}");
     dive_mac::on_main(|m| dive_mac::main_thread::warn(m, text));
@@ -175,6 +192,7 @@ pub fn uninstall() -> i32 {
     let _ = dive_desk::logon::start(false);
     dive_models::keystore::remove();
     dive_models::keystore::remove_as("Dive sign-in");
+    dive_models::keystore::remove_as(dive_models::own::KEY);
     // only the folder that Dive made for itself, never one that DIVE_HOME or a build names
     if !home.ends_with("Library/Application Support/Dive") {
         println!("{} was left where it is, because this Dive was not started from Dive.app.", home.display());

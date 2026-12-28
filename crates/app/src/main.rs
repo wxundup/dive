@@ -9,6 +9,7 @@ use dive_types::{Value, home};
 #[cfg(windows)]
 mod install;
 mod proxy;
+mod agents;
 #[cfg_attr(windows, path = "win.rs")]
 #[cfg_attr(target_os = "macos", path = "mac.rs")]
 mod sys;
@@ -27,6 +28,7 @@ fn begin() {
     }
     #[cfg(windows)]
     if args.is_empty() && install::is_one() { return install::run() }
+    if args.first().is_some_and(|a| a == "--mcp") { return agents::serve() }
     if !args.is_empty() {
         sys::console();
     }
@@ -47,7 +49,10 @@ fn begin() {
             eprintln!("{e}");
             std::process::exit(1);
         },
-        Some("--forget-key") => dive_models::keystore::remove(),
+        Some("--forget-key") => {
+            dive_models::keystore::remove();
+            dive_models::keystore::remove_as(dive_models::own::KEY);
+        }
         Some("--version") => println!("Dive {}", env!("CARGO_PKG_VERSION")),
         Some(a) => {
             println!("{}", sys::HELP);
@@ -62,6 +67,8 @@ fn run(open: bool) {
     let (done, over) = mpsc::channel::<Option<String>>();
     let app = dive_app::App::start(home(), Default::default(), true, move |why| { let _ = done.send(why.map(String::from)); });
     if open { app.open() }
+    let gives = app.clone();
+    std::thread::spawn(move || sys::agents(move |line| gives.for_agent(line)));
     let (mine, last) = (app.clone(), app);
     door.answer(move || mine.open(), move || last.quit());
     if let Ok(Some(why)) = over.recv() { sys::warn(&format!("Dive could not show its window: {why}")) }

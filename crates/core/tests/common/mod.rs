@@ -674,7 +674,7 @@ impl Work for FakeJobs {
             let mut all = self.all.lock();
             let job = Job {
                 task: task.into(), tier: tier.into(), context: context.into(), effort: "high".into(), id: format!("job{}", all.len() + 1), folder: format!("C:/made/{title}"), title, status: "working", steps: vec![], result: String::new(), files: vec![],
-                began: self.w.clock.now(), ended: 0.0, model: tier.into(),
+                began: self.w.clock.now(), ended: 0.0, model: tier.into(), by: String::new(),
             };
             all.push(job.clone());
             (job, all.len())

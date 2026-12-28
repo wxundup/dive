@@ -3,6 +3,7 @@
 //! this?), ends (whose work "stop" is about), access and typing (working the PC by voice alone, and dictation), written (its words on the screen), and beside it quiet.rs for the work in the
 //! background and post for looking after their messages.
 mod access;
+pub mod agents;
 mod allowed;
 mod ask;
 mod ends;
@@ -20,6 +21,7 @@ pub mod post;
 pub mod quiet;
 mod run;
 pub mod side;
+mod own;
 mod times;
 mod typing;
 pub mod written;

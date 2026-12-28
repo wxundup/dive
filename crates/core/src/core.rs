@@ -15,7 +15,7 @@ use dive_memory::research;
 use dive_models::decide::{self as deciding, Answers, Decider, Reading};
 use dive_models::signin::{self, Account};
 use dive_models::claude_setup::{self, Step};
-use dive_models::{chatgpt, claude, cloud, keystore};
+use dive_models::{chatgpt, claude, cloud, keystore, own};
 #[cfg(target_os = "macos")]
 use dive_types::here::{FN, RIGHT_COMMAND};
 use dive_types::{Eyes, Fault, Hands, MAC, Map, Re, Result, Send_, Value, View, json, py};
@@ -43,7 +43,7 @@ pub const KEY_CODES: [(&str, u16); 7] = [("right ctrl", 0xA3), ("right alt", 0xA
 pub const KEY_CODES: [(&str, u16); 6] = [("right option", 0xA5), ("right command", RIGHT_COMMAND), ("fn", FN), ("right shift", 0xA1), ("right control", 0xA3), ("f13", 0x7C)];
 const ESCAPE: u16 = 0x1B;
 pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| match json!({"mode": "wake", "wake": &*wake::DEFAULT, "talk_key": KEY_CODES[0].0, "microphone": null, "model": "haiku", "chatgpt_model": null, "fast": false,
-    "background_model": "opus", "decider": "free", "memory": true, "captions": true, "hands_free": false, "my_voice": true, "patience": "normal", "spot": null, "writing": null}) {
+    "background_model": "opus", "decider": "free", "memory": true, "captions": true, "hands_free": false, "my_voice": true, "patience": "normal", "spot": null, "writing": null, "own": null, "agents": false}) {
     Value::Object(o) => o,
     _ => Map::new(),
 });
@@ -151,6 +151,10 @@ impl Decides {
         }
     }
 }
+/// With a model of their own, no sentence goes to another one.
+fn decides<'a>(model: &str, chosen: &'a str) -> &'a str {
+    if model == own::NAME { "off" } else { chosen }
+}
 fn decider(name: &str) -> Option<&'static str> {
     DECIDERS.iter().find(|d| d.0 == name).and_then(|d| d.1)
 }
@@ -223,6 +227,8 @@ pub struct State {
     pub mic_problem: Option<String>,
     /// what it still waits for before it can hear them, and what there is to know about that
     pub loads: Option<(String, String)>,
+    /// their own server as it was asked last, see own.rs: {"url", "models", "locked", "busy", "loads"}
+    pub(crate) own: Value,
     /// what the system keeps from Dive, as it was told last
     pub allowed: Value,
     pub limits: Value,
@@ -529,6 +535,12 @@ impl Core {
         if !(cfg["writing"].is_null() || cfg["writing"].is_object()) {
             cfg["writing"] = Value::Null;
         }
+        let mine = own::Server::from(&cfg["own"]);
+        if mine.is_none() {
+            cfg["own"] = Value::Null;
+            if cfg["model"] == own::NAME { cfg["model"] = DEFAULTS["model"].clone() }
+        }
+        own::set(mine);
         if !cfg["wake"].as_array().is_some_and(|w| wake::r#use(w).is_ok()) {
             cfg["wake"] = DEFAULTS["wake"].clone();
             let _ = wake::r#use(&wake::DEFAULT);
@@ -567,9 +579,9 @@ impl Core {
         let chosen = |k: &str| cfg[k].as_str().unwrap_or("").to_string();
         let (model, gpt, fast) = (chosen("model"), chatgpt::choose(&[], cfg["chatgpt_model"].as_str()), cfg["fast"] == true);
         let account = Arc::new(Account::new((!ours).then(|| o.folder.join("data"))));
-        let decides = Decides { now: Mutex::new(Decider::new(decider(&chosen("decider")))), instead: o.decide };
+        let decides = Decides { now: Mutex::new(Decider::new(decider(decides(&model, &chosen("decider"))))), instead: o.decide };
         let state = State {
-            history, muted: false, mic_problem: None, loads: o.listen.then(|| ("Starting".into(), String::new())), allowed: (pc.allowed)(), limits: Value::Null, notes: Map::new(), gpts: vec![], state: json!({"type": "state", "phase": "starting", "text": "Starting", "hint": "", "running": false}), idle_at: None, steps: vec![], closed: false,
+            history, muted: false, mic_problem: None, own: Value::Null, loads: o.listen.then(|| ("Starting".into(), String::new())), allowed: (pc.allowed)(), limits: Value::Null, notes: Map::new(), gpts: vec![], state: json!({"type": "state", "phase": "starting", "text": "Starting", "hint": "", "running": false}), idle_at: None, steps: vec![], closed: false,
             jobs: vec![], used: vec![], halted: f64::NEG_INFINITY, reading: false, kept: None, kept_told: false, drawn: false, teaching: None, orders: 0,
             heard_at: 0.0, talking: false, same_thought: false, window_until: 0.0, strikes: 0, cut: false, linger: o.linger, question: false, named: false, carry: None, carry_until: 0.0, before: Default::default(), sure: true, everyday: String::new(), vouched: String::new(),
             aside: false, deciding: 0, pricked: false, told: vec![], ended_at: 0.0, call: false, called_at: 0.0, said: vec![], unnamed: Default::default(), half: Default::default(), quietly: String::new(), unsure_until: 0.0, others: (0.0, 0.0), called_off: 0.0, upto: 0, mark: 0, dropped: false, speech: String::new(), guesses: 0, early: 0, ahead: None,
@@ -877,6 +889,7 @@ impl Core {
         });
         let allowed = self.get(|s| s.allowed.clone());
         if !allowed.is_null() { all["allowed"] = allowed }
+        all["own"] = self.get(|s| s.own.clone());
         all
     }
 
@@ -952,6 +965,10 @@ impl Core {
             "set" => if let Value::Object(changes) = value { self.change(changes) },
             "forget" => { let _ = self.agent.forget_command(&text(&value)); }
             "save_key" => self.save_key(&text(&value)),
+            "find_own" => self.find_own(&text(&value)),
+            "own_key" => self.own_key(&text(&value)),
+            "pick_own" => self.pick_own(&text(&value)),
+            "drop_own" => self.drop_own(),
             "browse" => self.browse(&text(&value)),
             "claude_check" => self.claude_is(false),
             "claude_connect" => self.claude_is(true),
@@ -983,12 +1000,12 @@ impl Core {
             if changes.len() == 1 { return }
         }
         // phrases and the place have their own checks, see add_wake and stands
-        let changes: Map<String, Value> = changes.into_iter().filter(|(k, _)| k != "wake" && k != "spot" && k != "writing" && DEFAULTS.contains_key(k)).collect();
+        let changes: Map<String, Value> = changes.into_iter().filter(|(k, _)| k != "wake" && k != "spot" && k != "writing" && k != "own" && DEFAULTS.contains_key(k)).collect();
         let fits = |k: &str, fine: &dyn Fn(&Value) -> bool| changes.get(k).is_none_or(fine);
         let one_of = |v: &Value, all: &[&str]| v.as_str().is_some_and(|v| all.contains(&v));
-        let model = |v: &Value| one_of(v, &CLAUDES) || one_of(v, &["chatgpt", "nemotron"]) || v.as_str().is_some_and(|v| cloud::about(v).is_some());
+        let model = |v: &Value| one_of(v, &CLAUDES) || one_of(v, &["chatgpt", "nemotron"]) || v.as_str().is_some_and(|v| if v == own::NAME { own::now().is_some() } else { cloud::about(v).is_some() });
         if !(fits("mode", &|v| one_of(v, &["wake", "open", "key"])) && fits("talk_key", &|v| one_of(v, &KEY_CODES.map(|k| k.0))) && fits("model", &model) && fits("background_model", &|v| one_of(v, &BEHIND))
-            && fits("decider", &|v| one_of(v, &DECIDERS.map(|d| d.0))) && fits("patience", &|v| one_of(v, &PATIENCE)) && ["fast", "memory", "captions", "hands_free", "my_voice"].iter().all(|k| fits(k, &Value::is_boolean)) && fits("chatgpt_model", &|v| v.is_null() || v.is_string()))
+            && fits("decider", &|v| one_of(v, &DECIDERS.map(|d| d.0))) && fits("patience", &|v| one_of(v, &PATIENCE)) && ["fast", "memory", "captions", "hands_free", "my_voice", "agents"].iter().all(|k| fits(k, &Value::is_boolean)) && fits("chatgpt_model", &|v| v.is_null() || v.is_string()))
         {
             return;
         }
@@ -1004,7 +1021,7 @@ impl Core {
         self.agent.use_model(name("model"), &chatgpt::choose(&gpts, cfg["chatgpt_model"].as_str()), fast);
         self.end_sides();
         self.quiet.work.set_fast(fast);
-        self.decider.choose(name("decider"));
+        self.decider.choose(decides(name("model"), name("decider")));
         self.memory.set_on(cfg["memory"] == true);
         self.write_config();
         if let Some(ears) = self.ears() {
@@ -1166,7 +1183,7 @@ impl Core {
             self.send(self.settings_event());
         }
     }
-    fn add_note(&self, about: &str, text: Option<&str>) {
+    pub(crate) fn add_note(&self, about: &str, text: Option<&str>) {
         self.set(|s| {
             s.notes.shift_remove(about);
             if let Some(text) = text.filter(|t| !t.is_empty()) {

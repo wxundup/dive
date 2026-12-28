@@ -95,6 +95,16 @@ pub struct ChatGpt {
     pub models: Vec<(String, String)>,
     pub model: String,
 }
+/// The server with a model of their own, as it was asked last.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Own {
+    pub models: Vec<String>,
+    pub busy: bool,
+    /// it wants a key
+    pub locked: bool,
+    /// the model that is being tried out
+    pub loads: String,
+}
 /// Where Claude Code is on its way to being connected.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Claude {
@@ -159,6 +169,7 @@ pub struct State {
     /// Dive is being put on this computer: how that goes. This is the installer then, with nothing else behind it
     pub install: Option<Install>,
     pub chatgpt: ChatGpt,
+    pub own: Own,
     pub notes: Map<String, Value>,
     pub commands: Vec<Saved>,
     pub keys: Vec<String>,
@@ -187,7 +198,7 @@ impl Default for State {
         let no = String::new;
         State {
             phase: "starting".into(), text: "Starting".into(), hint: no(), kind: no(), code: no(), heard: no(), began: None, running: false, command: no(), steps: vec![], tasks: vec![],
-            listening: true, wakes: false, problem: no(), loads: no(), limits: None, cloud: false, claude: false, claude_is: Claude::Unknown, setup: false, install: None, chatgpt: ChatGpt::default(), notes: Map::new(), commands: vec![], keys: vec![], mics: vec![], overhear: false, teach: None,
+            listening: true, wakes: false, problem: no(), loads: no(), limits: None, cloud: false, claude: false, claude_is: Claude::Unknown, setup: false, install: None, chatgpt: ChatGpt::default(), own: Own::default(), notes: Map::new(), commands: vec![], keys: vec![], mics: vec![], overhear: false, teach: None,
             jobs: vec![], ink: false, fast_problem: no(), decider_problem: no(), allowed: Value::Null, screen_asked: false, screen_came: false, about: vec![], habits: vec![], recent: vec![], settings: settings.as_object().cloned().unwrap_or_default(), count: 0,
         }
     }
@@ -232,6 +243,9 @@ impl State {
                 (self.cloud, self.claude) = (yes(m.get("cloud")), yes(m.get("claude")));
                 if let Some(c) = m.get("chatgpt").filter(|c| c.is_object()) {
                     self.chatgpt = ChatGpt { on: yes(c.get("on")), busy: yes(c.get("busy")), email: text(c, "email"), models: pairs(c.get("models")), model: text(c, "model") };
+                }
+                if let Some(o) = m.get("own") {
+                    self.own = Own { models: words(o.get("models")), busy: yes(o.get("busy")), locked: yes(o.get("locked")), loads: text(o, "loads") };
                 }
                 self.notes = m.get("notes").and_then(Value::as_object).cloned().unwrap_or_default();
                 self.commands = list(m.get("commands")).iter().map(|c| Saved { name: text(c, "name"), about: text(c, "about"), asks: !list(c.get("inputs")).is_empty() }).collect();
@@ -287,6 +301,10 @@ impl State {
     }
     pub fn first_wake(&self) -> String {
         self.wake().first().map(|p| p.say.clone()).unwrap_or_default()
+    }
+    /// The model of their own that is set up, or "".
+    pub fn own_model(&self) -> String {
+        self.settings.get("own").map_or(String::new(), |o| text(o, "model"))
     }
     pub fn note(&self, k: &str) -> String {
         self.notes.get(k).and_then(Value::as_str).unwrap_or("").to_string()

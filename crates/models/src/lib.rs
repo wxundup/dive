@@ -9,6 +9,7 @@ pub mod ease;
 pub mod http;
 pub mod keystore;
 pub mod nemotron;
+pub mod own;
 pub mod signin;
 #[cfg_attr(windows, path = "win.rs")]
 #[cfg_attr(target_os = "macos", path = "mac.rs")]

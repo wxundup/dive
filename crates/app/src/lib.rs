@@ -162,6 +162,15 @@ impl App {
         (self.quit)(why)
     }
 
+    /// One call of another program, as `dive --mcp` passes it on: {"who", "tool", "args"}, and the answer {"text"} or {"wrong"}.
+    pub fn for_agent(&self, line: &str) -> String {
+        let said = serde(line).ok_or("Dive did not understand that".to_string()).and_then(|m| {
+            let core = self.core.get().ok_or("Dive is still starting. Try again in a moment")?;
+            core.for_agent(m["who"].as_str().unwrap_or(""), m["tool"].as_str().unwrap_or(""), &m["args"])
+        });
+        match said { Ok(text) => json!({"text": text}), Err(wrong) => json!({"wrong": wrong}) }.to_string()
+    }
+
     fn load(self: Arc<Self>, folder: PathBuf, with: impl FnOnce(PathBuf) -> Options) {
         if let Some(saved) = dive_core::files::read_json(&folder.join("config.json")) {
             // it rests where they put it from the first picture on
@@ -251,6 +260,8 @@ impl App {
         if self.cues.glass.beside(x, y, here as Area) { core.wipe() }
     }
 }
+
+fn serde(line: &str) -> Option<Value> { line.parse().ok() }
 
 /// Gets the letters that are missing. Whether some came.
 fn fonts() -> bool {

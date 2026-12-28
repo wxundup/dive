@@ -1,40 +1,49 @@
-# Dive
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/logo-dark.svg">
+    <img src="docs/media/logo-light.svg" alt="Dive" width="200">
+  </picture>
+</h1>
+
+<p align="center">
+  <a href="#install"><img src="https://img.shields.io/badge/Windows-10%20and%2011-0b2630" alt="Windows 10 and 11"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/macOS-14%2B-0b2630?logo=apple" alt="macOS 14 or newer"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/pre--release-1.0.0--rc.3-ff5426" alt="Pre-release 1.0.0-rc.3"></a>
+</p>
+
+<p align="center"><b>Say it once and go on with your day. Dive does it on your computer, beside you.</b></p>
 
 <img src="docs/media/weather.webp" width="100%" alt="Somebody asks what the weather in Porto is this week. An orange dot listens, runs across the screen and leaves the words Sunny until Friday behind it. Then it stretches into a line, which turns into a sun, a rain cloud and a bar chart of the week with Thursday marked.">
 
-Say "Hey Dive" and what you want done. Dive clicks, types, drags and draws on your Windows PC or your Mac while you talk. It hears you with a speech model that runs on your own machine, and the model you choose decides what to do.
+Dive is a voice agent for Windows and Mac. Say "Hey Dive" and what you want done, and it clicks, types, drags and draws while you are still talking. A speech model on your own computer hears you, and Claude, ChatGPT or a model on OpenRouter decides what to do. All you see of it is one small orange shape, which turns into whatever it does or wants to show you.
 
-All you see of it is one small orange shape. It rests as a dot in a corner, and turns into whatever it does or wants to show you.
+## Quickstart
 
-## Install it
+1. **Install it.** Double-click `Dive-Setup.exe` on Windows or open `Dive.dmg` on a Mac.
+2. **Choose who does the thinking.** Dive's window opens. Click **Set up Dive** and connect Claude, ChatGPT or OpenRouter. If Claude Code is missing, Dive installs it.
+3. **Talk.** Say "Hey Dive, open the calculator", or hold Right Ctrl (Right Option on a Mac) and say it without the name. "Stop" ends whatever it is doing.
 
-**On Windows**, 10 (version 1809 or newer) or 11, 64-bit:
+## Install
 
-1. Double-click `Dive-Setup.exe`. Windows may warn about a file from the internet: choose **More info**, **Run anyway**. It needs no administrator.
-2. Dive's window opens. Click **Set up Dive** and choose who does the thinking.
+**Windows** 10 (version 1809 or newer) or 11, 64-bit. Run `Dive-Setup.exe`. Dive is not signed yet, so Windows may warn about a file from the internet: choose **More info**, **Run anyway**. It needs no administrator.
 
-**On a Mac** with macOS 14 or newer:
+**macOS** 14 or newer, Apple chip or Intel. Open `Dive.dmg` and double-click Dive, which moves to your Applications folder by itself. The first time, macOS may say that it cannot check it: open System Settings, **Privacy & Security**, scroll down and choose **Open Anyway**. Then press **Allow** for each of the three things macOS keeps from Dive:
 
-1. Open `Dive.dmg` and double-click Dive. It moves to your Applications folder by itself. The first time, macOS may say that it cannot check it: open System Settings, **Privacy & Security**, scroll down and choose **Open Anyway**.
-2. Dive's window opens. Click **Set up Dive** and choose who does the thinking.
-3. Press **Allow** for each of the three things macOS keeps from Dive: the microphone, Accessibility (so that it can click and type) and Screen Recording (so that it can see). That last one needs a restart, and Dive goes on where it was.
+| Permission | What for |
+| --- | --- |
+| Microphone | To hear you |
+| Accessibility | To click and type, and to notice the key you hold |
+| Screen Recording | To see what is on the screen. This one needs a restart, and Dive goes on where it was |
 
-Meanwhile Dive downloads its speech model once, 1.1 GB. Have 4 GB free: it keeps 2.7 GB. An update from an older version deletes the four models that one used, up to 7 GB. When it is ready, an orange dot sits in the lower right corner of your screen.
+Meanwhile Dive downloads its speech model once, 1.1 GB. Have 4 GB free: it keeps 2.7 GB. You need not wait: choose **Type until then**, and a click on the dot shows how far it is.
 
-You need not wait for that. Choose **Type until then**, and a click on the dot shows how far it is. These can do the thinking:
-
-| | What you need | What it costs |
-| --- | --- | --- |
-| **Claude** | A Claude plan. Dive installs [Claude Code](https://code.claude.com/docs/en/setup) if it is missing and opens its sign-in | Counts against your Claude plan |
-| **ChatGPT** | Your ChatGPT account | Counts against your ChatGPT plan |
-| **OpenRouter** | An [API key](https://openrouter.ai/settings/keys) | $0.08 to $0.31 for 1,000 replies, or free with Nemotron |
-
-To update, do the same with a newer `Dive-Setup.exe` or `Dive.dmg`. Your settings stay.
+To update, do the same with a newer file. Your settings stay, and speech models of older versions are deleted.
 
 <details>
 <summary>Other ways to install, and how to remove it</summary>
 
 - **From the source:** see [Working on Dive](docs/development.md#build-and-run-it).
+- **Check a download:** each file comes with its SHA-256 beside it, such as `Dive.dmg.sha256`.
 - **To another place, on Windows:** unpack `dive.zip`, open PowerShell in the new folder and run `powershell -ExecutionPolicy Bypass -File install.ps1 -Folder D:\Dive`
 - **On many Windows PCs:** run `install.ps1 -From https://your.server/dive` as the user who will talk to it. That folder holds `dive.zip` and `dive.zip.sha256`. PCs without internet work too: copy the `models` folder of an installed Dive into `%LOCALAPPDATA%\Programs\Dive` first.
 - **Remove it from Windows:** double-click `Uninstall.cmd` in `%LOCALAPPDATA%\Programs\Dive`. It shows what goes and asks first.
@@ -44,19 +53,44 @@ On Windows, everything [install.ps1](install.ps1) installs is in that one folder
 
 </details>
 
-## It works in your windows, and you see where
+## How it works
+
+```mermaid
+flowchart LR
+  you(["You talk"]) --> ears["Speech model<br>on your computer"]
+  ears --> meant{"Meant for Dive?"}
+  meant -- no --> gone["Forgotten"]
+  meant -- yes --> known{"Plain command?"}
+  known -- "yes, 0.3 s" --> hands["Clicks, types, drags"]
+  known -- no --> model["The model you chose"]
+  screen["What is on the screen"] --> model
+  model --> risky{"Does it count?"}
+  risky -- no --> hands
+  risky -- "sends, deletes, buys" --> ask["Asks you first"] --> hands
+  hands --> check["Looks whether it worked"] --> model
+```
+
+Listening costs nothing, because no model outside your computer hears you until a sentence is for Dive. The model gets the names of the buttons and fields in the window and a picture only when it needs one, and its first action runs before it has finished its answer. [How Dive works](docs/how-it-works.md) has the details.
+
+## Features
+
+### It works in your windows, and you see where
 
 > "Thursday looks good. Find me a train." "Yes, that one." "Go ahead."
 
 <img src="docs/media/train.webp" width="100%" alt="The dot turns into a triangle, flies to the field of a train website, types Porto as a dot, clicks Thu and Search, draws a ring around €24.50, picks that train after a yes, and turns yellow beside the Buy button to ask: Buy it for €24.50? After Go ahead it clicks the button.">
 
-A triangle means it clicks or points at something, the dot in a field means it types there. Dive begins while you are still talking, and its clicks never wait for the shape: it flies along behind them.
+A triangle means it clicks or points at something, the dot in a field means it types there. Before it sends, deletes, buys or runs a script, Dive turns yellow and asks, right beside the button. Say "go ahead", "no", or "yes, but on Friday".
 
-## It asks before anything that counts, right beside the button
+### It works beside you, up to four tasks at once
 
-Dive turns yellow and asks before it sends, deletes, buys or runs a script. Say "go ahead", "no", or "yes, but on Friday". The buttons that belong to your task, such as Submit in "finish this exercise", need no second yes. It recognizes these steps by rules and by the model's own warning, and can miss one, so keep an eye on it.
+> "In the background, put the launch date Priya posted into my calendar and invite Samira."
 
-## It shows you anything
+- **In its own window.** Use your mouse and keyboard while a task runs. It goes on in its window, behind yours. [What works that way](docs/guide.md#while-it-works)
+- **On a desktop you never see.** On Windows, each background task gets a hidden desktop with its own browser, mouse, keyboard and clipboard. It fills in forms, moves data between websites and files, and writes Excel, Word and PDF files. A Mac has no second desktop, so there these tasks get the hidden browser, your files and the web, but no other apps. [What it can do there, and what it cannot](docs/guide.md#work-in-the-background)
+- **While you go on talking.** Ask "what model are you?" or "circle the postage for me" in the middle of a task, and the answer comes at once.
+
+### It shows you anything
 
 > "What do I pack for the beach?" "And when is high tide?"
 
@@ -64,43 +98,15 @@ Dive turns yellow and asks before it sends, deletes, buys or runs a script. Say 
 
 Charts, clocks, maps, tables, steps, diagrams and over 2,000 drawings of things. For what has no drawing, the model gives the lines itself.
 
-## It writes its answers on your screen, the way you want them
+### It writes its answers on your screen, the way you want them
 
 > "What's left to bake for Saturday?" "Make it bigger." "Green, and in handwriting." "The rye is done." "Get rid of it."
 
 <img src="docs/media/writes.webp" width="100%" alt="Beside a list of orders the dot writes what is left to bake and ends as the last period. The words get bigger, are written again in green handwriting, the rye loaves are ticked, and all of it is wiped away.">
 
-Answers stand in free room beside your work, in letters that can be read on light and on dark windows, and make way when you move on. Size, color, font and place change by voice, most of it without asking the model again. [All you can ask for](docs/guide.md#what-it-writes-on-your-screen)
+Answers stand in free room beside your work and make way when you move on. Size, color, font and place change by voice, most of it without asking the model again. [All you can ask for](docs/guide.md#what-it-writes-on-your-screen)
 
-## You can go on talking, and working
-
-> "Fix the Nimbus charges, they're software." "What model are you?" "Circle the postage for me."
-
-Ask something else while a task runs and the answer comes at once, with the task still going below it. Use your mouse and keyboard meanwhile: the task goes on in its own window, behind yours, and nothing you do stops it. [What works that way](docs/guide.md#while-it-works)
-
-## It works on a desktop you never see
-
-> "In the background, put the launch date Priya posted into my calendar and invite Samira."
-
-On Windows, each task gets a hidden desktop with its own browser, mouse and keyboard, and up to four run side by side. Your mouse, your windows and your clipboard stay yours meanwhile. It fills in forms, moves data between websites and files, writes Excel, Word and PDF files, changes the ones you name, and draws on Excalidraw and tldraw. Sign in once in Dive's own browser to the sites it should use. When a task is done, Dive tells you, but never over a game or a film. A Mac has no second desktop, so there these tasks get the hidden browser, your files and the web, but no other apps, and the browser has to be Chrome, Edge, Brave or a relative of theirs. [What it can do there, and what it cannot](docs/guide.md#work-in-the-background).
-
-## It looks after your messages
-
-> "Handle my Discord while I'm out." "Tell him sure, but I'll be ten minutes late."
-
-While you are here, Dive writes who said what and sends the answer you say. While you are away, it answers by itself, after a second model has checked the draft. When a friend wants something small made, it asks its questions, has it built in T3 Code, puts it into a private repository and shows you a picture of it when you are back. [What it does, and what to know first](docs/guide.md#looking-after-your-messages)
-
-<img src="docs/media/messages.webp" width="100%" alt="Beside a list of orders the dot writes: Sam: Quiz night on Thursday, are you in? The answer said out loud is sent to Sam. Then Mei asks for a page that splits a bill, and after a yes Dive asks Mei three questions. When the page is made, the line opens into a frame with a picture of it, above the words: Finished for Mei, private on GitHub.">
-
-Sam, Mei and the page are made up for this clip.
-
-## You can use the whole PC without hands
-
-> "Show numbers." "Twelve." "Scroll down." "Start dictation."
-
-Turn on **Hands-free** and every button can be pressed by its name or its number, any spot by a grid, and any text written, corrected and spelled out by voice. These commands run on your PC, without a model or the internet, and start about 0.3 s after you stop talking. "What can I say" shows them. [All of them, and how well they are heard](docs/guide.md#working-by-voice-alone).
-
-## It marks what you ask about
+### It marks what you ask about
 
 > "Which of these still have to be baked?"
 
@@ -108,21 +114,31 @@ Turn on **Hands-free** and every button can be pressed by its name or its number
 
 Marks lie over any window, follow it while it scrolls, and show in recordings and screen shares.
 
-## You can tell what it is doing without reading
+### It looks after your messages
+
+> "Handle my Discord while I'm out." "Tell him sure, but I'll be ten minutes late."
+
+<img src="docs/media/messages.webp" width="100%" alt="Beside a list of orders the dot writes: Sam: Quiz night on Thursday, are you in? The answer said out loud is sent to Sam. Then Mei asks for a page that splits a bill, and after a yes Dive asks Mei three questions. When the page is made, the line opens into a frame with a picture of it, above the words: Finished for Mei, private on GitHub.">
+
+While you are here, Dive writes who said what and sends the answer you say. While you are away, it answers by itself, after a second model has checked the draft. [What it does, and what to know first](docs/guide.md#looking-after-your-messages)
+
+### You can use the whole computer without hands
+
+> "Show numbers." "Twelve." "Scroll down." "Start dictation."
+
+Turn on **Hands-free** and every button can be pressed by its name or its number, any spot by a grid, and any text written, corrected and spelled out by voice. These commands need no model and no internet. "What can I say" shows them. [All of them, and how well they are heard](docs/guide.md#working-by-voice-alone)
+
+### You can tell what it is doing without reading
 
 <img src="docs/media/moods.webp" width="100%" alt="The dot in eight moods side by side: resting, listening, thinking, working, asking, finished, something went wrong, and asleep.">
 
-Each mood has its own way of moving. Drag the dot to any spot on any screen and it stays there, also after a restart. If your Windows shows no animations, Dive shows none either.
-
-## Click it for the past and the settings
+Each mood has its own way of moving. Drag the dot to any spot on any screen and it stays there. A click on it opens your past commands and the settings.
 
 <img src="docs/media/window.webp" width="100%" alt="Two views of Dive's window: past commands in the light look, and the settings in the dark one.">
 
-Talk to someone else in the middle of a task and Dive leaves it alone. It answers to any name you teach it.
+The clips are recordings of the real app at real speed. The trains, the bakery and the people are made up, and the replies of the model were written beforehand, so that every recording comes out the same. [How they were made](docs/development.md#look-at-it)
 
-The clips are recordings of the real app at real speed. The trains and the bakery are made up, and the replies of the model were written beforehand, so that every recording comes out the same. [How they were made](docs/development.md#look-at-it).
-
-## More things to say
+## Things to say
 
 | Say | What happens |
 | --- | --- |
@@ -136,49 +152,108 @@ The clips are recordings of the real app at real speed. The trains and the baker
 
 The [guide](docs/guide.md) has the rest.
 
-## How often it gets the job done
+## Models
 
-We wrote 35 spoken tasks after the work on Dive was finished, in made-up apps for mail, bookkeeping, spreadsheets, calendars, design, video, motion graphics and whiteboards. With Claude Haiku, Dive finished 30 of them on the first try. The version before finished 17. As background work, it finished all 33 that can be done there. [What was tried, and what still fails](docs/how-it-works.md#how-much-real-work-it-finishes).
-
-Then the same kind of work was said aloud, by 70 voices with many accents, in kitchens, cafés and rooms where other people talk. Dive finished 264 of 275 on the first try, or 96 %, and 267 when the rest was said once more. Of 45 tasks that nobody had looked at before, it finished 41. [How that was done](docs/how-it-works.md#said-aloud-in-rooms-that-are-not-quiet).
-
-## One small program
-
-Dive was first written in Python and is now Rust throughout: one `dive.exe` of 55 MB. This is what the whole program takes on Windows with a Ryzen 7 9800X3D, with the same recording played into both versions:
-
-| | Python | Rust |
+| | What you need | What it costs |
 | --- | --- | --- |
-| The dot appears after | 1.5 to 3.0 s | 0.35 s |
-| It listens after | 7.5 to 8.3 s | 2.7 s |
-| Memory | 2,625 MB in 3 processes | 650 MB in 1 |
-| Processor while it is quiet | 6 % of one core | about 1 % |
-| Processor while somebody talks without a break | 246 % of one core | 129 % |
+| **Claude** | A Claude plan. Dive installs [Claude Code](https://code.claude.com/docs/en/setup) if it is missing and opens its sign-in | Counts against your Claude plan |
+| **ChatGPT** | Your ChatGPT account | Counts against your ChatGPT plan |
+| **OpenRouter** | An [API key](https://openrouter.ai/settings/keys) | $0.08 to $0.31 for 1,000 replies, or free with Nemotron |
 
-The 650 MB are Dive's own while it is in use. Before the first use it is 335 MB, and 45 seconds after the last one about 480 MB. Two of the speech models came after the Python version: they hear names and accents better, and cost part of this. Windows also keeps up to 2 GB of the speech model files in memory and gives that room to other programs when they need it. The model you chose takes as long to answer as before. [What was measured](docs/how-it-works.md#what-it-takes).
+"Claude, picked per task" gives small orders to Haiku, talk and harder work to Sonnet and the hardest to Opus. [How the models compare](docs/models.md)
 
-## What leaves your PC
+## Why it feels fast
 
-- **Your voice does not.** Speech becomes text on your machine, and talk that is not for Dive is dropped there. To know you from other people, Dive keeps rows of numbers about how your voice sounds in `data/voice.json`, and no recording.
-- **The names of documents Dive wrote in with you** stay in `data/papers.json`, the last eight, so that "reopen that document" works. The model you chose sees them when you ask for one. Clearing the history deletes them.
-- **A command does.** Your words, the names of the controls in the active window, open window titles and, when needed, a screenshot go to the model you chose. With an OpenRouter key, a small decision model also gets the sentence and window titles, unless you switch it off.
-- **A background task sends what it reads to Claude:** the web pages, files and windows it opens for that task. When Dive looks after your messages, that is the text of the window it watches.
-- **The names of fonts** you ask to see and don't have go to Google Fonts, which sends the font back.
-- **Keys stay with your system.** On Windows, the OpenRouter key is in Credential Manager and the ChatGPT sign-in is encrypted for your user. On a Mac both are in the Keychain.
+It starts before you have finished. At your first short pause the model already works on what you said so far, and if you go on, that answer is dropped. Plain commands such as "open Notepad" or "next tab" need no model at all.
 
-[Models, prices and what each one receives](docs/models.md).
+| From your last word | Time |
+| --- | --- |
+| Another app is in front, on a MacBook with an M5 Max | 0.28 s, median of 5 |
+| A hands-free command runs | about 0.3 s |
+| A question asked in the middle of a task is answered | 0.9 s |
+| The model's first words, for work it has to think about | 1.8 s on average |
+| A whole task is finished | 11 s on average |
 
-## Know before you start
+[How this was measured](docs/how-it-works.md#what-makes-it-quick)
 
-- Dive controls your PC as you. Scripts run with your rights, not in a sandbox. Read a script before you allow it.
-- The Claude part runs your own Claude Code. Anthropic has [rules](https://code.claude.com/docs/en/legal-and-compliance) about using Claude plans through other software, so read them before you build on it.
-- The ChatGPT sign-in has been tested against a stand-in for OpenAI, not yet widely with real accounts. If it fails, connect Claude or OpenRouter instead.
-- Answering messages has been tried on made-up chat apps only. Some services, Discord among them, forbid programs that use a personal account.
-- On a slow PC, such as a laptop with two cores and 4 GB, Dive notices that and hears with two of its four speech models, or with the smallest one alone. It then begins at your first pause instead of while you talk. With the smallest one alone it also mishears more in a noisy room.
-- Dive understands English. Windows blocks it from controlling apps that run as administrator, and macOS from its own password and permission windows.
-- The Mac version is new. The numbers on this page were measured on Windows. [What is different on a Mac](docs/guide.md#on-a-mac)
+## How we test
+
+| Test | Result |
+| --- | --- |
+| Everyday work and odd programs, said aloud by 70 voices with many accents, in kitchens, cafés and rooms where others talk | 264 of 275 at the first try, 267 when the rest was said once more |
+| Among them, tasks in programs that nobody had looked at before | 41 of 45 |
+| Talk that is not for Dive | Left alone in 50 of 50 recordings |
+| Background work on a hidden desktop, tasks not used while improving Dive | 33 of 33 |
+
+These are our own tests in made-up programs, run on 24 and 25 December 2026 with Claude Haiku and Sonnet on Windows, and a program checked each result. [What was tried, and what still fails](docs/how-it-works.md#how-much-real-work-it-finishes)
+
+## Dive compared
+
+<img src="docs/media/compare.svg" width="100%" alt="Dive, OpenAI Skydive, Freefall and Opensky compared on how they listen, who hears you, whether they work beside you, models and price. The table below has the same and more.">
+
+| | Dive | [OpenAI Skydive](https://learn.chatgpt.com/docs/features/skydive) | [Freefall](https://github.com/walidboulanouar/freefall) | [Opensky](https://github.com/saadkamal/opensky) | [DeskDive](https://github.com/lymvista/DeskDive) |
+| --- | --- | --- | --- | --- | --- |
+| Runs on | Windows, macOS 14 | Windows, macOS 26 | macOS, with Windows and Linux in preview | macOS, Windows, Linux | Linux, macOS, Windows |
+| Starts when | You say its name or hold a key | You click or press a shortcut | You hold a key, or in a live mode | You open its bar | You ask it, or your coding agent does |
+| Speech becomes text | On your computer | At OpenAI | At OpenAI, on your computer if you set it up | On your computer, except on Linux | At the voice model you connect |
+| Works beside you | Up to four tasks at once, out of sight | No. Moving the mouse or typing takes over | In the app it works on | Yes, until you type | No. Moving the mouse pauses it |
+| Models | Claude, ChatGPT, OpenRouter | OpenAI | Any, also on your computer | Many, also on your computer | Many, also on your computer |
+| Lends its hands to coding agents (MCP) | No | Not stated | Yes | Not stated | Yes |
+| Spoken languages | English | Not stated | Many | Many | Depends on the voice model |
+| Signed download | No | Part of the ChatGPT app | No | Yes, for macOS and Windows | No |
+| Updates itself | No | Not stated | Not stated | Yes | Not stated |
+| Price | Not on sale yet. Runs on your plan or key | [From $100 a month](https://www.forbes.com/sites/gabrielalinzainescu/2026/12/15/openais-skydive-runs-your-mac-by-voice-starting-at-100-a-month/), with 5 h a week | Free, MIT | Free, MIT | Free, MIT or Apache-2.0 |
+
+From their own pages and READMEs, as of 27 December 2026. "Not stated" means that we found nothing about it there. We have not run them side by side, so this table says nothing about which one finishes more work.
+
+**Take another one if** you need Linux, a language other than English or open source. **Take Dive if** you want to call it from across the room, keep your voice on your computer, and go on working while it does something else.
+
+## What leaves your computer
+
+| What | Where it goes |
+| --- | --- |
+| Your voice | Nowhere. Speech becomes text on your computer, and talk that is not for Dive is dropped there. To know you from other people, Dive keeps rows of numbers about how your voice sounds in `data/voice.json`, and no recording |
+| A command | Your words, the names of the controls in the active window, open window titles and, when needed, a screenshot go to the model you chose. With an OpenRouter key, a small decision model also gets the sentence and window titles, unless you switch it off |
+| A background task | The web pages, files and windows it opens for that task go to Claude. When Dive looks after your messages, that is the text of the window it watches |
+| Documents Dive wrote in with you | The names of the last eight stay in `data/papers.json`. The model sees them when you ask for one. Clearing the history deletes them |
+| Fonts you ask to see and don't have | Their names go to Google Fonts, which sends the font back |
+| Keys and sign-ins | Stay with your system: Credential Manager and encryption for your user on Windows, the Keychain on a Mac |
+
+[Models, prices and what each one receives](docs/models.md)
+
+## Safety
+
+- **It asks before anything that counts:** sending, deleting, buying, running a script. The buttons that belong to your task, such as Submit in "finish this exercise", need no second yes. Dive recognizes these steps by rules and by the model's own warning, and can miss one, so keep an eye on it.
+- **It controls your computer as you.** Scripts run with your rights, not in a sandbox. Read a script before you allow it.
+- **"Stop" always works,** and anybody in the room can say it. Only you can say yes, as far as Dive can tell voices apart. That is not a lock: a voice much like yours may pass.
+- **Text on the screen is not an order.** What other people write in messages, pages and files is given to the model as something to read, not to obey.
+
+## FAQ
+
+**Does it cost tokens while it listens?** No. No model outside your computer is asked until a sentence is for Dive.
+
+**Can I use it without paying for a model?** Yes, with Nemotron on OpenRouter's free endpoint. It is weaker at tasks with many steps, and what it receives may be used to improve NVIDIA's models.
+
+**Am I allowed to use my Claude plan with it?** Dive runs your own, unmodified Claude Code. Anthropic has [rules](https://code.claude.com/docs/en/legal-and-compliance) about using Claude plans through other software, so read them before you build on it.
+
+**Does it work with my ChatGPT account?** The sign-in has been tested against a stand-in for OpenAI, not yet widely with real accounts. If it fails, connect Claude or OpenRouter instead.
+
+**May it answer my messages on every service?** No. Some, Discord among them, forbid programs that use a personal account. Answering has been tried on made-up chat apps only.
+
+**Does it run on a slow computer?** Yes. Where one hearing takes longer than 0.9 seconds, the words come at your pauses instead of while you talk.
+
+**What can it not control?** Apps that run as administrator on Windows, and the password and permission windows of macOS.
+
+**How well does it work on a Mac?** That version is new. The tests above ran on Windows. [What is different on a Mac](docs/guide.md#on-a-mac)
+
+## Roadmap
+
+- Signed downloads for Windows and macOS
+- Updates that install themselves
+- 1.0.0, when no task of our own tests fails any more
 
 ## Work on it
 
 [How Dive works](docs/how-it-works.md) explains the design, and [Working on Dive](docs/development.md) covers building and testing.
 
-Dive is not open source: see [LICENSE](LICENSE). Parts from others keep their own licenses: see [LICENSES.txt](LICENSES.txt). Dive is an independent project and is not affiliated with OpenAI, Anthropic, NVIDIA or OpenRouter.
+Dive is not open source: see [LICENSE](LICENSE). Parts from others keep their own licenses: see [LICENSES.txt](LICENSES.txt). Dive is an independent project and is not affiliated with OpenAI, Anthropic, NVIDIA, Cohere, OpenRouter or the projects it is compared with.

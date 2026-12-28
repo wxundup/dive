@@ -15,7 +15,7 @@ dive                  start it, or open the window of the one that runs
 dive --hidden         start without opening the window
 dive --quit           close the one that runs
 dive --do \"COMMAND\"   run one typed command and exit
-dive --get-models     download what is missing of the speech models and the font
+dive --get-models     download what is missing of the speech model and the font
 dive --forget-key     remove the stored OpenRouter key
 dive --uninstall      remove what Dive keeps outside of Dive.app
 dive --version";
@@ -160,7 +160,7 @@ pub fn warn(text: &str) {
 /// Removes everything of Dive's but the app itself, which the user moves to the Trash.
 pub fn uninstall() -> i32 {
     let home = dive_types::home();
-    println!("This removes {} with your settings, history, saved commands, reports and the speech models,\nand the ChatGPT sign-in and OpenRouter key that Dive stored.", home.display());
+    println!("This removes {} with your settings, history, saved commands, reports and the speech model,\nand the ChatGPT sign-in and OpenRouter key that Dive stored.", home.display());
     print!("Type yes to go on: ");
     let _ = std::io::stdout().flush();
     let mut line = String::new();

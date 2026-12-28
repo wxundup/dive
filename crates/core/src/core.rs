@@ -707,7 +707,6 @@ impl Core {
             on_mic: back!(|c, problem| c.on_mic(problem), ()),
             on_pause: back!(|c, text, forced| c.on_pause(text, forced), None),
             on_early: back!(|c, text, forced| c.on_early(text, forced), ()),
-            hints: back!(|c| c.names(), vec![]),
             name: Box::new(dive_words::wake::says),
             worth: back!(|c, text, forced| c.worth(text, forced), false),
         };

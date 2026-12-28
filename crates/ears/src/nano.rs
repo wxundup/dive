@@ -1,8 +1,7 @@
-//! Cohere Transcribe 2 nano (Apache-2.0), the most careful of the models here. sherpa-onnx cannot run it yet, so this does it with onnxruntime alone.
+//! Cohere Transcribe 2 nano (Apache-2.0), the speech model of Dive. sherpa-onnx cannot run it yet, so this does it with onnxruntime alone.
 //!
-//! Of 143 sentences with the noise of a room it gets 8.0 % of the words wrong, Parakeet v3 10.7 %. And because every step of the writing is in our hands, it can be asked how
-//! likely certain first words are: "Hey Dive", or "Hey Dave" after all.
-use std::collections::HashMap;
+//! Because every step of the writing is in our hands, it can be asked how likely certain first words are: "Hey Dive", or "Hey Dave" after all.
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
@@ -20,6 +19,8 @@ const BINS: usize = 128;
 /// layers, one sentence, heads, the longest text, numbers for each head
 const MEMORY: [usize; 5] = [4, 1, 4, 1024, 128];
 const OVER: usize = 3;
+/// so many of its pieces are the common ones
+const COMMON: usize = 3000;
 
 struct Tools { bands: Vec<(usize, Vec<f32>)>, window: Vec<f32>, fft: Arc<dyn RealToComplex<f32>> }
 static TOOLS: LazyLock<Tools> = LazyLock::new(|| Tools {
@@ -81,6 +82,8 @@ impl Nano {
         Ok(Self { encoder: open(speech::PARTS[0])?, decoder: open(speech::PARTS[1])?, pieces, ids })
     }
     fn id(&self, piece: &str) -> Result<i64> { self.ids.get(piece).copied().ok_or_else(|| fault(format!("the speech model does not know {piece}"))) }
+    /// Words common enough to be a single piece. The pieces are in the order in which they were learned, the commonest first.
+    pub fn common(&self) -> HashSet<String> { self.pieces.iter().take(COMMON).filter_map(|p| p.strip_prefix('▁')).filter(|w| !w.is_empty()).map(str::to_lowercase).collect() }
     /// The longest pieces first, which for a few words is what its own tokenizer does.
     fn split(&self, text: &str) -> Vec<i64> {
         let all: Vec<char> = format!(" {text}").replace(' ', "▁").chars().collect();

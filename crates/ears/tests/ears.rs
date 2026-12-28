@@ -1,7 +1,6 @@
 //! The parts that came from the Python ears do the same on the same sounds, and the whole still hears what it heard before.
 //! The tests with sound need the speech models in $DIVE_HOME/models and say so when they are not there. One test at a time has them.
 use std::cell::RefCell;
-use std::collections::HashSet;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -85,19 +84,6 @@ fn loudness_as_python() {
     }
 }
 
-#[test]
-fn names_and_choice_as_python() {
-    let g = golden("small.json");
-    for s in g["spell"].as_array().unwrap() {
-        let list = |k: &str| s[k].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect::<Vec<_>>();
-        assert_eq!(ears::spell(&list("names"), &list("known").into_iter().collect::<HashSet<_>>()), s["out"].as_str().unwrap());
-    }
-    for s in g["settle"].as_array().unwrap() {
-        let of = |k: &str, i: usize| s[k][i].as_str().unwrap().to_string();
-        assert_eq!(ears::settle(of("in", 0), of("in", 1)), (of("out", 0), of("out", 1)));
-    }
-}
-
 /// Plays one case and gives the sentences it heard.
 fn play(l: &mut Listener, case: &Value) -> Vec<String> {
     let heard = Rc::new(RefCell::new(vec![]));
@@ -106,12 +92,11 @@ fn play(l: &mut Listener, case: &Value) -> Vec<String> {
     struct Here<T>(T);
     unsafe impl<T> Send for Here<T> {}
     impl<T> Here<T> { fn get(&self) -> &T { &self.0 } }
-    let (wait, with2, with3, note) = (with["wait"].as_f64(), with.clone(), with.clone(), Here(heard.clone()));
+    let (wait, with2, note) = (with["wait"].as_f64(), with.clone(), Here(heard.clone()));
     l.calls = Calls {
         on_heard: Box::new(move |t: &str, _| if !t.is_empty() { note.get().borrow_mut().push(t.to_string()) }),
         on_pause: Box::new(move |_: &str, _| wait),
         worth: Box::new(move |t: &str, _| with2["worth_if"].as_str().map_or(with2["worth"].as_bool().unwrap_or(true), |x| t.to_lowercase().contains(x))),
-        hints: Box::new(move || with3["hints"].as_array().map_or(vec![], |h| h.iter().map(|x| x.as_str().unwrap().to_string()).collect())),
         ..Default::default()
     };
     l.expect(with["expecting"].as_bool().unwrap_or(false));
@@ -130,7 +115,7 @@ fn listener() -> Option<Listener> {
         println!("NOT TESTED: there are no speech models in {}", ears::vad_model().display());
         return None;
     }
-    Some(Listener::with(Calls::default(), Some(dive_ears::speech::Speed::Fast)).unwrap()) // however busy this PC is
+    Some(Listener::with(Calls::default(), Some(0.05)).unwrap()) // however busy this PC is
 }
 
 /// Every recording, with what is left of a sentence, talk beside it, a video, soft and loud voices: the words it took for theirs, next to those of the last time ($RECORD writes

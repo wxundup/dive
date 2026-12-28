@@ -11,7 +11,7 @@ use dive_words::lanes::{asks_model, wants_mouse};
 use dive_words::repair::{mend, note, takes_back};
 use dive_words::{persona, plain, wake};
 
-use crate::core::{AFTER_NAME, AFTER_QUESTION, Core, EVER, ForWhom, State, dive_title, hit};
+use crate::core::{AFTER_NAME, AFTER_QUESTION, Core, EVER, ForWhom, State, hit};
 use crate::quiet::MAYBE;
 
 /// seconds in which more speech continues the last command
@@ -515,26 +515,6 @@ impl Core {
         forced || self.access_worth(text, forced) || self.get(|s| s.asking || s.teaching.is_some() || s.upto > 0) || self.decide(&self.whole(text), forced).0 != "ignore" || wake::maybe(text)
     }
 
-    /// What is on the screen now, so names are heard as they are written there. Window titles first, then controls, then apps.
-    pub fn names(&self) -> Vec<String> {
-        let (view, now) = (self.get(|s| s.view.clone()), self.now());
-        let mut out = wake::hints();
-        if !self.wants_names() {
-            return out;
-        }
-        for (_, title) in self.hands.windows() {
-            let mut at = 0;
-            for m in re!(r"\s[-|–—:•·]\s").find_iter(&title).flatten() {
-                out.push(title[at..m.start()].into());
-                at = m.end();
-            }
-            out.push(title[at..].into());
-        }
-        out.extend(view.filter(|v| now - v.at < 5.0).iter().flat_map(|v| &v.elements).map(|e| e.name.clone()));
-        out.extend((self.pc.apps)().iter().map(|a| dive_title(a)));
-        out
-    }
-
     fn hold_still(&self) {
         self.theirs.hold_until(self.now() + HOLDS);
     }
@@ -605,7 +585,7 @@ impl Core {
         self.submit_as(part, true, false, true);
     }
 
-    /// Haiku can start on the streamed words. If the careful ones differ, on_pause asks again; if not, that time is won.
+    /// Haiku can start on the words as they were first heard. If the last ones differ, on_pause asks again; if not, that time is won.
     pub fn on_early(&self, text: &str, forced: bool) {
         if self.get(|s| s.teaching.is_some() || forced && s.chord) || self.access_early(text, forced) {
             return;
@@ -656,7 +636,7 @@ impl Core {
         }
     }
 
-    /// "Go to Chrome" is as good as certain at the first pause, and to bring a window to the front harms nothing. So it is there while the careful models still listen to the sentence.
+    /// "Go to Chrome" is as good as certain at the first pause, and to bring a window to the front harms nothing. So it is there while the sentence is still looked at for the name.
     fn ahead(&self, rest: &str, quick: &[Value]) {
         let [one] = quick else { return };
         let Some(app) = one["app"].as_str().filter(|_| one["a"] == "open") else { return };

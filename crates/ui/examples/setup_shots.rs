@@ -31,7 +31,7 @@ fn main() {
     let rights = |a: bool, b: bool, c: bool| json!({"allowed": {"microphone": a, "control": b, "screen": c}});
     for (size, tone) in [(SIZE, "large"), ((400.0, 420.0), "small")] {
         let mut s = begins(size, rights(false, false, false));
-        loads("Getting the speech models: 8 %", "Dive hears you once they are here. They are 2.3 GB in all.").into_iter().for_each(|m| s.send(m));
+        loads("Getting the speech model: 8 %", "Dive hears you once it is here. It is 1.1 GB.").into_iter().for_each(|m| s.send(m));
         let large = tone == "large";
         if large { film(&mut s, "0-opens", 16) }
         s.go(1200.0);
@@ -95,12 +95,12 @@ fn main() {
         if large { film(&mut s, "6-ears", 20) }
         s.go(900.0);
         save(&s, format!("{tone}-14-ears-8"), 1.5);
-        loads("Getting the speech models: 57 %", "Dive hears you once they are here. They are 2.3 GB in all.").into_iter().for_each(|m| s.send(m));
+        loads("Getting the speech model: 57 %", "Dive hears you once it is here. It is 1.1 GB.").into_iter().for_each(|m| s.send(m));
         s.go(900.0);
         s.app.mouse_down(size.0 * 0.6, 200.0, 1, Default::default());
         s.go(140.0);
         save(&s, format!("{tone}-15-ears-57"), 1.5);
-        loads("No internet for the speech models", "Dive goes on where it was once the internet is back.").into_iter().for_each(|m| s.send(m));
+        loads("No internet for the speech model", "Dive goes on where it was once the internet is back.").into_iter().for_each(|m| s.send(m));
         s.go(1200.0);
         save(&s, format!("{tone}-16-offline"), 1.5);
         loads("", "").into_iter().for_each(|m| s.send(m));

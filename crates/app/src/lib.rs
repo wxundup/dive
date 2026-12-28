@@ -16,7 +16,7 @@ use dive_ui::{Dot, Ui};
 mod say;
 use say::{Teller, spot};
 
-/// How long it waits before it tries again to get the speech models.
+/// How long it waits before it tries again to get the speech model.
 const AGAIN: Duration = Duration::from_secs(20);
 /// How long the window may take to show a script, before the question is asked without its button.
 const OPENS: Duration = Duration::from_millis(700);
@@ -267,6 +267,7 @@ fn get_models(core: &Core) {
     let home = dive_types::home();
     let models = home.join("models");
     fonts();
+    get_models::tidy(&models);
     let way = Mutex::new(Way::default());
     while !get_models::complete(&models) {
         let tell = |step: Step| {
@@ -280,7 +281,7 @@ fn get_models(core: &Core) {
         thread::sleep(AGAIN);
     }
 }
-/// How the speech models come, in words: what goes on, and what there is to know about it.
+/// How the speech model comes, in words: what goes on, and what there is to know about it.
 #[derive(Default)]
 struct Way { said: String, dropped: bool, failed: bool }
 impl Way {
@@ -289,8 +290,8 @@ impl Way {
         self.dropped = matches!(step, Step::Again { .. });
         self.failed &= !matches!(step, Step::Getting { .. });
         let (what, hint) = match step {
-            Step::Getting { done, size } => (format!("Getting the speech models: {} %", done * 100 / size.max(&1)), format!("Dive hears you once they are here. They are {} in all.", large(*size))),
-            Step::Preparing { .. } => ("Getting the speech models ready".into(), "This takes about a minute.".into()),
+            Step::Getting { done, size } => (format!("Getting the speech model: {} %", done * 100 / size.max(&1)), format!("Dive hears you once it is here. It is {}.", large(*size))),
+            Step::Preparing { .. } => ("Getting the speech model ready".into(), "This takes about a minute.".into()),
             Step::Again { .. } if !self.failed => ("The connection dropped".into(), "Dive tries again and goes on where it was.".into()),
             _ => return None,
         };
@@ -298,7 +299,7 @@ impl Way {
     }
     fn failed(&mut self, why: &str) -> (String, String) {
         self.failed = true;
-        let (what, hint) = if self.dropped { ("No internet for the speech models", "Dive goes on where it was once the internet is back.".into()) } else { ("The speech models did not come", format!("{}. Dive tries again by itself.", why.trim_end_matches('.'))) };
+        let (what, hint) = if self.dropped { ("No internet for the speech model", "Dive goes on where it was once the internet is back.".into()) } else { ("The speech model did not come", format!("{}. Dive tries again by itself.", why.trim_end_matches('.'))) };
         self.said = what.into();
         (what.into(), hint)
     }
@@ -328,13 +329,13 @@ mod tests {
         let (mut way, again) = (Way::default(), Step::Again { why: "dns".into() });
         let getting = |done| Step::Getting { done, size: 2_318_000_000 };
         let first = way.hears(&getting(23_180_000)).unwrap();
-        assert_eq!(first.0, "Getting the speech models: 1 %");
+        assert_eq!(first.0, "Getting the speech model: 1 %");
         assert!(first.1.contains("2.3 GB"), "{}", first.1);
         assert_eq!(way.hears(&getting(24_000_000)), None, "only when the number changes");
         assert_eq!(way.hears(&again).unwrap().0, "The connection dropped");
-        assert_eq!(way.failed("Could not download a: dns").0, "No internet for the speech models");
+        assert_eq!(way.failed("Could not download a: dns").0, "No internet for the speech model");
         assert_eq!((way.hears(&again), way.hears(&again)), (None, None));
-        assert_eq!(way.hears(&getting(24_000_000)).unwrap().0, "Getting the speech models: 1 %");
+        assert_eq!(way.hears(&getting(24_000_000)).unwrap().0, "Getting the speech model: 1 %");
         assert!(way.failed("No space left on device").1.starts_with("No space left on device. "), "what is no matter of the connection is said");
     }
 }

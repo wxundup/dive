@@ -127,24 +127,24 @@ fn main() {
             s.app.l = if dark { dive_ui::app::DARK } else { dive_ui::app::LIGHT };
             s
         };
-        let comes = "Dive hears you once they are here. They are 2.3 GB in all.";
+        let comes = "Dive hears you once it is here. It is 1.1 GB.";
         let mut s = begins();
         snap(&mut s, &format!("{tone}-first-0"));
         s.send(new([false; 3], json!({})));
-        waits(&mut s, "Getting the speech models: 12 %", comes);
+        waits(&mut s, "Getting the speech model: 12 %", comes);
         snap(&mut s, &format!("{tone}-first-1-allow"));
         s.press("Allow Screen");
         s.send(new([true, false, true], json!({"chatgpt": {"on": false, "busy": true}})));
         snap(&mut s, &format!("{tone}-first-2-screen"));
         let mut s = begins();
         s.send(new([true; 3], json!({})));
-        waits(&mut s, "No internet for the speech models", "Dive goes on where it was once the internet is back.");
+        waits(&mut s, "No internet for the speech model", "Dive goes on where it was once the internet is back.");
         snap(&mut s, &format!("{tone}-first-3-offline"));
         s.press("Add a key");
         snap(&mut s, &format!("{tone}-first-4-key"));
         s.send(new([true; 3], json!({"claude": true})));
         s.press("History");
-        waits(&mut s, "Getting the speech models ready", "This takes about a minute.");
+        waits(&mut s, "Getting the speech model ready", "This takes about a minute.");
         snap(&mut s, &format!("{tone}-first-5-waits"));
         waits(&mut s, "", "");
         snap(&mut s, &format!("{tone}-first-6-ready"));

@@ -331,8 +331,3 @@ pub fn maybe(text: &str) -> bool {
 pub fn says() -> Vec<String> {
     phrases().iter().map(|p| title(&words(&p.say).join(" "))).collect()
 }
-
-/// Names for the speech model to listen for. "Dive" needs none.
-pub fn hints() -> Vec<String> {
-    phrases().iter().filter(|p| !p.dive).map(|p| title(&p.name)).collect()
-}

@@ -147,7 +147,7 @@ pub(crate) struct Here {
     done_at: f64,
     off: bool,
     expecting: bool,
-    /// the streamed words before the careful models hear them again
+    /// the words as they were first heard, without the name in mind
     streamed: String,
     /// when the first and the last words of the sentence came that is being said
     began: Option<(f64, f64)>,
@@ -367,7 +367,7 @@ impl Core {
             None
         })
     }
-    /// Whether a one-word answer may come at any time. The streaming model misses some of those, so the careful ones have to listen more closely.
+    /// Whether a one-word answer may come at any time. Then a quiet word counts as well.
     pub(crate) fn expecting(&self) -> bool {
         let free = self.hands_free();
         self.here(|h| {
@@ -525,20 +525,6 @@ impl Core {
         self.show("listening", &rest, &hint, 0.0, &[("raw", json!(text))]);
         true
     }
-    /// Whether the names on the screen help to hear this. For a short word such as "thirty two" they are so strong that it becomes "Zoom in", and
-    /// what is dictated is seldom what stands on a button.
-    pub(crate) fn wants_names(&self) -> bool {
-        let (mode, shown, said) = self.here(|h| (h.mode(), !h.tags.is_empty() || !h.grid.is_empty(), h.streamed.clone()));
-        if mode || !shown && !self.hands_free() {
-            return !mode;
-        }
-        if said.trim().is_empty() {
-            return false; // it may be no voice at all, and then a hint alone becomes a word
-        }
-        let r = understand(&hailed(&said).1, &self.around_now());
-        let named = |d: &Do| has_name(d) || matches!(d, Do::Switch(_) | Do::Window(_, Some(_)));
-        if r.acts.is_empty() { !shown || r.more || said.split_whitespace().count() > 2 } else { r.acts.iter().any(named) }
-    }
     pub(crate) fn access_early(&self, text: &str, forced: bool) -> bool {
         self.here(|h| h.streamed = text.into());
         self.deaf(text, forced) || self.hears(text, forced, false).is_some()
@@ -603,7 +589,7 @@ impl Core {
         }
         let other = || self.ears().map(|e| e.other()).unwrap_or_default();
         let Some(mut h) = self.hears(text, forced, false) else { return self.streamed_better(text, &streamed, forced) || self.other_way(text, &other()) };
-        // the careful models write such a word for a breath or a chair, and the streaming one nothing
+        // it writes such a word for a breath or a chair
         let nothing = || h.r.acts.is_empty() && ["yeah", "okay", "oh", "so", "you"].contains(&plain(text).as_str()) && plain(&streamed).is_empty();
         if text.trim().is_empty() || h.mode && (dive_words::dictate::sounds(text) || nothing()) {
             if h.mode {
@@ -613,7 +599,7 @@ impl Core {
             return h.mode;
         }
         if h.r.acts.iter().any(has_name) && plain(&streamed).is_empty() && plain(&other()).is_empty() {
-            self.over(); // one model of three heard it, so it was a noise
+            self.over(); // nobody but the last hearing heard it, so it was a noise
             self.idle();
             return true;
         }
@@ -656,7 +642,7 @@ impl Core {
         let until = self.now() + wait;
         self.here(|x| x.carry = Some((said, until)));
     }
-    /// The careful models can miss the name or a word that the streaming one got: "He died of stark dictation" for "Hey Dive, start dictation".
+    /// The last hearing can miss the name or a word that the first one got: "He died of stark dictation" for "Hey Dive, start dictation".
     fn streamed_better(&self, text: &str, streamed: &str, forced: bool) -> bool {
         let count = |s: &str| s.split_whitespace().count();
         let close = (1..=7).contains(&count(streamed)) && count(text).abs_diff(count(streamed)) < 2 && like(&plain(text), &plain(streamed)) > 0.8;

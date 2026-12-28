@@ -12,7 +12,7 @@ dive                  start it, or open the window of the one that runs
 dive --hidden         start without opening the window
 dive --quit           close the one that runs
 dive --do \"COMMAND\"   run one typed command and exit
-dive --get-models     download what is missing of the speech models and the font
+dive --get-models     download what is missing of the speech model and the font
 dive --start-menu     add Dive to the start menu, as the installer does
 dive --forget-key     remove the stored OpenRouter key
 dive --version";

@@ -38,9 +38,9 @@ impl Times {
         (n.ear.spoke, n.ear.behind) = spoke;
         f(&mut n.ear);
     }
-    /// The streamed words are there.
+    /// The words are there as they were first heard.
     pub fn early(&self, now: f64, spoke: (f64, f64)) { self.ear(spoke, |e| e.early = now) }
-    /// The careful models have heard it.
+    /// It is certain whether the name is in them.
     pub fn pause(&self, now: f64, spoke: (f64, f64)) { self.ear(spoke, |e| e.pause = now) }
     /// The sentence is over. since: when it began. called: the name is in it. It may also have come just before, alone or with a loose end. key: they held the key.
     pub fn heard(&self, now: f64, spoke: (f64, f64), since: f64, called: bool, key: bool) {

@@ -46,7 +46,7 @@ mod tests {
     #[test]
     fn every_thread_gets_its_own_folder() {
         unsafe extern "C" { fn dirname(path: *const libc::c_char) -> *mut libc::c_char; }
-        std::thread::scope(|s| for (path, folder) in [(c"/m/parakeet-tdt-110m/fast/encoder.onnx", c"/m/parakeet-tdt-110m/fast"), (c"/m/nemotron-speech-streaming-en-0.6b/fast/encoder.onnx", c"/m/nemotron-speech-streaming-en-0.6b/fast")] {
+        std::thread::scope(|s| for (path, folder) in [(c"/m/cohere-transcribe-2.0-nano/fast/encoder.onnx", c"/m/cohere-transcribe-2.0-nano/fast"), (c"/m/silero/fast/encoder.onnx", c"/m/silero/fast")] {
             s.spawn(move || for _ in 0..1_000_000 { assert_eq!(unsafe { std::ffi::CStr::from_ptr(dirname(path.as_ptr())) }, folder) });
         });
     }

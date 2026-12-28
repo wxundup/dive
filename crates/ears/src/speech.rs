@@ -1,26 +1,22 @@
-//! The speech models, opened so that they cost little.
+//! The speech model, opened so that it costs little.
 //!
-//! As they are downloaded, each of the three big ones takes 1.2 s of work and 700 MB of memory of its own before it hears anything: onnxruntime reads the
+//! As it is downloaded, it takes 1.2 s of work and 700 MB of memory of its own before it hears anything: onnxruntime reads the
 //! file, improves the network and packs every weight again for this processor. So that is done once, and the result is kept next to the model, in `fast`.
 //! From then on the system maps the packed weights straight from the disk. They are memory it can take back at any time, and they load only when they are used.
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::OnceLock;
 
 use dive_types::{Fault, Result, failed};
 use ort::{AsPointer, environment::Environment, logging::LogLevel, session::Session};
-use sherpa_onnx::{
-    OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig, OnlineRecognizer, OnlineRecognizerConfig, OnlineTransducerModelConfig,
-};
 
 pub(crate) use crate::sys::free;
 pub use crate::sys::memory;
 
-/// The parts of one model, as they are downloaded.
-pub const PARTS: [&str; 3] = ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx"];
+/// The folder of the model, and its parts as they are downloaded.
+pub const MODEL: &str = "cohere-transcribe-2.0-nano";
+pub const PARTS: [&str; 2] = ["encoder.int8.onnx", "decoder.int8.onnx"];
 pub(crate) const FAST: &str = "fast";
-/// Parts larger than this have their weights in a file of their own, which is mapped. The decoder of Cohere has 200 MB of them, the others have a few.
-const LARGE: u64 = 50 << 20;
 fn weights(part: &str) -> String { format!("{}.bin", part.split('.').next().unwrap_or(part)) }
 const NOTE: &str = "made_for.txt";
 
@@ -60,14 +56,11 @@ pub fn runtime() -> Result<&'static Environment> {
     READY.get_or_init(start).as_ref().ok_or(Fault::Failed("The speech library does not fit this version of Dive".into()))
 }
 
-/// The parts this model has: the one of Cohere has no joiner.
-fn own(folder: &Path) -> impl Iterator<Item = &'static str> { PARTS.into_iter().filter(|p| *p != PARTS[2] || folder.join(p).exists()) }
-
 /// What the prepared weights fit: this processor, this onnxruntime and this download.
 fn made_for(folder: &Path) -> Result<String> {
     let version = unsafe { std::ffi::CStr::from_ptr(((*OrtGetApiBase()).GetVersionString)()) }.to_string_lossy().into_owned();
     let mut sizes = Vec::new();
-    for part in own(folder) {
+    for part in PARTS {
         sizes.push(fs::metadata(folder.join(part)).map_err(fault)?.len().to_string());
     }
     Ok(format!("2 onnxruntime {version}, processor {}, sizes {}", crate::sys::processor(), sizes.join(" ")))
@@ -78,8 +71,10 @@ pub fn prepared(folder: &Path) -> bool {
     made_for(folder).is_ok_and(|want| fs::read_to_string(folder.join(FAST).join(NOTE)).is_ok_and(|s| s == want))
 }
 
-/// Prepares one model for this PC, about 2 s and 1.2 GB on the disk, unless that is done already. An error only means that it is opened the slow way.
+/// Prepares one model for this PC, about 3 s and 1.6 GB on the disk, unless that is done already. An error only means that it is opened the slow way.
 pub fn prepare(folder: &Path) -> Result {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(()); // two at once would write the same files
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     if prepared(folder) {
         return Ok(());
     }
@@ -91,24 +86,23 @@ pub fn prepare(folder: &Path) -> Result {
             let _ = fs::remove_dir_all(left.path());
         }
     }
-    if free(folder) < 6 << 30 {
-        return failed("There is too little space on the disk to prepare the speech models");
+    if free(folder) < 3 << 30 {
+        return failed("There is too little space on the disk to prepare the speech model");
     }
     let tmp = folder.join(format!("{FAST}.{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     let make = || -> Result {
         fs::create_dir_all(&tmp).map_err(fault)?;
         let env = runtime()?;
-        for part in own(folder) {
+        for part in PARTS {
             let build = || -> ort::Result<Session> {
-                let mut o = Session::builder(env)?.with_intra_threads(4)?.with_optimized_model_path(tmp.join(part))?;
-                if fs::metadata(folder.join(part)).is_ok_and(|m| m.len() > LARGE) {
-                    o = o
-                        .with_config_entry("session.optimized_model_external_initializers_file_name", weights(part))?
-                        .with_config_entry("session.optimized_model_external_initializers_min_size_in_bytes", "1024")?
-                        .with_config_entry("session.save_external_prepacked_constant_initializers", "1")?;
-                }
-                o.commit_from_file(folder.join(part))
+                Session::builder(env)?
+                    .with_intra_threads(4)?
+                    .with_optimized_model_path(tmp.join(part))?
+                    .with_config_entry("session.optimized_model_external_initializers_file_name", weights(part))?
+                    .with_config_entry("session.optimized_model_external_initializers_min_size_in_bytes", "1024")?
+                    .with_config_entry("session.save_external_prepacked_constant_initializers", "1")?
+                    .commit_from_file(folder.join(part))
             };
             build().map_err(fault)?;
         }
@@ -129,112 +123,9 @@ pub fn prepare(folder: &Path) -> Result {
     })
 }
 
-/// Writes a small file only when it says something else now.
-fn put(path: &Path, text: &str) -> Result {
-    if fs::read_to_string(path).is_ok_and(|s| s == text) { Ok(()) } else { fs::write(path, text).map_err(|e| Fault::Failed(format!("{}: {e}", path.display()))) }
-}
-
-/// (encoder, decoder, joiner, provider with its settings)
-fn parts(folder: &Path) -> Result<([String; 3], String)> {
-    let fast = prepare(folder).is_ok();
-    let from = if fast { folder.join(FAST) } else { folder.to_path_buf() };
-    // The threads of a model sleep until there is work. Waiting for it in a loop saved 0.01 s for each answer and cost half as much work again.
-    let mut set = String::from("SessionConfig.session.intra_op.allow_spinning=0\nSessionConfig.session.use_env_allocators=1\n");
-    if fast {
-        set.push_str("GraphOptimizationLevel=0\n"); // it is improved already
-    }
-    let settings = folder.join("dive.cfg");
-    put(&settings, &set)?;
-    Ok((PARTS.map(|p| text(&from.join(p))), format!("cpu:{}", text(&settings))))
-}
-fn text(p: &Path) -> String {
-    p.to_string_lossy().into_owned()
-}
-
-/// Writes the words while they are spoken.
-pub fn streaming(folder: &Path, threads: i32) -> Result<OnlineRecognizer> {
-    runtime()?;
-    let ([encoder, decoder, joiner], provider) = parts(folder)?;
-    let mut c = OnlineRecognizerConfig::default();
-    c.model_config.transducer = OnlineTransducerModelConfig { encoder: Some(encoder), decoder: Some(decoder), joiner: Some(joiner) };
-    c.model_config.tokens = Some(text(&folder.join("tokens.txt")));
-    c.model_config.num_threads = threads;
-    c.model_config.provider = Some(provider);
-    c.decoding_method = Some("greedy_search".into());
-    OnlineRecognizer::create(&c).ok_or(Fault::Failed("The streaming speech model does not open".into()))
-}
-
-/// Hears a whole sentence at once, and can be given names to listen for.
-pub fn careful(folder: &Path, threads: i32, hint: f32) -> Result<OfflineRecognizer> {
-    runtime()?;
-    let vocab = folder.join("bpe.vocab");
-    put(&vocab, &pieces(folder)?.iter().map(|p| format!("{p}\t-1.0\n")).collect::<String>())?;
-    let ([encoder, decoder, joiner], provider) = parts(folder)?;
-    let mut c = OfflineRecognizerConfig::default();
-    c.model_config.transducer = OfflineTransducerModelConfig { encoder: Some(encoder), decoder: Some(decoder), joiner: Some(joiner) };
-    c.model_config.tokens = Some(text(&folder.join("tokens.txt")));
-    c.model_config.num_threads = threads;
-    c.model_config.provider = Some(provider);
-    c.model_config.model_type = Some("nemo_transducer".into());
-    c.model_config.modeling_unit = Some("bpe".into());
-    c.model_config.bpe_vocab = Some(text(&vocab));
-    c.decoding_method = Some("modified_beam_search".into());
-    c.hotwords_score = hint;
-    OfflineRecognizer::create(&c).ok_or(Fault::Failed("A speech model does not open".into()))
-}
-
-pub const SMALL: &str = "parakeet-tdt-110m";
-/// Seconds the small model takes for a second of sound: above the first a PC is too slow for the big ones, below the second it is not. The slowest
-/// laptops sold need 0.7 and more, a fast PC 0.04. The big ones together take about three times as long as the sound lasts at 0.7.
-pub const PACE: (f64, f64) = (0.2, 0.12);
-/// Up to here the model of Cohere is worth its time at the end of a sentence: with it a slow PC hears its name in 97 of 100 sentences, with the small one alone in 48. For a
-/// sentence of four seconds it takes seven times this long.
-pub const WORTH: f64 = 0.35;
-/// How many of the big speech models a PC can carry: all three, only the one of Cohere, none.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Speed { Fast, Fair, Slow }
-/// What that pace allows. Below 6 GB of memory there is no room for more than the small one.
-pub fn speed(pace: f64) -> Speed {
-    if pace <= PACE.0 { Speed::Fast } else if pace <= WORTH && memory() > 5.5 { Speed::Fair } else { Speed::Slow }
-}
-/// The small model, which every PC has. It leaves a core to the others.
-pub fn small(folder: &Path) -> Result<OfflineRecognizer> {
-    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
-    careful(&folder.join(SMALL), (cores / 2).clamp(1, 4) as i32, crate::ears::HINT)
-}
-/// How long it takes at best, so that a moment in which something else was busy does not count.
-pub fn pace(small: &OfflineRecognizer) -> f64 {
-    let second = vec![0.0; crate::ears::RATE];
-    (0..4).map(|_| {
-        let (s, from) = (small.create_stream(), std::time::Instant::now());
-        s.accept_waveform(crate::ears::RATE as i32, &second);
-        small.decode(&s);
-        from.elapsed().as_secs_f64()
-    }).fold(f64::INFINITY, f64::min)
-}
-/// What this PC can carry. models: the folder with all of them.
-pub fn look(models: &Path) -> Speed {
-    small(models).map_or(Speed::Fast, |m| speed(pace(&m)))
-}
-/// A note that this PC is slow, so that it neither opens nor downloads what it cannot carry.
-pub fn mark(models: &Path, speed: Speed) {
-    let (file, which) = (models.join("light"), if speed == Speed::Fair { FAIR } else { "the small one" });
-    let _ = if speed == Speed::Fast { fs::remove_file(file) } else { fs::write(file, format!("This computer is too slow for all of the speech models, so Dive hears with {which}. Without this file it looks again.\n")) };
-}
-const FAIR: &str = "the small one and the one of Cohere";
-pub fn marked(models: &Path) -> Speed {
-    match fs::read_to_string(models.join("light")) { Err(_) => Speed::Fast, Ok(t) if t.contains(FAIR) => Speed::Fair, Ok(_) => Speed::Slow }
-}
-
-/// The word pieces a model knows, in the form hints are spelled with.
-pub fn pieces(folder: &Path) -> Result<Vec<String>> {
-    let path = folder.join("tokens.txt");
-    let all = fs::read_to_string(&path).map_err(|e| Fault::Failed(format!("{}: {e}", path.display())))?;
-    Ok(all.lines().filter(|l| !l.trim().is_empty()).map(|l| l.rsplit_once(' ').map_or(l, |x| x.0).to_string()).collect())
-}
-
 /// Gives the room of the mapped weights back. They stay cached while nobody else needs the space, so the next word finds them within milliseconds.
-pub fn rest(folders: &[PathBuf]) {
-    let names: Vec<String> = folders.iter().filter_map(|f| f.file_name()).flat_map(|f| PARTS[..2].iter().map(move |p| format!("\\{}\\{FAST}\\{}", f.to_string_lossy(), weights(p)).to_lowercase())).collect();
+pub fn rest(folder: &Path) {
+    let of = folder.file_name().unwrap_or_default().to_string_lossy();
+    let names: Vec<String> = PARTS.iter().map(|p| format!("\\{of}\\{FAST}\\{}", weights(p)).to_lowercase()).collect();
     crate::sys::give_back(&names);
 }

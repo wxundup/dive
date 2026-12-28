@@ -117,7 +117,7 @@ fn the_speech_models_fill_the_window_and_nobody_has_to_wait() {
         s.go(900.0);
     };
     let mut s = begins(json!({"cloud": true}));
-    loads(&mut s, "Getting the speech models: 57 %");
+    loads(&mut s, "Getting the speech model: 57 %");
     press(&mut s, "Set up Dive");
     assert_eq!(at(&s), Some(At::Ears));
     let shot = s.picture(1.0);
@@ -130,7 +130,7 @@ fn the_speech_models_fill_the_window_and_nobody_has_to_wait() {
     s.go(900.0);
     assert_eq!(at(&s), Some(At::Ready), "it goes on once they are here");
     let mut s = begins(json!({"cloud": true}));
-    loads(&mut s, "Getting the speech models: 3 %");
+    loads(&mut s, "Getting the speech model: 3 %");
     press(&mut s, "Set up Dive");
     press(&mut s, "Type until then");
     assert!(s.app.open && s.app.setup.is_none() && s.calls().contains(&("set_up", Value::Null)));

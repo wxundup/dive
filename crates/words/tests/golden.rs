@@ -191,7 +191,6 @@ fn other_wake_phrases() {
             let phrases: Vec<Value> = wake::phrases().iter().map(|p| json!([p.say, p.greeted, p.name, p.dive, p.many, p.heard])).collect();
             d.same("phrases", &config, json!(phrases), &row["phrases"]);
             d.same("called", &config, json!(wake::called()), &row["called"]);
-            d.same("hints", &config, json!(wake::hints()), &row["hints"]);
             continue;
         }
         let t = row["t"].as_str().unwrap();

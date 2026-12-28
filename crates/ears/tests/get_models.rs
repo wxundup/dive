@@ -5,8 +5,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
-use dive_ears::get_models::{Item, MODELS, Step, fonts, lacks, models, rest};
-use dive_ears::speech::Speed;
+use dive_ears::get_models::{Item, MODELS, Step, complete, fonts, lacks, models, tidy};
 use dive_types::Fault;
 use sha2::{Digest, Sha256};
 
@@ -118,16 +117,25 @@ fn a_font_stops_nothing_and_the_user_stops_everything() {
     assert!(!dir.0.join("a.onnx").exists());
 }
 #[test]
-fn a_full_disk_gets_fewer_models() {
+fn it_says_how_much_room_is_missing() {
     let dir = Folder::new("full");
-    let big: u64 = MODELS[7..].iter().map(|m| m.3).sum();
-    assert!(MODELS[6].0.starts_with("parakeet-tdt-110m") && !MODELS[7].0.starts_with("parakeet-tdt-110m"));
-    let gb = |n: u64| n << 30;
-    assert_eq!([gb(1), big, big + gb(1), 0].map(|free| lacks(rest(Speed::Fast), &dir.0, free)), [Some(big.div_ceil(gb(1))), Some(1), None, None]);
-    // the one that hears best alone fits where all of them do not
-    let one: u64 = rest(Speed::Fair).iter().map(|m| m.3).sum();
-    assert!(rest(Speed::Fair).iter().all(|m| m.0.starts_with("cohere")) && rest(Speed::Slow).is_empty());
-    assert_eq!([one, one + gb(1)].map(|free| lacks(rest(Speed::Fair), &dir.0, free)), [Some(1), None]);
+    let (all, gb): (u64, _) = (MODELS.iter().map(|m| m.3).sum(), |n: u64| n << 30);
+    assert_eq!([gb(1), all, all + gb(1), 0].map(|free| lacks(&MODELS, &dir.0, free)), [Some(all.div_ceil(gb(1))), Some(1), None, None]);
+}
+/// Dive heard with four models before. They go once the one it hears with now is there, and nothing else goes.
+#[test]
+fn the_models_of_before_go_once_the_new_one_is_there() {
+    let dir = Folder::new("before");
+    let put = |name: &str| { let p = dir.0.join(name); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, "x").unwrap() };
+    let old = ["parakeet-tdt-0.6b-v3/fast/encoder.bin", "parakeet-tdt-110m/tokens.txt", "nemotron-speech-streaming-en-0.6b/encoder.int8.onnx", "light"];
+    old.iter().chain(&["mine/notes.txt"]).for_each(|f| put(f));
+    MODELS.iter().for_each(|m| put(m.0));
+    tidy(&dir.0);
+    assert!(!complete(&dir.0) && old.iter().all(|f| dir.0.join(f).exists()), "something is still missing");
+    put("silero_vad.onnx");
+    tidy(&dir.0);
+    assert!(complete(&dir.0) && dir.0.join("mine/notes.txt").exists());
+    assert!(old.iter().all(|f| !dir.0.join(f.split('/').next().unwrap()).exists()));
 }
 /// An address without a fixed version is one that somebody else can change under us.
 #[test]

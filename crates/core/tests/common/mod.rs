@@ -953,7 +953,6 @@ impl Stage {
                 "mic" => c.on_mic(a.as_str()),
                 "heard" => c.on_heard(a.as_str().unwrap(), forced),
                 "worth" => self.w.note("worth", &[json!(c.worth(a.as_str().unwrap(), forced))]),
-                "names" => self.w.note("names", &[json!(c.names())]),
                 "ink" => c.ink(a == true),
                 name => assert!(c.call(if name == "clear_history" { "clear" } else { name }, a), "{name}"),
             }

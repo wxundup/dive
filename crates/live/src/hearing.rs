@@ -1,4 +1,5 @@
-//! `hearing voices=folder [jobs=3] [-v] [only=part of a name] [light=fair|slow] [turn=1]`: what the real ears take down of recordings with the noise of a room, much faster than they were said. No core, no model.
+//! `hearing voices=folder [jobs=3] [-v] [only=part of a name] [pace=0.05] [turn=1]`: what the real ears take down of recordings with the noise of a room, much faster than they were said. No core, no model.
+//! pace: the seconds the speech model takes for a second of sound on the PC it is to listen like.
 //! turn: another part of the noise goes with the words.
 //! The folder is that of `spoken`, with said.json. Of each sentence: was Dive called, how many words are wrong, was it cut into pieces, how long after the last word it was there.
 use std::collections::BTreeMap;
@@ -8,7 +9,6 @@ use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
 use dive_ears::Calls;
 use dive_ears::ears::Listener;
-use dive_ears::speech::Speed;
 use dive_types::Value;
 use dive_words::intent::strip_wake;
 use dive_words::wake;
@@ -62,11 +62,7 @@ fn wrong(want: &[String], got: &[String]) -> usize {
 type Heard = Arc<Mutex<Vec<String>>>;
 /// Like the core: what comes within seconds of a request may go on with it.
 type Going = Arc<AtomicBool>;
-/// How fast the PC is that it is to listen like.
-pub(crate) fn like(light: &str) -> Speed {
-    match light { "fair" => Speed::Fair, "slow" | "yes" => Speed::Slow, _ => Speed::Fast }
-}
-fn listener(light: Speed) -> (Listener, Heard, Going) {
+fn listener(pace: f64) -> (Listener, Heard, Going) {
     let (heard, going) = (Heard::default(), Going::default());
     let (into, goes, on) = (heard.clone(), going.clone(), going.clone());
     let l = Listener::with(Calls {
@@ -77,7 +73,7 @@ fn listener(light: Speed) -> (Listener, Heard, Going) {
         worth: Box::new(move |t, _| on.load(SeqCst) || wake::maybe(t) || strip_wake(t).0),
         name: Box::new(wake::says),
         ..Calls::default()
-    }, Some(light)).expect("the speech models");
+    }, Some(pace)).expect("the speech model");
     (l, heard, going)
 }
 
@@ -107,13 +103,13 @@ fn hear((l, heard, going): &mut (Listener, Heard, Going), folder: &std::path::Pa
 pub fn run(args: &Args) -> bool {
     let folder = PathBuf::from(args.value("voices"));
     let said: Value = std::fs::read_to_string(folder.join("said.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    let (only, light) = (args.value("only"), like(&args.value("light")));
+    let (only, pace) = (args.value("only"), args.value("pace").parse().unwrap_or(0.05));
     let clips: Vec<Clip> = said.as_object().into_iter().flatten().filter(|(id, _)| id.contains(&only)).flat_map(|(id, v)| {
         v["said"].as_array().into_iter().flatten().enumerate().filter(|(_, s)| s["off"].as_f64().is_some_and(|o| o < 0.13)).map(|(n, s)| Clip {
             id: id.clone(), n, text: s["text"].as_str().unwrap_or("").into(), place: v["place"].as_str().unwrap_or("").into(), accent: v["accent"].as_str().unwrap_or("").into(),
         }).collect::<Vec<_>>()
     }).collect();
-    let got = side_by_side(&clips, args.side_by_side(), || listener(light), |l, c| hear(l, &folder, c, args.value("turn").parse().unwrap_or(0)), |c, g| {
+    let got = side_by_side(&clips, args.side_by_side(), || listener(pace), |l, c| hear(l, &folder, c, args.value("turn").parse().unwrap_or(0)), |c, g| {
         let named = c.n == 0;
         if args.has("-v") || named && !g.called || g.wrong * 8 > g.of {
             println!("{}{:2}/{:2} wrong, {} pieces, {:.2} s | {} {} | {} | {}\n      {}", if named && !g.called { "NOT CALLED " } else { "" }, g.wrong, g.of, g.pieces, g.late.unwrap_or(f64::NAN), c.id, c.n, c.place, c.accent, g.heard);

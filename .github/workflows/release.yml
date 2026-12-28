@@ -20,22 +20,20 @@ jobs:
           .\package.ps1
           $says = (.\dist\files\dive.exe --version | Out-String).Trim()
           if ("$env:GITHUB_REF_TYPE" -eq 'tag' -and $says -ne "Dive $($env:GITHUB_REF_NAME.TrimStart('v').Split('-')[0])") { throw "the tag is $env:GITHUB_REF_NAME and the program says $says" }
-      - name: Install it like a new user, with the speech models
+      - name: Install it like a new user, with the speech model
         shell: powershell
         run: |
           Expand-Archive dist\dive.zip "$env:RUNNER_TEMP\dive"
           & "$env:RUNNER_TEMP\dive\install.ps1" -NoStart
           $dir = "$env:LOCALAPPDATA\Programs\Dive"
           if (-not (Test-Path "$([Environment]::GetFolderPath('Programs'))\Dive.lnk")) { throw 'no Start menu entry' }
-          # a slow machine gets the small one alone, and says so in the file `light`
-          $want = if (Test-Path "$dir\models\light") { @('parakeet-tdt-110m') } else { 'parakeet-tdt-110m', 'nemotron-speech-streaming-en-0.6b', 'parakeet-tdt-0.6b-v3', 'cohere-transcribe-2.0-nano' }
-          foreach ($m in $want) { if (-not (Test-Path "$dir\models\$m")) { throw "no $m" } }
-      - name: The installed speech models hear the recordings
+          if (-not (Test-Path "$dir\models\cohere-transcribe-2.0-nano")) { throw 'no speech model' }
+      - name: The installed speech model hears the recordings
         shell: powershell
         run: |
           $env:DIVE_HOME = "$env:LOCALAPPDATA\Programs\Dive"
           cargo run --release --locked -p dive-ears --example listening_cost | Tee-Object -Variable heard
-          if ("$heard" -notmatch 'save the draft') { throw 'the speech models do not work' }
+          if ("$heard" -notmatch 'save the draft') { throw 'the speech model does not work' }
       - name: An update keeps the settings
         shell: powershell
         run: |
@@ -79,7 +77,7 @@ jobs:
         run: |
           rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal
           ./package.sh
-      - name: Install it like a new user, with the speech models
+      - name: Install it like a new user, with the speech model
         run: |
           at=$(hdiutil attach -nobrowse dist/Dive.dmg | sed -n 's|.*\(/Volumes/.*\)|\1|p')
           ditto "$at/Dive.app" /Applications/Dive.app
@@ -89,8 +87,8 @@ jobs:
           says=$($dive --version)
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$says" != "Dive $(echo "${GITHUB_REF_NAME#v}" | cut -d- -f1)" ]; then echo "the tag is $GITHUB_REF_NAME and the program says $says"; exit 1; fi
           env -u DIVE_HOME $dive --get-models
-          for m in parakeet-tdt-110m $([ -e "$DIVE_HOME/models/light" ] || echo nemotron-speech-streaming-en-0.6b parakeet-tdt-0.6b-v3 cohere-transcribe-2.0-nano); do [ -d "$DIVE_HOME/models/$m" ] || { echo "no $m"; exit 1; }; done
-      - name: The installed speech models hear the recordings
+          [ -d "$DIVE_HOME/models/cohere-transcribe-2.0-nano" ] || { echo 'no speech model'; exit 1; }
+      - name: The installed speech model hears the recordings
         run: cargo run --release --locked -p dive-ears --example listening_cost | tee heard.txt && grep -q 'save the draft' heard.txt
       - name: It starts, keeps its settings and quits
         run: |

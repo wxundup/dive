@@ -2,7 +2,7 @@
 
 <img src="docs/media/weather.webp" width="100%" alt="Somebody asks what the weather in Porto is this week. An orange dot listens, runs across the screen and leaves the words Sunny until Friday behind it. Then it stretches into a line, which turns into a sun, a rain cloud and a bar chart of the week with Thursday marked.">
 
-Say "Hey Dive" and what you want done. Dive clicks, types, drags and draws on your Windows PC or your Mac while you talk. It hears you with speech models that run on your own machine, and the model you choose decides what to do.
+Say "Hey Dive" and what you want done. Dive clicks, types, drags and draws on your Windows PC or your Mac while you talk. It hears you with a speech model that runs on your own machine, and the model you choose decides what to do.
 
 All you see of it is one small orange shape. It rests as a dot in a corner, and turns into whatever it does or wants to show you.
 
@@ -19,7 +19,7 @@ All you see of it is one small orange shape. It rests as a dot in a corner, and 
 2. Dive's window opens. Click **Set up Dive** and choose who does the thinking.
 3. Press **Allow** for each of the three things macOS keeps from Dive: the microphone, Accessibility (so that it can click and type) and Screen Recording (so that it can see). That last one needs a restart, and Dive goes on where it was.
 
-Meanwhile Dive downloads its speech models once: 2.6 GB, 1.2 GB on a slower machine, or 280 MB on a very slow one. Have 9 GB free. It keeps 6.5 GB of them, or 3 GB or half a GB with fewer models. When it is ready, an orange dot sits in the lower right corner of your screen.
+Meanwhile Dive downloads its speech model once, 1.1 GB. Have 4 GB free: it keeps 2.7 GB. An update from an older version deletes the four models that one used, up to 7 GB. When it is ready, an orange dot sits in the lower right corner of your screen.
 
 You need not wait for that. Choose **Type until then**, and a click on the dot shows how far it is. These can do the thinking:
 

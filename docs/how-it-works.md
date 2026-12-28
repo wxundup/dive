@@ -4,9 +4,9 @@ Why listening costs nothing, what makes it quick, what it takes, how much real w
 
 ## Why constant listening costs no tokens
 
-A voice detector and three speech models run on this PC. Nemotron shows the words while you speak. At each pause, Cohere Transcribe 2 nano and NVIDIA Parakeet TDT 0.6B v3 both hear the sentence again. The one of Cohere counts, unless the others agree on something quite different. The model also gets the other version, so it can tell which one makes sense. It skips talk that is not for Dive. The crate `words` decides locally whether a sentence was meant for Dive.
+A voice detector and one speech model, [Cohere Transcribe 2 nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), run on this PC. The model hears a sentence only as a whole, so while you speak it hears all of it so far about twice a second, which gives the words you see. At each pause it hears the sentence once more, and those words count. Then it is asked how likely it is that you began with "Hey Dive", and when that is likely it writes the sentence again with that in mind. The model you chose gets both versions, so it can tell which one makes sense. A word that is no louder than the room itself is left out. It skips talk that is not for Dive. The crate `words` decides locally whether a sentence was meant for Dive.
 A small model on this PC (smart-turn v3) hears from the voice whether you have finished, so Dive does not wait for a fixed silence, and it notices when another voice goes on after yours.
-A PC that would fall behind with these, such as a laptop with two slow cores, gets two models: Parakeet TDT 110M hears each sentence at your pause and listens for the name, and Cohere Transcribe 2 nano hears it again. A PC too slow for that, with 4 GB of memory or with less than 3 GB of room gets the small one alone. Dive measures that during the installation and again while you talk, and changes over by itself in both directions.
+How often it hears you while you speak depends on how long that takes on this PC, which Dive keeps measuring. It gives a third of the time to it at most. On a PC where one hearing takes longer than 0.9 seconds, the words come at your pauses only.
 Everything else is dropped. A model is only called for a real command, and for the short questions above.
 
 ## What makes it quick
@@ -77,7 +77,7 @@ Both versions ran on the same PC (Ryzen 7 9800X3D, Windows 11) with the same rec
 
 Text recognition, clicks and the answers of the models take as long as before, because Windows and the models do that work.
 
-Three things pay for most of this. Listening, the interface and the actions are threads of one program that hand each other data instead of sending it between processes. The interface is drawn with Direct2D instead of in a web page. The speech models are kept in a form that Windows can map into memory. Those prepared copies take 3.6 GB more on the disk. With less than 6 GB free, Dive leaves them out and loads the models as they were downloaded, which is slower.
+Three things pay for most of this. Listening, the interface and the actions are threads of one program that hand each other data instead of sending it between processes. The interface is drawn with Direct2D instead of in a web page. The speech model is kept in a form that Windows can map into memory. That prepared copy takes 1.6 GB more on the disk. With less than 3 GB free, Dive leaves it out and loads the model as it was downloaded, which is slower.
 
 ### While you do not use it
 
@@ -91,7 +91,7 @@ Measured with nothing going on and a recording of a quiet room.
 
 Then Windows gives the processor and the memory to every other program first. The first word for Dive lifts that. When people talk near the microphone, the speech model has to listen for the name, which takes up to 1.3 cores while they talk without a break. Push to talk avoids that: the microphone stays closed.
 
-On a MacBook with an M5 Max, the dot is there after 0.4 seconds and Dive listens after 1.7. It takes 320 to 460 MB, and up to 700 to 890 MB while somebody talks. When nothing goes on it needs about 3 % of one core. Much of that memory is speech models that macOS maps from the disk and takes back when other programs need the room.
+On a MacBook with an M5 Max, the dot is there after 0.4 seconds and Dive listens after 1.7. It takes 320 to 460 MB, and up to 700 to 890 MB while somebody talks. When nothing goes on it needs about 3 % of one core. Much of that memory is the speech model, which macOS maps from the disk and takes back when other programs need the room.
 
 To repeat the measurement of the whole program, run `cargo run --release -p dive --example cost`.
 

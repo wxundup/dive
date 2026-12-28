@@ -127,9 +127,9 @@ fn the_first_start_leads_to_a_model_and_to_hearing() {
         s.go(300.0);
     };
     s.send(settings(json!({"cloud": false, "claude": false})));
-    waits(&mut s, "Getting the speech models: 12 %", "They are 2.3 GB in all.");
+    waits(&mut s, "Getting the speech model: 12 %", "It is 1.1 GB.");
     let words = all_words(&s);
-    assert!(words.contains("speech models: 12 %") && words.contains("2.3 GB") && !words.contains("Say “"), "{words}");
+    assert!(words.contains("speech model: 12 %") && words.contains("1.1 GB") && !words.contains("Say “"), "{words}");
     assert!(!names(&s).iter().any(|n| n.ends_with(" listening")), "nothing to switch before it can hear");
     assert_eq!(presses(&mut s, "Get Claude Code"), [("claude_connect", Value::Null)], "it is installed for them");
     s.send(json!({"type": "claude", "phase": "installing", "more": 48_300_000}));
@@ -156,10 +156,10 @@ fn the_first_start_leads_to_a_model_and_to_hearing() {
     // something was typed meanwhile, and its answer stands there
     st(&mut s, "say", "Done", json!({}));
     s.go(300.0);
-    assert!(all_words(&s).contains("speech models: 12 %") && !all_words(&s).contains("Pick a model"));
+    assert!(all_words(&s).contains("speech model: 12 %") && !all_words(&s).contains("Pick a model"));
     waits(&mut s, "", "");
     let words = all_words(&s);
-    assert!(words.contains("Nothing done yet. Say “Hey Dive, ") && !words.contains("speech models"), "{words}");
+    assert!(words.contains("Nothing done yet. Say “Hey Dive, ") && !words.contains("speech model"), "{words}");
     s.send(settings(json!({"settings": {"mode": "key", "talk_key": "fn"}})));
     s.go(300.0);
     assert!(all_words(&s).contains("Nothing done yet. Hold fn and say “"), "{}", all_words(&s));

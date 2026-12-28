@@ -165,7 +165,7 @@ The [guide](docs/guide.md) has the rest.
 | **Claude** | A Claude plan. Dive installs [Claude Code](https://code.claude.com/docs/en/setup) if it is missing and opens its sign-in | Counts against your Claude plan |
 | **ChatGPT** | Your ChatGPT account | Counts against your ChatGPT plan |
 | **OpenRouter** | An [API key](https://openrouter.ai/settings/keys) | $0.08 to $0.31 for 1,000 replies, or free with Nemotron |
-| **Your own** | A model in LM Studio, Ollama, llama.cpp, vLLM or on a server that speaks like OpenAI | Nothing. Your commands and your screen go to that server and nowhere else |
+| **Your own** | A model in LM Studio, Ollama, llama.cpp, vLLM or on a server that speaks like OpenAI | Nothing. Your commands and your screen go to that server and nowhere else. [Small models get much less right](docs/models.md#your-own-model) |
 
 "Claude, picked per task" gives small orders to Haiku, talk and harder work to Sonnet and the hardest to Opus. [How the models compare](docs/models.md)
 

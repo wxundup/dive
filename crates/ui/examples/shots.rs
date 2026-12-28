@@ -83,6 +83,8 @@ fn main() {
         snap(&mut s, &format!("{tone}-settings"));
         s.press("Model");
         snap(&mut s, &format!("{tone}-model"));
+        s.press("Your own model");
+        snap(&mut s, &format!("{tone}-own"));
         let mut s = stage(dark, size);
         s.send(state("asking", "Close 3 tabs without saving?", json!({"heard": "close everything", "running": true})));
         snap(&mut s, &format!("{tone}-ask"));

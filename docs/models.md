@@ -40,6 +40,7 @@ Settings, **Your own model**, looks for LM Studio, Ollama, llama.cpp and vLLM on
 - It needs room for 16,000 tokens, because Dive's instructions alone take 9,000 to 11,000. Dive has the server read them before you speak, which takes a graphics card at home many seconds the first time. When you pick a model, Dive asks it something small and says so if the room is too small.
 - A model that sees pictures does much better. One without gets the list of controls only.
 - A key, if the server wants one, is kept with the keys of your system and goes to that address only.
+- Expect less from a small model. Gemma 4 12B in 4 bit, in llama.cpp on an RTX 5070 Ti, got 5 of 12 made-up tasks right, at 10 seconds each. It found a phone number, starred a mail and switched an ad back on with a new budget. It also moved a mail nobody had asked about and left a meeting on the wrong day. Take the largest model your computer can hold, and stay with Claude for anything that matters.
 - Background tasks and looking after your messages still need Claude Code.
 
 ### Nemotron

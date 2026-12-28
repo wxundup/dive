@@ -326,6 +326,19 @@ fn accounts_and_the_key() {
     s.send(settings(json!({})));
     assert_eq!(s.app.panel.key.text, "", "gone once it is saved");
 }
+/// What a row at the foot of the window holds comes into sight when it opens.
+#[test]
+fn a_row_that_opens_is_seen() {
+    let mut s = stage_high(640.0);
+    opened(&mut s);
+    assert!(s.press("Settings"));
+    s.go(600.0);
+    open_row(&mut s, "Model");
+    open_row(&mut s, "Your own model");
+    s.go(600.0);
+    let (r, clip) = s.nodes(|n, clip| (n.name == "Address of your server").then_some((n.r, clip)))[0];
+    assert!(r.y >= clip.y && r.bottom() <= clip.bottom(), "{r:?} in {clip:?}");
+}
 /// A model of their own: found or asked for by its address, with a key when the server wants one.
 #[test]
 fn a_model_of_their_own() {

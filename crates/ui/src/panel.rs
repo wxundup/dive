@@ -191,6 +191,7 @@ impl App {
     }
     fn toggle(&mut self, key: &str) {
         self.panel.open = if self.panel.open == key { String::new() } else { key.into() };
+        self.opens = (!self.panel.open.is_empty()).then(|| nth("item", key));
     }
 
     // ---- pieces ----

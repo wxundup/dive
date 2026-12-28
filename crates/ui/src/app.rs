@@ -174,6 +174,8 @@ pub struct App {
     pub focus_seen: bool,
     /// brought into view with the next frame
     pub show: Option<Id>,
+    /// A row that opens. The list follows until all of it is in sight, or its first line is at the top.
+    pub opens: Option<Id>,
     pub mark: Option<(Id, usize, usize)>,
     tweens: HashMap<(Id, &'static str), Tween>,
     count: u64,
@@ -198,7 +200,7 @@ impl App {
     pub fn new(p: Rc<Paint>, inner: (f32, f32), now: f64, epoch: f64, calm: bool) -> App {
         App {
             p, s: State::default(), l: LIGHT, open: false, way: Tween { from: 0.0, to: 0.0, began: now - CLOSES, ms: CLOSES, ease: LEAVES, seen: 0 }, dot: (inner.0 - 34.0, inner.1 - 34.0, 7.0), off: (0.0, 0.0), page: Page::History, panel: Panel::default(), inner, now, epoch0: epoch - now, calm, slides: false, active: false, blink: 530.0, root: None, setup: None, comes: f64::NEG_INFINITY, calls: vec![],
-            focus: 0, focus_seen: false, show: None, mark: None, tweens: HashMap::new(), count: 0, dirty: true, moving: false, living: false, next: 0.0, hot: vec![], down: None, drag: Drag::None, mouse: None,
+            focus: 0, focus_seen: false, show: None, opens: None, mark: None, tweens: HashMap::new(), count: 0, dirty: true, moving: false, living: false, next: 0.0, hot: vec![], down: None, drag: Drag::None, mouse: None,
             caret_since: now, scrolls: HashMap::new(), rests: (0, now), tip: None, caret_at: Rect::default(),
         }
     }
@@ -397,6 +399,13 @@ impl App {
         if let Some(y) = self.show.take().and_then(|id| self.find(id)).map(|n| n.0.r.y) {
             let top = crate::panel::TOP + 60.0;
             self.scroll_to(BODY, self.scrolls.get(&BODY).copied().unwrap_or(0.0) + y - top);
+        }
+        if let Some(row) = self.opens {
+            if let (Some(r), Some((l, at))) = (self.find(row).map(|n| n.0.r), self.find(BODY).map(|n| (n.0.r, n.0.scroll.unwrap_or(0.0)))) {
+                let more = (r.bottom() - l.bottom()).min(r.y - l.y);
+                if more > 0.5 { self.scroll_to(BODY, at + more) }
+            }
+            if !self.moving { self.opens = None }
         }
         self.refresh_hot();
         self.find_caret();

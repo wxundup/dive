@@ -123,7 +123,7 @@ While you are here, Dive writes who said what and sends the answer you say. Whil
 ### Your coding agent can use it too
 
 ```
-claude mcp add dive -- "$env:LOCALAPPDATA\Programs\Dive\dive.exe" --mcp
+claude mcp add dive '--' "$env:LOCALAPPDATA\Programs\Dive\dive.exe" --mcp
 ```
 
 Claude Code, Codex, Cursor and other programs that speak MCP can give Dive work in websites and programs. It happens in the background, and each step that sends, buys or deletes asks you, not the agent. It is off until you turn on **Tasks from other agents**. [How to connect one](docs/guide.md#tasks-from-other-agents)

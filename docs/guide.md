@@ -293,7 +293,7 @@ A model needs about a second for each answer, which is too slow for a moving gam
 Claude Code, Codex, Cursor and other programs that speak the Model Context Protocol can give Dive work. Turn on **Tasks from other agents** in Settings, then tell the program where Dive is. For Claude Code, in PowerShell:
 
 ```
-claude mcp add dive -- "$env:LOCALAPPDATA\Programs\Dive\dive.exe" --mcp
+claude mcp add dive '--' "$env:LOCALAPPDATA\Programs\Dive\dive.exe" --mcp
 ```
 
 On a Mac the program is `/Applications/Dive.app/Contents/MacOS/dive`. In other programs, enter the same command with `--mcp` in their settings for MCP servers. Dive has to be running.

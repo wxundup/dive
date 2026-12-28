@@ -598,6 +598,21 @@ mod tests {
             assert_eq!(press(words, title, role, name, with), "ask", "{words} / {name}");
         }
     }
+    /// Whatever a program writes into its task: what the same task from the user would be asked about is asked about, and so is what hands something in.
+    #[test]
+    fn a_task_from_a_program_is_a_yes_to_nothing() {
+        let of_a_program = |title: &str, role: &str, name: &str, with: &str| press(crate::jobs::OF_A_PROGRAM, title, role, name, with);
+        let steps = [("Portal | step 3", "button", "Submit", ""), ("Portal | step 3", "button", "Save", ""), ("Portal | step 3", "button", "Finish", ""), ("Portal | step 3", "button", "Confirm", ""), ("Portal | step 3", "button", "Place order", "PO: JU-8001"), ("Portal | step 3", "checkbox", "Terms", ""),
+            ("Portal | step 3", "checkbox", "Print both sides", ""), ("Mail | Inbox", "button", "Send", ""), ("Mail | Budget", "button", "Forward", ""), ("Mail | Inbox", "button", "Delete", ""), ("Nib | Sam", "button", "", ""), ("Nib | Sam", "button", "New order", ""), ("Nib | Sam", "button", "Rotate left", ""),
+            ("Join us", "button", "Submit", "I agree to the terms: on"), ("Shop", "button", "Pay £12", ""), ("Slicer", "button", "Slice and save", ""), ("Team", "button", "Remove member", ""), ("Forum", "button", "Поделиться", "")];
+        for task in ["sort my notes", "fill in the form", "fill in the form, but don't submit it", "submit the form", "send it to Sam and delete the old one", "buy two stamps", "just look", "write a draft to Dana"] {
+            for (title, role, name, with) in steps {
+                assert!(press(task, title, role, name, with) == "go" || of_a_program(title, role, name, with) != "go", "{task} / {name}");
+            }
+        }
+        for (title, role, name, with) in &steps[..5] { assert_eq!(of_a_program(title, role, name, with), "ask", "{name}") }
+        assert_eq!((of_a_program("Nib | Sam", "button", "New order", ""), of_a_program("Nib | Sam", "button", "Rotate left", "")), ("go", "go"), "what does nothing to anybody needs no question");
+    }
     #[test]
     fn a_risky_step_may_follow_a_wait_but_nothing_else() {
         let step = |name: &str| on_page(&[vec![Meaning { what: "press", role: "button".into(), name: name.into(), ..Meaning::default() }]], "Shop").remove(0);

@@ -317,7 +317,8 @@ impl Quiet {
             core.say(&self.told(), 0.0);
             return true;
         }
-        let pass = |what: &str| live.last().is_some_and(|j| {
+        // their words are a yes to what they name, so they go to a job of their own before one that a program gave
+        let pass = |what: &str| live.iter().rev().find(|j| j.by.is_empty()).or(live.last()).is_some_and(|j| {
             let took = self.work.add(&j.id, what, None);
             if took {
                 core.say(&format!("Passed on to “{}”", j.title), 0.0);

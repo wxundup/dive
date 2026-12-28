@@ -182,8 +182,12 @@ impl Case {
         self.table_for("Invented task t", mode, rows)
     }
     pub fn table_for(&self, task: &str, mode: &str, rows: &Value) -> Job {
+        self.table_by("", task, mode, rows)
+    }
+    /// The same from a program of that name.
+    pub fn table_by(&self, by: &str, task: &str, mode: &str, rows: &Value) -> Job {
         std::fs::write(format!("{}{S}table.json", self.dir), rows.to_string()).unwrap();
-        let job = self.jobs.start(&format!("{task} [[fake:{mode}:t]]"), "sonnet", "", "").unwrap();
+        let job = self.jobs.start_for(&format!("{task} [[fake:{mode}:t]]"), "sonnet", "", "", by).unwrap();
         std::fs::write(format!("{}{S}results.txt", self.dir), &job.folder).unwrap();
         std::fs::write(format!("{}{S}results.txt.done", self.dir), "").unwrap();
         self.ended(&job, 300.0)

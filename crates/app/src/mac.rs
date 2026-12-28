@@ -164,11 +164,11 @@ pub fn agents(answer: impl Fn(&str) -> String + Send + Sync + 'static) {
     if std::fs::set_permissions(way(), std::fs::Permissions::from_mode(0o600)).is_err() { return }
     for visit in door.incoming().flatten() {
         let answer = answer.clone();
-        std::thread::spawn(move || crate::agents::visit(&visit, |line| answer(line)));
+        std::thread::spawn(move || crate::agents::visit::<UnixStream>(&visit, |line| answer(line)));
     }
 }
 /// Asks the Dive that runs. None: none does.
-pub fn ask(line: &str) -> Option<String> { crate::agents::ask(&UnixStream::connect(way()).ok()?, line) }
+pub fn ask(line: &str) -> Option<String> { crate::agents::ask::<UnixStream>(&UnixStream::connect(way()).ok()?, line) }
 pub fn warn(text: &str) {
     eprintln!("{text}");
     dive_mac::on_main(|m| dive_mac::main_thread::warn(m, text));

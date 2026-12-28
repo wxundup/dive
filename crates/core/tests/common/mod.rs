@@ -663,18 +663,13 @@ impl FakeJobs {
             }
         }
     }
-}
-impl Work for FakeJobs {
-    fn all(&self) -> Vec<Job> { self.all.lock().clone() }
-    fn live(&self) -> Vec<Job> { self.all.lock().iter().filter(|j| !j.over()).cloned().collect() }
-    fn start(&self, task: &str, tier: &str, context: &str) -> Result<Job> {
-        self.w.note("work", &[json!("start"), json!(task), json!(tier), json!(context)]);
+    fn begin(&self, task: &str, tier: &str, context: &str, by: &str) -> Result<Job> {
         let title = name_of(task);
         let (job, n) = {
             let mut all = self.all.lock();
             let job = Job {
                 task: task.into(), tier: tier.into(), context: context.into(), effort: "high".into(), id: format!("job{}", all.len() + 1), folder: format!("C:/made/{title}"), title, status: "working", steps: vec![], result: String::new(), files: vec![],
-                began: self.w.clock.now(), ended: 0.0, model: tier.into(), by: String::new(),
+                began: self.w.clock.now(), ended: 0.0, model: tier.into(), by: by.into(),
             };
             all.push(job.clone());
             (job, all.len())
@@ -692,8 +687,24 @@ impl Work for FakeJobs {
         });
         Ok(job)
     }
+}
+impl Work for FakeJobs {
+    fn all(&self) -> Vec<Job> { self.all.lock().clone() }
+    fn live(&self) -> Vec<Job> { self.all.lock().iter().filter(|j| !j.over()).cloned().collect() }
+    fn start(&self, task: &str, tier: &str, context: &str) -> Result<Job> {
+        self.w.note("work", &[json!("start"), json!(task), json!(tier), json!(context)]);
+        self.begin(task, tier, context, "")
+    }
+    fn start_for(&self, task: &str, tier: &str, by: &str) -> Result<Job> {
+        self.w.note("work", &[json!("start for"), json!(by), json!(task), json!(tier)]);
+        self.begin(task, tier, "", by)
+    }
     fn add(&self, id: &str, text: &str, theirs: Option<&str>) -> bool {
         self.w.note("work", &[json!("add"), json!(id), json!(text), json!(theirs)]);
+        self.live().iter().any(|j| j.id == id)
+    }
+    fn add_for(&self, id: &str, text: &str) -> bool {
+        self.w.note("work", &[json!("add for"), json!(id), json!(text)]);
         self.live().iter().any(|j| j.id == id)
     }
     fn stop(&self, id: &str) -> bool {

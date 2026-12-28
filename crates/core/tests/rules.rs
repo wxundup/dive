@@ -338,6 +338,21 @@ fn fn_is_written_as_on_the_key() {
         assert_eq!(s.core.get(|s| s.state["hint"].clone()), "Hold fn and say yes or no");
     });
 }
+/// What they say to "the background task" goes to the one they gave themselves, also when a program has given one since: their words are a yes to what they name.
+#[test]
+fn their_words_go_to_their_own_task() {
+    with(json!({"jobs": [[["do", 60.0, "Reads", "read"]]]}), |s| {
+        s.core.set(|s| s.cfg.insert("agents".into(), json!(true)));
+        s.core.submit("find three cheap printers in the background");
+        wait(s, 0.3);
+        s.core.for_agent("codex", "start_task", &json!({"task": "sort my notes by topic"})).unwrap();
+        s.core.submit("tell the background task to skip the old ones");
+        wait(s, 0.3);
+        let theirs = s.core.quiet.work.all().into_iter().find(|j| j.by.is_empty()).unwrap();
+        let told: Vec<Value> = s.w.log.lock().iter().filter(|e| e[1] == "work" && e[2] == "add").map(|e| e[3].clone()).collect();
+        assert_eq!(told, [json!(theirs.id)]);
+    });
+}
 /// Other programs may give tasks only once the user allows it, and each sees its own alone.
 #[test]
 fn tasks_from_other_programs() {

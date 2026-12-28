@@ -584,7 +584,7 @@ mod tests {
 
     #[test]
     fn windows_with_passwords() {
-        for (program, title) in [("1password", "All Items"), ("KeePassXC", "x.kdbx"), ("bitwarden", ""), ("explorer", "Windows Security"), ("notepad", "passwords.txt - Notepad"), ("chrome", "Passwords - Google Chrome"),
+        for (program, title) in [("1password", "All Items"), ("KeePassXC", "x.kdbx"), ("bitwarden", ""), if cfg!(windows) { ("explorer", "Windows Security") } else { ("securityagent", "") }, ("notepad", "passwords.txt - Notepad"), ("chrome", "Passwords - Google Chrome"),
             ("chrome", "Google Password Manager - Google Chrome"), ("msedge", "Vaults | Bitwarden Web Vault".strip_prefix("Vaults | ").unwrap()), ("firefox", "Vault | 1Password — Mozilla Firefox")] {
             assert!(holds_passwords(program, title), "{program} {title}");
         }

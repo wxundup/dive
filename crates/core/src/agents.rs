@@ -52,7 +52,7 @@ impl Core {
         }
         let id = text("id");
         let find = || work.all().into_iter().find(|j| j.id == id && j.by == who).ok_or_else(|| format!("You gave no task {id}"));
-        let job = find()?;
+        find()?;
         match tool {
             "look_at_task" => {
                 let end = self.now() + args["wait"].as_f64().unwrap_or(0.0).clamp(0.0, LONGEST);
@@ -60,7 +60,7 @@ impl Core {
                 if !self.get(|s| s.on("agents")) { return Err(OFF.into()) } // they may have turned it off meanwhile
                 Ok(told(&find()?))
             }
-            "add_to_task" => if work.add(id, &format!("{} adds: {}", job.by, py::head(text("text"), 8000)), Some("")) { Ok("Dive knows it now".into()) } else { Err("That task is over".into()) },
+            "add_to_task" => if work.add_for(id, py::head(text("text"), 8000)) { Ok("Dive knows it now".into()) } else { Err("That task is over".into()) },
             "stop_task" => if work.stop(id) { Ok("Stopped".into()) } else { Err("That task is over".into()) },
             _ => Err("There is no such tool".into()),
         }

@@ -195,7 +195,7 @@ pub fn grab_of(mon: Area, windows: &[isize]) -> Picture {
     let (w, t) = ((mon.2 - mon.0).max(1) as usize, (mon.3 - mon.1).max(1) as usize);
     let mut out = Picture { w, h: t, rgb: vec![32; w * t * 3] };
     let mut layers = vec![];
-    for &hwnd in windows {
+    for &hwnd in windows.iter().filter(|w| !crate::screen::guarded(**w)) {
         let Some(at) = edge(hwnd) else { continue };
         if at.0 >= mon.2 || at.2 <= mon.0 || at.1 >= mon.3 || at.3 <= mon.1 { continue }
         if let Some(p) = picture(hwnd) { layers.push(p) }

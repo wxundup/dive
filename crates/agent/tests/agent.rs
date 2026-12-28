@@ -35,6 +35,19 @@ fn fast_commands() {
     assert_eq!(fast("Press control shift T.", None), json!([{"a": "key", "k": "ctrl+shift+t"}]));
     assert_eq!(fast("Scroll down a lot", None), json!([{"a": "scroll", "dy": -20}]));
 }
+/// "Bold" is an order only when there is something to make bold, and a map or a drawing board zooms by itself.
+#[test]
+fn bold_and_zoom_know_where_they_are() {
+    let page = |title: &str, selected: &str| View { title: title.into(), selected: selected.into(), elements: vec![button("document", "", 0, 0, 900, 900)], ..View::default() };
+    let key = |k: &str| json!({"a": "key", "k": here(k)});
+    let news = page("News - Google Chrome", "");
+    assert_eq!(fast("make this bold", Some(&page("Letter - Word", "Dear Sam"))), json!([key("ctrl+b")]));
+    assert_eq!(fast("Zoom in.", Some(&news)), json!([key("ctrl+plus"), key("ctrl+plus")]));
+    assert_eq!(fast("reset zoom", Some(&news)), json!([key("ctrl+0")]));
+    for (say, view) in [("make this bold", Some(&news)), ("zoom in", None), ("zoom in", Some(&page("Budget.xlsx - Excel", ""))), ("zoom in", Some(&page("Lisbon - Google Maps - Google Chrome", ""))), ("zoom in on the chart", Some(&news))] {
+        assert_eq!(fast(say, view), Value::Null, "{say}");
+    }
+}
 #[cfg(target_os = "macos")]
 #[test]
 fn keys_that_a_mac_has() {

@@ -474,6 +474,7 @@ impl Agent {
         let title = py::repr(&view.title);
         let mut place = if !many.is_empty() && view.screen != self.eyes.screen_of(view.hwnd) { format!("Window in front there: {title}") } else { format!("Active window: {title}") };
         if !many.is_empty() { place = format!("{many}. You see screen {}.\n{place}", view.screen) }
+        if view.hwnd != 0 && dive_desk::screen::holds_passwords(&self.eyes.process(view.hwnd), &view.title) { place += GUARDED }
         let titles = rows(&titles);
         if small { return (format!("{note}\n{place}\nOpen windows: {titles}\nControls:\n{}", nemotron::listing(view)), None) }
         let shown = if picture.is_some() { self.measured(view) } else { "\nNo screenshot this time.".into() };

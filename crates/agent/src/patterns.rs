@@ -132,6 +132,20 @@ pats! {
     pub REWRITES = r#"(?i)(?<!not )(?<!n't )(?<!n’t )(?<!don’t )\b(?:replace|rewrite|rephrase|reword|instead|start over|from scratch|overwrite|shorten|shorter|translate|clean up|tidy|sort|reorder|clear|delete|remove|correct|fix|change)\b"#;
     pub ADDING = r#"(?i)\b(?:add|append|also|too|more|after|before|end|behind|next to|continue|insert|and then)\b"#;
 }
+/// The same for the words they have selected.
+pub(crate) static SELECTED: LazyLock<Vec<(Pat, &'static str)>> = LazyLock::new(|| vec![
+    (Pat::new(r#"^(?:make (?:this|that|it) )?bold(?: this| that| it)?$"#), "ctrl+b"),
+    (Pat::new(r#"^(?:make (?:this|that|it) italics?|italic|italici[sz]e (?:this|that|it))$"#), "ctrl+i"),
+    (Pat::new(r#"^underline(?: this| that| it)?$"#), "ctrl+u"),
+]);
+/// The same for the page of a browser. Elsewhere these keys may mean something else: in Excel they put in cells.
+pub(crate) static ON_A_PAGE: LazyLock<Vec<(Pat, &'static str, usize)>> = LazyLock::new(|| vec![
+    (Pat::new(r#"^(?:zoom in|make (?:the )?(?:text|page|everything) (?:bigger|larger))$"#), "ctrl+plus", 2),
+    (Pat::new(r#"^(?:zoom out|make (?:the )?(?:text|page|everything) smaller)$"#), "ctrl+minus", 2),
+    (Pat::new(r#"^(?:reset (?:the )?zoom|(?:normal|actual) size)$"#), "ctrl+0", 1),
+]);
+/// Pages with a drawing board or a map of their own, which zoom by themselves.
+pub(crate) static ZOOMS_ITSELF: LazyLock<Pat> = LazyLock::new(|| Pat::new(r#"(?i)\b(?:maps?|earth|figma|figjam|miro|canva|excalidraw|tldraw|lucid\w*|photopea|sheets?|excel|docs|word|slides|powerpoint|onshape|tinkercad)\b"#));
 /// What is said, and the keys for it.
 pub(crate) static FAST: LazyLock<Vec<(Pat, &'static [&'static str])>> = LazyLock::new(|| vec![
     (Pat::new(r#"^(?:(?:open |go to |make )?(?:a )?new tab)$"#), &["ctrl+t"]),
@@ -183,6 +197,8 @@ pub const STILL: &str = "\nStill talking.";
 /// Working without the mouse, see beside.rs of the desk.
 pub const ASIDE: &str = "\nThey have the mouse and the keyboard themselves now. You go on without them in your own window, also while another one lies over it: every action works as before and disturbs nobody. Choose from a dropdown with set. If dragging something on a web page changes nothing, use its menu or its keys instead.";
 pub const TAKEN: &str = "They are working in that window themselves right now, and did not ask for anything in it. Leave it alone and go on in the others. If it cannot be done without it, say in one short line what you need from it";
+/// A password manager is in front.
+pub const GUARDED: &str = "\nThis window holds passwords, so Dive shows you none of what is written in it: it is gray in the screenshot. That is on purpose, so look for no way around it. Press what they name in it, and leave reading and typing passwords to them";
 /// Keys that work on a locked screen too.
 pub const SOUND: [&str; 6] = ["playpause", "nexttrack", "prevtrack", "mute", "volumedown", "volumeup"];
 /// What is said to an order while the screen is locked, without asking a model.

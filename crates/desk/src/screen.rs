@@ -4,7 +4,7 @@ use crate::beside::Beside;
 use crate::hands::{Device as _, LOCKED, Real};
 use crate::text::{self, one_line, quoted};
 use crate::os::beside::minimised;
-use crate::os::screen::{Reader, Small, areas, in_front, monitor, with_dive, without_dive};
+use crate::os::screen::{Reader, Small, areas, in_front, monitor, stack, with_dive, without_dive};
 use crate::win;
 use dive_types::{Area, Check, Element, Fault, Picture, Result, WIDTH, failed, now, py};
 use parking_lot::Mutex;
@@ -95,6 +95,43 @@ pub fn cover(px: &mut [u8], (w, h): (usize, usize), each: usize, mon: Area, b: A
     for y in t..b {
         if l < r { px[(y * w + l) * each..(y * w + r) * each].fill(128) }
     }
+}
+
+// --- windows that hold passwords --------------------------------------------------
+
+/// Whether a window shows passwords: a password manager, or the question of the system for one. No picture of it goes to a model.
+/// A browser says in its title what the page is about, and an article on password managers is not one.
+pub fn holds_passwords(program: &str, title: &str) -> bool {
+    static PAGE: std::sync::LazyLock<dive_types::Re> = std::sync::LazyLock::new(|| dive_types::Re::new(r"(?i)^(?:(?:saved |your |my )?passwords?(?: manager)?|google password manager|(?:[\w.]+ )?(?:web )?vault|(?:all )?items(?=.*1password))\b(?=\s*(?:$|[-–—|:]))").expect("pattern"));
+    static BROWSER: std::sync::LazyLock<dive_types::Re> = std::sync::LazyLock::new(|| dive_types::Re::new(r"(?i)\b(?:chrome|msedge|edge|firefox|brave|opera|vivaldi|zen|librewolf|waterfox|arc|thorium|chromium|safari|orion|helium|duckduckgo|ego)\b").expect("pattern"));
+    if crate::controls::CLOSED.is_match(program).unwrap_or(true) { return true }
+    // on a Mac some pages of the settings are closed to jobs as well. There is no password on them, so they can be seen
+    if BROWSER.is_match(program).unwrap_or(false) || cfg!(target_os = "macos") && program.eq_ignore_ascii_case("system settings") { return PAGE.is_match(title).unwrap_or(true) }
+    crate::controls::CLOSED.is_match(title).unwrap_or(true)
+}
+/// The same for a window that is there.
+pub fn guarded(hwnd: isize) -> bool { holds_passwords(&crate::hands::process_name(hwnd), &win::title(hwnd)) }
+/// What of these windows can be seen on this part of the screen. all: front first, each with whether it is wanted and whether it hides what is behind it.
+fn in_sight(mon: Area, all: &[(Area, bool, bool)]) -> Vec<Area> {
+    let mut out = vec![];
+    for (i, (a, ..)) in all.iter().enumerate().filter(|(_, w)| w.1) {
+        let mut parts = vec![(a.0.max(mon.0), a.1.max(mon.1), a.2.min(mon.2), a.3.min(mon.3))];
+        for (o, ..) in all[..i].iter().filter(|w| w.2) {
+            parts = parts.into_iter().flat_map(|p| {
+                let c = (p.0.max(o.0), p.1.max(o.1), p.2.min(o.2), p.3.min(o.3));
+                if c.0 >= c.2 || c.1 >= c.3 { return vec![p] }
+                vec![(p.0, p.1, p.2, c.1), (p.0, c.3, p.2, p.3), (p.0, c.1, c.0, c.3), (c.2, c.1, p.2, c.3)]
+            }).filter(|p| p.0 < p.2 && p.1 < p.3).collect();
+        }
+        out.extend(parts.into_iter().filter(|p| p.0 < p.2 && p.1 < p.3));
+    }
+    out
+}
+/// Makes the windows with passwords in a picture of this part of the screen gray.
+fn veil(p: &mut Picture, mon: Area) {
+    let all: Vec<_> = stack(mon).into_iter().map(|(w, at, solid)| (at, guarded(w), solid)).collect();
+    let size = (p.w, p.h);
+    for a in in_sight(mon, &all) { cover(&mut p.rgb, size, 3, mon, a) }
 }
 
 // --- the screens -----------------------------------------------------------------
@@ -430,7 +467,12 @@ impl Eyes {
             if hwnd != 0 { met.push((hwnd, if elements.is_empty() { failed + 1 } else { 0 })) }
             if met.len() > 200 { met.remove(0); }
         }
-        let selected = chosen.and_then(|c| c.recv_timeout(left()).ok()).map(|s| one_line(&s)).unwrap_or_default();
+        let mut selected = chosen.and_then(|c| c.recv_timeout(left()).ok()).map(|s| one_line(&s)).unwrap_or_default();
+        if hwnd != 0 && guarded(hwnd) { // what can be pressed stays, what can be read goes
+            selected.clear();
+            elements.retain(|e| !matches!(e.role.as_str(), "text" | "document" | "cell"));
+            for e in &mut elements { if matches!(e.role.as_str(), "edit" | "combobox") { e.state.clear() } }
+        }
         View {
             jpeg: String::new(),
             size: (py::round(shot.w as f64 * scale) as usize, py::round(shot.h as f64 * scale) as usize),
@@ -519,7 +561,9 @@ pub fn gray(p: &[u8; 4]) -> u8 {
 /// A part of the screen, without Dive in it.
 pub fn grab(mon: Area) -> Picture {
     if apart::here() { return apart::grab(mon) }
-    without_dive(mon)
+    let mut p = without_dive(mon);
+    veil(&mut p, mon);
+    p
 }
 /// A part of the screen as they see it, with all that Dive shows there.
 pub fn raw(mon: Area) -> Picture {
@@ -532,4 +576,35 @@ pub fn small(p: &Picture, w: usize, t: usize) -> Vec<u8> {
         let [r, g, b] = p.at((i % w) * p.w / w, (i / w) * p.h / t);
         gray(&[b, g, r, 0])
     }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_with_passwords() {
+        for (program, title) in [("1password", "All Items"), ("KeePassXC", "x.kdbx"), ("bitwarden", ""), ("explorer", "Windows Security"), ("notepad", "passwords.txt - Notepad"), ("chrome", "Passwords - Google Chrome"),
+            ("chrome", "Google Password Manager - Google Chrome"), ("msedge", "Vaults | Bitwarden Web Vault".strip_prefix("Vaults | ").unwrap()), ("firefox", "Vault | 1Password — Mozilla Firefox")] {
+            assert!(holds_passwords(program, title), "{program} {title}");
+        }
+        for (program, title) in [("chrome", "How to choose a password manager - Google Chrome"), ("msedge", "Bitwarden raises prices | News - Microsoft Edge"), ("firefox", "Keeper of the Lost Cities — Mozilla Firefox"), ("notepad", "shopping.txt - Notepad"), ("", "")] {
+            assert!(!holds_passwords(program, title), "{program} {title}");
+        }
+    }
+    #[test]
+    fn only_what_shows_of_a_window_is_covered() {
+        let mon = (0, 0, 100, 100);
+        let area = |all: &[Area]| all.iter().map(|a| (a.2 - a.0) * (a.3 - a.1)).sum::<i32>();
+        let vault = ((20, 20, 60, 60), true, false);
+        assert_eq!(in_sight(mon, &[vault]), [(20, 20, 60, 60)]);
+        // another window over its middle, over a corner, over all of it
+        assert_eq!(area(&in_sight(mon, &[((30, 30, 50, 50), false, true), vault])), 1200);
+        assert_eq!(area(&in_sight(mon, &[((0, 0, 30, 30), false, true), vault])), 1500);
+        assert!(in_sight(mon, &[(mon, false, true), vault]).is_empty());
+        // a sheet that lets everything through hides nothing, and neither does what lies behind
+        assert_eq!(area(&in_sight(mon, &[(mon, false, false), vault, (mon, false, true)])), 1600);
+        // half of it is on another screen
+        assert_eq!(in_sight(mon, &[((-20, 0, 20, 10), true, true)]), [(0, 0, 20, 10)]);
+    }
 }

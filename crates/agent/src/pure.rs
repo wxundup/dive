@@ -123,6 +123,12 @@ pub fn fast_actions(command: &str, hands: &dyn Hands, view: Option<&View>) -> Op
     if let Some((_, keys)) = FAST.iter().find(|(p, _)| p.is_match(&low)) {
         return Some(keys.iter().map(|k| json!({"a": "key", "k": here(k)})).collect());
     }
+    if let Some(view) = view {
+        let key = |k: &str| json!({"a": "key", "k": here(k)});
+        if !view.selected.is_empty() && let Some((_, k)) = SELECTED.iter().find(|(p, _)| p.is_match(&low)) { return Some(vec![key(k)]) }
+        if view.elements.iter().any(|e| e.role == "document") && pat!(r"(?i)[-–—] (?:google chrome|mozilla firefox|microsoft.? edge|brave|opera|vivaldi)\W*$").is_match(&view.title) && !ZOOMS_ITSELF.is_match(&view.title)
+            && let Some((_, k, n)) = ON_A_PAGE.iter().find(|(p, ..)| p.is_match(&low)) { return Some(vec![key(k); *n]) }
+    }
     if dive_words::intent::NO_WORDS_YET.is_match(&c) { // whom or where, and not what
         let whom = pat!(r"(?i)\b(tell|ask) ((?:(?:my|the|our) )?\w+)").captures(&c).map(|m| format!("What should I {} {}?", m[1].to_lowercase(), &m[2]));
         return Some(vec![json!({"a": "say", "text": whom.unwrap_or("What should I write?".into())})]);

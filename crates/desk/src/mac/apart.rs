@@ -67,6 +67,7 @@ fn there() -> Vec<Win> {
 pub fn grab(mon: Area) -> Picture { grab_of(mon, &shown()) }
 /// The same with only these windows.
 pub fn grab_of(mon: Area, windows: &[isize]) -> Picture {
+    let windows = &windows.iter().copied().filter(|w| !crate::screen::guarded(*w)).collect::<Vec<_>>()[..]; // no picture of passwords
     if !here() { return pictures::grab(mon, Of::Only(windows)) }
     // what is hidden lies on no screen, so each window is asked for by itself
     let (w, t) = ((mon.2 - mon.0).max(1) as usize, (mon.3 - mon.1).max(1) as usize);

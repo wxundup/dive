@@ -51,6 +51,12 @@ pub fn work_area(screen: Area) -> Area {
 }
 /// The outside of a window, or None when it is gone.
 pub fn frame(hwnd: isize) -> Option<Area> { windows::one(hwnd).map(|w| w.area) }
+/// The windows to be seen on this part of the screen, front first, and whether each hides what is behind it.
+pub fn stack(mon: Area) -> Vec<(isize, Area, bool)> {
+    let me = std::process::id() as i32;
+    windows::shown().into_iter().filter(|w| w.pid != me && w.alpha > 0.0 && w.area.0 < mon.2 && w.area.2 > mon.0 && w.area.1 < mon.3 && w.area.3 > mon.1)
+        .map(|w| (w.id, w.area, w.layer == 0 && w.alpha >= 1.0)).collect()
+}
 /// The inside of a window, without its title bar. A browser draws that itself.
 pub fn inside(hwnd: isize) -> Option<Area> {
     let a = frame(hwnd)?;

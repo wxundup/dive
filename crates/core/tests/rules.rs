@@ -338,3 +338,29 @@ fn fn_is_written_as_on_the_key() {
         assert_eq!(s.core.get(|s| s.state["hint"].clone()), "Hold fn and say yes or no");
     });
 }
+/// Other programs may give tasks only once the user allows it, and each sees its own alone.
+#[test]
+fn tasks_from_other_programs() {
+    with(json!({"jobs": [[["ask", 0.1, "Delete two files", ""]], [["ask", 0.1, "Buy a stamp", ""]]]}), |s| {
+        let call = |who: &str, tool: &str, args: Value| s.core.for_agent(who, tool, &args);
+        for (tool, args) in [("start_task", json!({"task": "sort my notes"})), ("look_at_task", json!({"id": "x"})), ("add_to_task", json!({"id": "x", "text": "y"})), ("stop_task", json!({"id": "x"}))] {
+            assert!(call("codex", tool, args).unwrap_err().contains("not allowed"), "{tool}");
+        }
+        assert!(s.core.quiet.work.all().is_empty());
+        s.core.set(|s| s.cfg.insert("agents".into(), json!(true)));
+        let said = call("codex", "start_task", json!({"task": "sort my notes by topic"})).unwrap();
+        let job = s.core.quiet.work.all().pop().unwrap();
+        assert!(said.contains(&job.id) && job.by == "codex", "{said}");
+        wait(s, 0.5);
+        assert!(call("codex", "look_at_task", json!({"id": job.id})).unwrap().contains("waiting for the user"));
+        for tool in ["look_at_task", "add_to_task", "stop_task"] {
+            assert!(call("cursor", tool, json!({"id": job.id, "text": "go on"})).unwrap_err().contains("no task"), "{tool}");
+        }
+        s.core.submit("find three cheap printers in the background");
+        wait(s, 0.3);
+        let theirs = s.core.quiet.work.all().into_iter().find(|j| j.by.is_empty()).unwrap();
+        assert!(call("codex", "look_at_task", json!({"id": theirs.id})).is_err(), "what the user gave is not for programs");
+        s.core.set(|s| s.cfg.insert("agents".into(), json!(false)));
+        assert!(call("codex", "look_at_task", json!({"id": job.id})).is_err());
+    });
+}

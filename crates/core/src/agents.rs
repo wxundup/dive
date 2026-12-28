@@ -51,12 +51,13 @@ impl Core {
             return Ok(format!("Dive has begun with task {}: {}", job.id, job.title));
         }
         let id = text("id");
-        let find = || work.all().into_iter().find(|j| j.id == id && !j.by.is_empty()).ok_or_else(|| format!("There is no task {id} that a program gave"));
+        let find = || work.all().into_iter().find(|j| j.id == id && j.by == who).ok_or_else(|| format!("You gave no task {id}"));
         let job = find()?;
         match tool {
             "look_at_task" => {
                 let end = self.now() + args["wait"].as_f64().unwrap_or(0.0).clamp(0.0, LONGEST);
                 self.until(end, || work.closed() || find().map_or(true, |j| j.status != "working"));
+                if !self.get(|s| s.on("agents")) { return Err(OFF.into()) } // they may have turned it off meanwhile
                 Ok(told(&find()?))
             }
             "add_to_task" => if work.add(id, &format!("{} adds: {}", job.by, py::head(text("text"), 8000)), Some("")) { Ok("Dive knows it now".into()) } else { Err("That task is over".into()) },

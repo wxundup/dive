@@ -98,6 +98,23 @@ pub fn frame(hwnd: isize) -> Option<Area> {
     let mut r = RECT::default();
     unsafe { IsWindow(Some(h(hwnd))).as_bool() && GetWindowRect(h(hwnd), &mut r).is_ok() }.then(|| win::area(r))
 }
+/// The windows to be seen on this part of the screen, front first, and whether each hides what is behind it: a sheet over the whole screen that lets everything through does not.
+pub fn stack(mon: Area) -> Vec<(isize, Area, bool)> {
+    use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+    let me = std::process::id();
+    win::all().into_iter().filter_map(|w| {
+        if !unsafe { IsWindowVisible(h(w)).as_bool() } || unsafe { IsIconic(h(w)).as_bool() } { return None }
+        let at = frame(w)?;
+        if at.0 >= mon.2 || at.2 <= mon.0 || at.1 >= mon.3 || at.3 <= mon.1 || win::pid(w) == me { return None }
+        let (mut cloaked, mut r) = (0u32, RECT::default());
+        unsafe { let _ = DwmGetWindowAttribute(h(w), DWMWA_CLOAKED, &mut cloaked as *mut u32 as _, 4); }
+        if cloaked != 0 { return None }
+        // the frame counts the shadow at its sides as well, which hides nothing
+        let seen = unsafe { DwmGetWindowAttribute(h(w), DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut RECT as _, size_of::<RECT>() as u32) }.map_or(at, |_| win::area(r));
+        let style = unsafe { GetWindowLongW(h(w), GWL_EXSTYLE) } as u32;
+        Some((w, seen, style & (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0 | WS_EX_TOOLWINDOW.0 | WS_EX_NOREDIRECTIONBITMAP.0) == 0))
+    }).collect()
+}
 /// The inside of a window, in screen pixels.
 pub fn inside(hwnd: isize) -> Option<Area> {
     let (mut r, mut p) = (RECT::default(), POINT::default());

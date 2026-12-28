@@ -45,6 +45,8 @@ impl Core {
         let work = &self.quiet.work;
         if tool == "start_task" {
             if !self.can_work() { return Err("Background work needs Claude Code, which is not set up in Dive".into()) }
+            static ONE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+            let _one = ONE.lock(); // two at the same moment would both find room for the last one
             if work.live().iter().filter(|j| !j.by.is_empty()).count() >= MOST { return Err(format!("{MOST} tasks are under way already. Wait until one is done")) }
             let task = py::head(text("task"), 8000);
             let job = work.start_for(task, &self.job_tier(task), &who).map_err(|e| e.to_string())?;

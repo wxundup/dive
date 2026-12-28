@@ -322,7 +322,8 @@ impl Actor {
                 }
                 for (name, kind) in all { if !self.moons.iter().any(|m| m.0 == name && m.3.is_none()) { self.moons.push((name, kind, now, None)) } }
             }
-            Say::Voice(v) => self.level = v.clamp(0.0, 1.0),
+            // a quiet room is a hundredth: less than a tenth of a pixel, and it would have the dot drawn anew at every frame
+            Say::Voice(v) => self.level = if v < 0.025 { 0.0 } else { v.min(1.0) },
             Say::Heard(text, over) => self.hears(&text, over, now),
             Say::Cue(c) => self.cue(c, now)?,
             Say::Note(d) => self.note(d, now)?,

@@ -1,6 +1,6 @@
 //! The screens, windows and controls of Windows, and pictures of them.
 use crate::apart;
-use crate::screen::{Listed, choice, cover, covered, gray, heal, patient, state, taken, wanted};
+use crate::screen::{Listed, Seen, choice, cover, covered, gray, heal, patient, state, taken, wanted};
 use crate::text::{one_line, quoted};
 use crate::win::{self, h};
 use dive_types::{Area, Element, Fault, Picture, Result, failed};
@@ -99,7 +99,7 @@ pub fn frame(hwnd: isize) -> Option<Area> {
     unsafe { IsWindow(Some(h(hwnd))).as_bool() && GetWindowRect(h(hwnd), &mut r).is_ok() }.then(|| win::area(r))
 }
 /// The windows to be seen on this part of the screen, front first, and whether each hides what is behind it: a sheet over the whole screen that lets everything through does not.
-pub fn stack(mon: Area) -> Vec<(isize, Area, bool)> {
+pub fn stack(mon: Area) -> Vec<Seen> {
     use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
     let me = std::process::id();
     win::all().into_iter().filter_map(|w| {
@@ -112,7 +112,7 @@ pub fn stack(mon: Area) -> Vec<(isize, Area, bool)> {
         // the frame counts the shadow at its sides as well, which hides nothing
         let seen = unsafe { DwmGetWindowAttribute(h(w), DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut RECT as _, size_of::<RECT>() as u32) }.map_or(at, |_| win::area(r));
         let style = unsafe { GetWindowLongW(h(w), GWL_EXSTYLE) } as u32;
-        Some((w, seen, style & (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0 | WS_EX_TOOLWINDOW.0 | WS_EX_NOREDIRECTIONBITMAP.0) == 0))
+        Some(Seen { program: win::program(win::pid(w)), title: win::title(w), at: seen, solid: style & (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0 | WS_EX_TOOLWINDOW.0 | WS_EX_NOREDIRECTIONBITMAP.0) == 0 })
     }).collect()
 }
 /// The inside of a window, in screen pixels.

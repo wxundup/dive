@@ -12,7 +12,8 @@ fn panel() -> Stage {
     s
 }
 fn in_settings(row: &str) -> Stage {
-    let mut s = panel();
+    let mut s = stage_high(1500.0); // all rows are in sight
+    opened(&mut s);
     assert!(s.press("Settings"));
     s.go(600.0);
     open_row(&mut s, row);

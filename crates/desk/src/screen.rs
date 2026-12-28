@@ -104,6 +104,8 @@ pub fn cover(px: &mut [u8], (w, h): (usize, usize), each: usize, mon: Area, b: A
 pub fn holds_passwords(program: &str, title: &str) -> bool {
     static PAGE: std::sync::LazyLock<dive_types::Re> = std::sync::LazyLock::new(|| dive_types::Re::new(r"(?i)^(?:(?:saved |your |my )?passwords?(?: manager)?|google password manager|(?:[\w.]+ )?(?:web )?vault|(?:all )?items(?=.*1password))\b(?=\s*(?:$|[-–—|:]))").expect("pattern"));
     static BROWSER: std::sync::LazyLock<dive_types::Re> = std::sync::LazyLock::new(|| dive_types::Re::new(r"(?i)\b(?:chrome|msedge|edge|firefox|brave|opera|vivaldi|zen|librewolf|waterfox|arc|thorium|chromium|safari|orion|helium|duckduckgo|ego)\b").expect("pattern"));
+    // these bring messages of macOS, such as "this app is damaged". They are closed to jobs, but there is no password on them
+    if cfg!(target_os = "macos") && ["usernotificationcenter", "coreservicesuiagent", "ssmenuagent", "universalaccessauthwarn"].contains(&program) { return false }
     if crate::controls::CLOSED.is_match(program).unwrap_or(true) { return true }
     // on a Mac some pages of the settings are closed to jobs as well. There is no password on them, so they can be seen
     if BROWSER.is_match(program).unwrap_or(false) || cfg!(target_os = "macos") && program.eq_ignore_ascii_case("system settings") { return PAGE.is_match(title).unwrap_or(true) }
@@ -111,6 +113,8 @@ pub fn holds_passwords(program: &str, title: &str) -> bool {
 }
 /// The same for a window that is there.
 pub fn guarded(hwnd: isize) -> bool { holds_passwords(&crate::hands::process_name(hwnd), &win::title(hwnd)) }
+/// A window that can be seen. solid: it hides what is behind it.
+pub struct Seen { pub program: String, pub title: String, pub at: Area, pub solid: bool }
 /// What of these windows can be seen on this part of the screen. all: front first, each with whether it is wanted and whether it hides what is behind it.
 fn in_sight(mon: Area, all: &[(Area, bool, bool)]) -> Vec<Area> {
     let mut out = vec![];
@@ -129,7 +133,7 @@ fn in_sight(mon: Area, all: &[(Area, bool, bool)]) -> Vec<Area> {
 }
 /// Makes the windows with passwords in a picture of this part of the screen gray.
 fn veil(p: &mut Picture, mon: Area) {
-    let all: Vec<_> = stack(mon).into_iter().map(|(w, at, solid)| (at, guarded(w), solid)).collect();
+    let all: Vec<_> = stack(mon).into_iter().map(|w| (w.at, holds_passwords(&w.program, &w.title), w.solid)).collect();
     let size = (p.w, p.h);
     for a in in_sight(mon, &all) { cover(&mut p.rgb, size, 3, mon, a) }
 }

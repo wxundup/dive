@@ -163,6 +163,7 @@ pub fn agents(answer: impl Fn(&str) -> String + Send + Sync + 'static) {
     let Ok(door) = UnixListener::bind(way()) else { return };
     if std::fs::set_permissions(way(), std::fs::Permissions::from_mode(0o600)).is_err() { return }
     for visit in door.incoming().flatten() {
+        let _ = visit.set_read_timeout(Some(Duration::from_secs(5))); // one that says nothing holds no thread
         let answer = answer.clone();
         std::thread::spawn(move || crate::agents::visit::<UnixStream>(&visit, |line| answer(line)));
     }

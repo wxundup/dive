@@ -497,7 +497,7 @@ impl Core {
     pub(crate) fn job_done(&self, job: &Job) {
         let steps: Vec<Value> = job.steps[job.steps.len().saturating_sub(STEPS)..].iter().map(|s| json!({"text": s.text, "kind": s.kind, "t": tenth((s.t - job.began).max(0.0))})).collect();
         self.set(|s| s.keep_entry(json!({
-            "at": job.began, "command": job.task, "steps": steps, "result": job.result, "status": job.status, "secs": tenth(job.ended - job.began), "job": job.id, "files": job.files, "folder": job.folder,
+            "at": job.began, "command": if job.by.is_empty() { job.task.clone() } else { format!("{}: {}", job.by, job.task) }, "steps": steps, "result": job.result, "status": job.status, "secs": tenth(job.ended - job.began), "job": job.id, "files": job.files, "folder": job.folder,
         })));
         self.write_history();
         self.send(self.history_event());

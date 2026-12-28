@@ -298,8 +298,10 @@ claude mcp add dive '--' "$env:LOCALAPPDATA\Programs\Dive\dive.exe" --mcp
 
 On a Mac the program is `/Applications/Dive.app/Contents/MacOS/dive`. In other programs, enter the same command with `--mcp` in their settings for MCP servers. Dive has to be running.
 
-- **What they can do:** start a task, look how far it is, add something to it, and stop it. Each program sees its own tasks only, not yours and nothing else of what Dive does.
+- **What they can do:** start a task, look how far it is, add something to it, and stop it. Each program sees its own tasks only, by the name it gives itself, not yours and nothing else of what Dive does.
 - **What they cannot do:** say yes. Each step that sends, buys, deletes or runs something asks you, also when the program wrote that it may.
+- **What they get back:** the result of the task and what Dive read for it. A task can read what you are signed in to, such as your mail, and that text then goes to the program without a question. So turn this on only for programs you trust with it.
+- **When you turn it off,** no program can ask for anything any more. Tasks that already run go on until you stop them in Dive's window.
 - **Where it happens:** in the background, like the tasks you give yourself, so it needs Claude Code. Up to eight of their tasks can be under way or waiting.
 
 ## When something has happened

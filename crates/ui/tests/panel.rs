@@ -303,6 +303,33 @@ fn accounts_and_the_key() {
     s.send(settings(json!({})));
     assert_eq!(s.app.panel.key.text, "", "gone once it is saved");
 }
+/// A model of their own: found or asked for by its address, with a key when the server wants one.
+#[test]
+fn a_model_of_their_own() {
+    let mut s = in_settings("Your own model");
+    assert_eq!(presses(&mut s, &dive_types::here("Look on this PC")), [("find_own", json!(""))]);
+    let r = s.nodes(|n, _| (n.name == "Address of your server").then_some(n.r))[0];
+    s.click(r.x + 30.0, r.y + 18.0);
+    s.app.typed("localhost:1234");
+    s.key(Key::Enter, Held::default());
+    assert_eq!(s.calls(), [("find_own", json!("localhost:1234"))]);
+    s.send(settings(json!({"own": {"url": "http://localhost:1234/v1", "models": [], "locked": true}, "notes": {"own": "That server wants a key, or another one"}})));
+    s.go(100.0);
+    assert!(all_words(&s).contains("wants a key"));
+    let r = s.nodes(|n, _| (n.name == "Key of your server").then_some(n.r))[0];
+    s.click(r.x + 30.0, r.y + 18.0);
+    s.app.typed("made-up-key");
+    s.go(50.0);
+    assert!(!all_words(&s).contains("made-up"));
+    s.key(Key::Enter, Held::default());
+    assert_eq!(s.calls(), [("own_key", json!("made-up-key"))]);
+    s.send(settings(json!({"own": {"url": "http://localhost:1234/v1", "models": ["small-model", "large-model"]}})));
+    s.go(100.0);
+    assert_eq!(presses(&mut s, "large-model"), [("pick_own", json!("large-model"))]);
+    s.send(settings(json!({"own": {"url": "http://localhost:1234/v1", "models": ["small-model"]}, "settings": {"model": "own", "own": {"url": "http://localhost:1234/v1", "model": "small-model", "sees": true}}})));
+    s.go(100.0);
+    assert_eq!(presses(&mut s, "Stop using it"), [("drop_own", Value::Null)]);
+}
 #[test]
 fn wake_phrases() {
     let mut s = in_settings("Wake phrase");

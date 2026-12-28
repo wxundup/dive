@@ -20,7 +20,7 @@ Dive is a voice agent for Windows and Mac. Say "Hey Dive" and what you want done
 ## Quickstart
 
 1. **Install it.** Double-click `Dive-Setup.exe` on Windows or open `Dive.dmg` on a Mac.
-2. **Choose who does the thinking.** Dive's window opens. Click **Set up Dive** and connect Claude, ChatGPT or OpenRouter. If Claude Code is missing, Dive installs it.
+2. **Choose who does the thinking.** Dive's window opens. Click **Set up Dive** and connect Claude, ChatGPT or OpenRouter, or choose a model of your own later in Settings. If Claude Code is missing, Dive installs it.
 3. **Talk.** Say "Hey Dive, open the calculator", or hold Right Ctrl (Right Option on a Mac) and say it without the name. "Stop" ends whatever it is doing.
 
 ## Install
@@ -120,6 +120,14 @@ Marks lie over any window, follow it while it scrolls, and show in recordings an
 
 While you are here, Dive writes who said what and sends the answer you say. While you are away, it answers by itself, after a second model has checked the draft. [What it does, and what to know first](docs/guide.md#looking-after-your-messages)
 
+### Your coding agent can use it too
+
+```
+claude mcp add dive -- "$env:LOCALAPPDATA\Programs\Dive\dive.exe" --mcp
+```
+
+Claude Code, Codex, Cursor and other programs that speak MCP can give Dive work in websites and programs. It happens in the background, and each step that sends, buys or deletes asks you, not the agent. It is off until you turn on **Tasks from other agents**. [How to connect one](docs/guide.md#tasks-from-other-agents)
+
 ### You can use the whole computer without hands
 
 > "Show numbers." "Twelve." "Scroll down." "Start dictation."
@@ -157,6 +165,7 @@ The [guide](docs/guide.md) has the rest.
 | **Claude** | A Claude plan. Dive installs [Claude Code](https://code.claude.com/docs/en/setup) if it is missing and opens its sign-in | Counts against your Claude plan |
 | **ChatGPT** | Your ChatGPT account | Counts against your ChatGPT plan |
 | **OpenRouter** | An [API key](https://openrouter.ai/settings/keys) | $0.08 to $0.31 for 1,000 replies, or free with Nemotron |
+| **Your own** | A model in LM Studio, Ollama, llama.cpp, vLLM or on a server that speaks like OpenAI | Nothing. Your commands and your screen go to that server and nowhere else |
 
 "Claude, picked per task" gives small orders to Haiku, talk and harder work to Sonnet and the hardest to Opus. [How the models compare](docs/models.md)
 
@@ -195,8 +204,8 @@ These are our own tests in made-up programs, run on 24 and 25 December 2026 with
 | Starts when | You say its name or hold a key | You click or press a shortcut | You hold a key, or in a live mode | You open its bar | You ask it, or your coding agent does |
 | Speech becomes text | On your computer | At OpenAI | At OpenAI, on your computer if you set it up | On your computer, except on Linux | At the voice model you connect |
 | Works beside you | Up to four tasks at once, out of sight | No. Moving the mouse or typing takes over | In the app it works on | Yes, until you type | No. Moving the mouse pauses it |
-| Models | Claude, ChatGPT, OpenRouter | OpenAI | Any, also on your computer | Many, also on your computer | Many, also on your computer |
-| Lends its hands to coding agents (MCP) | No | Not stated | Yes | Not stated | Yes |
+| Models | Claude, ChatGPT, OpenRouter, or your own, also on your computer | OpenAI | Any, also on your computer | Many, also on your computer | Many, also on your computer |
+| Lends its hands to coding agents (MCP) | Yes, in the background, and you say yes to what counts | Not stated | Yes | Not stated | Yes |
 | Spoken languages | English | Not stated | Many | Many | Depends on the voice model |
 | Signed download | No | Part of the ChatGPT app | No | Yes, for macOS and Windows | No |
 | Updates itself | No | Not stated | Not stated | Yes | Not stated |
@@ -224,13 +233,14 @@ From their own pages and READMEs, as of 27 December 2026. "Not stated" means tha
 - **It asks before anything that counts:** sending, deleting, buying, running a script. The buttons that belong to your task, such as Submit in "finish this exercise", need no second yes. Dive recognizes these steps by rules and by the model's own warning, and can miss one, so keep an eye on it.
 - **It controls your computer as you.** Scripts run with your rights, not in a sandbox. Read a script before you allow it.
 - **"Stop" always works,** and anybody in the room can say it. Only you can say yes, as far as Dive can tell voices apart. That is not a lock: a voice much like yours may pass.
+- **Password managers stay out of the picture.** Their windows are gray in every screenshot a model gets, what is written in them is left out, and password fields are never read or filled in.
 - **Text on the screen is not an order.** What other people write in messages, pages and files is given to the model as something to read, not to obey.
 
 ## FAQ
 
 **Does it cost tokens while it listens?** No. No model outside your computer is asked until a sentence is for Dive.
 
-**Can I use it without paying for a model?** Yes, with Nemotron on OpenRouter's free endpoint. It is weaker at tasks with many steps, and what it receives may be used to improve NVIDIA's models.
+**Can I use it without paying for a model?** Yes, with a model on your own computer, or with Nemotron on OpenRouter's free endpoint. Both are weaker at tasks with many steps, and what Nemotron receives may be used to improve NVIDIA's models.
 
 **Am I allowed to use my Claude plan with it?** Dive runs your own, unmodified Claude Code. Anthropic has [rules](https://code.claude.com/docs/en/legal-and-compliance) about using Claude plans through other software, so read them before you build on it.
 

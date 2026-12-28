@@ -58,7 +58,7 @@ ROWS = [
     ("It listens", ["For its name, or while you hold a key", "After a click or a shortcut", "While you hold a key, or live", "While its bar is open"]),
     ("Who hears you", ["Nobody but your computer", "OpenAI", "OpenAI, unless you change it", "Your computer, unless you change it"]),
     ("Works beside you", ["Up to four tasks at once, out of sight", "No, your mouse takes over", "In the app it works on", "Yes, until you type"]),
-    ("Models", ["Claude, ChatGPT, OpenRouter", "OpenAI", "Any, also on your computer", "Many, also on your computer"]),
+    ("Models", ["Claude, ChatGPT, OpenRouter, your own", "OpenAI", "Any, also on your computer", "Many, also on your computer"]),
     ("Price", ["Not on sale yet, runs on your plan or key", "From $100 a month", "Free, open source", "Free, open source"]),
 ]
 

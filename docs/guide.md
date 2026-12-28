@@ -288,6 +288,20 @@ A model needs about a second for each answer, which is too slow for a moving gam
 
 **What it cannot do there.** Krita, Blender and some other drawing and 3D programs take no mouse on a hidden desktop. Paint.NET loses freehand lines there. Buttons that only appear while the mouse rests on something cannot be reached in some programs. Things that move fast on a page, such as balloons to pop, are too quick for a background task. Ask for those in front of you. Programs that would bring back your own session, such as Notepad or Discord, are not started: Dive uses the file or the website. It needs Claude Code and uses your plan.
 
+## Tasks from other agents
+
+Claude Code, Codex, Cursor and other programs that speak the Model Context Protocol can give Dive work. Turn on **Tasks from other agents** in Settings, then tell the program where Dive is. For Claude Code, in PowerShell:
+
+```
+claude mcp add dive -- "$env:LOCALAPPDATA\Programs\Dive\dive.exe" --mcp
+```
+
+On a Mac the program is `/Applications/Dive.app/Contents/MacOS/dive`. In other programs, enter the same command with `--mcp` in their settings for MCP servers. Dive has to be running.
+
+- **What they can do:** start a task, look how far it is, add something to it, and stop it. Each program sees its own tasks only, not yours and nothing else of what Dive does.
+- **What they cannot do:** say yes. Each step that sends, buys, deletes or runs something asks you, also when the program wrote that it may.
+- **Where it happens:** in the background, like the tasks you give yourself, so it needs Claude Code. Up to eight of their tasks can be under way or waiting.
+
 ## When something has happened
 
 "When the export is done, close the window." "Tell me when Mira answers." "In ten minutes, open my mail." Dive watches that one window every few seconds, or the clock, and then does it. "When the price goes over £150, sell them" and "tell me when the upload reaches 90 percent" follow the number itself, up to four times a second and without a model. A button that is about to show up is pressed the moment it is there. What was there before you asked does not count as an answer. When you ask for something in an app that is still starting, Dive goes on the moment it is up. Ask again and it does it right away. "Stop waiting" or "don't close it any more" calls it off. At most five at a time, for up to three hours, and only while Dive runs.

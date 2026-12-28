@@ -32,6 +32,16 @@ Dive uses OpenAI's [sign-in for open source apps](https://developers.openai.com/
 
 [`cloud.rs`](../crates/models/src/cloud.rs) holds the list. GLM 5.3 Flash answers when the window describes its own controls, and GPT-6 Luna when a screenshot goes along, because GLM alone hits 16 of 24. If GLM is down, Luna takes its place. DeepSeek and Qwen4 give places on a 1000 by 1000 grid, because with pixels they miss more. Only hosts that do not collect data are allowed. To try another model, add a line to `MODELS` in that file and try it.
 
+### Your own model
+
+Settings, **Your own model**, looks for LM Studio, Ollama, llama.cpp and vLLM on your computer, or asks the address you type. Any server that speaks like OpenAI works. Outside your own network the address has to begin with https.
+
+- Your words, the names of the controls and the screenshots go to that server and nowhere else. No other model takes over when it fails, and the decision model on OpenRouter is off.
+- It needs room for 16,000 tokens, because Dive's instructions alone take 9,000. When you pick a model, Dive asks it something small and says so if the room is too small.
+- A model that sees pictures does much better. One without gets the list of controls only.
+- A key, if the server wants one, is kept with the keys of your system and goes to that address only.
+- Background tasks and looking after your messages still need Claude Code.
+
 ### Nemotron
 
 "Nemotron, free" uses NVIDIA Nemotron 3 Nano Omni on OpenRouter's free endpoint. The key is kept in Windows Credential Manager, or in the Keychain of a Mac.
@@ -55,7 +65,9 @@ With an OpenRouter key, a decision model helps: a small model that only answers 
 
 ## Limits and privacy
 
+- With your own model, all of the following goes to your server instead.
 - A command that goes to Haiku or ChatGPT sends your words, the names of the controls in the active window, open window titles and, when needed, a screenshot of the active screen, or of another screen when the command is about it, to Anthropic or OpenAI. The paid models on OpenRouter get the same through OpenRouter. What a script printed goes to the model too. Audio stays here.
 - Windows blocks control of apps running as administrator.
 - Dive uses the proxy set in Windows, also one that a script or the network itself announces, or the fixed one set in macOS. It cannot sign in to a proxy that asks for a name and a password.
+- Windows of password managers, and questions of the system for a password, are gray in each screenshot, and the texts in them are left out. Dive knows them by the name of the program or the title of the window, so it can miss one it does not know.
 - The checks before risky steps match button names, known chat apps and the model's own warnings. They can miss one.

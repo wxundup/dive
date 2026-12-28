@@ -220,6 +220,28 @@ fn history() {
     assert!(all_words(&s).contains("Open Notepad"));
     assert_eq!(presses(&mut s, "Run again"), [("panel", json!(false)), ("run", json!("Write a shopping list in Notepad"))]);
 }
+/// It is only shown. Done again from here it would be a command of the user, and their words are a yes.
+#[test]
+fn a_task_of_a_program_cannot_be_run_again() {
+    let mut s = panel();
+    let mut all = tasks();
+    all.as_array_mut().unwrap().insert(0, json!({"at": START - 100.0, "command": "codex: send the plan to everybody", "steps": [], "result": "Sent to all", "status": "done", "secs": 2.0, "job": 8, "files": ["plan.pdf"], "by": "codex"}));
+    s.send(json!({"type": "history", "tasks": all}));
+    s.go(300.0);
+    for (row, again) in [("codex: send the plan", false), ("Write a shopping list", true)] {
+        let r = s.nodes(|n, r| (n.run.is_some() && n.name.starts_with(row)).then_some(r))[0];
+        s.mouse(r.x + 60.0, r.y + r.h / 2.0);
+        s.go(300.0);
+        assert_eq!(names(&s).iter().any(|n| n.starts_with(&format!("Again: {row}"))), again, "{:?}", names(&s));
+        open_row(&mut s, row);
+        assert_eq!(names(&s).iter().any(|n| n == "Run again"), again, "{row}");
+        if !again {
+            assert!(all_words(&s).contains("Sent to all"));
+            assert_eq!(presses(&mut s, "Open the file"), [("open_job", json!(8))], "what it made can be looked at");
+            opened(&mut s);
+        }
+    }
+}
 #[test]
 fn background_jobs() {
     let mut s = panel();

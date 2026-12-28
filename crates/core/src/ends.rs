@@ -26,7 +26,7 @@ impl Core {
         let stopped = self.get(|s| {
             if let Some(r) = s.jobs.last() { own.push(Own { id: READS.into(), title: r.question.clone(), kind: Some(Kind::Search), began: r.at, front: false }) }
             if s.at_work() { own.push(Own { id: FRONT.into(), title: s.command.clone(), kind: None, began: s.started, front: true }) }
-            now - s.halted < AGAIN || s.history.first().is_some_and(|h| h["status"] == "stopped" && now - h["at"].as_f64().unwrap_or(0.0) - h["secs"].as_f64().unwrap_or(0.0) < AGAIN)
+            now - s.halted < AGAIN || s.last().is_some_and(|h| h["status"] == "stopped" && now - h["at"].as_f64().unwrap_or(0.0) - h["secs"].as_f64().unwrap_or(0.0) < AGAIN)
         });
         Scene { now, own, used, stopped }
     }
@@ -42,8 +42,9 @@ impl Core {
         // "cancel that" right after something was done takes that back, and has nothing to do with a job that has been at work for a while
         let (now, said) = (self.now(), strip_wake(text).1);
         let undoes = takes_back(&said) && !dive_types::re!(r"(?i)\b(?:stop|end|kill|quit|halt)\b").is_match(&said).unwrap_or(false);
-        let done = self.get(|s| s.history.first().filter(|h| h["status"] == "done" && h["job"].is_null()).and_then(|h| Some(h["at"].as_f64()? + h["secs"].as_f64().unwrap_or(0.0))).filter(|at| now - at < AGAIN && !s.at_work()));
-        if undoes && let Some(at) = done && matches!(ends, Ends::It { work: false, all: false, .. }) && !self.scene().own.iter().any(|o| o.began > at) { return false }
+        let done = self.get(|s| s.last().filter(|h| h["status"] == "done" && h["job"].is_null()).and_then(|h| Some(h["at"].as_f64()? + h["secs"].as_f64().unwrap_or(0.0))).filter(|at| now - at < AGAIN && !s.at_work()));
+        let given = |o: &Own| self.quiet.work.live().iter().any(|j| j.id == o.id && !j.by.is_empty()); // by another program, so "that" is not about it
+        if undoes && let Some(at) = done && matches!(ends, Ends::It { work: false, all: false, .. }) && !self.scene().own.iter().any(|o| o.began > at && !given(o)) { return false }
         match pick {
             Pick::Own(ids) => {
                 // these say it in their own words, and know more ways to

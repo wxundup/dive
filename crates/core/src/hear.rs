@@ -113,7 +113,7 @@ impl State {
     }
     /// The last thing Dive did was to say something. What comes next may well be the answer, also when it was no question. The judge decides.
     fn just_spoke(&self) -> bool {
-        self.history.first().is_some_and(|h| h["status"] == "done") && !matches!(self.result(), Some("" | "Done"))
+        self.last().is_some_and(|h| h["status"] == "done" && !matches!(h["result"].as_str(), Some("" | "Done")))
     }
     /// This sentence is over.
     pub(crate) fn begin_anew(&mut self) {

@@ -237,7 +237,7 @@ impl Core {
     // --- one of them at work -----------------------------------------------------
     /// What the one beside has to know: what goes on, and that the words may be for that after all.
     fn brief(&self, text: &str) -> String {
-        let (running, command, steps, ended) = self.get(|s| (s.running, s.command.clone(), quoted(&s.steps), s.history.first().map(|h| (h["command"].clone(), h["result"].clone()))));
+        let (running, command, steps, ended) = self.get(|s| (s.running, s.command.clone(), quoted(&s.steps), s.last().map(|h| (h["command"].clone(), h["result"].clone()))));
         if !running {
             return ended.map_or(String::new(), |(command, result)| format!("The task before this is over: {command}, with the result {result}."));
         }

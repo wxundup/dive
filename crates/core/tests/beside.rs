@@ -361,6 +361,44 @@ fn the_mouse_is_theirs_when_they_ask_for_it() {
         assert!(s.core.get(|s| s.running) && told(s, "agent", "stop").is_empty());
     });
 }
+/// Another program has something done in the background, and it is over when this returns.
+fn gives(s: &Stage) {
+    s.core.set(|s| s.cfg.insert("agents".into(), json!(true)));
+    s.w.now.lock()["jobs"] = json!([[["end", 0.3, "done", "Sent to all", []]]]);
+    s.core.for_agent("codex", "start_task", &json!({"task": "send the plan to everybody"})).unwrap();
+    wait(s, 1.0);
+    assert_eq!(s.core.get(|s| s.history[0]["by"].clone()), "codex");
+}
+/// The one beside the task hears which task is over, and that is theirs.
+#[test]
+fn the_task_of_a_program_is_not_the_one_before() {
+    with(talk(), |s, minds| {
+        s.core.submit("open the calculator");
+        wait(s, 0.3);
+        s.core.submit("empty the bin");
+        wait(s, 2.0);
+        assert!(s.core.get(|s| s.asking && !s.running), "the one beside it asks, and the task is over");
+        gives(s);
+        s.say("dive what's the capital of Peru", false);
+        wait(s, 1.0);
+        let briefs: Vec<String> = minds.lock().iter().map(|m| m.s.lock().brief.clone()).collect();
+        assert!(briefs.last().unwrap().starts_with("The task before this is over: \"open the calculator\""), "{briefs:?}");
+    });
+}
+/// "Don't save the headline" is about the task in which something was to be saved, whatever another program had done since.
+#[test]
+fn a_correction_goes_past_the_task_of_a_program() {
+    with(talk(), |s, _| {
+        s.core.submit("make the headline red and save it");
+        wait(s, 2.0);
+        gives(s);
+        s.w.now.lock()["front"] = json!(["Letter", []]);
+        s.w.now.lock()["left"] = json!(9);
+        s.say("dive don't save the headline", false);
+        wait(s, 2.0);
+        assert!(all(s, "hands").iter().any(|e| e[2] == "begin in" && e[3] == 9), "{:?}", all(s, "hands"));
+    });
+}
 /// They write a letter by now, and "no, put it back" is not about that.
 #[test]
 fn a_correction_goes_back_to_where_the_task_was() {

@@ -61,6 +61,8 @@ pub struct Task {
     pub report: Option<Value>,
     pub files: usize,
     pub job: Value,
+    /// the program that gave it, or nothing
+    pub by: String,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Job {
@@ -228,7 +230,7 @@ impl State {
             }
             "history" => self.tasks = list(m.get("tasks")).iter().map(|t| Task {
                 at: number(t, "at"), command: text(t, "command"), result: text(t, "result"), status: text(t, "status"), secs: number(t, "secs"),
-                steps: list(t.get("steps")).iter().map(|s| Step::from(s, 0.0, 0)).collect(), report: t.get("report").filter(|v| yes(Some(v))).cloned(), files: list(t.get("files")).len(), job: t.get("job").cloned().unwrap_or(Value::Null),
+                steps: list(t.get("steps")).iter().map(|s| Step::from(s, 0.0, 0)).collect(), report: t.get("report").filter(|v| yes(Some(v))).cloned(), files: list(t.get("files")).len(), job: t.get("job").cloned().unwrap_or(Value::Null), by: text(t, "by"),
             }).collect(),
             "settings" => {
                 for (k, v) in m.get("settings").and_then(Value::as_object).into_iter().flatten() {

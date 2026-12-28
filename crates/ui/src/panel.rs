@@ -700,8 +700,8 @@ impl App {
         };
         let secs = format!("{:.1} s", t.secs);
         let when = when(t.at).0;
-        // under the mouse the time makes room for doing it again
-        let end = if self.is_hot(id) && !self.s.running {
+        // under the mouse the time makes room for doing it again. Not what another program gave: from here it would count as their own words, and those are a yes
+        let end = if self.is_hot(id) && !self.s.running && t.by.is_empty() {
             let line = t.command.clone();
             let mut n = self.small_button(nth("redo", &key), "arrow-clockwise-bold", &format!("Again: {}", t.command), "Do it again", move |a| a.run(&line));
             n.margin = [-6.0, -6.0, -6.0, 0.0];
@@ -730,9 +730,11 @@ impl App {
                     None => a.call("open_job", job.clone()),
                 }));
             }
-            let line = t.command.clone();
-            both.push(a.big_button(nth("again", t.at), Some("arrow-clockwise-bold"), "Run again", false, move |a| a.run(&line)));
-            kids.push(Node::row(both).gap(8.0).margin(10.0, 0.0, 0.0, 0.0));
+            if t.by.is_empty() {
+                let line = t.command.clone();
+                both.push(a.big_button(nth("again", t.at), Some("arrow-clockwise-bold"), "Run again", false, move |a| a.run(&line)));
+            }
+            if !both.is_empty() { kids.push(Node::row(both).gap(8.0).margin(10.0, 0.0, 0.0, 0.0)) }
             vec![Node::column(kids).pad(0.0, 0.0, 16.0, 27.0)]
         });
         Node::column(vec![head, fold]).named(nth("item", t.at), Role::GenericContainer, "")

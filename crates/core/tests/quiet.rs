@@ -700,6 +700,58 @@ fn brings_up_what_is_open_once() {
         assert_eq!(s.core.get(|s| s.state["phase"].clone()), "listening");
     });
 }
+/// Another program gives a task, and it is the newest one in the history once it is over.
+fn given(s: &Stage, task: &str) {
+    s.core.set(|s| s.cfg.insert("agents".into(), json!(true)));
+    s.core.for_agent("codex", "start_task", &json!({"task": task})).unwrap();
+    s.wait(1.5);
+}
+fn newest(s: &Stage) -> String { s.core.get(|s| s.history[0]["command"].as_str().unwrap().into()) }
+/// What the user says next is about their own last task, also when one of another program has ended since. That one stays in the history, with the name in front.
+#[test]
+fn a_task_of_a_program_is_not_what_they_said_last() {
+    let ends = |status: &str, result: &str| json!({"judge_else": "other", "jobs": [[["end", 1.0, status, result, []]]]});
+    // the rest of a sentence that a pause cut in two
+    let mut cut = ends("done", "Done");
+    cut["judge"] = json!([["in the editor", "dive"]]);
+    with(cut, |s| {
+        s.say("dive write the minutes of Monday", false);
+        given(s, "send the plan to everybody");
+        assert_eq!(newest(s), "codex: send the plan to everybody");
+        s.say("in the editor", false);
+        s.wait(1.0);
+        assert!(s.all("agent", "aside").iter().any(|a| a.to_string().contains("only the first half of what they said, 'write the minutes of Monday'")), "{:?}", s.all("agent", "aside"));
+    });
+    // a question that Dive never asked them is not answered by what they say in the room
+    with(ends("done", "What should I write to Sam?"), |s| {
+        s.say("dive rename the file to report", false);
+        given(s, "write to Sam");
+        s.say("the lake was lovely yesterday", false);
+        s.wait(1.0);
+        assert_eq!(s.ran().len(), 1, "{:?}", s.ran());
+        s.say("no", false);
+        s.wait(1.0);
+        assert!(!s.all("agent", "aside").iter().any(|a| a.to_string().contains("they said no to what you suggested")), "{:?}", s.all("agent", "aside"));
+    });
+    // "cancel that" takes back what they did last, whether the task of the program is over or goes on
+    for theirs in [json!(["end", 1.0, "done", "Sent", []]), json!(["end", 60.0, "done", "Sent", []])] {
+        with(json!({"jobs": [[["end", 90.0, "done", "Sorted", []]], [theirs]]}), |s| {
+            s.submit(NOTES); // it has been at work for longer, so it is not what they mean either
+            s.wait(5.0);
+            s.submit("rename the file to report");
+            given(s, "send the plan to everybody");
+            let live = s.live();
+            s.submit("cancel that");
+            assert_eq!((s.live(), s.ran().last().map(String::as_str)), (live, Some("cancel that")), "{:?}", s.says());
+        });
+    }
+    // and "stop" is about what was theirs
+    with(ends("stopped", "Stopped"), |s| {
+        given(s, "send the plan to everybody");
+        s.submit("stop the task");
+        assert_eq!(s.says().last().map(String::as_str), Some("Nothing of mine is running"), "nothing of theirs has just stopped");
+    });
+}
 /// The tasks of other programs stand in the history as well, but only what the user did is learned from at the next start.
 #[test]
 fn a_task_of_a_program_is_not_remembered() {

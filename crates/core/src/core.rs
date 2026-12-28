@@ -398,8 +398,10 @@ impl State {
     pub(crate) fn talk_key(&self) -> String {
         key_title(self.cfg("talk_key"))
     }
+    /// The last task that was theirs. What another program gave stands in the history too, but they never said it, and its result was no answer to them.
+    pub(crate) fn last(&self) -> Option<&Value> { self.history.iter().find(|h| h["by"].is_null()) }
     pub(crate) fn result(&self) -> Option<&str> {
-        self.history.first().and_then(|h| h["result"].as_str())
+        self.last().and_then(|h| h["result"].as_str())
     }
     fn phase(&self) -> &str {
         self.state["phase"].as_str().unwrap_or("")

@@ -140,7 +140,7 @@ impl Core {
     /// A pause cut their sentence in two, and the first half was carried out already: whoever takes the second half has to know.
     fn joins(&self, text: &str) {
         if text.split_whitespace().count() > 4 || dive_words::intent::instructs(text) || dive_words::repair::takes_back(text) || approval(text).is_some() { return }
-        let first = self.set(|s| if std::mem::take(&mut s.cut) && !s.running && !s.question { s.history.first().filter(|h| h["status"] == "done" && h["result"] == "Done").and_then(|h| h["command"].as_str()).map(String::from) } else { None });
+        let first = self.set(|s| if std::mem::take(&mut s.cut) && !s.running && !s.question { s.last().filter(|h| h["status"] == "done" && h["result"] == "Done").and_then(|h| h["command"].as_str()).map(String::from) } else { None });
         if let Some(first) = first.filter(|f| f.split_whitespace().count() > 2) {
             self.agent.push_aside(&format!("only the first half of what they said, {}, because they paused. If {} makes no sense alone, it is the end of that sentence: put the two together, read them as one instruction (names may be misheard), and do what is still missing or put right what went to the wrong place", py::repr(&first), py::repr(text)));
         }
@@ -195,7 +195,7 @@ impl Core {
     }
     /// "No, put it back" is about what was done last. That may be in a window behind theirs, and nothing in theirs is touched for it. 0: it is a command like any other.
     pub(crate) fn goes_back(&self, text: &str) -> isize {
-        let last = self.get(|s| s.history.first().and_then(|h| h["command"].as_str().map(str::to_string))).unwrap_or_default();
+        let last = self.get(|s| s.last().and_then(|h| h["command"].as_str().map(str::to_string))).unwrap_or_default();
         if self.sides.is_some() && (follows(text, &last) || !self.agent.by_name() && stays_there(text)) { self.theirs.left() } else { 0 }
     }
     /// The small model does the steps so far, and this one is for a model that thinks more.

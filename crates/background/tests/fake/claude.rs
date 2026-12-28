@@ -238,6 +238,11 @@ impl Fake {
                     self.result("table done", false);
                 }
             }
+            "rounds" => loop { // the table anew each time it is told something
+                self.table(true);
+                self.result("table done", false);
+                if self.told().is_none() { return }
+            },
             "half" => {
                 // half a character pair in a path. A reader that gives up on the line would leave the question without an answer
                 line(r#"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"a\ud800.md","content":"\\ud800 \ud83d\ude00"}}}"#);

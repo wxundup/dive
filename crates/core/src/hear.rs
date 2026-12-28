@@ -669,7 +669,7 @@ impl Core {
     /// The whole sentence is there. When it was about something else, the window from before comes back.
     fn was_ahead(&self, kind: &str, rest: &str) {
         let Some((app, early, was)) = self.set(|s| s.ahead.take()) else { return };
-        if kind == "command" && (judge::plain(rest).starts_with(&early) || self.agent.fast_actions(rest, None).is_some_and(|q| matches!(&q[..], [one] if one["app"] == app.as_str()))) { return }
+        if kind == "command" && plain::put_off(rest).is_none() && (judge::plain(rest).starts_with(&early) || self.agent.fast_actions(rest, None).is_some_and(|q| matches!(&q[..], [one] if one["app"] == app.as_str()))) { return }
         self.agent.back_now(was);
     }
 

@@ -89,6 +89,16 @@ fn behind_the_lock_nothing_is_opened_or_pressed() {
     }
     for say in ["volume up", "what's twelve times twelve"] { assert!(!told(&all(true, say)), "{say} works all the same"); }
 }
+/// Notepad was open with their text in it. A word about the volume in between does not make Dive forget that.
+#[test]
+fn their_text_is_still_safe_after_another_command() {
+    let world = json!({"front": 1, "apps": ["notepad"], "windows": [{"h": 1, "title": "Notes - Notepad", "process": "notepad", "elements": [["document", "Their draft", 0, 0, 400, 300, ""], ["edit", "Editor", 0, 0, 390, 290, "value='existing text'"]]}]});
+    let writes = |say: Value| whole(world.clone(), json!({"haiku": ["{\"a\":\"type\",\"text\":\"POEM\",\"clear\":true}\n{\"a\":\"done\"}"]}), say);
+    for say in [json!(["open notepad", "write a three-line poem"]), json!(["open notepad", "volume up", "write a three-line poem"])] {
+        let all = writes(say.clone());
+        assert!(all.iter().any(|t| t[0] == "ask" && t.to_string().contains("already open")), "{say}: {all:?}");
+    }
+}
 #[test]
 fn a_quick_fact_is_no_report() {
     let report = |t: &str| IN_DEPTH.is_match(t) || !(VISUAL.is_match(t) || ONE_FACT.is_match(t));

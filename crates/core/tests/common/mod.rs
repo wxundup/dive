@@ -561,6 +561,8 @@ impl Mind for FakeMind {
         }
     }
     fn only_brings_up(&self, command: &str) -> bool { self.w.at("brings").as_str() == Some(command.to_lowercase().as_str()) }
+    fn open_now(&self, app: &str) -> Option<(isize, isize)> { self.only_brings_up(&format!("open {app}")).then_some((2, 1)) }
+    fn back_now(&self, _was: (isize, isize)) { self.note("back_now", vec![]) }
     fn switch_back(&self, command: &str) -> bool {
         let there = self.only_brings_up(command);
         if there { self.note("switch back", vec![]) }

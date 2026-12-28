@@ -681,7 +681,7 @@ impl Agent {
         if self.hands.locked() && (quick.iter().any(behind) || quick.is_empty() && !replies && instructs(text) && !asks(text)) { return Ok(Said(LOCKED.into())) }
         if quick.is_empty() { return self.work(text, kind, replies) }
         self.forget();
-        self.st(|s| (s.output, s.peek) = (None, None));
+        self.st(|s| s.output = None);
         struct Plain<'a>(&'a Agent);
         impl Drop for Plain<'_> { fn drop(&mut self) { self.0.st(|s| s.plain = false) } }
         let alone = Plain(self);
@@ -704,7 +704,7 @@ impl Agent {
             if let Some(out) = s.output.as_ref().filter(|o| !o.is_empty()) { s.said = py::tail(out, 300).into() }
             s.hint = front.map_or(String::new(), |title| format!(" (its window was already open: {}. New writing goes in a new tab or document there)", py::repr(&title)));
             let note = format!("{text}{}", s.hint);
-            if let Some(p) = &mut s.peek { p.1.clone_from(&note) }
+            if let Some(p) = s.peek.as_mut().filter(|p| p.1.is_empty()) { p.1.clone_from(&note) }
             s.aside.push(note.clone());
             s.missed.push(note);
             Ok(Said(if s.said.is_empty() { "Done".into() } else { s.said.clone() }))

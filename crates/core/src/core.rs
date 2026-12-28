@@ -413,7 +413,7 @@ impl State {
 
 /// Claude Code is being looked for, installed or signed in: whether that goes on, whether they stopped it, and whether they want the page to sign in on once more.
 #[derive(Default)]
-struct Connects { busy: bool, stop: bool, again: bool }
+struct Connects { busy: bool, stop: bool, again: bool, checks: bool, then: bool }
 
 pub struct Core {
     pub(crate) me: Weak<Core>,
@@ -956,7 +956,7 @@ impl Core {
             "browse" => self.browse(&text(&value)),
             "claude_check" => self.claude_is(false),
             "claude_connect" => self.claude_is(true),
-            "claude_cancel" => self.connects.lock().stop = true,
+            "claude_cancel" => { let mut c = self.connects.lock(); (c.stop, c.then) = (true, false) }
             "claude_page" => self.connects.lock().again = true,
             "new_wake" => self.new_wake(&text(&value)),
             "drop_wake" => self.drop_wake(&text(&value)),
@@ -1241,8 +1241,11 @@ impl Core {
     fn claude_is(&self, connect: bool) {
         {
             let mut c = self.connects.lock();
-            if c.busy { return }
-            *c = Connects { busy: true, ..Default::default() };
+            if c.busy {
+                c.then |= connect && c.checks; // once the look that goes on is over
+                return;
+            }
+            *c = Connects { busy: true, checks: !connect, ..Default::default() };
         }
         self.go("claude", move |c| {
             let tell = |phase: &str, more: Value| c.send(json!({"type": "claude", "phase": phase, "more": more}));
@@ -1255,18 +1258,20 @@ impl Core {
             tell("checking", Value::Null);
             let there = (c.pc.has_claude)();
             let run = || -> Result<bool> {
+                if connect && stop() { return Err(Fault::Stopped) } // before it had begun
                 if !there {
                     if !connect { return Ok(false) }
                     claude_setup::install(&stop, &step)?;
                 }
                 let exe = claude::claude_exe()?;
-                if claude_setup::signed_in(&exe) { return Ok(true) }
+                if claude_setup::signed_in(&exe) { return if connect && stop() { Err(Fault::Stopped) } else { Ok(true) } }
                 if !connect { return Ok(false) }
                 claude_setup::sign_in(&exe, &stop, &again, &step)?;
                 Ok(true)
             };
             let got = run();
-            c.connects.lock().busy = false;
+            let then = { let mut n = c.connects.lock(); n.busy = false; std::mem::take(&mut n.then) };
+            if then { return c.claude_is(true) }
             match got {
                 Ok(true) => {
                     if connect { c.change(Map::from_iter([("model".to_string(), json!("auto"))])) } else { c.send(c.settings_event()) }

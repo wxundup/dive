@@ -256,14 +256,14 @@ fn it_can_be_typed_to_before_it_can_hear() {
     let now = || s.core.get(|s| s.state.clone());
     let hears = || s.core.snapshot().into_iter().find(|m| m["type"] == "listening").unwrap();
     assert_eq!((&now()["phase"], &now()["text"], &hears()["on"], &hears()["loads"]), (&json!("starting"), &json!("Starting"), &json!(false), &json!("Starting")));
-    s.core.loads(Some(("Getting the speech models: 1 %", "They are large")));
-    assert_eq!((&now()["text"], &now()["hint"]), (&json!("Getting the speech models: 1 %"), &json!("They are large")));
+    s.core.loads(Some(("Getting the speech model: 1 %", "It is large")));
+    assert_eq!((&now()["text"], &now()["hint"]), (&json!("Getting the speech model: 1 %"), &json!("It is large")));
     s.core.submit("open the calculator");
     wait(&s, 0.4);
-    s.core.loads(Some(("Getting the speech models: 2 %", "They are large")));
+    s.core.loads(Some(("Getting the speech model: 2 %", "It is large")));
     assert_eq!(now()["phase"], "working", "it does not get in the way of a task");
     wait(&s, 30.0);
-    assert_eq!((&now()["phase"], &now()["text"]), (&json!("starting"), &json!("Getting the speech models: 2 %")), "and comes back after it");
+    assert_eq!((&now()["phase"], &now()["text"]), (&json!("starting"), &json!("Getting the speech model: 2 %")), "and comes back after it");
     s.core.loads(None);
     assert_eq!((&now()["phase"], &hears()["on"], &hears()["loads"]), (&json!("idle"), &json!(true), &Value::Null));
     s.close();
@@ -281,6 +281,51 @@ fn claude_code_is_noticed_once_it_is_there() {
             wait(s, 2.0);
             assert_eq!(model(s), then);
             assert!(s.w.log.lock().iter().any(|e| e[2]["type"] == "settings" && e[2]["claude"] == true), "the window hears of it, {saved}");
+        });
+    }
+}
+/// They press Connect while Dive still looks whether Claude is there, and Cancel before it has begun.
+#[test]
+fn connecting_waits_for_the_look_and_cancel_keeps_the_model() {
+    let phases = |s: &Stage| s.w.log.lock().iter().filter(|e| e[1] == "send" && e[2]["type"] == "claude").map(|e| e[2]["phase"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>();
+    with(json!({"claude": false, "cfg": {"model": "haiku"}}), |s| {
+        s.core.call("claude_check", Value::Null);
+        s.core.call("claude_connect", Value::Null);
+        s.core.call("claude_cancel", Value::Null);
+        wait(s, 1.0);
+        assert_eq!((phases(s), s.core.get(|s| s.cfg["model"].clone())), (vec!["checking".into(), "out".into()], json!("haiku")));
+    });
+    // the look is followed by the connecting, which is stopped here before it installs anything
+    let (core, log): (Arc<std::sync::OnceLock<std::sync::Weak<dive_core::Core>>>, Arc<std::sync::OnceLock<_>>) = Default::default();
+    let (to, of) = (core.clone(), log.clone());
+    let s = stage_with(common::Virtual::new(START), &DEFAULTS, &json!({}), Arc::new(Value::Null), Arc::new(|_, _| ()), |w, o| {
+        let _ = of.set(w.clone());
+        o.pc.as_mut().unwrap().has_claude = Arc::new(move || {
+            let looks = of.get().map_or(0, |w: &Arc<common::World>| w.log.lock().iter().filter(|e| e[2]["phase"] == "checking").count());
+            if looks > 1 && let Some(c) = to.get().and_then(|c| c.upgrade()) { c.call("claude_cancel", Value::Null); }
+            false
+        });
+    });
+    let _ = core.set(Arc::downgrade(&s.core));
+    s.core.call("claude_check", Value::Null);
+    s.core.call("claude_connect", Value::Null);
+    wait(&s, 1.0);
+    assert_eq!(phases(&s), ["checking", "checking", "out"]);
+    s.close();
+}
+/// "Open Discord" brought it to the front at the pause, and then they put it off in the same sentence.
+#[test]
+fn what_is_put_off_goes_back_behind_the_window_from_before() {
+    for (said, back) in [("hey dive open discord later, not now", 1), ("hey dive open discord", 0)] {
+        with(json!({"brings": "open discord"}), |s| {
+            wait(s, 0.5);
+            s.core.on_partial("hey dive open discord", true);
+            wait(s, 0.2);
+            s.core.on_early("hey dive open discord", true);
+            assert!(s.core.get(|s| s.ahead.is_some()), "it came to the front at the pause");
+            s.core.on_heard(said, true);
+            wait(s, 1.0);
+            assert_eq!(s.w.log.lock().iter().filter(|e| e[1] == "agent" && e[2] == "back_now").count(), back, "{said}");
         });
     }
 }

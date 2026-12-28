@@ -56,18 +56,16 @@ On Windows, everything [install.ps1](install.ps1) installs is in that one folder
 ## How it works
 
 ```mermaid
-flowchart LR
-  you(["You talk"]) --> ears["Speech model<br>on your computer"]
-  ears --> meant{"Meant for Dive?"}
-  meant -- no --> gone["Forgotten"]
-  meant -- yes --> known{"Plain command?"}
-  known -- "yes, 0.3 s" --> hands["Clicks, types, drags"]
-  known -- no --> model["The model you chose"]
-  screen["What is on the screen"] --> model
-  model --> risky{"Does it count?"}
-  risky -- no --> hands
-  risky -- "sends, deletes, buys" --> ask["Asks you first"] --> hands
-  hands --> check["Looks whether it worked"] --> model
+flowchart TD
+  you(["You talk"]) --> ears["A speech model on your computer writes it down"]
+  ears --> meant{"For Dive?"}
+  meant -- no --> gone["Forgotten at once"]
+  meant -- "a plain command" --> hands["Clicks, types, drags, draws"]
+  meant -- "anything else" --> model["The model you chose plans the steps"]
+  model -- "sends, deletes, buys, runs a script" --> ask["Asks you first"]
+  model -- "everything else" --> hands
+  ask -- "go ahead" --> hands
+  hands -- "looks whether it worked" --> model
 ```
 
 Listening costs nothing, because no model outside your computer hears you until a sentence is for Dive. The model gets the names of the buttons and fields in the window and a picture only when it needs one, and its first action runs before it has finished its answer. [How Dive works](docs/how-it-works.md) has the details.

@@ -1,9 +1,9 @@
 //! A model on the user's own computer or server: LM Studio, Ollama, vLLM, llama.cpp or whatever else speaks like OpenAI.
 //! What they say and what is on their screen goes there and nowhere else, so no other model takes over when it fails.
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use dive_types::{Fault, Result, Value, json, py};
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 
 use crate::cloud::{self, GRID, PIXELS, WHOLE_COMMAND};
 use crate::nemotron::{self, Chat, Flavor, Msg, Settings};
@@ -20,6 +20,8 @@ pub const ROOM: u64 = 16_000;
 /// Seconds to the first word: a computer at home reads all of the instructions first, the first time.
 pub const FIRST: f64 = 90.0;
 pub const WHOLE: f64 = 180.0;
+/// A server forgets the instructions when others use it. They are read again with the next conversation after this long.
+const AGAIN: Duration = Duration::from_secs(600);
 
 /// The server and its model.
 #[derive(Clone, Debug, PartialEq)]
@@ -144,7 +146,27 @@ impl Chat<Mine> {
     pub fn new(system: &str) -> Self {
         let server = now();
         let key = server.as_ref().map(|s| key(&s.url)).unwrap_or_default();
-        Self::at(system, server, key)
+        let made = Self::at(system, server, key);
+        made.read_ahead();
+        made
+    }
+    /// Has the server read the instructions before anything is asked. It keeps them, and a graphics card at home needs many seconds for them.
+    pub fn read_ahead(&self) {
+        static READ: Mutex<Vec<(u64, Instant)>> = Mutex::new(Vec::new());
+        let mine = self.flavor();
+        let Some(server) = mine.server.clone() else { return };
+        let settings = self.settings();
+        let which = { use std::hash::{Hash, Hasher}; let mut h = std::hash::DefaultHasher::new(); (&server.url, &server.model, &settings.prompt).hash(&mut h); h.finish() };
+        {
+            let mut read = READ.lock();
+            read.retain(|r| r.1.elapsed() < AGAIN);
+            if read.iter().any(|r| r.0 == which) { return }
+            read.push((which, Instant::now()));
+        }
+        let (mut body, ..) = mine.request(&settings, &[Msg { role: "user", content: "ok".into(), pictures: vec![] }], "", &[], false);
+        (body["stream"], body["max_tokens"]) = (json!(false), json!(1));
+        let (url, key) = (mine.url(), mine.key.clone());
+        std::thread::spawn(move || { let _ = get(&url, &key, Some(body), WHOLE); });
     }
     pub fn at(system: &str, server: Option<Server>, key: String) -> Self {
         let prompt = dive_types::here(system).replace(PIXELS, GRID) + WHOLE_COMMAND;

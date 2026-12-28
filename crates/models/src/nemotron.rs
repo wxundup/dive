@@ -534,6 +534,7 @@ impl<F: Flavor> Chat<F> {
     pub fn flavor(&self) -> &F {
         &self.inner.flavor
     }
+    pub(crate) fn settings(&self) -> Settings { self.inner.settings.lock().clone() }
     /// What is sent along: `messages()` in Python.
     pub fn history(&self) -> Vec<Msg> {
         self.inner.state.lock().history.clone()

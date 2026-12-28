@@ -161,7 +161,7 @@ With other noise and the versions of 26 December it was much the same at the fir
 
 A finished task takes 11 seconds on average, and the model's first words come after 1.8 seconds.
 
-On a slow PC, with the smaller models that Dive picks there, 126 or 127 of 132 people who said its name were heard, against 130 on a fast one. Of the words, 10 to 16 % come out wrong instead of 9 %.
+All of this was heard by four speech models that worked together. Since 28 December Dive has one, Cohere Transcribe 2 nano. It heard the same recordings of the everyday tasks again: 130 of the 132 people who said its name, as before, with 8.5 % of the words wrong instead of 8.8 %, 0.7 seconds after the last word. On the odd programs it was 42 of 44 instead of 43, and 10.4 % instead of 10.0 %. The tasks themselves were not done again with it.
 
 ## Parts
 

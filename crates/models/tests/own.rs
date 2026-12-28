@@ -4,7 +4,7 @@ mod common;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::{Reply, Request, Server, ok, serve};
+use common::{Reply, Request, Server, ok, serve, until};
 use dive_models::own::{self, Own};
 use dive_types::{Brain, Result, Value, json};
 
@@ -88,4 +88,20 @@ fn a_server_in_the_settings_is_read_back() {
     let v: Value = json!({"url": "http://localhost:1234/v1", "model": "m", "sees": false});
     assert_eq!(own::Server::from(&v).unwrap().to_json(), v);
     assert_eq!(own::Server::from(&json!({"url": "", "model": "m"})), None);
+}
+/// The instructions are long, so the server reads them before the first question, once for all conversations.
+#[test]
+fn the_instructions_are_read_ahead() {
+    let (server, seen) = studio(32_000, "vlm");
+    let is = own::Server { url: v1(&server), model: "small-model".into(), sees: true };
+    let (a, b) = (Own::at("SYS", Some(is.clone()), String::new()), Own::at("SYS", Some(is), String::new()));
+    a.read_ahead();
+    b.read_ahead();
+    assert!(until(|| !seen.lock().unwrap().is_empty(), 5.0));
+    std::thread::sleep(Duration::from_millis(100));
+    whole(&a, "one", &[]).unwrap();
+    let all = seen.lock().unwrap();
+    assert_eq!(all.len(), 2, "one ahead and the question");
+    assert_eq!((all[0].json()["max_tokens"].clone(), all[0].json()["stream"].clone()), (json!(1), json!(false)));
+    assert_eq!(all[0].json()["messages"][0], all[1].json()["messages"][0], "what was read ahead is what the question begins with");
 }

@@ -364,7 +364,7 @@ impl Quiet {
 
     /// How it is going, for a question about it.
     pub fn told(&self) -> String {
-        let jobs = self.work.live().into_iter().take(2).map(|j| if j.status == "asking" { format!("“{}” needs your answer first", j.title) } else { format!("On “{}”: {}", j.title, j.steps.last().map_or("just started", |s| &s.text)) });
+        let jobs = self.work.live().into_iter().take(2).map(|j| if j.status == "asking" { format!("“{}” needs your answer first", j.called()) } else { format!("On “{}”: {}", j.called(), j.steps.last().map_or("just started", |s| &s.text)) });
         let out: Vec<String> = jobs.chain(self.watches().into_iter().take(2).map(|w| format!("Waiting for: {}", w.condition))).collect();
         if out.is_empty() { "Nothing is running in the background".into() } else { out.join(". ") }
     }
@@ -458,7 +458,7 @@ impl Quiet {
     pub fn event(&self) -> Value {
         let now = self.core.upgrade().map_or_else(dive_types::now, |c| c.now());
         let mut rows: Vec<Value> = self.work.live().iter().map(|j| json!({
-            "id": j.id, "title": j.title, "status": j.status, "step": j.steps.last().map_or("", |s| &s.text), "steps": j.steps.len(), "began": j.began, "secs": tenth(if j.ended == 0.0 { now } else { j.ended } - j.began), "result": j.result, "model": j.model,
+            "id": j.id, "title": j.called(), "status": j.status, "step": j.steps.last().map_or("", |s| &s.text), "steps": j.steps.len(), "began": j.began, "secs": tenth(if j.ended == 0.0 { now } else { j.ended } - j.began), "result": j.result, "model": j.model,
         })).collect();
         rows.extend(self.watches().iter().map(|w| json!({
             "id": w.id, "title": w.title, "status": "working", "waits": true, "step": if w.then.is_empty() { "Then I tell you".into() } else { format!("Then: {}", w.then) }, "steps": 0, "began": w.began, "secs": tenth(now - w.began), "result": "", "model": "",

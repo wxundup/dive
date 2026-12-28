@@ -229,6 +229,7 @@ impl Scene {
 
     /// Until the conversation that was started ahead has answered its connection check.
     pub fn warm(&self, seconds: f64) {
+        if self.agent.model() == dive_models::own::NAME { return } // it has none waiting
         let end = now() + seconds;
         loop {
             if let Some(spare) = self.agent.spare() {

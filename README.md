@@ -192,7 +192,7 @@ It starts before you have finished. At your first short pause the model already 
 | Talk that is not for Dive | Left alone in 50 of 50 recordings |
 | Background work on a hidden desktop, tasks not used while improving Dive | 33 of 33 |
 
-These are our own tests in made-up programs, run on 24 and 25 December 2026 with Claude Haiku and Sonnet on Windows, and a program checked each result. [What was tried, and what still fails](docs/how-it-works.md#how-much-real-work-it-finishes)
+These are our own tests in made-up programs, run on 24 and 25 December 2026 with Claude Haiku and Sonnet on Windows, and a program checked each result. Dive has had a new speech model since then. It hears the same recordings as well: 130 of 132 calls, as before, and 8.5 % of the words wrong instead of 8.8 %. [What was tried, and what still fails](docs/how-it-works.md#how-much-real-work-it-finishes)
 
 ## Dive compared
 

@@ -107,6 +107,10 @@ impl Job {
     pub fn over(&self) -> bool {
         matches!(self.status, "done" | "stopped" | "error")
     }
+    /// Its title as the user sees it, with the program that gave it in front.
+    pub fn called(&self) -> String {
+        if self.by.is_empty() { self.title.clone() } else { format!("{}: {}", self.by, self.title) }
+    }
 }
 
 type Tell = Box<dyn Fn(&Job) + Send + Sync>;

@@ -642,6 +642,8 @@ impl Listener {
     }
     /// Whether a few words are none, or those of somebody else in the room: as quiet as the room itself, or much quieter than what they just said.
     fn scrap(&self, text: &str) -> bool {
+        // with the key held every word is theirs, but where no voice was heard there is none: out of silence the model makes "And that's it for today's video."
+        if self.forced && self.settled.is_empty() && voiced(&self.loud) == 0 { return true }
         if self.forced || !self.settled.is_empty() || !self.named.is_empty() || words(text) > 3 { return false }
         let loud = level(last(&self.loud, 160));
         let room = level(&self.room.iter().map(|b| loudness(b)).collect::<Vec<_>>());

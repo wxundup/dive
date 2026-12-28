@@ -91,7 +91,7 @@ Measured with nothing going on and a recording of a quiet room.
 
 Then Windows gives the processor and the memory to every other program first. The first word for Dive lifts that. When people talk near the microphone, the speech model has to listen for the name, which takes up to 1.3 cores while they talk without a break. Push to talk avoids that: the microphone stays closed.
 
-On a MacBook with an M5 Max, the dot is there after 0.4 seconds and Dive listens after 1.7. It takes 320 to 460 MB, and up to 700 to 890 MB while somebody talks. When nothing goes on it needs about 3 % of one core. Much of that memory is the speech model, which macOS maps from the disk and takes back when other programs need the room.
+On a MacBook with an M5 Max, the dot is there after 0.4 seconds and Dive listens after 0.9, or 1.3 the first time. It takes 330 to 420 MB, and up to 600 MB while somebody talks. When nothing goes on it needs 9 to 13 % of one core, and 1.1 to 1.3 cores while somebody talks without a break. Much of that memory is the speech model, which macOS maps from the disk and takes back when other programs need the room.
 
 To repeat the measurement of the whole program, run `cargo run --release -p dive --example cost`.
 
@@ -172,7 +172,7 @@ Each part is a crate in [`crates`](../crates).
 - `ears`: microphone, speech recognition, and hearing when you are done. It also downloads the models.
 - `words`: was that for Dive, was it a yes, what did you take back, and which requests need no model. How Dive talks is here too.
 - `agent`: turns a command into actions with the model you chose.
-- `models`: Claude, ChatGPT, OpenRouter, Nemotron and the decision model, the ChatGPT sign-in, and the key in Windows Credential Manager or the Keychain.
+- `models`: Claude, ChatGPT, OpenRouter, Nemotron, a model of your own and the decision model, the ChatGPT sign-in, and the key in Windows Credential Manager or the Keychain.
 - `desk`: what Dive sees and does on Windows and on a Mac, on Windows also on hidden desktops and in its own browser: controls, screenshots, text recognition, mouse, keyboard, whiteboards, saved commands and scripts.
 - `glass`: the one shape, its words, pictures and marks on the screen. `ui`: the window with history and settings, the dot as a button, and the tray icon.
 - `reflex`: runs the small functions that react to moving games. They are written in a part of Python, which models write well, and `reflex` interprets it with no access to anything else.

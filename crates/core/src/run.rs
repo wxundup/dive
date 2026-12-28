@@ -418,9 +418,9 @@ impl Core {
         self.send(self.settings_event());
         true
     }
-    /// At the start: the first time ever it looks at the last tasks, later only at those it had no time for.
+    /// At the start: the first time ever it looks at the last tasks, later only at those it had no time for. What another program gave says nothing about the user.
     pub(crate) fn recall(&self) {
-        if self.memory.seed(&self.get(|s| s.history.clone())) {
+        if self.memory.seed(&self.get(|s| s.history.iter().filter(|h| h["by"].is_null()).cloned().collect::<Vec<_>>())) {
             self.send(self.settings_event());
         }
     }
@@ -496,9 +496,11 @@ impl Core {
     /// A job in the background has ended. The result stays on show until they close it, and Dive knows about it.
     pub(crate) fn job_done(&self, job: &Job) {
         let steps: Vec<Value> = job.steps[job.steps.len().saturating_sub(STEPS)..].iter().map(|s| json!({"text": s.text, "kind": s.kind, "t": tenth((s.t - job.began).max(0.0))})).collect();
-        self.set(|s| s.keep_entry(json!({
+        let mut entry = json!({
             "at": job.began, "command": if job.by.is_empty() { job.task.clone() } else { format!("{}: {}", job.by, job.task) }, "steps": steps, "result": job.result, "status": job.status, "secs": tenth(job.ended - job.began), "job": job.id, "files": job.files, "folder": job.folder,
-        })));
+        });
+        if !job.by.is_empty() { entry["by"] = json!(job.by) }
+        self.set(|s| s.keep_entry(entry));
         self.write_history();
         self.send(self.history_event());
         if !job.by.is_empty() { return } // whoever gave it gets the answer, and it says nothing about the user

@@ -409,8 +409,8 @@ impl Actor {
                 } else if let Some(Scene::Write(n)) = self.scenes.iter_mut().find(|s| matches!(s, Scene::Write(n) if n.id == note.id)) { *n = note } else { self.scenes.push_back(Scene::Write(note)) }
             }
             Do::Off(id) => {
-                if let Some(w) = self.words.iter_mut().find(|w| w.note.id == id) { let end = w.pace().end(); w.gone.get_or_insert(if end > now { end + 0.3 } else { now }); }
-                else if self.is != Is::Writes(id) { self.scenes.retain(|s| !matches!(s, Scene::Write(n) if n.id == id)) }
+                if let Some(w) = self.words.iter_mut().find(|w| w.note.id == id && w.gone.is_none()) { let end = w.pace().end(); w.gone.get_or_insert(if end > now { end + 0.3 } else { now }); }
+                else { self.scenes.retain(|s| !matches!(s, Scene::Write(n) if n.id == id)) }
             }
             Do::Clear => {
                 self.scenes.retain(|s| !matches!(s, Scene::Write(_)));
@@ -1519,5 +1519,22 @@ mod tests {
         assert!(frame(&mut actor, 1.0 / 60.0), "the tick begins");
         assert!(frame(&mut actor, 1.0), "and is whole");
         assert!(!frame(&mut actor, 1.0 / 60.0), "once is enough");
+    }
+    /// Two errors shortly after each other: the word on the side is taken away while it is still being written, comes back at once, and is taken away again. The first one is still leaving then, and the second one stayed beside the dot for good.
+    #[test]
+    fn a_word_that_came_back_while_the_last_one_leaves_can_be_taken_away() {
+        for (first, back, again) in [(0.1, 0.1, 0.1), (0.5, 0.1, 0.1), (0.1, 0.1, 1.0), (3.0, 0.05, 0.05), (3.0, 1.0, 0.1)] {
+            let world = Arc::new(World { screens: Box::new(|| vec![(0, 0, 1200, 800)]), scale: Box::new(|_| 1.0), mouse: Box::new(|| (900, 650, false)), filled: Box::new(|| false), touched: Box::new(|| 0),
+                ..World::new(|a| dive_types::Picture { w: (a.2 - a.0) as usize, h: (a.3 - a.1) as usize, rgb: vec![255; ((a.2 - a.0) * (a.3 - a.1) * 3) as usize] }, |_, _| Ok(vec![])) });
+            let glass = crate::glass::Glass::unseen(world.clone(), false);
+            let (one, mut actor) = One::unseen(world, &glass).unwrap();
+            let mut now = 1000.0;
+            let mut goes = |actor: &mut Actor, secs: f64| for _ in 0..(secs * 60.0) as usize { now += 1.0 / 60.0; actor.step(now).unwrap(); };
+            let write = || Say::Note(Do::Write(crate::notes::Note { id: 1, text: "Didn't catch that".into(), ..Default::default() }));
+            one.say(Say::Still(false));
+            goes(&mut actor, 1.0);
+            for (say, secs) in [(write(), first), (Say::Note(Do::Off(1)), back), (write(), again), (Say::Note(Do::Off(1)), 8.0)] { one.say(say); goes(&mut actor, secs) }
+            assert!(actor.words.is_empty() && actor.scenes.is_empty(), "{first} {back} {again}: {} words, {} waiting", actor.words.len(), actor.scenes.len());
+        }
     }
 }

@@ -150,7 +150,11 @@ pub struct Body {
 impl Setting {
     pub fn new(model: &str) -> Self {
         Self {
-            config: dive_types::json!({"model": model}),
+            config: match model.strip_prefix("own:").and_then(|m| m.split_once(',')) {
+                // own:http://127.0.0.1:8080/v1,name
+                Some((url, name)) => dive_types::json!({"model": "own", "own": {"url": url, "model": name, "sees": true}}),
+                None => dive_types::json!({"model": model}),
+            },
             ears: None,
             work: None,
             browser: Arc::new(dive_desk::hands::browser),
@@ -202,6 +206,7 @@ impl Scene {
                     "haiku" | "sonnet" | "opus" => (Arc::new(Claude::new(if any { kind } else { "haiku" }, |_| {}, system, false)?), kind),
                     // free, and it only gets words, from made-up apps
                     "nemotron" if any => (Arc::new(dive_models::nemotron::Nemotron::new(Default::default())), "small"),
+                    "own" if any => (Arc::new(dive_models::own::Own::new(system)), "small"),
                     _ => return failed("only Claude here"),
                 };
                 Ok(Arc::new(Watched { inner, kind: kind.into(), agent: slot.clone(), trace: traced.clone(), reply: Mutex::default() }) as Arc<dyn Brain>)

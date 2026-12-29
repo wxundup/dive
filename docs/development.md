@@ -131,7 +131,7 @@ From then on every installed Dive finds it within six hours. To take a release b
 
 `update.json` says which version is the newest, with the size and SHA-256 of both files. Its first line is a signature of the rest (Ed25519). Dive holds only the public half of the key, `KEY` in [`update.rs`](../crates/app/src/update.rs), and installs nothing that the other half did not sign. That half lies in `.dive-signing\update.key` in the user folder of the maker's PC and nowhere else. **Keep a copy of it in a safe place.** Without it no installed Dive can ever be updated again, and whoever has it can put a program on every computer that runs Dive.
 
-Before anything changes, the new version has to start once and say its number. The old one then stays beside it and watches: if the new one ends before it is up, or does not come up within 30 seconds, the old one takes its place again and does not try that version a second time.
+Before anything changes, the new version has to start once and say its number. The old one then stays beside it and watches: if the new one ends before it is up, does not come up within 30 seconds, or hangs for five minutes, the old one takes its place again and does not try that version a second time.
 
 A Dive that was built from the source or runs from an unpacked zip does not look for updates. `DIVE_UPDATES` names another address in place of `https://github.com/wxundup/dive/releases`, for tries with a server of your own. The signature is checked there as well.
 

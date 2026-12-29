@@ -23,7 +23,7 @@ pub const KEY: [u8; 32] = [8, 181, 155, 165, 100, 44, 180, 136, 72, 249, 100, 89
 const FROM: &str = "https://github.com/wxundup/dive/releases";
 /// How long a new version may take until it runs, and until it has said that it works.
 const STARTS: Duration = Duration::from_secs(30);
-const WORKS: Duration = Duration::from_secs(120);
+const WORKS: Duration = Duration::from_secs(300);
 
 fn fault(e: impl std::fmt::Display) -> Fault { Fault::Failed(e.to_string()) }
 
@@ -149,18 +149,19 @@ fn says(program: &Path) -> Option<String> {
     Some(said.trim().into())
 }
 
+/// Whether it is this version that has to say that it works. The one before also ends while that is open, and must not say it.
+fn tried(folder: &Path, now: &str) -> bool { std::fs::read_to_string(folder.join("trying")).is_ok_and(|v| v == now) && std::fs::remove_file(folder.join("trying")).is_ok() }
 /// This version runs: it need not be taken back any more, and what the update left goes away.
 pub fn works() {
     let (Some(folder), Some(place)) = (sys::folder(), sys::place()) else { return };
-    if std::fs::remove_file(folder.join("trying")).is_err() { return }
+    if !tried(&folder, NOW) { return }
     sys::settle(&place);
     for old in ["news", "bad", sys::FILE] { let _ = std::fs::remove_file(folder.join(old)); }
     std::thread::spawn(move || {
         // the one before still watches for a moment
         for _ in 0..60 {
             std::thread::sleep(Duration::from_secs(1));
-            sys::remove(&sys::aside(&place, &folder));
-            if !sys::aside(&place, &folder).exists() { break }
+            if sys::tidy(&place, &folder) { break }
         }
     });
 }
@@ -171,16 +172,23 @@ pub fn guard(args: &[String], after: fn(u32), runs: fn() -> bool) {
     let [before, place, how @ ..] = args else { return };
     let (Ok(before), place, Some(folder)) = (before.parse(), PathBuf::from(place), sys::folder_of(Path::new(place))) else { return };
     after(before);
-    if watch(&place, &folder, &|| sys::start(&place, how), &runs, (STARTS, WORKS)) { sys::start(&place, how) }
+    let started = std::cell::Cell::new(None);
+    if watch(&place, &folder, &|| started.set(sys::start(&place, how)), &runs, &|| sys::stop(&place, started.take()), (STARTS, WORKS)) { sys::start(&place, how); }
 }
 /// Whether the old one is back.
-fn watch(place: &Path, folder: &Path, start: &dyn Fn(), runs: &dyn Fn() -> bool, (starts, works): (Duration, Duration)) -> bool {
+fn watch(place: &Path, folder: &Path, start: &dyn Fn(), runs: &dyn Fn() -> bool, stop: &dyn Fn(), (starts, works): (Duration, Duration)) -> bool {
     let trying = folder.join("trying");
     start();
     let (begun, mut ran) = (Instant::now(), false);
     loop {
         std::thread::sleep(Duration::from_millis(200));
-        if !trying.exists() || begun.elapsed() > works { return false }
+        if !trying.exists() { return false }
+        // it hangs
+        if begun.elapsed() > works {
+            stop();
+            std::thread::sleep(Duration::from_millis(500));
+            break;
+        }
         let now = runs();
         // it ended before it worked, or never came
         if !now && (ran || begun.elapsed() > starts) {
@@ -283,25 +291,57 @@ mod tests {
         let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
         // what the new one does, by how often it was looked at: runs, and has said that it works
         type Goes = fn(u32) -> (bool, bool);
-        for (name, goes, back) in [("works", (|n| (true, n > 2)) as Goes, false), ("crashes", |n| (n < 3, false), true), ("never", |_| (false, false), true), ("slow", |_| (true, false), false), ("quit", |n| (n < 2, n >= 2), false)] {
+        for (name, goes, back) in [("works", (|n| (true, n > 2)) as Goes, false), ("crashes", |n| (n < 3, false), true), ("never", |_| (false, false), true), ("slow", |n| (true, n > 8), false), ("hangs", |_| (true, false), true), ("quit", |n| (n < 2, n >= 2), false)] {
             let at = folder(name);
             let (place, up) = (at.join("dive.exe"), at.join("update"));
             std::fs::create_dir_all(&up).unwrap();
             std::fs::write(&place, "new").unwrap();
             std::fs::write(sys::aside(&place, &up), "old").unwrap();
             std::fs::write(up.join("trying"), "1.0.1").unwrap();
-            let looked = Cell::new(0);
+            let (looked, stopped) = (Cell::new(0), Cell::new(false));
             let runs = || {
                 looked.set(looked.get() + 1);
                 let (on, fine) = goes(looked.get());
                 if fine { let _ = std::fs::remove_file(up.join("trying")); }
                 on
             };
-            assert_eq!(watch(&place, &up, &|| (), &runs, quick), back, "{name}");
+            assert_eq!(watch(&place, &up, &|| (), &runs, &|| stopped.set(true), quick), back, "{name}");
+            assert_eq!(stopped.get(), name == "hangs");
             assert_eq!(read(&place), if back { "old" } else { "new" }, "{name}");
             assert_eq!(read(&up.join("bad")), if back { "1.0.1" } else { "" }, "{name}");
             std::fs::remove_dir_all(at).unwrap();
         }
+    }
+    /// The one before ends right after it has put the new one there. Only the new one may say that it works.
+    #[test]
+    fn only_the_new_one_says_that_it_works() {
+        let at = folder("tried");
+        std::fs::write(at.join("trying"), "1.0.1").unwrap();
+        assert!(!tried(&at, "1.0.0") && at.join("trying").exists());
+        assert!(tried(&at, "1.0.1") && !at.join("trying").exists());
+        assert!(!tried(&at, "1.0.1"), "said once");
+        std::fs::remove_dir_all(at).unwrap();
+    }
+    /// A `dive --mcp` that a coding agent started goes on running from the old file, and must not hold up the next update.
+    #[cfg(windows)]
+    #[test]
+    fn an_old_one_that_still_runs_is_no_obstacle() {
+        let at = folder("held");
+        let (place, up) = (at.join("dive.exe"), at.join("update"));
+        std::fs::create_dir_all(&up).unwrap();
+        std::fs::copy(Path::new(&std::env::var("SystemRoot").unwrap()).join("System32/ping.exe"), up.join("old.exe")).unwrap();
+        let mut held = sys::apart(Command::new(up.join("old.exe")).args(["-n", "30", "127.0.0.1"])).stdout(Stdio::null()).spawn().unwrap();
+        std::fs::write(&place, "now").unwrap();
+        std::fs::write(up.join("new"), "new").unwrap();
+        swap(&place, &up.join("old.exe"), &up.join("new")).unwrap();
+        let read = |p: &Path| std::fs::read_to_string(p).unwrap();
+        assert_eq!((read(&place), read(&up.join("old.exe"))), ("new".into(), "now".into()));
+        assert!(!sys::tidy(&place, &up), "that one is still there");
+        held.kill().unwrap();
+        held.wait().unwrap();
+        for _ in 0..50 { if sys::tidy(&place, &up) { break } std::thread::sleep(Duration::from_millis(100)) }
+        assert!(std::fs::read_dir(&up).unwrap().next().is_none());
+        std::fs::remove_dir_all(at).unwrap();
     }
     #[test]
     fn nothing_changes_when_the_new_one_cannot_be_put_there() {

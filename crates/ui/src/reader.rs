@@ -144,6 +144,7 @@ fn walk(b: &Box, scale: f32, parent: Id, out: &mut Vec<(NodeId, Node)>) -> Vec<N
     }
     if let Some(on) = b.expanded {
         n.set_expanded(on);
+        n.add_action(if on { Action::Collapse } else { Action::Expand });
     }
     if b.off {
         n.set_disabled();
@@ -177,7 +178,8 @@ fn walk(b: &Box, scale: f32, parent: Id, out: &mut Vec<(NodeId, Node)>) -> Vec<N
 pub fn act(app: &mut App, a: ActionRequest) {
     let id = a.target_node.0;
     match (a.action, a.data) {
-        (Action::Click, _) => app.press_on(id),
+        // Windows asks for these two where a button opens something, and only when that changes it
+        (Action::Click | Action::Expand | Action::Collapse, _) => app.press_on(id),
         (Action::Focus, _) => app.focus_on(id, true),
         (Action::SetValue, Some(ActionData::Value(v))) => {
             if let Some(f) = app.panel.field(id) {

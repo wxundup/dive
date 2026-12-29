@@ -742,7 +742,7 @@ fn recorded(m: Value) -> Value {
             }
             if let Some(k) = TALK_KEYS.iter().find(|k| k.1 == out["settings"]["talk_key"]) { out["settings"]["talk_key"] = json!(k.0) }
             if let Some(s) = out["settings"].as_object_mut() {
-                s.retain(|k, v| !((k == "hands_free" || k == "startup" || k == "agents") && *v == false || k == "my_voice" && *v == true || k == "patience" && *v == "normal" || (k == "spot" || k == "writing" || k == "own") && v.is_null())); // Python never had these
+                s.retain(|k, v| !((k == "hands_free" || k == "startup" || k == "agents") && *v == false || (k == "my_voice" || k == "updates") && *v == true || k == "patience" && *v == "normal" || (k == "spot" || k == "writing" || k == "own") && v.is_null())); // Python never had these
             }
             out
         }

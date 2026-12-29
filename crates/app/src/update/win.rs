@@ -1,7 +1,7 @@
 //! An installed Dive on Windows is one folder. dive.exe is also what Dive-Setup.exe is, so that file is all that comes.
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command};
 
 use dive_types::Result;
 
@@ -27,8 +27,20 @@ pub fn moved(folder: &Path) -> Option<PathBuf> { Some(folder.parent()?.parent()?
 pub fn aside(_: &Path, folder: &Path) -> PathBuf { folder.join("old.exe") }
 pub fn unpack(got: &Path, _: &Path, _: &Path) -> Result<PathBuf> { Ok(got.into()) }
 pub fn program(thing: &Path) -> PathBuf { thing.into() }
-pub fn remove(thing: &Path) { let _ = std::fs::remove_file(thing); }
+/// One that still runs cannot go, only move out of the way.
+pub fn remove(thing: &Path) {
+    if std::fs::remove_file(thing).is_err() && thing.exists() {
+        let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_micros();
+        let _ = std::fs::rename(thing, thing.with_file_name(format!("gone-{since}.exe")));
+    }
+}
+/// Takes away the versions before. False: one of them still runs.
+pub fn tidy(_: &Path, folder: &Path) -> bool {
+    let old = |n: &str| n == "old.exe" || n.starts_with("gone-");
+    std::fs::read_dir(folder).into_iter().flatten().flatten().filter(|e| old(&e.file_name().to_string_lossy())).fold(true, |all, e| std::fs::remove_file(e.path()).is_ok() && all)
+}
 pub fn apart(c: &mut Command) -> &mut Command { c.creation_flags(NO_WINDOW) }
-pub fn start(place: &Path, how: &[String]) { let _ = Command::new(place).args(how).current_dir(place.parent().unwrap_or(Path::new("."))).spawn(); }
+pub fn start(place: &Path, how: &[String]) -> Option<Child> { Command::new(place).args(how).current_dir(place.parent().unwrap_or(Path::new("."))).spawn().ok() }
+pub fn stop(_: &Path, started: Option<Child>) { if let Some(mut c) = started { let _ = c.kill().and_then(|()| c.wait()); } }
 /// What lies beside dive.exe belongs to this version too.
 pub fn settle(place: &Path) { for (name, text) in FILES { let _ = std::fs::write(place.with_file_name(name), text); } }

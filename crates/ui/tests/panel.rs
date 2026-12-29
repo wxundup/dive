@@ -547,3 +547,19 @@ fn new_versions() {
         if !alone { assert_eq!(presses(&mut s, "Update"), [("become_new", Value::Null)]) }
     }
 }
+/// Where a button opens something, Windows does not ask for a click but for that.
+#[test]
+fn a_screen_reader_opens_a_row() {
+    use accesskit::{Action, ActionRequest, TreeId};
+    let mut s = stage();
+    opened(&mut s);
+    s.press("Settings");
+    s.go(600.0);
+    let row = |s: &dive_ui::stage::Stage| s.nodes(|n, _| (n.name.starts_with("Listen ") && n.expanded.is_some()).then_some((n.id, n.expanded)))[0];
+    for (action, open) in [(Action::Expand, true), (Action::Collapse, false)] {
+        let (id, _) = row(&s);
+        dive_ui::reader::act(&mut s.app, ActionRequest { action, target_tree: TreeId::ROOT, target_node: id.into(), data: None });
+        s.go(600.0);
+        assert_eq!(row(&s).1, Some(open));
+    }
+}

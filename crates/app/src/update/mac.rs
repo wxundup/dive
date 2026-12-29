@@ -1,6 +1,6 @@
 //! On a Mac Dive is one app, which comes in a disk image.
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 
 use dive_types::{Result, failed};
 
@@ -41,10 +41,18 @@ pub fn program(app: &Path) -> PathBuf { app.join("Contents/MacOS/dive") }
 pub fn remove(app: &Path) { let _ = std::fs::remove_dir_all(app); }
 pub fn apart(c: &mut Command) -> &mut Command { c }
 /// Through the Finder's way, because macOS holds what is allowed to an app against whoever started it.
-pub fn start(place: &Path, how: &[String]) {
+pub fn start(place: &Path, how: &[String]) -> Option<Child> {
     let mut c = Command::new("/usr/bin/open");
     // the Finder starts it with nothing of ours. A Dive with a folder of its own, for a test, keeps that
     for k in ["DIVE_HOME", "DIVE_UPDATES"] { if let Ok(v) = std::env::var(k) { c.arg("--env").arg(format!("{k}={v}")); } }
     works(c.arg("-n").arg(place).arg("--args").args(how));
+    None
+}
+/// By its path, because the Finder started it and not this program.
+pub fn stop(place: &Path, _: Option<Child>) { works(Command::new("/usr/bin/pkill").args(["-KILL", "-f"]).arg(format!("^{}", program(place).display()))); }
+/// Takes away the version before.
+pub fn tidy(place: &Path, folder: &Path) -> bool {
+    remove(&aside(place, folder));
+    !aside(place, folder).exists()
 }
 pub fn settle(_: &Path) {}

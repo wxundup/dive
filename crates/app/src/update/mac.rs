@@ -41,5 +41,10 @@ pub fn program(app: &Path) -> PathBuf { app.join("Contents/MacOS/dive") }
 pub fn remove(app: &Path) { let _ = std::fs::remove_dir_all(app); }
 pub fn apart(c: &mut Command) -> &mut Command { c }
 /// Through the Finder's way, because macOS holds what is allowed to an app against whoever started it.
-pub fn start(place: &Path, how: &[String]) { works(Command::new("/usr/bin/open").arg("-n").arg(place).arg("--args").args(how)); }
+pub fn start(place: &Path, how: &[String]) {
+    let mut c = Command::new("/usr/bin/open");
+    // the Finder starts it with nothing of ours. A Dive with a folder of its own, for a test, keeps that
+    for k in ["DIVE_HOME", "DIVE_UPDATES"] { if let Ok(v) = std::env::var(k) { c.arg("--env").arg(format!("{k}={v}")); } }
+    works(c.arg("-n").arg(place).arg("--args").args(how));
+}
 pub fn settle(_: &Path) {}

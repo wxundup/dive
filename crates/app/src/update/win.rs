@@ -37,7 +37,7 @@ pub fn remove(thing: &Path) {
 /// Takes away the versions before. False: one of them still runs.
 pub fn tidy(_: &Path, folder: &Path) -> bool {
     let old = |n: &str| n == "old.exe" || n.starts_with("gone-");
-    std::fs::read_dir(folder).into_iter().flatten().flatten().filter(|e| old(&e.file_name().to_string_lossy())).fold(true, |all, e| std::fs::remove_file(e.path()).is_ok() && all)
+    std::fs::read_dir(folder).into_iter().flatten().flatten().filter(|e| old(&e.file_name().to_string_lossy())).filter(|e| std::fs::remove_file(e.path()).is_err()).count() == 0
 }
 pub fn apart(c: &mut Command) -> &mut Command { c.creation_flags(NO_WINDOW) }
 pub fn start(place: &Path, how: &[String]) -> Option<Child> { Command::new(place).args(how).current_dir(place.parent().unwrap_or(Path::new("."))).spawn().ok() }

@@ -125,7 +125,8 @@ pub fn quit() -> i32 {
 pub struct Door(Option<UnixListener>);
 /// None: another one runs already, and shows its window now.
 pub fn first() -> Option<Door> {
-    let Some(held) = lock() else {
+    // whoever only looks whether one runs holds it for an instant, see `runs`
+    let Some(held) = lock().or_else(|| { std::thread::sleep(Duration::from_millis(50)); lock() }) else {
         ring("show");
         return None;
     };

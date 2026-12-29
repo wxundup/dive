@@ -8,7 +8,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Windows-10%20and%2011-0b2630" alt="Windows 10 and 11"></a>
   <a href="#install"><img src="https://img.shields.io/badge/macOS-14%2B-0b2630?logo=apple" alt="macOS 14 or newer"></a>
-  <a href="#install"><img src="https://img.shields.io/badge/pre--release-1.0.0--rc.3-ff5426" alt="Pre-release 1.0.0-rc.3"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/release-1.0.0--rc.4-ff5426" alt="Release 1.0.0-rc.4"></a>
 </p>
 
 <p align="center"><b>Say it once and go on with your day. Dive does it on your computer, beside you.</b></p>
@@ -19,7 +19,7 @@ Dive is a voice agent for Windows and Mac. Say "Hey Dive" and what you want done
 
 ## Quickstart
 
-1. **Install it.** Double-click `Dive-Setup.exe` on Windows or open `Dive.dmg` on a Mac.
+1. **Install it.** Get [Dive-Setup.exe](https://github.com/wxundup/dive/releases/latest/download/Dive-Setup.exe) for Windows or [Dive.dmg](https://github.com/wxundup/dive/releases/latest/download/Dive.dmg) for a Mac, and double-click it.
 2. **Choose who does the thinking.** Dive's window opens. Click **Set up Dive** and connect Claude, ChatGPT or OpenRouter, or choose a model of your own later in Settings. If Claude Code is missing, Dive installs it.
 3. **Talk.** Say "Hey Dive, open the calculator", or hold Right Ctrl (Right Option on a Mac) and say it without the name. "Stop" ends whatever it is doing.
 
@@ -37,7 +37,9 @@ Dive is a voice agent for Windows and Mac. Say "Hey Dive" and what you want done
 
 Meanwhile Dive downloads its speech model once, 1.1 GB. Have 4 GB free: it keeps 2.7 GB. You need not wait: choose **Type until then**, and a click on the dot shows how far it is.
 
-To update, do the same with a newer file. Your settings stay, and speech models of older versions are deleted.
+**Updates** come by themselves. Dive looks for a new version every six hours. On Windows it installs one after you have been away for ten minutes, or the next time Dive starts. If the new version does not start, the old one comes back. On a Mac it waits until you press **Update**, because macOS then asks again for the three permissions above. Settings, **Updates**, shows your version and switches this off. Your settings stay.
+
+Versions before 1.0.0-rc.4 cannot update themselves: install the new file once, over the old one.
 
 <details>
 <summary>Other ways to install, and how to remove it</summary>
@@ -208,7 +210,7 @@ These are our own tests in made-up programs, run on 24 and 25 December 2026 with
 | Lends its hands to coding agents (MCP) | Yes, in the background, and you say yes to what counts | Not stated | Yes | Not stated | Yes |
 | Spoken languages | English | Not stated | Many | Many | Depends on the voice model |
 | Signed download | No | Part of the ChatGPT app | No | Yes, for macOS and Windows | No |
-| Updates itself | No | Not stated | Not stated | Yes | Not stated |
+| Updates itself | Yes on Windows. On a Mac you press a button | Not stated | Not stated | Yes | Not stated |
 | Price | Not on sale yet. Runs on your plan or key | [From $100 a month](https://www.forbes.com/sites/gabrielalinzainescu/2026/12/15/openais-skydive-runs-your-mac-by-voice-starting-at-100-a-month/), with 5 h a week | Free, MIT | Free, MIT | Free, MIT or Apache-2.0 |
 
 From their own pages and READMEs, as of 27 December 2026. "Not stated" means that we found nothing about it there. We have not run them side by side, so this table says nothing about which one finishes more work.
@@ -224,6 +226,7 @@ From their own pages and READMEs, as of 27 December 2026. "Not stated" means tha
 | A background task | The web pages, files and windows it opens for that task go to Claude. When Dive looks after your messages, that is the text of the window it watches |
 | Documents Dive wrote in with you | The names of the last eight stay in `data/papers.json`. The model sees them when you ask for one. Clearing the history deletes them |
 | Fonts you ask to see and don't have | Their names go to Google Fonts, which sends the font back |
+| Looking for updates | Every six hours Dive asks GitHub for the newest version, which sees your internet address as with any download. Nothing about you or your computer is sent. Settings, **Updates**, switches it off |
 | Keys and sign-ins | Stay with your system: Credential Manager and encryption for your user on Windows, the Keychain on a Mac |
 
 [Models, prices and what each one receives](docs/models.md)
@@ -257,7 +260,6 @@ From their own pages and READMEs, as of 27 December 2026. "Not stated" means tha
 ## Roadmap
 
 - Signed downloads for Windows and macOS
-- Updates that install themselves
 - 1.0.0, when no task of our own tests fails any more
 
 ## Work on it

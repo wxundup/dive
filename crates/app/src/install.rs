@@ -6,15 +6,10 @@ use std::process::Command;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use dive_app::update::FILES;
 use dive_types::json;
 use dive_ui::{Options, Ui};
 
-const FILES: [(&str, &str); 4] = [
-    ("install.ps1", include_str!("../../../install.ps1")),
-    ("Uninstall.cmd", include_str!("../../../Uninstall.cmd")),
-    ("LICENSE", include_str!("../../../LICENSE")),
-    ("LICENSES.txt", include_str!(concat!(env!("OUT_DIR"), "/LICENSES.txt"))),
-];
 const NO_WINDOW: u32 = 0x0800_0000;
 /// So long it can be read that something goes on, however quick it is.
 const SHOWS: Duration = Duration::from_millis(1800);

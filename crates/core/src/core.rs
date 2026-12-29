@@ -43,7 +43,7 @@ pub const KEY_CODES: [(&str, u16); 7] = [("right ctrl", 0xA3), ("right alt", 0xA
 pub const KEY_CODES: [(&str, u16); 6] = [("right option", 0xA5), ("right command", RIGHT_COMMAND), ("fn", FN), ("right shift", 0xA1), ("right control", 0xA3), ("f13", 0x7C)];
 const ESCAPE: u16 = 0x1B;
 pub static DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| match json!({"mode": "wake", "wake": &*wake::DEFAULT, "talk_key": KEY_CODES[0].0, "microphone": null, "model": "haiku", "chatgpt_model": null, "fast": false,
-    "background_model": "opus", "decider": "free", "memory": true, "captions": true, "hands_free": false, "my_voice": true, "patience": "normal", "spot": null, "writing": null, "own": null, "agents": false}) {
+    "background_model": "opus", "decider": "free", "memory": true, "captions": true, "hands_free": false, "my_voice": true, "patience": "normal", "spot": null, "writing": null, "own": null, "agents": false, "updates": true}) {
     Value::Object(o) => o,
     _ => Map::new(),
 });
@@ -1007,7 +1007,7 @@ impl Core {
         let one_of = |v: &Value, all: &[&str]| v.as_str().is_some_and(|v| all.contains(&v));
         let model = |v: &Value| one_of(v, &CLAUDES) || one_of(v, &["chatgpt", "nemotron"]) || v.as_str().is_some_and(|v| if v == own::NAME { own::now().is_some() } else { cloud::about(v).is_some() });
         if !(fits("mode", &|v| one_of(v, &["wake", "open", "key"])) && fits("talk_key", &|v| one_of(v, &KEY_CODES.map(|k| k.0))) && fits("model", &model) && fits("background_model", &|v| one_of(v, &BEHIND))
-            && fits("decider", &|v| one_of(v, &DECIDERS.map(|d| d.0))) && fits("patience", &|v| one_of(v, &PATIENCE)) && ["fast", "memory", "captions", "hands_free", "my_voice", "agents"].iter().all(|k| fits(k, &Value::is_boolean)) && fits("chatgpt_model", &|v| v.is_null() || v.is_string()))
+            && fits("decider", &|v| one_of(v, &DECIDERS.map(|d| d.0))) && fits("patience", &|v| one_of(v, &PATIENCE)) && ["fast", "memory", "captions", "hands_free", "my_voice", "agents", "updates"].iter().all(|k| fits(k, &Value::is_boolean)) && fits("chatgpt_model", &|v| v.is_null() || v.is_string()))
         {
             return;
         }

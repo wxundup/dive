@@ -13,10 +13,12 @@ dive-models = { workspace = true }
 dive-ui = { workspace = true }
 dive-glass = { workspace = true }
 dive-core = { workspace = true }
+ed25519-dalek = { workspace = true }
 
 [dev-dependencies]
 dive-agent = { workspace = true }
 image = { workspace = true }
+rand = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Win32_Foundation", "Win32_Networking_WinHttp", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Pipes", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

@@ -85,6 +85,15 @@ fn main() {
         snap(&mut s, &format!("{tone}-model"));
         s.press("Your own model");
         snap(&mut s, &format!("{tone}-own"));
+        let update = |phase: &str, alone: bool| json!({"type": "update", "phase": phase, "now": "1.0.0", "version": "1.0.1", "more": "", "alone": alone});
+        s.send(update("ready", true));
+        s.press("Your own model");
+        s.go(700.0);
+        s.press("Updates");
+        snap(&mut s, &format!("{tone}-update"));
+        let mut s = stage(dark, size);
+        s.send(update("ready", false));
+        snap(&mut s, &format!("{tone}-update-waits"));
         let mut s = stage(dark, size);
         s.send(state("asking", "Close 3 tabs without saving?", json!({"heard": "close everything", "running": true})));
         snap(&mut s, &format!("{tone}-ask"));

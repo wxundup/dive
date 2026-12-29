@@ -14,6 +14,8 @@ use dive_types::{Area, Value, json};
 use dive_ui::{Dot, Ui};
 
 mod say;
+pub mod update;
+use update::{New, Updates};
 use say::{Teller, spot};
 
 /// How long it waits before it tries again to get the speech model.
@@ -23,8 +25,14 @@ const OPENS: Duration = Duration::from_millis(700);
 /// How long the very first window may wait for the letters it is written with. They come later otherwise.
 const LETTERS: Duration = Duration::from_millis(1500);
 
+/// How long after the start it looks for a new version, how often then, and how long they have to be away before Dive starts itself anew for it.
+const FIRST_LOOK: Duration = Duration::from_secs(20);
+const LOOKS: Duration = Duration::from_secs(6 * 3600);
+const GONE: f64 = 600.0;
+
 /// Everything that runs. Its parts call each other from their own threads, and the core comes last because it loads the longest.
 pub struct App {
+    me: Weak<App>,
     ui: OnceLock<Ui>,
     cues: Cues,
     core: OnceLock<Arc<Core>>,
@@ -35,6 +43,16 @@ pub struct App {
     ending: AtomicBool,
     /// there from the first start until Dive is set up, so that a restart in between goes on with it
     new: OnceLock<PathBuf>,
+    /// None for a Dive that was not installed
+    updates: Option<Updates>,
+    /// one look or one change at a time
+    updating: Mutex<()>,
+}
+/// Puts a version that came earlier in the place of this one. True: this program has to end now, and Dive comes back by itself.
+pub fn update_at_start(open: bool) -> bool {
+    let wants = dive_core::files::read_json(&dive_types::home().join("config.json")).is_none_or(|c| c["updates"] != false);
+    let Some(updates) = Updates::here().filter(|_| wants && update::by_itself()) else { return false };
+    updates.waits().is_some_and(|new| updates.put(&new).and_then(|()| updates.goes(open)).is_ok())
 }
 /// Whether Dive was never set up here. Remembers it as well.
 fn is_new(folder: &std::path::Path, mark: &std::path::Path) -> bool {
@@ -55,6 +73,7 @@ impl App {
             if let Some(ui) = app.ui.get() { ui.send(json!({"type": "setup", "on": true})) }
             app.letters();
         }
+        app.keeps_new();
         app
     }
     /// world: may change what the shape knows of the screen, for examples that have one of their own. with: what the core works with, made on a thread of its own while the shape is there already.
@@ -76,7 +95,7 @@ impl App {
                 rests: Box::new(move || if let Some(app) = rests.upgrade() { app.rests() }),
                 ..World::new(dive_desk::screen::raw, |picture, words| Ok(dive_desk::sight::find(&dive_desk::sight::read(picture)?, words)))
             });
-            App { ui: OnceLock::new(), cues: Cues::new(world), core: OnceLock::new(), early: Default::default(), teller: Default::default(), quit: Box::new(quit), ending: false.into(), new: OnceLock::new() }
+            App { me: me.clone(), ui: OnceLock::new(), cues: Cues::new(world), core: OnceLock::new(), early: Default::default(), teller: Default::default(), quit: Box::new(quit), ending: false.into(), new: OnceLock::new(), updates: Updates::here(), updating: Default::default() }
         });
         let (mine, soon) = (Arc::downgrade(&app), Arc::downgrade(&app));
         let _ = app.ui.set(Ui::start(
@@ -155,9 +174,69 @@ impl App {
     }
     /// Closes everything, and then the program ends.
     pub fn quit(&self) { self.ends(None) }
+    /// Looks for new versions as long as Dive runs, and installs one when nobody would notice.
+    fn keeps_new(self: &Arc<Self>) {
+        if self.updates.is_none() { return }
+        self.news("fine", None, "");
+        let me = Arc::downgrade(self);
+        let _ = thread::Builder::new().name("dive-updates".into()).spawn(move || {
+            thread::sleep(FIRST_LOOK);
+            let (by_itself, mut looked) = (update::by_itself(), None::<Instant>);
+            while let Some(app) = me.upgrade() {
+                if app.core.get().is_some_and(|c| c.get(|s| s.cfg["updates"] != false)) {
+                    if looked.is_none_or(|l| l.elapsed() > LOOKS) {
+                        app.look_for_new(false);
+                        looked = Some(Instant::now());
+                    }
+                    if by_itself && app.nobody_is_there() { app.become_new() }
+                }
+                drop(app);
+                thread::sleep(Duration::from_secs(30));
+            }
+        });
+    }
+    /// Nothing goes on that a new start would end, and nobody has touched the computer for a while.
+    fn nobody_is_there(&self) -> bool {
+        let Some(core) = self.core.get() else { return false };
+        dive_desk::hands::since_theirs() > GONE && core.free() && core.quiet.work.live().is_empty() && core.quiet.watches().is_empty() && self.seen().frame.is_none()
+            && !dive_desk::screen::filled() && self.new.get().is_none_or(|mark| !mark.exists())
+    }
+    /// phase: fine, looks, gets, ready, puts or failed. more: how many percent are here, or why it failed.
+    fn news(&self, phase: &str, new: Option<&New>, more: &str) {
+        if let Some(ui) = self.ui.get() { ui.send(json!({"type": "update", "phase": phase, "now": update::NOW, "version": new.map(|n| &n.version), "more": more, "alone": update::by_itself()})) }
+    }
+    /// Looks for a newer version and gets it. asked: they want to know, so a failure is said. Otherwise the next look may go better.
+    fn look_for_new(&self, asked: bool) {
+        let Some(updates) = &self.updates else { return };
+        let Ok(_one) = self.updating.try_lock() else { return };
+        if asked { self.news("looks", None, "") }
+        let done = updates.look().and_then(|new| {
+            if let Some(new) = &new { updates.get(new, &|part| self.news("gets", Some(new), &part.to_string()))? }
+            Ok(new)
+        });
+        match done {
+            Ok(Some(new)) => self.news("ready", Some(&new), ""),
+            Ok(None) => self.news("fine", None, ""),
+            Err(why) if asked => self.news("failed", None, &why.to_string()),
+            Err(_) => self.news("fine", None, ""),
+        }
+    }
+    /// Puts the version that is here in the place of this one, and ends. Dive comes back as it was.
+    fn become_new(&self) {
+        let Some(updates) = &self.updates else { return };
+        let Ok(_one) = self.updating.try_lock() else { return };
+        let Some(new) = updates.waits() else { return };
+        self.news("puts", Some(&new), "");
+        match updates.put(&new).and_then(|()| updates.goes(self.seen().frame.is_some())) {
+            Ok(()) => self.quit(),
+            Err(why) => self.news("failed", Some(&new), &why.to_string()),
+        }
+    }
+
     /// Whoever comes second leaves it to the first, or the program would end while that one still closes.
     fn ends(&self, why: Option<&str>) {
         if self.ending.swap(true, SeqCst) { return }
+        if why.is_none() && self.core.get().is_some() { update::works() } // they ended it, it did not break
         self.close();
         (self.quit)(why)
     }
@@ -193,6 +272,7 @@ impl App {
         };
         core.snapshot().into_iter().for_each(|m| self.send(m));
         early.into_iter().for_each(|(name, value)| { core.call(&name, value); });
+        update::works();
         if listen {
             get_models(&core);
             core.hear();
@@ -217,6 +297,8 @@ impl App {
                 });
                 if next.is_ok() { self.quit() }
             }
+            "look_for_new" => { let me = self.me.clone(); thread::spawn(move || if let Some(app) = me.upgrade() { app.look_for_new(true) }); }
+            "become_new" => { let me = self.me.clone(); thread::spawn(move || if let Some(app) = me.upgrade() { app.become_new() }); }
             "set_up" => if let Some(mark) = self.new.get() { let _ = std::fs::remove_file(mark); }
             "broken" => self.ends(Some(value.as_str().unwrap_or("unknown reason"))),
             _ => {

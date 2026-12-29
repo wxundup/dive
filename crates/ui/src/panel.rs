@@ -4,7 +4,7 @@ use crate::boxes::{Id, Kind, Node, Use, id};
 use crate::clock::{clock, when};
 use crate::field::Field;
 use crate::paint::{ALL, Color, EASE_OUT, Face, ONE, PRETTY, Rect, SETTLE, Type, rgb};
-use crate::state::{Job, State, Task, Used, title};
+use crate::state::{Job, State, Task, Update, Used, title};
 use accesskit::Role;
 use dive_types::{MAC, MIC_BLOCKED, Value, here, json};
 use std::collections::HashMap;
@@ -611,6 +611,37 @@ impl App {
             kids
         })
     }
+    /// New versions of Dive: how far that is, and whether it goes by itself.
+    fn update_row(&mut self, u: Update) -> Node {
+        let now = match u.phase.as_str() {
+            "looks" => "Looking".into(),
+            "gets" => format!("Getting {}: {} %", u.version, u.more),
+            "ready" => format!("{} is ready", u.version),
+            "puts" => format!("Installing {}", u.version),
+            "failed" => "Did not work".into(),
+            _ => u.now.clone(),
+        };
+        self.setting("update", "Updates", now, "", move |a| {
+            let mut kids = vec![a.flip(nth("update", "auto"), if u.alone { "Update by itself" } else { "Get new versions by itself" }, a.s.settings.get("updates") != Some(&json!(false)), "updates")];
+            if u.phase == "failed" { kids.extend(a.alert(u.more.clone())) }
+            let busy = matches!(u.phase.as_str(), "looks" | "gets" | "puts");
+            if u.phase == "ready" { kids.push(a.act_row(nth("update", "now"), "arrow-clockwise-bold", "Restart and update", |a| a.call("become_new", Value::Null))) }
+            else {
+                let mut n = a.act_row(nth("update", "look"), "magnifying-glass-bold", "Look for a new version", |a| a.call("look_for_new", Value::Null));
+                n.off = busy;
+                kids.push(n);
+            }
+            let how = if u.alone { "A new version is installed while you are away, or when Dive starts." } else { "macOS will ask again what Dive may do, so a new version is installed when you say so." };
+            kids.push(a.note(format!("You have Dive {}. {how}", u.now), true));
+            kids
+        })
+    }
+    /// A new version that waits for them.
+    fn update_box(&mut self) -> Option<Node> {
+        let u = self.s.update.clone().filter(|u| u.phase == "ready" && !u.alone)?;
+        let way = self.big_button(nth("update", "box"), None, "Update", false, |a| a.call("become_new", Value::Null));
+        Some(Node::column(vec![self.offer(&format!("Dive {} is ready", u.version), "macOS will ask again what Dive may do", vec![way])]).pad(8.0, 0.0, 20.0, 0.0).named(id("update"), Role::Group, "A new version of Dive"))
+    }
     /// A row that is only a switch. under: what to know while it is on.
     fn switched(&mut self, key: &'static str, name: &'static str, on: bool, under: &str) -> Node {
         let id = nth("row", key);
@@ -682,6 +713,7 @@ impl App {
         if !self.s.commands.is_empty() {
             rows.push(self.commands_row());
         }
+        if let Some(u) = self.s.update.clone() { rows.push(self.update_row(u)) }
         if !self.s.tasks.is_empty() {
             rows.push(self.twice(nth("twice", "history"), "Clear history", "Click again to clear", true, "clear"));
         }
@@ -1092,6 +1124,7 @@ impl App {
         under.w = None;
         let mut kids = if self.s.phase == "asking" { vec![self.ask_box(), self.rule()] } else { vec![] };
         kids.extend(self.allow_box().into_iter().flat_map(|n| [n, self.rule()]));
+        if self.page == Page::History { kids.extend(self.update_box().into_iter().flat_map(|n| [n, self.rule()])) }
         kids.extend(if self.page == Page::Settings { self.settings_page() } else { self.history_page() });
         let page = Node::row(vec![Node::column(kids).wide(wide)]).top().pad(0.0, 0.0, 0.0, left);
         let mut body = Node::column(vec![page]).named(BODY, Role::ScrollView, if self.page == Page::Settings { "Settings" } else { "History" });

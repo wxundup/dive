@@ -8,6 +8,7 @@ The keys and names of programs here are those of Windows. You can say them the s
 
 - Dive is the small orange dot in the lower right corner of your screen. Say "Hey Dive", or hold Right Ctrl while you talk. Click the dot or its tray icon to open the window with your past commands and the settings, and to type a command. Quit from the tray icon.
 - It starts with Windows and waits as the dot. Settings, **Start with Windows**, switches that off.
+- It keeps itself up to date. Settings, **Updates**, shows which version you have, looks for a new one now, or switches that off. A new version never interrupts you: it is installed after ten minutes without mouse and keyboard, when nothing runs and Dive waits for nothing, or when Dive starts the next time.
 - There is only ever one of it, and it changes its shape. It never fades out in one place to come up in another. See [What the shape tells you](#what-the-shape-tells-you).
 - Drag the dot to put it somewhere else, on any screen. It stays where you let go, and is there again after a restart. It goes along to the screen you are working on, to the same spot there. Let go of it near its corner and it goes back to its place there.
 - It takes no clicks unless the mouse is right on the dot, and clicks Dive makes itself go through it. It leaves while a game or a film fills the screen.

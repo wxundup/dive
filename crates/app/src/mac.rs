@@ -110,6 +110,7 @@ fn lock() -> Option<File> {
     let file = File::options().create(true).truncate(false).write(true).open(place().join("running")).ok()?;
     (unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0).then_some(file)
 }
+pub fn runs() -> bool { lock().is_none() }
 /// Closes the Dive that runs, as Quit in its menu does. 0: none runs any more.
 pub fn quit() -> i32 {
     if lock().is_some() { return 0 }

@@ -127,6 +127,19 @@ impl Claude {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Install { Runs, Done, Failed(String) }
+/// Where Dive is with new versions of itself.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Update {
+    /// fine, looks, gets, ready, puts or failed
+    pub phase: String,
+    /// this version, and the newer one
+    pub now: String,
+    pub version: String,
+    /// how many percent are here, or why it failed
+    pub more: String,
+    /// it is installed without them
+    pub alone: bool,
+}
 /// How much of a plan is used up, 0 to 1, and when it starts again (seconds since 1970).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Used {
@@ -172,6 +185,8 @@ pub struct State {
     pub install: Option<Install>,
     pub chatgpt: ChatGpt,
     pub own: Own,
+    /// None: this Dive was not installed, so nothing replaces it
+    pub update: Option<Update>,
     pub notes: Map<String, Value>,
     pub commands: Vec<Saved>,
     pub keys: Vec<String>,
@@ -200,7 +215,7 @@ impl Default for State {
         let no = String::new;
         State {
             phase: "starting".into(), text: "Starting".into(), hint: no(), kind: no(), code: no(), heard: no(), began: None, running: false, command: no(), steps: vec![], tasks: vec![],
-            listening: true, wakes: false, problem: no(), loads: no(), limits: None, cloud: false, claude: false, claude_is: Claude::Unknown, setup: false, install: None, chatgpt: ChatGpt::default(), own: Own::default(), notes: Map::new(), commands: vec![], keys: vec![], mics: vec![], overhear: false, teach: None,
+            listening: true, wakes: false, problem: no(), loads: no(), limits: None, cloud: false, claude: false, claude_is: Claude::Unknown, setup: false, install: None, chatgpt: ChatGpt::default(), own: Own::default(), update: None, notes: Map::new(), commands: vec![], keys: vec![], mics: vec![], overhear: false, teach: None,
             jobs: vec![], ink: false, fast_problem: no(), decider_problem: no(), allowed: Value::Null, screen_asked: false, screen_came: false, about: vec![], habits: vec![], recent: vec![], settings: settings.as_object().cloned().unwrap_or_default(), count: 0,
         }
     }
@@ -280,6 +295,7 @@ impl State {
                 "failed" => Claude::Failed(text(m, "more")),
                 _ => return false,
             },
+            "update" => self.update = Some(Update { phase: text(m, "phase"), now: text(m, "now"), version: text(m, "version"), more: text(m, "more"), alone: yes(m.get("alone")) }),
             "ink" => self.ink = yes(m.get("on")),
             "overhear" => self.overhear = yes(m.get("on")),
             "limits" => {

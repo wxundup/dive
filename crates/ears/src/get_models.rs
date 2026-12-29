@@ -67,7 +67,7 @@ fn long(p: &Path) -> u64 { fs::metadata(p).map_or(0, |m| m.len()) }
 
 /// Gets one file. It gives up after three tries in a row that brought nothing, because the largest is 750 MB and some connections drop every few minutes.
 /// before: what has arrived of the others, size: of all of them.
-fn fetch((name, address, digest, bytes): Item, to: &Path, (before, size): (u64, u64), say: Say) -> Result {
+pub fn fetch((name, address, digest, bytes): (&str, &str, &str, u64), to: &Path, (before, size): (u64, u64), say: Say) -> Result {
     let part = to.with_added_extension("part");
     if let Some(p) = to.parent() { fs::create_dir_all(p).map_err(fault)?; }
     let (mut tries, mut damaged) = (0, false);
@@ -96,7 +96,8 @@ fn fetch((name, address, digest, bytes): Item, to: &Path, (before, size): (u64, 
     }
     fs::rename(&part, to).map_err(fault)
 }
-fn sum(path: &Path) -> Result<String> {
+/// Its SHA-256.
+pub fn sum(path: &Path) -> Result<String> {
     let (mut file, mut seen, mut block) = (File::open(path).map_err(fault)?, Sha256::new(), vec![0; 1 << 20]);
     loop {
         let n = file.read(&mut block).map_err(fault)?;
@@ -104,17 +105,23 @@ fn sum(path: &Path) -> Result<String> {
         seen.update(&block[..n]);
     }
 }
+fn agent() -> ureq::Agent {
+    let wait = Some(Duration::from_secs(60));
+    // the encryption of Windows, with the certificates it trusts
+    let safe = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
+    ureq::Agent::config_builder().tls_config(safe).timeout_connect(wait).timeout_recv_response(wait).timeout_per_read(wait).build().into()
+}
+/// A short text from the web, of at most so many bytes.
+pub fn text(address: &str, most: u64) -> Result<String> {
+    agent().get(address).call().map_err(fault)?.body_mut().with_config().limit(most).read_to_string().map_err(fault)
+}
 /// The rest of the file, after what is there already.
 fn once(address: &str, bytes: u64, part: &Path, told: &dyn Fn(u64) -> Result) -> std::result::Result<(), Trouble> {
     if long(part) > bytes { let _ = fs::remove_file(part); }
     let had = long(part);
     if had == bytes && bytes > 0 { return Ok(()) }
-    let wait = Some(Duration::from_secs(60));
-    // the encryption of Windows, with the certificates it trusts
-    let safe = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
-    let agent: ureq::Agent = ureq::Agent::config_builder().tls_config(safe).timeout_connect(wait).timeout_recv_response(wait).timeout_per_read(wait).build().into();
     // as it is: packed once more it could not go on in the middle
-    let mut ask = agent.get(address).header("accept-encoding", "identity");
+    let mut ask = agent().get(address).header("accept-encoding", "identity");
     if had > 0 { ask = ask.header("range", format!("bytes={had}-")) }
     let mut r = ask.call().map_err(dropped)?;
     let on = had > 0 && r.status() == 206;

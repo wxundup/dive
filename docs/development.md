@@ -50,7 +50,7 @@ cargo run -p dive -- --get-models --only-font
 cargo test --workspace
 ```
 
-These tests need no model, microphone or account. On GitHub they run on Windows for every change, and on a Mac when you start the workflow **Check** by hand, because a minute on a Mac counts as ten. A release is built, installed, tried and removed on both. They use windows of their own, far off the screen, and pretend servers on this PC. With the speech models in place, the tests of `ears` also hear recordings. Without the font, the tests of `ui` that measure text pass without looking.
+These tests need no model, microphone or account. On GitHub they run on Windows for every change, and on a Mac when you start the workflow **Check** by hand, because it takes long. A release is built, installed, tried and removed on both. They use windows of their own, far off the screen, and pretend servers on this PC. With the speech models in place, the tests of `ears` also hear recordings. Without the font, the tests of `ui` that measure text pass without looking.
 
 `cargo test` leaves out the tests marked `ignored`. They measure speed or need a quiet PC. To run those of one crate: `cargo test --release -p dive-core -- --ignored --nocapture`. One of them, `loan`, sends a key that no program knows to the PC in front, to see that a key pressed during a step of Dive waits and arrives once.
 
@@ -114,7 +114,26 @@ The head of [`docs/media/make.py`](media/make.py) says how the clips of the READ
 	git push origin v1.0.0
 	```
 
-GitHub then builds `Dive-Setup.exe`, `dive.zip` and `Dive.dmg`, installs each on a clean machine with the real speech models, removes it again, and publishes the release only if all of that worked. A tag with a dash, such as `v1.0.0-rc.1`, makes a pre-release of the same version to try. The repository is private, so customers cannot download from it: give them the files, or put `dive.zip` with `dive.zip.sha256` on your own server for `install.ps1 -From`.
+GitHub then builds `Dive-Setup.exe`, `dive.zip` and `Dive.dmg`, installs each on a clean machine with the real speech models, removes it again, and publishes a pre-release only if all of that worked. The tag is the version with a `v` before it. Versions look like `1.0.0` or `1.0.0-rc.4`, and nothing else counts as one.
+
+3. Try it. No installed Dive takes it yet. When it is good, sign it and make it the newest release:
+
+	```powershell
+	gh release download v1.0.0 -D dist\signed -p Dive-Setup.exe -p Dive.dmg
+	cargo run --release -p dive --example sign -- $HOME\.dive-signing\update.key dist\signed
+	gh release upload v1.0.0 dist\signed\update.json
+	gh release edit v1.0.0 --prerelease=false --latest
+	```
+
+From then on every installed Dive finds it within six hours. To take a release back, make the one before the newest again: `gh release edit v0.9.9 --latest`. A Dive that already has the newer one keeps it, because it never goes back to an older version.
+
+### How it updates itself
+
+`update.json` says which version is the newest, with the size and SHA-256 of both files. Its first line is a signature of the rest (Ed25519). Dive holds only the public half of the key, `KEY` in [`update.rs`](../crates/app/src/update.rs), and installs nothing that the other half did not sign. That half lies in `.dive-signing\update.key` in the user folder of the maker's PC and nowhere else. **Keep a copy of it in a safe place.** Without it no installed Dive can ever be updated again, and whoever has it can put a program on every computer that runs Dive.
+
+Before anything changes, the new version has to start once and say its number. The old one then stays beside it and watches: if the new one ends before it is up, or does not come up within 30 seconds, the old one takes its place again and does not try that version a second time.
+
+A Dive that was built from the source or runs from an unpacked zip does not look for updates. `DIVE_UPDATES` names another address in place of `https://github.com/wxundup/dive/releases`, for tries with a server of your own. The signature is checked there as well.
 
 `Dive-Setup.exe` is `dive.exe` under another name: started as that, it unpacks `install.ps1` from inside itself, runs it and starts the installed Dive. With `DIVE_INSTALL_TO` naming a folder it installs there and starts nothing.
 

@@ -40,6 +40,7 @@ fn begin() {
             run(args.first().is_none_or(|a| a != "--hidden"))
         }
         Some("--do") if args.len() == 2 => one(&args[1]),
+        Some("--guard") => dive_app::update::guard(&args[1..], sys::after, sys::runs),
         Some("--quit") => std::process::exit(sys::quit()),
         Some("--get-models") => std::process::exit(dive_ears::get_models::main(&args[1..])),
         #[cfg(target_os = "macos")]
@@ -64,6 +65,8 @@ fn begin() {
 fn run(open: bool) {
     // on a Mac the first thread would go on without this one
     let Some(door) = sys::first() else { sys::end(0) };
+    // one that came while Dive ran takes its place first
+    if dive_app::update_at_start(open) { sys::end(0) }
     let (done, over) = mpsc::channel::<Option<String>>();
     let app = dive_app::App::start(home(), Default::default(), true, move |why| { let _ = done.send(why.map(String::from)); });
     if open { app.open() }

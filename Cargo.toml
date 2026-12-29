@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.0.0-rc.4"
 edition = "2024"
 license = "LicenseRef-Proprietary"
 
@@ -28,6 +28,7 @@ fancy-regex = "0.22"
 parking_lot = "0.13"
 base64 = "0.22"
 sha2 = "0.10"
+ed25519-dalek = { version = "3", default-features = false, features = ["fast"] }
 rand = "0.9"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 windows = "0.101"

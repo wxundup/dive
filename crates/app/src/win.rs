@@ -39,11 +39,18 @@ pub fn after(before: u32) {
     }
 }
 
+/// What the Dive that runs is known by. One with a folder of its own, for a test, is not taken for the installed one.
+fn named(what: &str) -> HSTRING {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let own = std::env::var_os("DIVE_HOME").map(|h| { let mut n = DefaultHasher::new(); h.to_ascii_lowercase().hash(&mut n); format!("-{:x}", n.finish()) });
+    HSTRING::from(format!("{what}{}", own.unwrap_or_default()))
+}
+pub fn runs() -> bool { unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &named("DiveVoiceControl")).inspect(|m| { let _ = CloseHandle(*m); }).is_ok() } }
+
 /// Closes the Dive that runs, as Quit in its menu does. 0: none runs any more.
 pub fn quit() -> i32 {
     unsafe {
-        let runs = || OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, w!("DiveVoiceControl")).inspect(|m| { let _ = CloseHandle(*m); }).is_ok();
-        if let Ok(ask) = OpenEventW(EVENT_MODIFY_STATE, false, w!("DiveQuit")) { let _ = SetEvent(ask); }
+        if let Ok(ask) = OpenEventW(EVENT_MODIFY_STATE, false, &named("DiveQuit")) { let _ = SetEvent(ask); }
         for _ in 0..100 {
             if !runs() { return 0 }
             std::thread::sleep(std::time::Duration::from_millis(200));
@@ -57,16 +64,16 @@ pub struct Door { show: Option<isize>, quit: Option<isize> }
 /// None: another one runs already, and shows its window now.
 pub fn first() -> Option<Door> {
     unsafe {
-        let _running = CreateMutexW(None, false, w!("DiveVoiceControl"));
+        let _running = CreateMutexW(None, false, &named("DiveVoiceControl"));
         let first = GetLastError() != ERROR_ALREADY_EXISTS;
-        let show = CreateEventW(None, false, false, w!("DiveShowWindow"));
+        let show = CreateEventW(None, false, false, &named("DiveShowWindow"));
         if !first { // a second start just opens the window of the first, and lets it come to the front
             let _ = AllowSetForegroundWindow(ASFW_ANY);
             if let Ok(show) = show { let _ = SetEvent(show); }
             return None;
         }
         let _ = SetCurrentProcessExplicitAppUserModelID(w!("Dive.VoiceControl"));
-        let quit = CreateEventW(None, false, false, w!("DiveQuit"));
+        let quit = CreateEventW(None, false, false, &named("DiveQuit"));
         Some(Door { show: show.ok().map(|h| h.0 as isize), quit: quit.ok().map(|h| h.0 as isize) })
     }
 }
@@ -78,10 +85,10 @@ impl Door {
     }
 }
 /// The way from `dive --mcp` to the Dive that runs. Windows lets nobody but this user write there, and nobody from another computer.
-fn way() -> String { format!(r"\\.\pipe\Dive-agents-{}", std::env::var("USERNAME").unwrap_or_default().to_lowercase()) }
+fn way() -> HSTRING { named(&format!(r"\\.\pipe\Dive-agents-{}", std::env::var("USERNAME").unwrap_or_default().to_lowercase())) }
 /// Answers what comes there, each visit on a thread of its own.
 pub fn agents(answer: impl Fn(&str) -> String + Send + Sync + 'static) {
-    let (answer, way) = (std::sync::Arc::new(answer), HSTRING::from(way()));
+    let (answer, way) = (std::sync::Arc::new(answer), way());
     let mut first = FILE_FLAG_FIRST_PIPE_INSTANCE; // a program that took the name before gets nothing
     loop {
         let pipe = unsafe { CreateNamedPipeW(&way, PIPE_ACCESS_DUPLEX | first, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, PIPE_UNLIMITED_INSTANCES, 65_536, 65_536, 0, None) };
@@ -103,7 +110,7 @@ pub fn ask(line: &str) -> Option<String> {
     opens.read(true).write(true).security_qos_flags(SECURITY_IDENTIFICATION.0);
     let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
     let pipe = loop {
-        match opens.open(way()) {
+        match opens.open(way().to_os_string()) {
             Ok(p) => break p,
             // all of them are taken for a moment
             Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY.0 as i32) && std::time::Instant::now() < until => std::thread::sleep(std::time::Duration::from_millis(20)),

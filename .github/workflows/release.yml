@@ -19,7 +19,7 @@ jobs:
           rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
           .\package.ps1
           $says = (.\dist\files\dive.exe --version | Out-String).Trim()
-          if ("$env:GITHUB_REF_TYPE" -eq 'tag' -and $says -ne "Dive $($env:GITHUB_REF_NAME.TrimStart('v').Split('-')[0])") { throw "the tag is $env:GITHUB_REF_NAME and the program says $says" }
+          if ("$env:GITHUB_REF_TYPE" -eq 'tag' -and $says -ne "Dive $($env:GITHUB_REF_NAME.TrimStart('v'))") { throw "the tag is $env:GITHUB_REF_NAME and the program says $says" }
       - name: Install it like a new user, with the speech model
         shell: powershell
         run: |
@@ -85,7 +85,7 @@ jobs:
           codesign --verify --deep --strict /Applications/Dive.app
           dive=/Applications/Dive.app/Contents/MacOS/dive
           says=$($dive --version)
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$says" != "Dive $(echo "${GITHUB_REF_NAME#v}" | cut -d- -f1)" ]; then echo "the tag is $GITHUB_REF_NAME and the program says $says"; exit 1; fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$says" != "Dive ${GITHUB_REF_NAME#v}" ]; then echo "the tag is $GITHUB_REF_NAME and the program says $says"; exit 1; fi
           env -u DIVE_HOME $dive --get-models
           [ -d "$DIVE_HOME/models/cohere-transcribe-2.0-nano" ] || { echo 'no speech model'; exit 1; }
       - name: The installed speech model hears the recordings
@@ -126,6 +126,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # v1.0.0-rc.1 is one to try, not the release itself
-          case "$GITHUB_REF_NAME" in *-*) try=--prerelease;; *) try=;; esac
-          gh release create "$GITHUB_REF_NAME" Dive-Setup.exe Dive-Setup.exe.sha256 dive.zip dive.zip.sha256 Dive.dmg Dive.dmg.sha256 --repo "$GITHUB_REPOSITORY" --title "Dive ${GITHUB_REF_NAME#v}" --generate-notes $try
+          # one to try. It becomes the newest release, which every installed Dive takes, once it is signed by hand: see docs/development.md
+          gh release create "$GITHUB_REF_NAME" Dive-Setup.exe Dive-Setup.exe.sha256 dive.zip dive.zip.sha256 Dive.dmg Dive.dmg.sha256 --repo "$GITHUB_REPOSITORY" --title "Dive ${GITHUB_REF_NAME#v}" --generate-notes --prerelease

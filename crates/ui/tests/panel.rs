@@ -518,3 +518,32 @@ fn another_model_is_one_click_away() {
     s.go(600.0);
     assert!(s.app.page == dive_ui::app::Page::Settings && names(&s).iter().any(|n| n.starts_with("Claude Opus")), "{:?}", names(&s));
 }
+/// The row of the updates says how far that is, and offers what can be done then. A Dive that was not installed has none.
+#[test]
+fn new_versions() {
+    let update = |phase: &str, more: &str, alone: bool| json!({"type": "update", "phase": phase, "now": "1.0.0", "version": "1.0.1", "more": more, "alone": alone});
+    let mut s = in_settings("");
+    assert!(!all_words(&s).contains("Updates"));
+    s.send(update("fine", "", true));
+    s.go(300.0);
+    open_row(&mut s, "Updates 1.0.0");
+    assert_eq!(presses(&mut s, "Look for a new version"), [("look_for_new", Value::Null)]);
+    assert_eq!(presses(&mut s, "Update by itself"), [("set", json!({"updates": false}))]);
+    for (phase, more, says) in [("looks", "", "Looking"), ("gets", "40", "Getting 1.0.1: 40 %"), ("puts", "", "Installing 1.0.1"), ("failed", "The disk is full", "The disk is full")] {
+        s.send(update(phase, more, true));
+        s.go(300.0);
+        assert!(all_words(&s).contains(says), "{phase}: {}", all_words(&s));
+        assert!(!names(&s).contains(&"Restart and update".to_string()));
+    }
+    s.send(update("ready", "", true));
+    s.go(300.0);
+    assert_eq!(presses(&mut s, "Restart and update"), [("become_new", Value::Null)]);
+    // where it does not go by itself, the first page says that one waits
+    for alone in [true, false] {
+        let mut s = panel();
+        s.send(update("ready", "", alone));
+        s.go(300.0);
+        assert_eq!(all_words(&s).contains("Dive 1.0.1 is ready"), !alone);
+        if !alone { assert_eq!(presses(&mut s, "Update"), [("become_new", Value::Null)]) }
+    }
+}

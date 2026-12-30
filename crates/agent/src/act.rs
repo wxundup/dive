@@ -104,18 +104,28 @@ impl Agent {
     }
     /// The control with this name, as the screen is now. A window that is still loading gets a moment.
     pub(crate) fn named_control(&self, name: &Value) -> R<Element> {
-        let Some(name) = name.as_str() else { return val(format!("expected string or bytes-like object, got '{}'", kind_of(name))) };
+        let names: Vec<&str> = match name { Value::Array(all) => all.iter().filter_map(Value::as_str).filter(|n| !n.trim().is_empty()).collect(), one => one.as_str().into_iter().collect() };
+        if names.is_empty() { return val(format!("expected string or bytes-like object, got '{}'", kind_of(name))) }
         let end = self.now() + 4.0;
+        // the controls alone: a clock on the page never stands still
+        let shown = |v: &dive_types::View| format!("{}{}", v.title, v.elements.iter().filter(|e| e.role != "text").map(|e| e.name.trim()).collect::<Vec<_>>().join("|"));
         let (mut last, mut steady, hasty) = (String::new(), self.now(), self.st(|s| s.hasty));
+        // the step before this one has brought something else already, and what is not on that will not come either
+        let was = self.st(|s| s.struck.as_ref().map(|k| k.0.clone())).map(|v| shown(&v));
         loop {
             let view = self.look();
-            match nemotron::find(name, &view, &[]) {
-                Ok(i) => return Ok(view.elements[i].clone()),
+            let found = names.iter().map(|n| nemotron::find(n, &view, &[])).reduce(|a, b| if a.is_ok() { a } else { b });
+            match found.expect("there is a name") {
+                Ok(i) => {
+                    self.finds_way(self.st(|s| s.struck.clone()), &view);
+                    return Ok(view.elements[i].clone());
+                }
                 Err(r) => {
-                    let (now, shows) = (self.now(), format!("{}{}", view.title, view.listing()));
+                    let (now, shows) = (self.now(), shown(&view));
                     if shows != last { (last, steady) = (shows, now) }
                     // a screen that lists a lot and has stopped changing will not bring it any more
-                    if now > end || hasty && now - steady > 1.8 && view.controls() >= RICH { return val(r.why) }
+                    let patience = if was.as_ref().is_some_and(|w| *w != last) { 0.6 } else { 1.8 };
+                    if now > end || hasty && now - steady > patience && view.controls() >= RICH { return val(if names.len() > 1 { format!("there is no control with one of the names {}", names.iter().map(|n| repr(&json!(n))).collect::<Vec<_>>().join(", ")) } else { r.why }) }
                     self.hands.pause(0.06)?;
                 }
             }
@@ -136,7 +146,7 @@ impl Agent {
         };
         for s in steps {
             let kind = if s.is_object() { s.get("a").unwrap_or(&Value::Null) } else { &*s };
-            if !s.is_object() || kind.is_null() || kind.as_str().is_some_and(|k| ["look", "done", "hold", "learn", "run", "reflex", "board", "picture", "show", "research", "wake", "when", "inbox", "read", "find"].contains(&k)) {
+            if !s.is_object() || kind.is_null() || kind.as_str().is_some_and(|k| ["look", "done", "hold", "learn", "run", "reflex", "board", "picture", "show", "research", "wake", "when", "inbox", "read", "find", "seek"].contains(&k)) {
                 return val(format!("{} cannot be inside a list of steps", repr(kind)));
             }
             if self.st(|s| { s.budget -= 1; s.budget < 0 }) { return run("stopped, because that is more than 400 steps") }
@@ -230,7 +240,7 @@ impl Agent {
             if role != "combobox" { self.into_field((x, y))? } else { h.pause(0.05)? }
             // a field with suggestions keeps what stands in it, a list to choose from has nothing to mark
             if role != "combobox" || self.eyes.takes_text(x as i32, y as i32) { h.keys("ctrl+a")? }
-            h.type_text(value.trim_end_matches('%'))?;
+            if value.is_empty() { h.keys("backspace")? } else { h.type_text(value.trim_end_matches('%'))? } // to type nothing would leave the old text there, only marked
             if !then.is_empty() { h.keys(then)? }
             Ok(())
         };
@@ -692,6 +702,7 @@ impl Agent {
         let kind = word(a, "a");
         let kind = kind.as_str();
         if depth == 0 { self.st(|s| s.budget = 400) }
+        self.st(|s| s.ahead = None); // that look is from before this
         if kind == "bad" { return val(full(a, "why").map_or("that line was not valid JSON".into(), str_)) }
         self.hands.check()?;
         let h = &*self.hands;
@@ -703,7 +714,8 @@ impl Agent {
         {
             return run("the browser did not come to the front, so this would have gone to the window from before. Look, and use focus to go to the browser");
         }
-        if ["type", "key", "click", "set", "repeat", "each", "swap", "read"].contains(&kind) { self.wait_until_ready()? }
+        if ["type", "key", "click", "set", "repeat", "each", "swap", "read", "seek"].contains(&kind) { self.wait_until_ready()? }
+        if a.get("on").is_some_and(Value::is_array) { a["on"] = json!(self.named_control(&a["on"])?.name.trim()) } // what follows checks the one it is
         for id in ["id", "id2"] { // models also write the name where the number belongs
             let Some(name) = a.get(id).and_then(Value::as_str).filter(|n| !n.trim().is_empty() && n.trim().parse::<i64>().is_err()).map(str::to_string) else { continue };
             let view = self.view()?;
@@ -851,7 +863,7 @@ impl Agent {
                 self.st(|s| s.clicked = None);
                 let text = str_(need(a, "text")?);
                 if text.len() > 200 { drop(together) } // they are not kept from their own keyboard that long
-                if self.messaging() && AT_NAME.is_match(&text) { self.names(&text)? } else { h.type_text(&text)? }
+                if whole && text.is_empty() { h.keys("backspace")? } else if self.messaging() && AT_NAME.is_match(&text) { self.names(&text)? } else { h.type_text(&text)? }
                 if split(&text).count() >= 6 { self.remember_paper() }
                 self.st(|s| (s.typed, s.arriving) = ((text, s.t0), true));
             }
@@ -867,6 +879,7 @@ impl Agent {
                     h.keys(k)?;
                 }
             }
+            "seek" => self.seek(a)?,
             "scroll" => {
                 let (x, y) = match point {
                     Some(p) => p,

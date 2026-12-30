@@ -5,6 +5,7 @@ pub mod browser;
 pub mod clipboard;
 pub mod controls;
 pub mod everything;
+pub mod feed;
 pub mod hands;
 pub mod papers;
 pub mod screen;

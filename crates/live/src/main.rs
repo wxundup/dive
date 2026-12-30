@@ -34,6 +34,7 @@ fn main() {
         "access" => dive_live::access::run(&args),
         "answers" => dive_live::answers::run(&args),
         "whom" => dive_live::whom::run(&args),
+        "lists" => dive_live::lists::run(&args),
         "listening" => dive_live::listening::run(&args),
         "hearing" => dive_live::hearing::run(&args),
         "remembering" => dive_live::remembering::run(&args),

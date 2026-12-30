@@ -5,9 +5,10 @@ use dive_ears::voice::Speaker;
 use dive_models::decide::{self as deciding, Reading};
 use dive_types::difflib::{Matcher, ratio};
 use dive_types::{MIC_ALLOWED, MIC_BLOCKED, Value, View, here, json, py, re};
-use dive_words::intent::{self, ADDS, COMMAND, FIX, FIX_COMING, PLAINLY, STOP, approval, hailed, instructs, interrupts, requests, silence_needed, someone_else, step_end, strip_wake, unfinished};
+use dive_words::intent::{self, ADDS, COMMAND, FIX, FIX_COMING, PLAINLY, STOP, approval, hailed, instructs, interrupts, requests, silence_needed, someone_else, strip_wake, unfinished};
 use dive_words::judge::{self, Context, For};
 use dive_words::lanes::{asks_model, wants_mouse};
+use dive_words::list;
 use dive_words::repair::{mend, note, takes_back};
 use dive_words::{persona, plain, wake};
 
@@ -119,6 +120,8 @@ impl State {
     pub(crate) fn begin_anew(&mut self) {
         (self.talking, self.dropped, self.upto, self.mark, self.guesses, self.early) = (false, false, 0, 0, 0, 0);
         self.set_apart = false;
+        self.attended = Default::default();
+        self.guessed.clear();
     }
     /// What Dive said last, when these words may be the answer to it.
     fn asked(&self, now: f64) -> String {
@@ -520,6 +523,7 @@ impl Core {
     }
 
     pub fn on_partial(&self, text: &str, forced: bool) {
+        let _one = self.hearing();
         if self.get(|s| s.teaching.is_some() || forced && s.chord) || self.access_partial(text, forced) {
             return;
         }
@@ -556,14 +560,17 @@ impl Core {
         if kind == "command" && !apart {
             self.agent.speaking(true);
             // work for the background goes there in one piece
-            let end = if self.quiet.on() || MAYBE.is_match(&join(from(&words, upto))) { 0 } else { step_end(&words, upto, mark) };
-            if end > 0 && !self.ours(&join(words.get(upto..end).unwrap_or(&[]))) {
-                self.take(&words, end);
+            if !self.quiet.on() && !MAYBE.is_match(&join(from(&words, upto))) {
+                let listens = self.agent.listens();
+                match list::by_rules(&words, upto, mark, listens) {
+                    0 => if listens { self.attend(&words, upto, mark) },
+                    end => if !self.ours(&join(words.get(upto..end).unwrap_or(&[]))) { self.take(&words, end) },
+                }
             }
         }
         let (running, upto) = self.get(|s| (s.running, s.upto));
         let speech = join(from(&words, upto));
-        if running && !apart && FIX_COMING.is_match(&speech) {
+        if running && !apart && list::puts_right(&words, upto, self.get(|s| s.mark)) {
             self.hold_still(); // while being corrected
         }
         // the step being said now; finished ones are in the list of steps
@@ -575,11 +582,50 @@ impl Core {
         self.show("listening", &speech, &if upto == 0 { self.get(State::under_way) } else { String::new() }, 0.0, &[("raw", json!(text))]);
     }
 
+    /// One at a time: the listener answers on a thread of its own, and what it found may not be taken twice.
+    fn hearing(&self) -> parking_lot::ReentrantMutexGuard<'_, ()> {
+        let mut got = None;
+        self.until(EVER, || { got = self.hearing.try_lock(); got.is_some() });
+        got.unwrap_or_else(|| self.hearing.lock())
+    }
+    /// Asks the listener what is finished in the words so far, when something may be.
+    fn attend(&self, words: &[String], upto: usize, mark: usize) {
+        let (now, cuts) = (self.now(), list::cuts(words, upto, mark));
+        if !list::asks(words, upto, &cuts) || !self.set(|s| {
+            let asks = !s.attending && now - s.attended_at >= list::APART && list::news(&s.attended, &cuts, words.len());
+            if asks { (s.attending, s.attended_at, s.attended) = (true, now, (cuts.clone(), words.len())) }
+            asks
+        }) { return }
+        let window = self.get(|s| s.view.as_ref().map(|v| v.title.clone())).unwrap_or_default();
+        let question = list::question(words, upto, &cuts, &window, &join(&words[..upto]));
+        let words = words.to_vec();
+        self.go("attend", move |c| {
+            let reply = c.agent.who_for(&question, list::PROMPT);
+            c.agent.trace("listened", &format!("{question}\n=> {reply:?}"));
+            let end = reply.ok().and_then(|r| list::finished(&r, &cuts)).and_then(|end| list::whole(&words, upto, &cuts, end));
+            c.set(|s| s.attending = false);
+            if let Some(end) = end { c.finished(&words, upto, end) }
+        });
+    }
+    /// The listener found that everything up to here is finished. They have talked on since, so it has to hold still.
+    fn finished(&self, words: &[String], upto: usize, end: usize) {
+        let _one = self.hearing();
+        // after a pause the whole of it is with the model already, and a piece of it would only be asked again
+        let said = self.get(|s| (s.talking && s.sure && !s.dropped && !s.set_apart && !s.asking && s.upto == upto && s.mark < s.said.len() && list::holds(&s.said, words, end)).then(|| s.said.clone()));
+        let Some(said) = said else { return self.agent.trace("not taken", &self.get(|s| format!("talking {} sure {} mark {} of {}", s.talking, s.sure, s.mark, s.said.len()))) };
+        let rest = join(from(&said, upto));
+        if self.closed() || self.quiet.on() || MAYBE.is_match(&rest) || list::corrects(&said[end..]) || self.ours(&join(&said[upto..end])) { return }
+        // more has been said since the question, and it may belong to it
+        let Some(end) = list::whole(&said, upto, &list::cuts(&said, upto, self.get(|s| s.mark)), end) else { return };
+        self.take(&said, end);
+    }
+
     /// Everything up to here is certain, so it can start while the user talks on.
     fn take(&self, words: &[String], end: usize) {
-        let upto = self.set(|s| std::mem::replace(&mut s.upto, end));
+        let upto = self.set(|s| { s.guessed.clear(); std::mem::replace(&mut s.upto, end) });
         let part = join(words.get(upto..end).unwrap_or(&[]));
         let part = part.trim_matches(|c| " ,.;:".contains(c));
+        self.agent.trace("taken", part);
         self.agent.set_mended("");
         self.tell_agent();
         self.submit_as(part, true, false, true);
@@ -587,6 +633,7 @@ impl Core {
 
     /// Haiku can start on the words as they were first heard. If the last ones differ, on_pause asks again; if not, that time is won.
     pub fn on_early(&self, text: &str, forced: bool) {
+        let _one = self.hearing();
         if self.get(|s| s.teaching.is_some() || forced && s.chord) || self.access_early(text, forced) {
             return;
         }
@@ -621,7 +668,7 @@ impl Core {
             }
         } else if running {
             if sure && !FIX.is_match(&rest) && !STOP.is_match(&rest) && !self.needs_more(&rest) {
-                self.agent.set_tentative(&rest); // the next step of what is under way
+                if !self.answers_already(&rest) { self.agent.set_tentative(&rest) } // the next step of what is under way
             }
         } else if let Some(view) = view && self.get(|s| s.early < 3) {
             self.tell_agent(); // how the sentence before this one was heard says nothing about these words
@@ -712,6 +759,7 @@ impl Core {
     /// A short pause. The sentence may be over, so get ahead: Haiku starts now, and its actions wait until it is certain.
     /// Returns the seconds of quiet that end the sentence, or None to leave that to the ears.
     pub(crate) fn paused(&self, text: &str, forced: bool) -> Option<f64> {
+        let _one = self.hearing();
         if self.get(|s| s.teaching.is_some()) {
             return Some(0.5);
         }
@@ -769,7 +817,7 @@ impl Core {
                 self.take(&words, words.len());
                 self.release();
             } else if !self.needs_more(&rest) {
-                self.agent.set_tentative(&rest);
+                if !self.answers_already(&rest) { self.agent.set_tentative(&rest) }
             }
             return None;
         }
@@ -794,8 +842,20 @@ impl Core {
         None
     }
 
+    /// Whether the answer that is on its way is still the right one: they have gone on with the next thing, and the listener is about to find that this one is finished.
+    /// A new question would throw that answer away, and the first thing would begin two seconds later.
+    fn answers_already(&self, rest: &str) -> bool {
+        let listens = self.agent.listens();
+        self.set(|s| {
+            let kept = listens && list::goes_on(&s.guessed, rest);
+            if !kept { s.guessed = rest.into() }
+            kept
+        })
+    }
+
     /// A head start, by the model that will carry it out. Nobody starts early on what may go to the background.
     fn guess(&self, rest: &str, view: Arc<View>, early: bool) {
+        if self.answers_already(rest) { return }
         if self.goes_back(rest) != 0 {
             return; // it is about another window than this look
         }
@@ -817,6 +877,7 @@ impl Core {
     }
 
     pub fn on_heard(&self, text: &str, forced: bool) {
+        let _one = self.hearing();
         let text = if forced && self.get(|s| s.chord) { "" } else { text }; // they pressed a combination, and somebody happened to talk
         // the sentence on show gets its last form
         if self.get(|s| s.state["raw"].is_string() || s.asking && s.state["heard"].as_str().is_some_and(|h| !h.is_empty())) { self.send(json!({"type": "heard", "text": text})) }

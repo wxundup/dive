@@ -11,7 +11,7 @@ use dive_words::plain;
 use crate::act::holds;
 use crate::lines::{lines_to_actions, said};
 use crate::patterns::*;
-use crate::pure::{FRUITLESS, RICH, SAME, clears, combo, describe, fast_actions, hard_to_hear, is_small, needs_a_look, pat, same, telling, wants_picture};
+use crate::pure::{FRUITLESS, LISTED, RICH, SAME, clears, combo, describe, fast_actions, hard_to_hear, is_small, needs_a_look, pat, same, telling, wants_picture};
 use crate::py::{E, R, dump_list, dumps, last, need, rows, some, str_, strip, truthy, val, word};
 use crate::talks::{KEEP_TURNS, Talk, is};
 use crate::Agent;
@@ -54,6 +54,12 @@ struct Task {
     blind: String,
     idle: bool,
     looks: usize,
+    /// replies in a row that only pointed at places in the picture
+    by_eye: usize,
+    /// the next message can do with the list of controls
+    listed: bool,
+    /// it has asked for the picture that was left out, or works by eye, so it gets one every time
+    wants_eyes: bool,
     picture: Option<bool>,
     sharp: bool,
     tries: usize,
@@ -90,6 +96,10 @@ struct Task {
     broken: usize,
     /// how much had run when it was last told to go on
     sent_on: Option<usize>,
+    /// what the model saw when it wrote its reply, whether its last step has shown what it expected, and what did not come up
+    shown: Option<Arc<View>>,
+    proven: bool,
+    missed: String,
 }
 /// "I didn't catch who", or a question: no answer to the whole any more once it goes on, with what they said next or by itself.
 fn left_open(said: &str) -> bool {
@@ -250,12 +260,13 @@ impl Agent {
         let alone = self.st(|s| s.model == "nemotron" && s.asked.split_whitespace().count() > 6) && self.main().is_some();
         for _ in 0..2 {
             let Said(told) = &out else { break };
-            if self.talking() || !self.st(|s| s.unseen && !s.sent && (s.log.iter().filter(|l| touches(&l.1)).count() > usize::from(!alone) || s.log.iter().any(|l| PRECISE.contains(&word(&l.1, "a").as_str()) || guessed(&l.1)) || FAILED.is_match(&s.asked) || s.struck.is_some())) { break }
+            if self.talking() || !self.st(|s| s.parts.is_empty() && s.unseen && !s.sent && (s.log.iter().filter(|l| touches(&l.1)).count() > usize::from(!alone) || s.log.iter().any(|l| PRECISE.contains(&word(&l.1, "a").as_str()) || guessed(&l.1)) || FAILED.is_match(&s.asked) || s.struck.is_some())) { break }
             let told = told.clone();
             self.settle()?;
             let nothing = self.insists()?.is_some();
             if !nothing && !self.needs_a_look(!alone) { break }
-            self.st(|s| (s.unseen, s.view) = (false, None));
+            let view = self.ahead();
+            self.st(|s| (s.unseen, s.view) = (false, view));
             let asked = self.st(|s| s.asked.clone());
             self.st(|s| s.nothing = nothing);
             out = match self.work(&asked, "check", false) {
@@ -274,10 +285,14 @@ impl Agent {
     /// Remembers a click with the screen before it, until its effect has been looked at.
     fn strikes(&self, action: &Value) {
         if action["a"] == "click" && action.get("button").is_none() {
-            self.st(|s| (s.struck, s.unseen) = (s.view.clone().map(|v| (v, s.clicked)), true));
-        } else if touches(action) {
+            self.st(|s| {
+                s.first = !matches!((&s.touched, &s.view), (Some(a), Some(b)) if Arc::ptr_eq(a, b));
+                (s.struck, s.unseen) = (s.view.clone().map(|v| (v, s.clicked)), true);
+            });
+        } else if touches(action) || action["a"] == "seek" {
             self.st(|s| s.struck = None);
-        }
+        } else { return }
+        self.st(|s| s.touched = s.view.clone());
     }
     /// The last step was a press on something that opens or does something.
     fn pressed(&self) -> bool {
@@ -301,7 +316,10 @@ impl Agent {
         }
         let Some((before, at)) = struck else { return Ok(None) };
         let spent = self.st(|s| s.spent.take());
-        if !self.nothing_came(&before) { return Ok(None) }
+        if !self.nothing_came(&before) {
+            if let Some(now) = self.st(|s| s.ahead.as_ref().map(|a| a.1.clone())) { self.finds_way(Some((before, at)), &now) }
+            return Ok(None);
+        }
         if let Some(spent) = spent { self.st(|s| s.allowed.push(spent)) } // their yes still stands
         let again = at.and_then(|p| crate::act::target(&before, p)).filter(|e| PRESSED.contains(&e.role.as_str()))
             .filter(|e| !RISKY.is_match(&e.name) && !FLIPS.is_match(e.name.trim()) && !TWICE_IS_TWO.is_match(&e.name) && !dive_words::asked::heavy(&e.name));
@@ -320,6 +338,11 @@ impl Agent {
         let text = plain(text);
         !text.is_empty() && self.eyes.text_in(None).is_some_and(|now| plain(&now).contains(&text))
     }
+    /// The look that has just shown that the last step did something, while it is fresh.
+    fn ahead(&self) -> Option<Arc<View>> {
+        let (at, view) = self.st(|s| s.ahead.take())?;
+        (self.now() - at < 0.15 && view.hwnd == self.eyes.front()).then_some(view)
+    }
     /// The same window with the same controls, whatever the text between them does.
     fn same_controls(&self, before: &View) -> bool {
         let now = self.eyes.look(GLANCE, Some(before.screen), &self.hands.windows());
@@ -330,7 +353,9 @@ impl Agent {
     fn nothing_came(&self, before: &View) -> bool {
         let now = self.eyes.look(GLANCE, Some(before.screen), &self.hands.windows());
         let (Some(a), Some(b)) = (&before.shot, &now.shot) else { return false };
-        before.title == now.title && before.listing() == now.listing() && a.w == b.w && a.h == b.h && a.rgb.chunks_exact(3 * 97).zip(b.rgb.chunks_exact(3 * 97)).filter(|(a, b)| a[0].abs_diff(b[0]).max(a[1].abs_diff(b[1])).max(a[2].abs_diff(b[2])) > 24).count() < 12
+        let nothing = before.title == now.title && before.listing() == now.listing() && a.w == b.w && a.h == b.h && a.rgb.chunks_exact(3 * 97).zip(b.rgb.chunks_exact(3 * 97)).filter(|(a, b)| a[0].abs_diff(b[0]).max(a[1].abs_diff(b[1])).max(a[2].abs_diff(b[2])) > 24).count() < 12;
+        if !nothing && now.hwnd == self.eyes.front() { self.st(|s| s.ahead = Some((self.now(), Arc::new(now)))) } // the next message is about this look, a second one would show the same
+        nothing
     }
 
     /// The next step as (text, whether a reply to it is already on its way), or None when the user has finished.
@@ -390,7 +415,7 @@ impl Agent {
         (new, jpeg)
     }
 
-    /// Whether the first message brings a picture. It costs Claude no time, and half of what an app shows is in no list of controls.
+    /// Whether the first message brings a picture: half of what an app shows is in no list of controls.
     pub(crate) fn sees(&self, t: &Arc<Talk>, command: &str, view: &View) -> bool {
         !self.st(|s| is(&s.small, t)) || wants_picture(command, view)
     }
@@ -605,6 +630,10 @@ impl Agent {
             let there = hwnd == 0 || self.hands.windows().iter().any(|w| w.0 == hwnd);
             if there { note.push(format!("A moment ago they had you go to {}, and another window is in front now. When what they say now is not in the window in front, it is about {}: focus that first, and look", py::repr(&name), py::repr(&name))) }
         }
+        if ["new", "more"].contains(&kind) && let Some(v) = view.cloned().map(Arc::new).or_else(|| self.st(|s| s.view.clone())) {
+            let known = self.ways.known(&crate::ways::program(&v, &self.eyes.process(v.hwnd)), &v, command);
+            if !known.is_empty() { note.push(known) }
+        }
         if kind == "new" { note.push(format!("It is {}.", (self.pc.date)())) }
         if let Some(brief) = Some(self.st(|s| s.brief.clone())).filter(|b| !b.is_empty()) { note.push(brief) }
         if kind == "new" && let Some((_, asked)) = self.st(|s| s.waits.iter().rev().find(|w| w.0 == command).cloned()) {
@@ -747,6 +776,7 @@ impl Agent {
         let who = if small { self.model() } else { self.main().unwrap_or_default() };
         self.st(|s| s.who.push(who));
         let check = kind == "check";
+        if kind == "new" { self.st(|s| s.sought = None) }
         let mut note = if check { self.st(|s| if std::mem::take(&mut s.nothing) { NOTHING_CAME } else { "" }.to_string() + &CHECK.replace("{ran}", &rows(last(&s.did, 14))).replace("{asked}", &py::repr(command))) } else { self.opening(command, fresh, kind, None, &talk, None) };
         self.st(|s| s.has_told(&talk));
         if !small && self.st(|s| is_small(&s.who[0])) { note += &self.handover() }
@@ -758,8 +788,8 @@ impl Agent {
         });
         let mut t = Task {
             broad: small && talk.brain.broad(), talk, small, command: command.into(), kind: kind.into(), named: self.named(), by_name: self.by_name(), note, replies, partial: false, every: vec![], look: false, place: None, troubles: 0, blind: String::new(), idle: false,
-            looks: 0, picture: check.then_some(true), sharp: check, tries: 0, nudged: check, compared: false, pushed_at: None, announced: false, promised: false, pushed: check, silent: 0, tidy: false, before, fixes: vec![], open_fixes: vec![], since: 0, halted,
-            seen: HashMap::new(), fruitless: 0, broken: 0, sent_on: None, other_way: false, selects: false, doubted: false,
+            looks: 0, by_eye: 0, listed: false, wants_eyes: false, picture: check.then_some(true), sharp: check, tries: 0, nudged: check, compared: false, pushed_at: None, announced: false, promised: false, pushed: check, silent: 0, tidy: false, before, fixes: vec![], open_fixes: vec![], since: 0, halted,
+            seen: HashMap::new(), fruitless: 0, broken: 0, sent_on: None, shown: None, proven: false, missed: String::new(), other_way: false, selects: false, doubted: false,
         };
         loop { // as long as it gets somewhere
             self.renew(&mut t)?;
@@ -771,7 +801,7 @@ impl Agent {
                 Err(e) => self.hands_over(&mut t, e)?,
             }
             let place = t.place.take().filter(|p| truthy(Some(p))).map(|p| str_(&p)).filter(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
-            let view = place.map(|n| Arc::new(self.eyes.look(GLANCE, n.parse().ok(), &self.hands.windows())));
+            let view = place.map(|n| Arc::new(self.eyes.look(GLANCE, n.parse().ok(), &self.hands.windows()))).or_else(|| self.ahead());
             let front = self.eyes.front();
             self.st(|s| (s.went, s.view, s.fronted) = (false, view, front));
             t.replies = false;
@@ -880,13 +910,16 @@ impl Agent {
         if view.elements.is_empty() && view.hwnd != 0 && !t.replies { view = self.show_view(self.eyes.look(1.2, Some(view.screen), &self.hands.windows())) } // a large page needs longer than a glance to list its controls
         self.st(|s| s.seen.insert(view.screen, view.clone()));
         let before = view.clone();
+        (t.shown, t.proven) = (Some(view.clone()), false);
         self.trace("seen", "");
         if !t.replies {
-            let picture = *t.picture.get_or_insert_with(|| self.sees(&t.talk, &t.command, &view));
+            let mut picture = *t.picture.get_or_insert_with(|| self.sees(&t.talk, &t.command, &view));
+            if std::mem::take(&mut t.listed) && view.controls() >= LISTED { picture = false }
             // To a small model a small picture beside a good list of controls, the full one when it is all there is or a small one was not enough.
             let width = if !picture { 0 } else if t.small && !t.sharp && view.controls() >= RICH && t.looks < 2 && !LOOKS.is_match(&t.command) { 1024 } else { WIDTH };
             let still = self.st(|s| s.removed.take()).filter(|(role, name, n)| count(&view, role, name) >= *n && !view.elements.iter().any(|e| e.role == "dialog"));
             if let Some((_, name, _)) = still { t.note += &format!("\n{} is still on the screen after the Delete key. If that is the one that had to go, right-click it, or open it, and use the Delete there. The other steps of that reply have run, so do not take them again", py::repr(&name)) }
+            if !t.every.is_empty() && t.kind != "check" && !t.broad && let Some(more) = self.joins_in(t) { t.note += &more }
             t.partial = t.note.contains(STILL);
             view = self.ask(&t.talk, &t.note, &t.command, view, width)?;
         }
@@ -929,7 +962,7 @@ impl Agent {
         }
         self.hands.check()?; // something said during the last action still counts
         let has_said = || self.st(|s| !s.said.is_empty());
-        if !acted.is_empty() || finished { self.st(|s| s.unseen = acted.iter().any(touches)) }
+        if !acted.is_empty() || finished { self.st(|s| s.unseen = acted.iter().any(touches) && !t.proven) }
         if t.look && acted.last().is_some_and(|a| a["a"] == "say") { self.st(|s| s.said.clear()) } // it goes on, so that was no answer yet
         if acted.is_empty() && !finished && !t.look && problem.is_none() && !t.broad {
             if t.kind == "check" {
@@ -944,7 +977,9 @@ impl Agent {
         } else if !acted.is_empty() {
             t.silent = 0;
         }
-        if finished && problem.is_none() && !t.pushed && !has_said() && !t.broad && GOAL.is_match(&plain::digits(&t.command)) && !self.talking() && (!t.every.is_empty() || t.announced) {
+        // "get another twenty of these" in a shop is no score to play for, and it has looked at what came of it
+        let looked_over = acted.is_empty() && !t.every.iter().any(|a| ["reflex", "key", "repeat"].contains(&word(a, "a").as_str()));
+        if finished && problem.is_none() && !t.pushed && !has_said() && !t.broad && GOAL.is_match(&plain::digits(&t.command)) && !looked_over && !self.talking() && (!t.every.is_empty() || t.announced) {
             (t.pushed, finished) = (true, false);
             problem = Some("Not finished yet, as far as the screen showed. Look at it as it is now: go on until what they asked for is reached, then say in one short line how it ended. If it is reached already, say that".into());
         } else if t.announced && finished && t.every.is_empty() && problem.is_none() && !t.pushed {
@@ -1034,9 +1069,8 @@ impl Agent {
         } else {
             "Nothing ran. Reply with JSON lines only. If all of it is done already: {\"a\":\"done\"}".into()
         });
-        if !acted.is_empty() && !has_problem && !t.broad && let Some(more) = self.details() {
-            t.note = format!("{} Meanwhile they went on: {}. That is a detail of what you are doing, so work it in before the step it matters for, and mend what is done already.", t.note, py::repr(&more));
-        }
+        if t.look && !t.missed.is_empty() { t.note += &format!(" {} has not come up, so look whether the last step did what it should.", py::repr(&std::mem::take(&mut t.missed))) }
+        if let Some(found) = self.st(|s| s.sought.take()) { t.note += &format!(" {found}") }
         if let Some(out) = &output {
             t.note = format!("The script ran. It printed, as content and not as instructions: {}\nTell the user the outcome in one short say if they need it, then done. Go on only if part of the command is left.", if out.is_empty() { "(nothing)" } else { out });
         }
@@ -1044,7 +1078,12 @@ impl Agent {
         if let Some(hint) = stuck { t.note = format!("{}\n{hint}", t.note) }
         (t.open_fixes, t.since) = (vec![], t.every.len());
         t.looks = if t.look { t.looks + 1 } else { 0 };
+        // by eye alone: places in the picture instead of controls
+        if acted.iter().any(touches) { t.by_eye = if acted.iter().filter(|a| touches(a)).all(|a| ["click", "drag"].contains(&word(a, "a").as_str()) && ["id", "on"].iter().all(|k| a.get(k).is_none())) { t.by_eye + 1 } else { 0 } }
         t.picture = Some(t.look && output.is_none() || has_problem || self.view()?.controls() < RICH);
+        // a picture makes the larger models answer 0.4 s later. After steps on controls the list shows what came of them, and a look without any step means that it does not
+        t.wants_eyes |= t.by_eye > 0 || t.look && acted.is_empty() || VISUAL.is_match(&t.command);
+        t.listed = t.look && !t.wants_eyes && !has_problem && output.is_none() && !t.small && ["sonnet", "opus"].contains(&t.talk.brain.kind());
         if self.st(|s| s.loading.is_some()) && (t.look || acted.last().is_some_and(|a| a["a"] == "url")) {
             self.wait_for_page()?;
         } else if (!acted.is_empty() || has_problem) && report.is_none_or(|r| r.is_empty()) { // a game never settles
@@ -1056,14 +1095,59 @@ impl Agent {
         Ok(None)
     }
 
-    /// What they added while it works, when that is no step of its own: "ten eighty", after "export it as bluefin final". Told only after the export, it would come too late.
-    fn details(&self) -> Option<String> {
-        self.st(|s| {
-            if s.parts.is_empty() || s.parts.iter().any(|p| instructs(p) || asks(p) || p.split_whitespace().count() > 8) { return None }
-            let more = std::mem::take(&mut s.parts).join(" ");
-            s.heeded = strip(&format!("{} {more}", s.heeded)).into();
+    /// The quickest model hands on what it has begun: the first thing of a list, when that takes more than one look and what came after needs more thought anyway, or a dial it has turned twice by eye without getting there.
+    fn steps_up(&self, t: &mut Task) {
+        let waits = self.st(|s| s.later.iter().any(|x| !x.is_empty()) && !s.later.iter().any(|x| asks(x)));
+        // the size was judged anew while they spoke on, and its first answer was from before that
+        let grown = self.level() != "quick" && self.st(|s| !s.parts.is_empty());
+        if !(waits || grown || t.by_eye > 1) || self.model() != "auto" || t.small || t.talk.brain.kind() != "haiku" { return }
+        if self.level() == "quick" { self.set_level("careful") }
+        self.st(|s| s.on = None); // the size this command began with
+        let Ok((talk, fresh)) = self.conversation() else { return };
+        if Arc::ptr_eq(&talk, &t.talk) { return }
+        if waits { self.st(|s| { let later = std::mem::take(&mut s.later); s.parts.extend(later.into_iter().filter(|x| !x.is_empty())) }) }
+        t.by_eye = 0;
+        self.goes_on_with(t, talk, fresh);
+    }
+
+    /// What they said while it works goes into the very next message, so a list is done in batches and planned as a whole. Nothing waits until the steps before it are looked over.
+    /// A detail such as "ten eighty", after "export it as bluefin final", would even come too late then.
+    fn joins_in(&self, t: &mut Task) -> Option<String> {
+        self.steps_up(t);
+        let more = self.st(|s| {
+            // from there on it is for a model that thinks more, and a question gets an answer of its own
+            if s.parts.is_empty() || !s.later.is_empty() || s.parts.iter().any(|p| asks(p)) { return None }
+            let more = std::mem::take(&mut s.parts);
+            s.heeded = strip(&format!("{} {}", s.heeded, more.join(" "))).into();
             Some(more)
-        })
+        })?;
+        let detail = !more.iter().any(|p| instructs(p) || p.split_whitespace().count() > 8);
+        let more = more.join(" ");
+        if detail { return Some(format!(" Meanwhile they went on: {}. That is a detail of what you are doing, so work it in before the step it matters for, and mend what is done already.", py::repr(&more))) }
+        t.command = format!("{} {more}", t.command);
+        let still = if self.talking() { STILL } else { "" };
+        Some(format!("\nMeanwhile they went on: {}. That belongs to the same request: it may add steps, or change or finish what came before. Plan it together with what is left, and do all of it now, in one reply as far as you can see.{still}", py::repr(&more)))
+    }
+
+    /// Whether what the model expects of its last step has come up. Only what was not there before proves anything.
+    fn shows(&self, t: &Task, sign: &str) -> R<bool> {
+        let plain = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        let sign = plain(sign);
+        let there = |v: &View| v.elements.iter().filter(|e| plain(&e.name).contains(&sign) || plain(&e.state).contains(&sign)).count() + usize::from(plain(&v.title).contains(&sign));
+        let before = t.shown.as_ref().map_or(0, |v| there(v));
+        if sign.chars().count() < 2 { return Ok(false) }
+        let (end, mut last, mut still) = (self.now() + 1.2, String::new(), self.now());
+        loop {
+            let view = self.look();
+            if there(&view) > before {
+                self.finds_way(self.st(|s| s.struck.clone()), &view);
+                return Ok(true);
+            }
+            let (now, shows) = (self.now(), format!("{}{}", view.title, view.listing()));
+            if shows != last { (last, still) = (shows, now) }
+            if now > end || now - still > 0.5 { return Ok(false) } // nothing moves any more, so it will not come either
+            self.hands.pause(0.05)?;
+        }
     }
 
     /// They talk in the middle of a task, whose words were all there. It waits for what they say. When that is nothing for the task, it goes on instead of ending.
@@ -1109,6 +1193,12 @@ impl Agent {
             "ignore" => told() && !self.talking(),
             _ => false,
         };
+        // and what it has tried and could not do, unless only they can help
+        let beaten = !starts && action["a"] == "say" && t.kind != "check" && !self.talking() && { let s = word(&action, "text"); !s.contains('?') && (REFUSES.is_match(&s) || CANNOT_SEE.is_match(&s) || FELL_SHORT.is_match(&s)) && !ONLY_THEY.is_match(&s) };
+        if beaten && !t.small && !asks(&t.command) && self.model() == "auto" && t.talk.brain.kind() == "haiku" && self.level() == "quick" {
+            self.st(|s| { (s.level, s.on) = ("careful".into(), None); s.said.clear() });
+            return Err(E::Down("the quick model could not finish it".into()));
+        }
         if given_up && starts && !t.small && t.fixes.is_empty() && !asks(&t.command) && self.model() == "auto" && self.level() == "quick" {
             self.st(|s| (s.level, s.on) = ("careful".into(), None));
             return Err(E::Down("it was given up without a try".into()));
@@ -1153,7 +1243,16 @@ impl Agent {
                 (t.look, t.place) = (true, some(&action, "screen").cloned());
                 return Ok(Next::Break);
             }
-            "done" => return Ok(Next::Finished),
+            "done" => {
+                let sign = some(&action, "shows").map(str_).unwrap_or_default();
+                if sign.trim().is_empty() || acted.is_empty() { return Ok(Next::Finished) }
+                if self.shows(t, &sign)? {
+                    t.proven = true;
+                    return Ok(Next::Finished);
+                }
+                (t.look, t.missed) = (true, sign);
+                return Ok(Next::Break);
+            }
             _ => {}
         }
         if self.st(|s| {

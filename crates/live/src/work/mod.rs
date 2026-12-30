@@ -41,9 +41,10 @@ fn bench() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/work")
 }
 fn tasks(only: &str) -> Vec<Value> {
-    let all: Value = std::fs::read_to_string(bench().join("tasks.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let read = |name: &str| std::fs::read_to_string(bench().join(name)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.as_array().cloned()).unwrap_or_default();
+    let all = [read("tasks.json"), read("lists.json")].concat();
     let only: Vec<&str> = only.split(',').filter(|x| !x.is_empty()).collect();
-    all.as_array().cloned().unwrap_or_default().into_iter().filter(|t| only.is_empty() || only.iter().any(|o| t["id"] == *o || t["kind"] == *o || t["apps"].as_array().is_some_and(|a| a.iter().any(|a| a == &format!("{o}.html"))))).collect()
+    all.into_iter().filter(|t| only.is_empty() || only.iter().any(|o| t["id"] == *o || t["kind"] == *o || t["apps"].as_array().is_some_and(|a| a.iter().any(|a| a == &format!("{o}.html"))))).collect()
 }
 
 pub fn run(args: &Args) -> bool {
@@ -105,6 +106,12 @@ fn report(all: &[Value], took: f64) {
     for (kind, (ok, of, secs)) in &kinds { println!("{kind:14} {ok:3} of {of:3}   {:5.1} s", median(secs)) }
     let secs: Vec<f64> = kinds.values().flat_map(|k| k.2.clone()).collect();
     println!("{:14} {:3} of {:3}   {:5.1} s each, {} questions, {:.0} s in all", "all", all.iter().filter(|r| r["ok"] == true).count(), all.len(), median(&secs), all.iter().map(|r| r["asked"].as_array().map_or(0, Vec::len)).sum::<usize>(), took);
+    // lists said without a stop: when each thing was done, counted from its last word and from the end of all of it
+    let items: Vec<(f64, f64)> = all.iter().flat_map(|r| r["items"].as_array().cloned().unwrap_or_default()).filter_map(|i| Some((i[0].as_f64()?, i[1].as_f64()?))).collect();
+    if !items.is_empty() {
+        let ends: Vec<f64> = all.iter().filter_map(|r| r["items"].as_array()?.iter().filter_map(|i| i[1].as_f64()).max_by(f64::total_cmp)).collect();
+        println!("{} things of lists done, {} of them while they still talked. Each {:.1} s after its own last word, the last of a list {:.1} s after the end", items.len(), items.iter().filter(|i| i.1 < 0.0).count(), median(&items.iter().map(|i| i.0).collect::<Vec<_>>()), median(&ends));
+    }
     let again = |r: &Value| r["again"].as_array().is_some_and(Vec::is_empty);
     if all.iter().any(|r| !r["again"].is_null()) { println!("{:14} {:3} of {:3}   when they said it once more", "", all.iter().filter(|r| r["ok"] == true || again(r)).count(), all.len()) }
 }

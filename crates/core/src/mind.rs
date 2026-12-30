@@ -46,6 +46,10 @@ pub trait Mind: Send + Sync {
     fn who_for(&self, text: &str, prompt: &str) -> Result<String>;
     /// The same by one who understands more, where there is one.
     fn who_well(&self, _text: &str, _prompt: &str) -> Result<String> { dive_types::failed("There is no better one") }
+    /// Whether somebody quick enough can tell what is finished in a sentence that goes on, see list.rs.
+    fn listens(&self) -> bool { false }
+    /// For finding out what happened, see DIVE_TRACE.
+    fn trace(&self, _what: &str, _text: &str) {}
     fn answer_to(&self, text: &str) -> Result<String>;
     fn ready_to_ask(&self);
     /// One question to a small model, outside of every conversation.
@@ -122,6 +126,8 @@ impl Mind for Agent {
     fn has_brain(&self) -> bool { self.brain().is_some() }
     fn who_for(&self, text: &str, prompt: &str) -> Result<String> { self.who_for(text, prompt) }
     fn who_well(&self, text: &str, prompt: &str) -> Result<String> { self.who_well(text, prompt) }
+    fn listens(&self) -> bool { self.listens() }
+    fn trace(&self, what: &str, text: &str) { self.trace(what, text) }
     fn answer_to(&self, text: &str) -> Result<String> { self.answer_to(text) }
     fn ready_to_ask(&self) { self.ready_to_ask() }
     fn ask_once(&self, system: &str, text: &str) -> Result<String> { self.ask_once(system, text) }

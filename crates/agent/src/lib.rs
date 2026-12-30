@@ -18,6 +18,7 @@ mod tools;
 #[cfg_attr(windows, path = "watch_win.rs")]
 #[cfg_attr(target_os = "macos", path = "watch_mac.rs")]
 mod watch;
+pub mod ways;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -198,6 +199,13 @@ struct State {
     struck: Option<(Arc<View>, Option<(f64, f64)>)>,
     /// and that step changed nothing there
     nothing: bool,
+    /// the look that was the latest one when the last step was taken, and whether `struck` was the first step after its look: only then is it plain what brought the change. See ways.rs
+    touched: Option<Arc<View>>,
+    first: bool,
+    /// what the last seek has found, for the next message
+    sought: Option<String>,
+    /// what the last step brought, and when that was looked at
+    ahead: Option<(f64, Arc<View>)>,
     did: Vec<String>,
     /// what the model noted about how far a long task is
     progress: String,
@@ -305,6 +313,7 @@ pub struct Agent {
     pub eyes: Arc<dyn Eyes>,
     pub commands: Arc<Commands>,
     papers: Papers,
+    ways: ways::Ways,
     /// what was asked and answered, and when. Only for whoever makes this file to look for a fault: data/trace.jsonl
     trace: Option<std::path::PathBuf>,
     me: Weak<Agent>,
@@ -330,9 +339,9 @@ impl Agent {
         let Setup { on_step, confirm, on_cue, on_limits, folder, model, account, fast, hands, eyes, brains, pc, single, first, commands } = setup;
         let spares = first.into_iter().map(|b| (b.kind().to_string(), Talk::new(b, ""))).collect();
         let st = State { spares, model, account, fast, gpt: "gpt-6-luna".into(), level: "quick".into(), by_name: true, named: true, ..Default::default() };
-        let papers = Papers::new(&folder);
+        let (papers, ways) = (Papers::new(&folder), ways::Ways::new(&folder));
         let agent = Arc::new_cyclic(|me| Agent {
-            papers,
+            papers, ways,
             trace: std::env::var_os("DIVE_TRACE").map(Into::into).or_else(|| Some(folder.join("data").join("trace.jsonl"))).filter(|f: &std::path::PathBuf| f.is_file()),
             commands: commands.unwrap_or_else(|| Arc::new(Commands::new(&folder))), hands, eyes, me: me.clone(), st: Mutex::new(st), refilling: Mutex::default(), warm: pure::WARM.into(), guessing: Mutex::default(), bell: Bell::default(),
             on_step, confirm, on_cue, on_limits, brains, pc, single,
@@ -345,7 +354,7 @@ impl Agent {
     fn st<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
         f(&mut self.st.lock())
     }
-    fn trace(&self, what: &str, text: &str) {
+    pub fn trace(&self, what: &str, text: &str) {
         let Some(file) = &self.trace else { return };
         if file.metadata().is_ok_and(|m| m.len() > 20_000_000) { let _ = std::fs::write(file, ""); }
         let line = dive_types::json!({"at": self.now(), "what": what, "text": dive_types::py::head(text, 6000)});

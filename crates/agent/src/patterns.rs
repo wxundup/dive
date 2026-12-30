@@ -102,6 +102,8 @@ pats! {
     /// It stops to report although something is left
     pub SOME_LEFT = r#"(?i)\b(?:next,? i(?:'|’)?(?:ll| will)|(?:then|now) i(?:'|’)?(?:ll| will)|i(?:'|’)?(?:ll| will) (?:now|then|next)|still (?:needs?|left|open|to (?:do|go)|ha(?:s|ve) to)|(?:is|are) (?:still )?left|left to do|remain(?:s|ing)?|not (?:yet )?(?:done|finished|started|complete)(?: yet)?|say (?:“|")?(?:continue|go on|keep going))\b"#;
     /// Only they can go on from here
+    /// A stronger model could not do it either
+    pub ONLY_THEY = r#"(?i)\b(?:passwords?|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|captcha|verif\w+|codes?|locked|not allowed|permission|administrator|your (?:yes|okay|ok)|without asking|offline|internet)\b"#;
     pub NEEDS_THEM = r#"(?i)\b(?:passwords?|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|captcha|verif\w+|codes?|you (?:need|have) to|you(?:'|’)?ll need|your turn|can(?:'|’)?t|cannot|couldn(?:'|’)?t|won(?:'|’)?t|blocked|locked|not allowed|no way)\b"#;
     /// said in the middle of a request
     pub TURNS = r#"(?i)\w+(?:\W+\w+){3,}?\W+(?:and |and then |then )?((?:yeah|yeah no|no yeah|hi|hello|hey|sorry|babe|mom|dad|dude|bro|guys|oh(?!\W+(?:oh|zero|one|two|three|four|five|six|seven|eight|nine|\d))|anyway)\b(?:\W+\w+){2,})"#;

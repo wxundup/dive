@@ -502,6 +502,12 @@ impl Mind for FakeMind {
             self.w.clock.sleep(0.8);
             return Ok(a);
         }
+        if prompt == dive_words::list::PROMPT {
+            self.w.clock.sleep(self.w.num("listener_takes"));
+            // the last piece that ends with one of the things the test calls finished
+            let done = |l: &&str| self.w.at("finished").as_array().is_some_and(|all| all.iter().any(|f| l.trim_end_matches([',', '.']).ends_with(f.as_str().unwrap())));
+            return Ok(text.lines().filter(|l| l.starts_with(|c: char| c.is_ascii_digit()) && !l.contains("(still being said)")).rfind(done).map_or("0", |l| l.split(':').next().unwrap()).into());
+        }
         let judge = prompt == dive_words::judge::PROMPT;
         self.note("who_for", vec![json!(text), json!(if judge { "judge" } else { "holds" })]);
         self.w.clock.sleep(self.w.num("judge_takes"));
@@ -516,6 +522,7 @@ impl Mind for FakeMind {
             None => failed("no model"),
         }
     }
+    fn listens(&self) -> bool { self.w.is("listens") }
     fn answer_to(&self, text: &str) -> Result<String> {
         self.note("answer_to", vec![json!(text)]);
         self.w.clock.sleep(self.w.num("reply_takes"));

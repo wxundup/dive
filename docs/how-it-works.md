@@ -20,6 +20,18 @@ Everything else is dropped. A model is only called for a real command, and for t
 - Waits end as soon as the screen has changed and gone still.
 - If another window comes to the front before the first action, Dive looks again instead of acting there.
 
+## How it works along while you talk
+
+You can say a whole list in one breath, and Dive begins with the first thing while you are still at the second.
+
+- **Where one thing ends.** Rules in `intent.rs` know it when the next instruction begins with a verb: "put Anna in the name field, then turn on ...". For anything else, such as "we're out of blue vinyl, and Mrs Porter is here", a small Haiku listens too. It gets the words so far in numbered pieces and answers with one number, the last piece that is finished. `list.rs` checks that number: a reason or a "like in a mirror" stays with what it belongs to, and while you correct yourself nothing is cut.
+- **In batches.** What you add while a step runs goes into the very next message to the model, so it plans what is left as a whole. A correction stops the step it is about.
+- **What waits.** Until you have finished speaking, nothing is done that cannot be undone.
+- **Several steps in one answer.** The model writes the steps on pages it has not seen yet as well, with the names their controls most likely have, and several names where it is not sure. Dive waits for each control on the PC, takes the first that is there, and comes back with a picture only when none is.
+- **Finding a page.** With `seek` the model names what it looks for and the tabs or pages it may be on. Dive opens one after the other without asking again, and leaves alone every control that could do more than show something.
+- **The second time.** `ways.rs` remembers which controls lie behind which, for 40 programs, in `data/ways.json` on your PC. It keeps the names of buttons and fields, never rows, cells, texts or what you typed. At the next command there the model gets them at once and can plan all the way to the end.
+- **"Done" is checked here.** The model says which words will be there when it has worked, such as "Saved". Dive looks for them itself, and asks the model again only when they do not come.
+
 ## How it does two things at once
 
 - **Whose words.** `lanes.rs` decides on this PC, without a model, whether words said during a task belong to it. A question or a drawing never does. When it is unclear, the words go beside the task, and the conversation there can hand them back.

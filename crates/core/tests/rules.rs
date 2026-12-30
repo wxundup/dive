@@ -386,3 +386,61 @@ fn tasks_from_other_programs() {
         assert!(call("codex", "look_at_task", json!({"id": job.id})).is_err());
     });
 }
+
+/// Says it word by word, a quarter of a second each, and ends the sentence.
+fn says(s: &Stage, text: &str) {
+    let words: Vec<&str> = text.split(' ').collect();
+    for n in 1..=words.len() {
+        s.core.on_partial(&words[..n].join(" "), false);
+        wait(s, 0.25);
+    }
+    s.core.on_heard(text, false);
+    wait(s, 3.0);
+}
+/// What the agent got of it, in the order it came, as (when, words).
+fn got(s: &Stage) -> Vec<(f64, String)> {
+    s.w.log.lock().iter().filter(|e| e[1] == "agent" && ["run", "hear", "steer"].contains(&e[2].as_str().unwrap_or(""))).map(|e| (e[0].as_f64().unwrap(), e[3].as_str().unwrap().to_string())).collect()
+}
+const LIST: &str = "Hey Dive, Juniper Hall want two signs, one for the gate, and Ollie has moved to three o'clock, oh and we are nearly out of the blue vinyl";
+#[test]
+fn a_list_without_verbs_is_begun_while_they_still_say_it() {
+    for takes in [0.3, 0.7, 1.4] {
+        with(json!({"plan": [["do", 0.5, "Write", "type"], ["end", "Done"]], "listens": true, "judge_else": "dive", "listener_takes": takes, "finished": ["one for the gate", "three o'clock"]}), |s| {
+            says(s, LIST);
+            let got = got(s);
+            let words: Vec<&str> = got.iter().map(|g| g.1.as_str()).collect();
+            assert_eq!(words, ["Juniper Hall want two signs, one for the gate", "and Ollie has moved to three o'clock", "oh and we are nearly out of the blue vinyl"], "{takes}");
+            assert!(got[0].0 < 11.0 * 0.25 + 0.5 + 2.0 * takes + 0.6, "{takes}: the first one came at {}", got[0].0);
+        });
+    }
+}
+#[test]
+fn nobody_listens_for_lists_when_that_cannot_be_asked() {
+    with(json!({"plan": [["do", 0.5, "Write", "type"], ["end", "Done"]], "finished": ["one for the gate"]}), |s| {
+        says(s, LIST);
+        assert_eq!(got(s).len(), 1);
+    });
+}
+#[test]
+fn what_they_put_right_meanwhile_is_not_begun() {
+    // the answer is on its way while they say the no
+    with(json!({"plan": [["end", "Done"]], "listens": true, "listener_takes": 1.0, "finished": ["one for the gate"]}), |s| {
+        says(s, "Hey Dive, Juniper Hall want two signs, one for the gate, I mean three signs, all for the gate");
+        assert!(!got(s).iter().any(|g| g.1.contains("two signs") && !g.1.contains("three")), "{:?}", got(s));
+    });
+}
+#[test]
+fn what_they_have_put_right_is_begun_once_they_go_on() {
+    with(json!({"plan": [["do", 0.5, "Write", "type"], ["end", "Done"]], "listens": true, "judge_else": "dive", "listener_takes": 0.4, "finished": ["for the gate"]}), |s| {
+        says(s, "Hey Dive, Juniper Hall want two signs, no sorry, three, for the gate, and Ollie has moved to three o'clock");
+        let got = got(s);
+        assert!(got.len() == 2 && got[0].1.contains("three, for the gate") && got[1].1.contains("Ollie"), "{got:?}");
+    });
+}
+#[test]
+fn an_answer_for_the_sentence_before_does_nothing() {
+    with(json!({"plan": [["end", "Done"]], "listens": true, "listener_takes": 2.5, "finished": ["one for the gate"]}), |s| {
+        says(s, "Hey Dive, Juniper Hall want two signs, one for the gate, and more");
+        assert_eq!(got(s).len(), 1, "{:?}", got(s));
+    });
+}

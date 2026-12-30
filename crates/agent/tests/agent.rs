@@ -765,8 +765,12 @@ fn a_detail_that_comes_late_is_worked_in() {
         all.iter().filter(|t| t[0] == "ask").filter_map(|t| t[3].as_str().map(String::from)).collect::<Vec<_>>()
     };
     assert!(notes("ten eighty")[1].contains("they went on: 'ten eighty'"), "{:?}", notes("ten eighty"));
-    // a step of its own comes after it, as ever
-    assert!(!notes("and then open the folder").iter().any(|n| n.contains("they went on")));
+    // a step of its own is planned together with what is left, in the very next message, and nobody asks about it a second time
+    let all = notes("and then open the folder");
+    assert!(all[1].contains("they went on: 'and then open the folder'") && all[1].contains("in one reply"), "{all:?}");
+    assert_eq!(all.iter().filter(|n| n.contains("The user goes on")).count(), 0, "{all:?}");
+    // a question gets an answer of its own
+    assert!(!notes("and how large is it?").iter().any(|n| n.contains("they went on")));
 }
 #[test]
 fn parts_are_done_in_the_order_they_were_said() {
@@ -863,4 +867,51 @@ fn a_wrong_number_does_not_put_their_window_away() {
     assert_ne!(store, minimize);
     for id in [2, 4] { assert_eq!(clicks(id, "keep this setup"), store) }
     assert_eq!(clicks(1, "keep this setup").len(), 1, "a Close on the page is no title bar");
+}
+/// A program with three pages, of which one has the switch.
+fn vet() -> Value {
+    let doors = |more: &[Value]| { let mut all = vec![json!(["button", "Diary", 10, 10, 90, 30, ""]), json!(["button", "Patients", 100, 10, 190, 30, ""]), json!(["button", "Settings", 200, 10, 290, 30, ""]), json!(["button", "Delete all", 300, 10, 390, 30, ""])]; all.extend_from_slice(more); json!(all) };
+    json!({"front": 1, "windows": [{"h": 1, "title": "Vet", "process": "vet", "elements": doors(&[])}], "on": {
+        "click:Diary": {"elements": doors(&[json!(["edit", "Day", 10, 50, 90, 70, ""])])},
+        "click:Patients": {"elements": doors(&[json!(["edit", "Search", 10, 50, 90, 70, ""])])},
+        "click:Settings": {"elements": doors(&[json!(["checkbox", "Text reminders", 10, 50, 190, 70, ""]), json!(["button", "Save", 10, 90, 90, 110, ""])])},
+        "click:Save": {"elements": doors(&[json!(["text", "Saved", 10, 50, 190, 70, ""])])}}})
+}
+#[test]
+fn a_page_is_found_without_asking_for_each_one() {
+    let first = "{\"a\":\"seek\",\"for\":[\"reminder\",\"SMS\"],\"in\":[0,1,\"Settings\",3]}\n{\"a\":\"click\",\"on\":\"Text reminders\"}\n{\"a\":\"click\",\"on\":\"Save\"}\n{\"a\":\"done\",\"shows\":\"Saved\"}";
+    let all = whole(vet(), json!([first, "{\"a\":\"done\"}"]), json!(["no more texts to anybody"]));
+    let clicked = all.iter().filter(|a| a[0] == "click").count();
+    assert_eq!((clicked, all.iter().filter(|a| a[0] == "ask").count()), (5, 1), "three pages, the switch and Save, all of it from one reply: {all:?}");
+    // nothing like it anywhere: it says what it saw, and has pressed nothing that does something
+    let all = whole(vet(), json!(["{\"a\":\"seek\",\"for\":[\"fax\"],\"in\":[0,1,2,3]}", "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["send that by fax"]));
+    let told = all.iter().filter(|a| a[0] == "ask").nth(1).and_then(|a| a[3].as_str()).unwrap().to_string();
+    assert!(told.contains("nothing with a name like fax") && told.contains("'Settings': Text reminders, Save") && told.contains("'Delete all'"), "{told}");
+    assert_eq!(all.iter().filter(|a| a[0] == "click").count(), 3);
+}
+#[test]
+fn done_is_only_believed_when_its_sign_comes_up() {
+    let asked = |sign: &str| whole(vet(), json!([format!("{{\"a\":\"click\",\"id\":2}}\n{{\"a\":\"click\",\"on\":\"Save\"}}\n{{\"a\":\"done\",\"shows\":\"{sign}\"}}"), "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["save the settings"]));
+    let count = |all: &[Value]| all.iter().filter(|a| a[0] == "ask").count();
+    assert_eq!(count(&asked("Saved")), 1);
+    let all = asked("All good");
+    assert!(count(&all) > 1 && all.iter().any(|a| a[0] == "ask" && a[3].as_str().is_some_and(|t| t.contains("'All good' has not come up"))), "{all:?}");
+    assert!(count(&asked("Diary")) > 1, "that was there before");
+}
+#[test]
+fn a_control_it_has_not_seen_may_have_several_names() {
+    let first = "{\"a\":\"click\",\"id\":2}\n{\"a\":\"set\",\"on\":[\"SMS\",\"Text messages\",\"Text reminders\"],\"value\":false}\n{\"a\":\"click\",\"on\":[\"Save changes\",\"Save\"]}\n{\"a\":\"done\",\"shows\":\"Saved\"}";
+    let all = whole(vet(), json!([first, "{\"a\":\"done\"}"]), json!(["no more texts to anybody"]));
+    assert_eq!(all.iter().filter(|a| a[0] == "ask").count(), 1, "{all:?}");
+    let all = whole(vet(), json!(["{\"a\":\"click\",\"on\":[\"Fax\",\"Telex\"]}", "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["send that by fax"]));
+    let told = all.iter().filter(|a| a[0] == "ask").nth(1).and_then(|a| a[3].as_str()).unwrap().to_string();
+    assert!(told.contains("no control with one of the names 'Fax', 'Telex'"), "{told}");
+}
+#[test]
+fn a_field_that_is_to_be_empty_is_emptied() {
+    for how in ["{\"a\":\"set\",\"on\":\"Search\",\"value\":\"\"}", "{\"a\":\"type\",\"on\":\"Search\",\"text\":\"\",\"clear\":true}"] {
+        let all = whole(vet(), json!([format!("{{\"a\":\"click\",\"id\":1}}\n{how}\n{{\"a\":\"done\"}}"), "{\"a\":\"done\"}"]), json!(["take the filter for the patients off"]));
+        let marked = all.iter().position(|a| a.to_string().contains("ctrl+a")).unwrap_or_else(|| panic!("{all:?}"));
+        assert!(all[marked + 1].to_string().contains("backspace"), "{:?}", &all[marked..]);
+    }
 }

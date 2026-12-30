@@ -46,6 +46,17 @@ impl Brain for Script {
     fn close(&self) {}
 }
 
+/// How long a call to the eyes or the hands took, for finding out what is slow: DIVE_PROF names the file.
+fn timed<T>(what: &str, f: impl FnOnce() -> T) -> T {
+    static INTO: std::sync::LazyLock<Option<std::path::PathBuf>> = std::sync::LazyLock::new(|| std::env::var_os("DIVE_PROF").map(Into::into));
+    let Some(file) = &*INTO else { return f() };
+    let begun = now();
+    let out = f();
+    let line = json!({"at": begun, "what": what, "ms": ((now() - begun) * 10_000.0).round() / 10.0});
+    if let Ok(mut f) = std::fs::File::options().create(true).append(true).open(file) { let _ = std::io::Write::write_all(&mut f, format!("{line}\n").as_bytes()); }
+    out
+}
+
 /// Installed here, for commands that open something.
 const APPS: [&str; 8] = ["Calculator", "File Explorer", "Notepad", "Paint", "Settings", "Spotify", "Windows Terminal", "Browser"];
 
@@ -132,28 +143,7 @@ impl Fingers {
         (x >= 0.0 && y >= 0.0).then_some(Spot { browser: b, page, x, y })
     }
     fn rest(&self, p: &Spot) -> Result { p.send(json!({"type": "mouseMoved"})) }
-}
-impl Hands for Fingers {
-    fn starts(&self) { self.mouse.starts() }
-    fn ends(&self) { self.mouse.ends() }
-    fn touched(&self) { self.mouse.touched() }
-    fn begin_in(&self, hwnd: isize) -> bool { self.mouse.begin_in(hwnd) }
-    fn left(&self) -> isize { self.mouse.left() }
-    fn together(&self, on: bool) -> bool { self.mouse.together(on) }
-    fn step_aside(&self) -> bool { Hands::step_aside(&*self.mouse) }
-    fn aside(&self) -> isize { self.mouse.aside() }
-    fn taken(&self) -> isize { self.mouse.taken() }
-    fn begin(&self) { self.mouse.begin() }
-    fn check(&self) -> Result { self.mouse.check() }
-    fn stop(&self) { self.mouse.stop() }
-    fn stopped(&self) -> bool { self.mouse.stopped() }
-    fn hold_until(&self, at: f64) { self.mouse.hold_until(at) }
-    fn held_until(&self) -> f64 { self.mouse.held_until() }
-    fn pause(&self, seconds: f64) -> Result { self.mouse.pause(seconds) }
-    fn keys(&self, combo: &str) -> Result { self.clip(combo, || self.mouse.keys(combo)) }
-    fn press(&self, combo: &str, times: u32, ms: u32) -> Result { self.clip(combo, || self.mouse.press(combo, times, ms)) }
-    fn type_text(&self, text: &str) -> Result { self.mouse.type_text(text) }
-    fn click(&self, x: f64, y: f64, button: &str, count: u32, hold: Option<&str>) -> Result {
+    fn press_at(&self, x: f64, y: f64, button: &str, count: u32, hold: Option<&str>) -> Result {
         self.check()?;
         let Some(p) = self.in_page(x, y) else { return self.mouse.click(x, y, button, count, hold) };
         self.rest(&p)?;
@@ -164,15 +154,37 @@ impl Hands for Fingers {
         }
         Ok(())
     }
-    fn glide(&self, x: f64, y: f64) -> Result { self.mouse.glide(x, y) }
+}
+impl Hands for Fingers {
+    fn starts(&self) { timed("h.starts", || self.mouse.starts()) }
+    fn ends(&self) { timed("h.ends", || self.mouse.ends()) }
+    fn touched(&self) { self.mouse.touched() }
+    fn begin_in(&self, hwnd: isize) -> bool { timed("h.begin_in", || self.mouse.begin_in(hwnd)) }
+    fn left(&self) -> isize { self.mouse.left() }
+    fn together(&self, on: bool) -> bool { self.mouse.together(on) }
+    fn step_aside(&self) -> bool { timed("h.step_aside", || Hands::step_aside(&*self.mouse)) }
+    fn aside(&self) -> isize { self.mouse.aside() }
+    fn taken(&self) -> isize { timed("h.taken", || self.mouse.taken()) }
+    fn begin(&self) { timed("h.begin", || self.mouse.begin()) }
+    fn check(&self) -> Result { self.mouse.check() }
+    fn stop(&self) { self.mouse.stop() }
+    fn stopped(&self) -> bool { self.mouse.stopped() }
+    fn hold_until(&self, at: f64) { self.mouse.hold_until(at) }
+    fn held_until(&self) -> f64 { self.mouse.held_until() }
+    fn pause(&self, seconds: f64) -> Result { timed("h.pause", || self.mouse.pause(seconds)) }
+    fn keys(&self, combo: &str) -> Result { timed("h.keys", || self.clip(combo, || self.mouse.keys(combo))) }
+    fn press(&self, combo: &str, times: u32, ms: u32) -> Result { timed("h.press", || self.clip(combo, || self.mouse.press(combo, times, ms))) }
+    fn type_text(&self, text: &str) -> Result { timed("h.type_text", || self.mouse.type_text(text)) }
+    fn click(&self, x: f64, y: f64, button: &str, count: u32, hold: Option<&str>) -> Result { timed("h.click", || self.press_at(x, y, button, count, hold)) }
+    fn glide(&self, x: f64, y: f64) -> Result { timed("h.glide", || self.mouse.glide(x, y)) }
     fn move_to(&self, x: f64, y: f64) -> Result {
         self.check()?;
         match self.in_page(x, y) { Some(p) => self.rest(&p), None => self.mouse.move_to(x, y) }
     }
     fn own_escape(&self) -> f64 { self.mouse.own_escape() }
-    fn drag(&self, points: &[(f64, f64)], button: &str, hold: Option<&str>) -> Result { self.mouse.drag(points, button, hold) }
-    fn scroll(&self, x: f64, y: f64, amount: i32) -> Result { self.mouse.scroll(x, y, amount) }
-    fn find_app(&self, name: &str, strict: bool) -> Option<String> { self.list.find_app(name, strict) }
+    fn drag(&self, points: &[(f64, f64)], button: &str, hold: Option<&str>) -> Result { timed("h.drag", || self.mouse.drag(points, button, hold)) }
+    fn scroll(&self, x: f64, y: f64, amount: i32) -> Result { timed("h.scroll", || self.mouse.scroll(x, y, amount)) }
+    fn find_app(&self, name: &str, strict: bool) -> Option<String> { timed("h.find_app", || self.list.find_app(name, strict)) }
     fn near(&self, name: &str) -> Vec<String> { self.list.near(name) }
     fn open_app(&self, name: &str) -> Result<bool> {
         self.check()?;
@@ -186,12 +198,12 @@ impl Hands for Fingers {
         failed("this PC has no connection to the internet right now")
     }
     fn show_file(&self, _: &str) -> Result { failed("no files here") }
-    fn windows(&self) -> Vec<(isize, String)> { self.mouse.windows().into_iter().filter(|w| !w.1.starts_with("about:blank") && !w.1.starts_with("New Tab") && !w.1.starts_with("Untitled")).collect() }
+    fn windows(&self) -> Vec<(isize, String)> { timed("h.windows", || self.mouse.windows().into_iter().filter(|w| !w.1.starts_with("about:blank") && !w.1.starts_with("New Tab") && !w.1.starts_with("Untitled")).collect()) }
     fn find_window(&self, title: &str) -> Option<(isize, String)> {
         let t = title.trim().to_lowercase();
         self.windows().into_iter().find(|w| { let n = w.1.to_lowercase(); n == t || n.starts_with(&t) || n.contains(&format!("| {t}")) })
     }
-    fn focus(&self, hwnd: isize) -> Result { self.mouse.focus(hwnd) }
+    fn focus(&self, hwnd: isize) -> Result { timed("h.focus", || self.mouse.focus(hwnd)) }
     fn to_screen(&self, hwnd: isize, area: Area) -> Result { self.mouse.to_screen(hwnd, area) }
     fn raw_key(&self, name: &str, down: bool) { self.mouse.raw_key(name, down) }
     fn raw_click(&self, x: i32, y: i32) { self.mouse.raw_click(x, y) }
@@ -201,24 +213,24 @@ impl Hands for Fingers {
 /// The real eyes. Only the place of the mouse is that of the mouse in this room.
 pub(super) struct Sight(pub(super) Arc<screen::Eyes>, pub(super) Arc<Fingers>);
 impl Eyes for Sight {
-    fn look(&self, wait: f64, on: Option<usize>, windows: &[(isize, String)]) -> View { View { mouse: Some(self.1.cursor()), ..Eyes::look(&*self.0, wait, on, windows) } }
-    fn settle(&self, check: Check, longest: f64) -> Result { Eyes::settle(&*self.0, check, longest) }
-    fn wait_ready(&self, check: Check, longest: f64) -> Result { Eyes::wait_ready(&*self.0, check, longest) }
-    fn name_at(&self, x: i32, y: i32) -> Option<String> { Eyes::name_at(&*self.0, x, y) }
-    fn set_value(&self, x: i32, y: i32, value: &str) -> Result<String> { Eyes::set_value(&*self.0, x, y, value) }
-    fn text_in(&self, at: Option<(i32, i32)>) -> Option<String> { Eyes::text_in(&*self.0, at) }
-    fn takes_text(&self, x: i32, y: i32) -> bool { Eyes::takes_text(&*self.0, x, y) }
-    fn cursor_at(&self, x: i32, y: i32) -> Option<bool> { Eyes::cursor_at(&*self.0, x, y) }
-    fn grab(&self, area: Area) -> Picture { Eyes::grab(&*self.0, area) }
-    fn screens(&self) -> Vec<Area> { Eyes::screens(&*self.0) }
-    fn screen_of(&self, hwnd: isize) -> usize { Eyes::screen_of(&*self.0, hwnd) }
-    fn front(&self) -> isize { Eyes::front(&*self.0) }
-    fn whole(&self, on: bool) { Eyes::whole(&*self.0, on) }
-    fn title(&self, hwnd: isize) -> String { Eyes::title(&*self.0, hwnd) }
-    fn frame(&self, hwnd: isize) -> Option<Area> { Eyes::frame(&*self.0, hwnd) }
-    fn process(&self, hwnd: isize) -> String { Eyes::process(&*self.0, hwnd) }
-    fn is_elevated(&self, hwnd: isize) -> bool { Eyes::is_elevated(&*self.0, hwnd) }
-    fn dpi(&self, hwnd: isize) -> f64 { Eyes::dpi(&*self.0, hwnd) }
+    fn look(&self, wait: f64, on: Option<usize>, windows: &[(isize, String)]) -> View { timed("look", || View { mouse: Some(self.1.cursor()), ..Eyes::look(&*self.0, wait, on, windows) }) }
+    fn settle(&self, check: Check, longest: f64) -> Result { timed("settle", || Eyes::settle(&*self.0, check, longest)) }
+    fn wait_ready(&self, check: Check, longest: f64) -> Result { timed("wait_ready", || Eyes::wait_ready(&*self.0, check, longest)) }
+    fn name_at(&self, x: i32, y: i32) -> Option<String> { timed("name_at", || Eyes::name_at(&*self.0, x, y)) }
+    fn set_value(&self, x: i32, y: i32, value: &str) -> Result<String> { timed("set_value", || Eyes::set_value(&*self.0, x, y, value)) }
+    fn text_in(&self, at: Option<(i32, i32)>) -> Option<String> { timed("text_in", || Eyes::text_in(&*self.0, at)) }
+    fn takes_text(&self, x: i32, y: i32) -> bool { timed("takes_text", || Eyes::takes_text(&*self.0, x, y)) }
+    fn cursor_at(&self, x: i32, y: i32) -> Option<bool> { timed("cursor_at", || Eyes::cursor_at(&*self.0, x, y)) }
+    fn grab(&self, area: Area) -> Picture { timed("grab", || Eyes::grab(&*self.0, area)) }
+    fn screens(&self) -> Vec<Area> { timed("screens", || Eyes::screens(&*self.0)) }
+    fn screen_of(&self, hwnd: isize) -> usize { timed("screen_of", || Eyes::screen_of(&*self.0, hwnd)) }
+    fn front(&self) -> isize { timed("front", || Eyes::front(&*self.0)) }
+    fn whole(&self, on: bool) { timed("whole", || Eyes::whole(&*self.0, on)) }
+    fn title(&self, hwnd: isize) -> String { timed("title", || Eyes::title(&*self.0, hwnd)) }
+    fn frame(&self, hwnd: isize) -> Option<Area> { timed("frame", || Eyes::frame(&*self.0, hwnd)) }
+    fn process(&self, hwnd: isize) -> String { timed("process", || Eyes::process(&*self.0, hwnd)) }
+    fn is_elevated(&self, hwnd: isize) -> bool { timed("is_elevated", || Eyes::is_elevated(&*self.0, hwnd)) }
+    fn dpi(&self, hwnd: isize) -> f64 { timed("dpi", || Eyes::dpi(&*self.0, hwnd)) }
 }
 
 /// Where a mark is on the screen. Of an arrow only its tip counts.
@@ -303,6 +315,9 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
         let mut all = into.lock();
         match c.k.as_str() { "mark" => all.push(c), "unmark" | "clear" => all.clear(), _ => {} }
     }) }, "dive_work_", set);
+    let ways = std::env::var_os("DIVE_WAYS").map(PathBuf::from); // DIVE_LEARNS: these tasks fill that folder, else they use it
+    let learns = std::env::var_os("DIVE_LEARNS").is_some();
+    if let Some(w) = ways.as_ref().filter(|_| !learns) { scene.knows(w, &id) }
     let core = Arc::downgrade(&scene.core);
     both.on_change(move |w| if let Some(c) = core.upgrade() { c.stepped_aside(w) });
     let own = if aside { Own::open(rack) } else { None };
@@ -314,6 +329,7 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
     let first = dive_desk::win::title(apart::front());
     // the page says where it is on the screen as soon as the mouse passes over it
     for p in [(900.0, 700.0), (905.0, 705.0)] { let _ = fingers.mouse.move_to(p.0, p.1); nap(0.03); }
+    if task["kind"] == "lists" { scene.agent.keep_warm(6) } // as on a PC with enough memory: the one who hears where a thing of a list ends stays ready
     scene.warm_to_listen(30.0);
     // their browser runs all day and has described itself to Dive before. Only the first answer after its start is slow
     let eyes = screen::Eyes::new();
@@ -330,9 +346,13 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
     let mut done = super::site::check(task, &site.told(&id), "", &[]);
     let mut todo: std::collections::VecDeque<usize> = (0..words.len()).collect();
     let mut first_try = None;
+    let (mut ended, mut end) = (vec![], 0.0); // when each thing of a list was said
     while let Some(i) = todo.pop_front() {
         let text = words[i];
-        let at = if let Some((s, folder)) = spoken {
+        let at = if task["kind"] == "lists" && spoken.is_none() {
+            (end, ended) = crate::everyday::hear_list(&scene, &ears, &format!("hey dive {text}"));
+            end
+        } else if let Some((s, folder)) = spoken {
             let (at, words) = s.say(&scene, &folder.join(format!("{id}-{i}.wav")));
             heard.push(words);
             at
@@ -382,6 +402,7 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
         done.wrong = scene.events.lock().iter().filter(|e| e.1["type"] == "step" || e.1["type"] == "state" && ["working", "say", "done", "asking", "error"].contains(&e.1["phase"].as_str().unwrap_or(""))).map(|e| format!("it took that for itself: {}", if e.1["type"] == "step" { &e.1["step"]["text"] } else { &e.1["text"] })).take(1).collect();
     }
     let ok = done.wrong.is_empty();
+    let items: Vec<Value> = ended.iter().zip(site.since(&id)).map(|(said, since)| since.map_or(Value::Null, |s| json!([s - said, s - end]))).collect();
     let _ = std::fs::write(out.join(format!("{id}.txt")), format!("{}\n{id} [{} {}] in front: {first}\n{}\n\nanswers:\n{}\n\nasked: {asked:?}\nbeside: {told}\nwrong: {:#?}\nstill wrong when said again: {again}\n\nsteps:\n{}\n\nshown:\n{}\n\ntalk:\n{}\n",
         if ok { "ok" } else { "FAILED" }, task["kind"].as_str().unwrap_or(""), task["level"], [words.join("\n"), heard.iter().map(|h| format!("heard: {h}")).collect::<Vec<_>>().join("\n")].join("\n"), said(&scene), done.wrong, steps.join("\n"), shown.join("\n"), lines.join("\n")));
     if !ok {
@@ -393,8 +414,9 @@ fn play(site: &Site, rack: &Arc<Rack>, task: &Value, model: &str, out: &std::pat
     if let Some((s, _)) = spoken { s.leave() }
     drop(trace);
     let (answer, by) = (first_said.unwrap_or_else(|| said(&scene)), scene.agent.who());
+    if let Some(w) = ways.as_ref().filter(|_| learns) { scene.keeps(w, &id) }
     scene.close();
-    json!({"id": id, "beside": told, "kind": task["kind"], "level": task["level"], "ok": ok, "good": done.good, "of": done.of, "wrong": done.wrong, "secs": took, "turns": turns, "asked": asked, "said": answer, "heard": heard, "again": again, "by": by})
+    json!({"id": id, "beside": told, "kind": task["kind"], "level": task["level"], "ok": ok, "good": done.good, "of": done.of, "wrong": done.wrong, "secs": took, "turns": turns, "items": items, "asked": asked, "said": answer, "heard": heard, "again": again, "by": by})
 }
 /// Until it rests. Whoever asked for something says yes when Dive wants to be sure, and no when it is something they never spoke of. The questions are returned.
 pub(super) fn settle(scene: &Scene, limit: f64) -> Vec<String> { settle_as(scene, limit, false) }

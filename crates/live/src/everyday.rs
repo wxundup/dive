@@ -136,6 +136,45 @@ pub fn hear(scene: &Scene, ears: &FakeEars, text: &str) -> f64 {
     last
 }
 
+/// Several things in one breath, as fast as somebody speaks, heard about twice a second as by the real ears. `|` is where one of them ends, with a short pause.
+/// Gives back when the last word was over, and the same for each thing.
+pub fn hear_list(scene: &Scene, ears: &FakeEars, text: &str) -> (f64, Vec<f64>) {
+    let text = upper_first(text);
+    let so_far = |said: &[String]| { let t = said.join(" "); *ears.other.lock() = t.clone(); t }; // the other hearing knows no more than this one
+    let (mut said, mut ends, mut next, mut heard) = (vec![], vec![], now(), now());
+    for word in text.split_whitespace() {
+        if word == "|" {
+            ends.push(next);
+            let heard = so_far(&said);
+            let until = |s: f64| nap(next + s - now());
+            until(EARLY);
+            scene.core.on_early(&heard, false);
+            until(PAUSE);
+            let _ = scene.core.on_pause(&heard, false); // they go on before the time is up
+            next += 0.4;
+            continue;
+        }
+        said.push(word.to_string());
+        next += 1.0 / 2.8;
+        nap(next - now());
+        if now() - heard > 0.4 {
+            heard = now();
+            scene.core.on_partial(&so_far(&said), false);
+        }
+    }
+    let (text, last) = (so_far(&said), next);
+    ends.push(last);
+    let until = |s: f64| nap(last + s - now());
+    scene.core.on_partial(&text, false);
+    until(EARLY);
+    scene.core.on_early(&text, false);
+    until(PAUSE);
+    let wait = scene.core.on_pause(&text, false).unwrap_or_else(|| dive_words::intent::silence_needed(&text, None));
+    until(wait.max(PAUSE + 0.01));
+    scene.core.on_heard(&text, false);
+    (last, ends)
+}
+
 struct Ran {
     title: &'static str,
     won: bool,

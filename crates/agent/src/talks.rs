@@ -6,7 +6,7 @@ use dive_memory::research;
 use dive_models::claude::{Claude, claude_exe};
 use dive_models::{chatgpt::ChatGPT, cloud, cloud::Cloud, nemotron, nemotron::Nemotron, own, own::Own};
 use dive_types::{Brain, Check, Fault, Result, View, failed, json, py};
-use dive_words::{judge, wake};
+use dive_words::{judge, list, wake};
 
 use crate::lines::said;
 use crate::pc::Reader;
@@ -269,6 +269,8 @@ impl Agent {
     pub fn who_well(&self, text: &str, prompt: &str) -> Result<String> {
         if is_claude(&self.model()) { self.judges(text, prompt, "sonnet") } else { failed("There is no better one") }
     }
+    /// Whether what is finished in a sentence that goes on can be asked for: a Claude does that in half a second to a second. The others are too slow for it, or every question costs the user money, and on a small PC its program would have to start each time.
+    pub fn listens(&self) -> bool { !self.single && self.warm.load(SeqCst) > WARM && is_claude(&self.model()) && self.main().is_some_and(|m| is_tier(&m)) }
     fn judges(&self, text: &str, prompt: &str, claude: &str) -> Result<String> {
         let kind = match self.model().as_str() { "chatgpt" => "chatgpt", own::NAME => own::NAME, m if is_claude(m) => claude, _ => "luna" };
         let mut b = self.st(|s| {
@@ -404,6 +406,11 @@ impl Agent {
                     self.st(|s| s.judges.push(b));
                 }
             }
+        }
+        // what they say is cut into things to do while they still talk, see list.rs. A program that has to start first would be there after the sentence
+        if claude && !self.single && self.warm.load(SeqCst) > WARM && self.st(|s| !s.judges.iter().any(|b| b.asks == list::PROMPT)) {
+            let b = self.make("haiku", list::PROMPT, false, list::PROMPT)?;
+            self.st(|s| s.judges.push(b));
         }
         if !claude { for b in self.st(|s| { let (tiers, rest) = std::mem::take(&mut s.judges).into_iter().partition::<Vec<_>, _>(|b| is_tier(b.brain.kind())); s.judges = rest; tiers }) { self.end(b) } }
         if let Some(kind) = wish

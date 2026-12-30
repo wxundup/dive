@@ -1,5 +1,6 @@
 //! The screens, windows and controls of Windows, and pictures of them.
 use crate::apart;
+use crate::os::feed;
 use crate::screen::{Listed, Seen, choice, cover, covered, gray, heal, patient, state, taken, wanted};
 use crate::text::{one_line, quoted};
 use crate::win::{self, h};
@@ -504,7 +505,7 @@ impl Small {
     pub fn take(&mut self, mon: Area) -> Vec<u8> {
         if apart::here() { return crate::screen::small(&apart::grab(mon), 160, 90) }
         let Some(c) = &self.into else { return vec![] };
-        let mut px = small_from(self.screen.0, c, mon);
+        let mut px = feed::small(mon, 160, 90).unwrap_or_else(|| small_from(self.screen.0, c, mon));
         let ours = covered(mon, false);
         let mut hidden = vec![0u8; if ours.is_empty() { 0 } else { px.len() }];
         for a in ours { cover(&mut hidden, (160, 90), 1, mon, a) }
@@ -529,7 +530,10 @@ pub fn without_dive(mon: Area) -> Picture {
     without_us(&mut p, mon);
     p
 }
-pub fn with_dive(mon: Area) -> Picture { grab_from(ScreenDc::new().0, mon) }
+pub fn with_dive(mon: Area) -> Picture {
+    let whole = areas().into_iter().find(|s| s.0 <= mon.0 && s.1 <= mon.1 && s.2 >= mon.2 && s.3 >= mon.3);
+    whole.and_then(|s| feed::picture(s, mon)).unwrap_or_else(|| grab_from(ScreenDc::new().0, mon))
+}
 pub fn grab_from(from: HDC, mon: Area) -> Picture {
     let (w, h) = ((mon.2 - mon.0).max(1), (mon.3 - mon.1).max(1));
     let mut out = Picture::new(w as usize, h as usize);

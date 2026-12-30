@@ -42,7 +42,16 @@ impl Brain for Program {
         if text == "This takes long" { until(|| !self.alive()); }
         let says = if self.kind == "haiku" && text.contains("dial") && !text.contains("apples") { "That is a dial, and I can't turn it from here".into() } else if self.kind == "haiku" && text.contains("flap") { "The flap is for you to set, so I'll leave it".into() } else { format!("The code word is {}", self.last()) };
         let ignores = self.kind == "haiku" && text.contains("vent");
-        *self.says.lock() = Some(if ignores { "{\"a\":\"ignore\"}\n".into() } else { format!("{{\"a\":\"say\",\"text\":\"{says}\"}}\n{{\"a\":\"done\"}}\n") });
+        let tried = self.kind == "haiku" && text.contains("actions ran") && text.contains("screen now");
+        let by_eye = self.kind == "haiku" && text.contains("crank") || tried && self.got.lock().iter().any(|m| m.contains("crank"));
+        let tries = self.kind == "haiku" && (text.contains("knob") || text.contains("lever")); // a list goes on while it is at the first thing
+        if tries { std::thread::sleep(Duration::from_millis(150)) }
+        let spindle = self.kind == "sonnet" && self.got.lock().iter().any(|m| m.contains("spindle"));
+        if spindle {
+            *self.says.lock() = Some(match self.got.lock().iter().rev().take_while(|m| !m.contains("Connection check")).count() { 1 | 3 => "{\"a\":\"click\",\"id\":0}\n{\"a\":\"look\"}\n", 2 => "{\"a\":\"look\"}\n", _ => "{\"a\":\"done\"}\n" }.into());
+            return Ok(());
+        }
+        *self.says.lock() = Some(if by_eye { format!("{{\"a\":\"drag\",\"path\":[[10,10],[{},60]]}}\n{{\"a\":\"look\"}}\n", 40 + self.got.lock().len()) } else if tried && self.got.lock().iter().any(|m| m.contains("lever")) { "{\"a\":\"say\",\"text\":\"The lever keeps snapping back, and I can't yet tell which way opens it\"}\n{\"a\":\"done\"}\n".into() } else if tries { "{\"a\":\"click\",\"id\":0}\n{\"a\":\"look\"}\n".into() } else if ignores { "{\"a\":\"ignore\"}\n".into() } else { format!("{{\"a\":\"say\",\"text\":\"{says}\"}}\n{{\"a\":\"done\"}}\n") });
         Ok(())
     }
     fn next(&self, _: Check) -> Result<Option<String>> { Ok(self.says.lock().take()) }
@@ -65,7 +74,7 @@ fn folder() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("dive_agent_brains_{}_{}", std::process::id(), N.fetch_add(1, SeqCst)))
 }
 fn bench(model: &str, fast: bool, change: impl FnOnce(&mut Setup)) -> Bench {
-    let elements: Vec<_> = (0..8).map(|i| json!(["button", format!("Button {i}"), 0, i * 50, 90, i * 50 + 40, ""])).collect();
+    let elements: Vec<_> = (0..14).map(|i| json!(["button", format!("Button {i}"), 0, i * 50, 90, i * 50 + 40, ""])).collect();
     let (_, hands, eyes) = game::pc(json!({"on": {}, "front": 7, "windows": [{"h": 7, "title": "Notes", "elements": elements}]}));
     let (started, slow) = (Arc::new(Mutex::new(Vec::<Arc<Program>>::new())), Arc::new(Mutex::new(0)));
     let mut setup = Setup::with(folder(), hands, eyes.clone());
@@ -156,6 +165,40 @@ fn what_the_quick_one_gives_up_untried_goes_to_the_next() {
     b.agent.set_by_name(false);
     assert_eq!(b.agent.run("that vent is loud", None).unwrap(), None, "and that one is");
     assert_eq!(quiet("haiku").agent.run("open the dial all the way", None).unwrap().unwrap_or_default(), "That is a dial, and I can't turn it from here", "they picked Haiku themselves");
+}
+#[test]
+fn a_list_goes_to_the_stronger_one_as_soon_as_a_part_needs_it() {
+    // the second time its size was already judged anew
+    for grown in [false, true] {
+    let b = quiet("auto");
+    b.agent.set_level("quick");
+    std::thread::scope(|s| {
+        s.spawn(|| { std::thread::sleep(Duration::from_millis(60)); if grown { b.agent.set_level("careful") } else { b.agent.push_later("") } b.agent.hear("then make the fades slow and gentle", true) });
+        b.agent.run("open the knob", Some(b.eyes.look(0.0, None, &[]))).unwrap();
+    });
+    let got = |kind: &str| b.all().iter().filter(|p| p.kind == kind && p.system != judge::PROMPT).flat_map(|p| p.got.lock().clone()).collect::<Vec<_>>();
+    assert_eq!(got("haiku").iter().filter(|m| m.contains("knob")).count(), 1, "only its first look: {:?}", got("haiku"));
+    let all = got("sonnet");
+    assert!(all.len() == 1 && all[0].contains("open the knob") && all[0].contains("fades slow"), "both at once: {all:?}, {:?}", b.all().iter().map(|p| (p.kind.clone(), p.got.lock().clone())).collect::<Vec<_>>());
+    }
+}
+#[test]
+fn what_the_quick_one_has_tried_in_vain_goes_to_the_next() {
+    for (command, looks) in [("open the lever all the way", 2), ("open the crank all the way", 2)] {
+        let b = quiet("auto");
+        b.agent.set_level("quick");
+        let said = b.agent.run(command, Some(b.eyes.look(0.0, None, &[]))).unwrap().unwrap_or_default();
+        let got = |kind: &str| b.all().iter().filter(|p| p.kind == kind && p.system != judge::PROMPT).flat_map(|p| p.got.lock().clone()).collect::<Vec<_>>();
+        assert_eq!(got("haiku").len(), looks, "{command}: {:?}", got("haiku"));
+        assert!(got("sonnet").iter().any(|m| m.contains(command)) && !said.contains("can't"), "{command}: {said}, {:?}", got("sonnet"));
+    }
+}
+#[test]
+fn a_step_on_controls_needs_no_picture_until_it_is_asked_for() {
+    let b = quiet("sonnet");
+    b.agent.run("oil the spindle", Some(b.eyes.look(0.0, None, &[]))).unwrap();
+    let got: Vec<bool> = b.all().iter().flat_map(|p| p.got.lock().clone()).filter(|m| m.contains("spindle") || m.contains("screen now")).map(|m| m.contains("No screenshot this time")).collect();
+    assert_eq!(got[..4], [false, true, false, false]);
 }
 #[test]
 fn auto_with_fast_leaves_haiku_alone() {

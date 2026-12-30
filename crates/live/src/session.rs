@@ -1,12 +1,12 @@
 //! A real Core over a pretend desktop, with a real model: what every suite of conversations starts from.
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 
 use dive_agent::Agent;
 use dive_core::{Core, Hearing, Options};
 use dive_core::mind::Works;
 use dive_models::claude::Claude;
-use dive_types::{Brain, Check, Result, Value, failed, now, py};
+use dive_types::{Brain, Check, Result, Value, failed, json, now, py};
 use parking_lot::Mutex;
 
 use crate::pretend::{FakeEyes, FakeHands, Pretend, nap};
@@ -304,6 +304,26 @@ impl Scene {
         let view = Arc::new(self.agent.eyes.look(0.0, None, &[]));
         let at = now();
         self.core.set(|s| (s.view, s.view_at) = (Some(view), at));
+    }
+    /// What was learned about the ways through programs in other tasks, but not in this one: the first time somebody asks for it, in a program they use every day.
+    pub fn knows(&self, from: &Path, id: &str) {
+        let mut all = serde_json::Map::new();
+        for f in std::fs::read_dir(from).into_iter().flatten().flatten().filter(|f| std::env::var_os("DIVE_OWN").is_some() || f.path().file_stem().is_some_and(|n| n != id)) {
+            let Some(Value::Object(one)) = std::fs::read(f.path()).ok().and_then(|b| serde_json::from_slice(&b).ok()) else { continue };
+            for (program, told) in one {
+                let into = all.entry(program).or_insert_with(|| json!([0.0, []]));
+                for door in told[1].as_array().into_iter().flatten() {
+                    let Some(doors) = into[1].as_array_mut() else { continue };
+                    if !doors.iter().any(|d| d[0] == door[0]) { doors.push(door.clone()) }
+                }
+            }
+        }
+        let _ = std::fs::create_dir_all(self.folder.join("data"));
+        let _ = std::fs::write(self.folder.join("data").join("ways.json"), Value::Object(all).to_string());
+    }
+    pub fn keeps(&self, into: &Path, id: &str) {
+        let _ = std::fs::create_dir_all(into);
+        let _ = std::fs::copy(self.folder.join("data").join("ways.json"), into.join(format!("{id}.json")));
     }
     pub fn close(self) {
         self.core.close();

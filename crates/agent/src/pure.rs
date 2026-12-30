@@ -45,6 +45,8 @@ pub const FRUITLESS: usize = 10;
 pub const SAME: [(usize, usize); 2] = [(3, 6), (40, 200)];
 /// With at least this many named controls, the list alone is enough to act on.
 pub const RICH: usize = 6;
+/// with so many a page is made of controls, and the list alone tells what came of a step
+pub const LISTED: usize = 12;
 
 pub fn is_claude(model: &str) -> bool {
     model == "auto" || is_tier(model)
@@ -221,6 +223,7 @@ pub fn describe(a: &Value, view: Option<&View>) -> String {
         "overlay" => if has("off") { "Take the words away" } else if has("n") && has("done") { "Tick it off" } else if has("n") { "Change the words" } else { "Write it down" }.into(),
         "draw" => if has("flow") { "Draw a diagram" } else { "Draw" }.into(),
         "read" => "Read the text".into(),
+        "seek" => format!("Look for {}", match a.get("for") { Some(Value::Array(all)) => all.first().map(str_).unwrap_or_default(), Some(v) => str_(v), None => "it".into() }),
         "swap" => if has("new") { format!("Change “{}” to “{}”", dot("old"), dot("new")) } else { format!("Take out “{}”", dot("old")) },
         "find" => format!("Look for {}", if has("name") { dot("name") } else if has("kind") { dot("kind") } else { "files".into() }),
         "picture" => "Put a picture in".into(),

@@ -16,6 +16,8 @@ struct Visit {
     task: Value,
     /// app -> what its page told last
     told: HashMap<String, Value>,
+    /// since when each of the checks holds, in tasks with one app
+    since: Vec<Option<f64>>,
 }
 pub struct Site {
     pub port: u16,
@@ -60,7 +62,7 @@ impl Site {
     }
     /// The task a name stands for from now on.
     pub fn visit(&self, name: &str, task: &Value) {
-        self.visits.lock().insert(name.into(), Visit { task: task.clone(), told: HashMap::new() });
+        self.visits.lock().insert(name.into(), Visit { task: task.clone(), told: HashMap::new(), since: vec![] });
     }
     pub fn address(&self, name: &str, app: &str) -> String {
         format!("http://127.0.0.1:{}/{name}/{app}", self.port)
@@ -68,6 +70,8 @@ impl Site {
     pub fn told(&self, name: &str) -> HashMap<String, Value> {
         self.visits.lock().get(name).map(|v| v.told.clone()).unwrap_or_default()
     }
+
+    pub fn since(&self, name: &str) -> Vec<Option<f64>> { self.visits.lock().get(name).map(|v| v.since.clone()).unwrap_or_default() }
 
     fn serve(&self, mut caller: TcpStream) -> std::io::Result<()> {
         caller.set_read_timeout(Some(Duration::from_secs(20)))?;
@@ -87,7 +91,12 @@ impl Site {
             from.read_exact(&mut body)?;
             let (name, app) = path.trim_start_matches('/').split_once('/').unwrap_or(("", ""));
             let (status, answer) = if method == "POST" {
-                if let (Ok(told), Some(v)) = (serde_json::from_slice::<Value>(&body), self.visits.lock().get_mut(name)) { v.told.insert(app.into(), told); }
+                if let (Ok(told), Some(v)) = (serde_json::from_slice::<Value>(&body), self.visits.lock().get_mut(name)) {
+                    let holds: Vec<bool> = told["expect"].as_array().into_iter().flatten().map(|e| *e == true).collect();
+                    v.since.resize(holds.len(), None);
+                    for (since, holds) in v.since.iter_mut().zip(holds) { *since = holds.then(|| since.unwrap_or_else(dive_types::now)) }
+                    v.told.insert(app.into(), told);
+                }
                 ("204 No Content", String::new())
             } else {
                 self.page(name, app).map_or(("404 Not Found", "There is no such page".into()), |p| ("200 OK", p))

@@ -161,13 +161,15 @@ pub fn moved(x: f64, y: f64, _desktop: (i32, i32, i32, i32)) -> Input { Input::M
 pub fn wheel(notches: i32) -> Input { Input::Wheel { by: notches } }
 /// Every letter goes out as the key that has it, where the keyboard has one, so there is nothing else to do for the first one.
 pub fn typed_with_keys(text: &str, _first: bool, _caps: bool, _front: isize) -> Vec<Input> { typed(text) }
-/// One letter as the keys that make it, for a window that asks which key it was. None: no key makes it.
-pub fn strokes(ch: char, caps: bool, _front: isize) -> Option<Vec<Input>> {
-    let press = |n: u16| vec![key(n, false), key(n, true)];
-    if let Some(n) = match ch { '\n' => Some(0x0D), '\t' => Some(0x09), _ => None } { return Some(press(n)) }
-    let (number, shift) = keys::scan(ch)?;
-    let shift = shift != (caps && ch.is_ascii_alphabetic());
-    Some(if shift { [key(SHIFT, false)].into_iter().chain(press(number)).chain([key(SHIFT, true)]).collect() } else { press(number) })
+/// One letter as the keys that make it on their keyboard, with Shift as a key of its own, for a window that asks which key it was. None: no key makes it.
+/// Whether caps lock is on does not matter: what is sent says of itself that it is not.
+pub fn strokes(ch: char, _caps: bool, _front: isize) -> Option<Vec<Input>> {
+    if matches!(ch, '\n' | '\t') { return Some(typed(&ch.to_string())) }
+    let shift = keys::layout().types(ch)?.1;
+    let mut out = if shift { vec![key(SHIFT, false)] } else { vec![] };
+    letters(ch, &mut out);
+    if shift { out.push(key(SHIFT, true)) }
+    Some(out)
 }
 
 /// How far one notch of the wheel goes, in points. As far as in the browsers of Windows.
@@ -648,6 +650,17 @@ mod tests {
         unsafe { CGEvent::keyboard_get_unicode_string(Some(&e), 4, &mut n, units.as_mut_ptr()) };
         assert_eq!(String::from_utf16_lossy(&units[..n as usize]), "猫");
         assert_eq!(CGEvent::integer_value_field(Some(&e), CGEventField::EventSourceUserData), codes::OURS);
+    }
+    /// The other computer is told which key it was, so Shift has to go down and come up as a key of its own.
+    #[test]
+    fn a_letter_for_another_computer_is_the_keys_that_make_it() {
+        let shift = 0x2_0000;
+        let held = |code: i64| vec![(CGEventType::FlagsChanged, 56, shift), (CGEventType::KeyDown, code, shift), (CGEventType::KeyUp, code, shift), (CGEventType::FlagsChanged, 56, 0)];
+        let plain = |code: i64| vec![(CGEventType::KeyDown, code, 0), (CGEventType::KeyUp, code, 0)];
+        for (ch, want) in [('H', held(4)), ('i', plain(34)), (' ', plain(49)), ('!', held(18)), ('1', plain(18)), ('\n', plain(36)), ('\t', plain(48))] {
+            for caps in [false, true] { assert_eq!(events(&strokes(ch, caps, 0).unwrap()), want, "{ch:?}") }
+        }
+        assert_eq!(strokes('猫', false, 0), None);
     }
     #[test]
     fn a_second_click_is_a_double_one_and_a_held_button_drags() {

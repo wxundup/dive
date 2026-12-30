@@ -353,7 +353,7 @@ impl Hands {
         // a short text comes in a few letters at a time, as fast as they can be seen to come: a dozen times at most, one for each picture on the screen
         let n = text.chars().count();
         let (few, nap) = if n <= 160 { (n.div_ceil(12).max(2), 0.012) } else { (40, 0.004) };
-        let (mut rest, mut starts, begun) = (text, true, now());
+        let (mut rest, mut starts, mut checked, begun) = (text, true, 0, now());
         while !rest.is_empty() {
             if self.meddled(begun)? == Some(true) { return failed(format!("{MEDDLED}. {} of {n} letters of this text were typed before that", n - rest.chars().count())) }
             self.reach()?;
@@ -361,7 +361,8 @@ impl Hands {
             let front = self.front();
             if self.reaches_another(front) {
                 let caps = self.device.caps();
-                let none: String = rest.chars().filter(|c| strokes(*c, caps, front).is_none()).take(10).collect();
+                let none: String = if checked == front { String::new() } else { rest.chars().filter(|c| strokes(*c, caps, front).is_none()).take(10).collect() };
+                checked = front;
                 if !none.is_empty() { return failed(format!("this window shows another computer, which only takes keys, and their keyboard has none for {none:?}. Write it without them. {} of {n} letters were typed before that", n - rest.chars().count())) }
                 let part = py::head(rest, 4); // over a network they come one by one
                 rest = &rest[part.len()..];

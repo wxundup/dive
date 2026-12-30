@@ -1302,7 +1302,8 @@ impl Actor {
             let face = self.tools.face(w.px * s.u, w.weight, false)?;
             let runs = w.count.as_ref().filter(|_| !self.still).map(|c| c.says(span(now, since + w.when, 0.95, out)));
             let text = runs.as_deref().unwrap_or(&w.text);
-            let long = self.tools.wide(&face, text);
+            // while it runs its left edge stands where it will end, because the digits differ in width and it would shake otherwise
+            let long = self.tools.wide(&face, if runs.is_some() { &w.text } else { text });
             let q = to(w.at);
             let x = match w.side { Side::Left => q.0, Side::Middle => q.0 - long / 2.0, Side::Right => q.0 - long };
             p.within(0.0, 0.0, 1.0, k, |p| {

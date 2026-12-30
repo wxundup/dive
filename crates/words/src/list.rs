@@ -90,7 +90,7 @@ pub fn whole<S: AsRef<str>>(words: &[S], start: usize, cuts: &[usize], end: usiz
     for to in ends {
         let piece = text(from..to);
         let open = to == words.len();
-        let belongs = p!(r"(?i)^(?:so|like|which|who|because|cause|since|so that|until|till|with|without|for|by|instead|as|just)\b").is_match(&piece) || value(&piece);
+        let belongs = p!(r"(?i)^(?:so|like|which|who|because|cause|since|so that|until|till|with|without|for|by|instead|as|just|but|nor|neither|no \w+)\b").is_match(&piece) || value(&piece);
         let answers = told && does(&piece);
         // "..., can you": what they want done about it is about to come
         let begins = told && open && p!(r"(?i)^(?:(?:and|then|oh|also|just|now|well)\W+)*(?:(?:so|please|can|could|would|will|let's)(?: you)?(?: please| just)?|i (?:want|need)(?: you(?: to)?)?)\W*$").is_match(&piece);
@@ -99,7 +99,9 @@ pub fn whole<S: AsRef<str>>(words: &[S], start: usize, cuts: &[usize], end: usiz
         let lacks = end > last && p!(r"(?i)^(?:(?:and|then|oh|also|so|please|just|now|well|(?:can|could) you)\W+)*(?:put|set|move|place|pair|match|stick|drag|seat)(?:\W+[\w'-]+){1,4}\W*$").is_match(&text(last..end))
             && !p!(r"(?i)\b(?:in|on|to|into|onto|at|off|down|up|back|away|out|under|over|by|next|for|with|together|as|it|them|here|there)\b").is_match(&text(last..end));
         // "two coats, the red": one or two words may still be a part of it. "Write to Nora that they are here, and she can come any day": all of that goes into the message
-        let bit = to - from <= 2 && !does(&piece);
+        // the comma behind it may be too fresh for a cut: "eight frames of brood, calm, no queen"
+        let first = piece.split(',').next().unwrap_or("");
+        let bit = first.split_whitespace().count() <= 2 && (to - from <= 2 || first.len() < piece.len()) && !does(&piece);
         let message = p!(r"(?i)^\W*(?:(?:and|or|but)\W+)+(?:(?:could|would|can|will|should|do|does|is|are) (?:he|she|they|it|we|i)|he|she|they|it|we|i|you|that|if|whether|to|ask|tell)\b").is_match(&piece)
             && p!(r"(?i)\b(?:write|tell|ask|say|message|text|mail|email|remind|answer|reply|explain|let \w+ know)\b").is_match(&text(start..end));
         if belongs || answers || begins || lacks || bit || message {
@@ -247,6 +249,8 @@ mod tests {
         assert_eq!(at("write to Nora that the parts are here, and she can come any day", 1), None);
         assert_eq!(at("answer Dana, thirty days is fine with us, and could they send", 2), None);
         assert_eq!(at("write to Nora that the parts are here, and book the van in", 1).as_deref(), Some("write to Nora that the parts are here,"));
+        for more in ["calm, no", "calm, no queen seen", "calm, no queen seen, but there"] { assert_eq!(at(&format!("hive one, eight frames of brood, {more}"), 2), None, "{more}") }
+        assert_eq!(at("close the old window, but leave the tab with the map, Mrs Porter is here", 1).as_deref(), Some("close the old window, but leave the tab with the map,"));
         assert_eq!(settled(&split("I want it mirrored, no wait the other"), 0, 0, 4), None);
         // two things that have nothing to do with each other
         assert_eq!(at("Mrs Porter's just walked in, the Dunmores are sick of texts, so stop", 1).as_deref(), Some("Mrs Porter's just walked in,"));

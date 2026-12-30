@@ -48,12 +48,12 @@ impl Stage {
         if scene.open { apart::activate(there) } else { ground(whole) }
         Stage { whole, browser, there, up: scene.open, tint: scene.tint.map(|c| dive_glass::words::colors(&Style { color: Some(c.into()), ..Default::default() }, Ground { calm: true, color: WHITE }).0) }
     }
-    pub fn app(&self, folder: PathBuf, brains: dive_core::Brains, fit: impl FnOnce(dive_core::Pc) -> dive_core::Pc + Send + 'static) -> Arc<App> {
+    pub fn app(&self, folder: PathBuf, brains: dive_core::Brains, web: dive_agent::web::Web, fit: impl FnOnce(dive_core::Pc) -> dive_core::Pc + Send + 'static) -> Arc<App> {
         App::start_with(folder, Default::default(), ended, |world| world, move |folder| {
             // no real key or mouse reaches this desktop, so both are messages to the windows, as they are for a task in the background
             let real = Arc::new(dive_desk::hands::Hands::with(Box::new(apart::Posted::default()), vec![]));
             let (hands, eyes, _) = dive_desk::beside::with(false, Box::new(apart::Posted::default()));
-            let agent_pc = dive_agent::Pc::real(hands.clone());
+            let agent_pc = dive_agent::Pc { web, ..dive_agent::Pc::real(hands.clone()) };
             Options { folder, brains: Some(brains), linger: 30.0, hands: Some(real.clone()), eyes: Some(Arc::new(screen::Eyes::new())), own: Some((hands, eyes)), pc: Some(fit(dive_core::Pc::real(real))), agent_pc: Some(agent_pc), ..Default::default() }
         })
     }
@@ -163,12 +163,15 @@ fn covers(p: [u8; 4], tint: Option<Color>) -> u8 {
     if b > r && edge > 0.0 && ink + edge <= 1.02 && (g - ink * 38.0 - edge * 255.0).abs() < 5.0 { return ((ink + edge) * 255.0).min(255.0) as u8 }
     most as u8
 }
-/// What belongs to the picture of a page in a row: from its white on the left to its white on the right. Nothing shows through there.
-fn page(row: &[[u8; 4]]) -> std::ops::Range<usize> {
+/// What belongs to the picture of a page in a row: from its white on the left to its white on the right. Nothing shows through there. The white of a page goes on above or below, the bar of a large 7 does not.
+fn page(px: &[[u8; 4]], w: usize, y: usize) -> std::ops::Range<usize> {
+    let row = &px[y * w..(y + 1) * w];
+    let white = |x: usize, y: Option<usize>| y.and_then(|y| px.get(y * w + x)).is_some_and(|p| p[0] & p[1] & p[2] == 255);
+    let goes_on = |x: usize| (1..5).all(|n| white(x, y.checked_sub(n * 20))) || (1..5).all(|n| white(x, Some(y + n * 20)));
     let (mut out, mut from) = (0..0, None);
     for x in 0..=row.len() {
         if row.get(x).is_some_and(|p| p[0] & p[1] & p[2] == 255) { from.get_or_insert(x); continue }
-        if let Some(a) = from.take() && x - a >= 120 { out = if out.is_empty() { a } else { out.start }..x }
+        if let Some(a) = from.take() && x - a >= 120 && goes_on((a + x) / 2) { out = if out.is_empty() { a } else { out.start }..x }
     }
     out
 }
@@ -193,8 +196,8 @@ fn shape(tint: Option<Color>) -> Vec<Ink> {
         let mut out = Vec::with_capacity((right - left) * (end - top));
         for y in top..end {
             let row = &px[y * w as usize + left..y * w as usize + right];
-            let page = page(row);
-            out.extend(row.iter().enumerate().map(|(x, p)| [p[0], p[1], p[2], if page.contains(&x) { 255 } else { covers(*p, tint) }]));
+            let page = page(px, w as usize, y);
+            out.extend(row.iter().enumerate().map(|(x, p)| [p[0], p[1], p[2], if page.contains(&(x + left)) { 255 } else { covers(*p, tint) }]));
         }
         Some(Ink { at: (r.left + left as i32, r.top + top as i32), w: right - left, px: out })
     }).collect()

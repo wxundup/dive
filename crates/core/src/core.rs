@@ -845,7 +845,7 @@ impl Core {
         if written && under && !self.set(|s| std::mem::replace(&mut s.kept_told, true)) {
             // without words of its own the pictures come first, and what is said comes after them
             let after = more.iter().any(|(k, v)| *k == "card" && v["views"].is_array() && v["text"] == "");
-            self.writes_under(&in_short(text), after);
+            if !more.iter().any(|(k, v)| *k == "card" && says_it_all(v, text)) { self.writes_under(&in_short(text), after) }
         }
     }
 
@@ -1764,4 +1764,27 @@ impl Core {
         }
         true
     }
+}
+
+/// One large number or a result has the whole answer in it: the same number in a line below would say it twice.
+fn says_it_all(card: &Value, text: &str) -> bool {
+    let view = &card["view"];
+    let digits = |s: &str| s.chars().filter(char::is_ascii_digit).collect::<String>();
+    let named = |v: &Value| v.as_str().is_some_and(|s| !s.is_empty());
+    let there = |v: &Value| match v { Value::Number(n) => n.as_f64().is_some_and(|n| digits(text).contains(&digits(&format!("{}", n.trunc())))), Value::String(s) => text.contains(s.as_str()), _ => false };
+    if card["views"].is_array() || text.split_whitespace().count() > 14 { return false }
+    match view["kind"].as_str() {
+        Some("number") => there(&view["value"]) && (named(&view["note"]) || named(&card["title"])),
+        Some("score") => view["sides"].as_array().is_some_and(|s| s.iter().all(|s| there(&s[1]))),
+        _ => false,
+    }
+}
+#[cfg(test)]
+#[test]
+fn a_number_is_not_said_twice() {
+    let number = |note: &str| json!({"title": "", "view": {"kind": "number", "value": 48571.0, "unit": "$", "note": note}});
+    assert!(says_it_all(&number("Bitcoin in US dollars"), "Bitcoin is about $48,571 right now."));
+    assert!(!says_it_all(&number(""), "Bitcoin is about $48,571 right now."), "nothing else says what it is");
+    assert!(!says_it_all(&number("Bitcoin"), "It has lost a tenth since Monday."));
+    assert!(says_it_all(&json!({"view": {"kind": "score", "sides": [["Porto", 3.0], ["Nacional", 1.0]]}}), "Porto won 3-1."));
 }

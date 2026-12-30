@@ -218,6 +218,7 @@ impl Hands for FakeHands {
     }
     fn aside(&self) -> isize { self.g.get("aside").as_i64().unwrap_or(0) as isize }
     fn taken(&self) -> isize { self.g.get("taken").as_i64().unwrap_or(0) as isize }
+    fn distant(&self, h: isize) -> bool { h != 0 && self.g.get("distant").as_i64() == Some(h as i64) }
     fn meddled(&self, _: f64) -> Result<Option<bool>> { // once: after that it has looked again
         let sure = self.g.get("meddled").as_bool();
         if sure.is_some() { self.g.world.lock()["meddled"] = Value::Null }
@@ -492,6 +493,12 @@ pub fn played(case: &Value, folder: &std::path::Path) -> Arc<Game> {
             for kind in ["found", "open", "read"] { saw(kind, "https://example.org/a") }
             Ok(g.get("report").to_string())
         })),
+        web: dive_agent::web::Web {
+            weather: with!(|g, place, at| { g.note(json!(["weather", place, at.map(|a| [a.0, a.1])])); let w = g.get("weather"); if w.is_object() { dive_memory::facts::weather_of(&w, if place.is_empty() { "Home" } else { place }, false).ok_or(Fault::Failed("no weather".into())) } else { Err(Fault::Failed("there is no web here".into())) } }),
+            read: with!(|g, urls, q, _| { g.note(json!(["pages", urls, q])); let all = g.get("pages"); Ok(urls.iter().filter_map(|u| Some((u.clone(), all[u.as_str()].as_str()?.to_string()))).collect()) }),
+            picture: with!(|g, url, _| { g.note(json!(["picture", url])); if url.starts_with("https://") { Ok("made/shown.jpg".into()) } else { Err(Fault::Failed("only public https pages can be read".into())) } }),
+            search: Some(with!(|g, q, _| { g.note(json!(["search", q])); match g.get("search").as_str() { Some(s) => Ok(s.into()), None => Err(Fault::Failed("nothing".into())) } })),
+        },
         clock: Some(Clock { now: with!(|g,| *g.now.lock()), nap: with!(|g, s| g.nap(s)) }),
     };
     let a = Agent::new(setup);

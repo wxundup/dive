@@ -2715,6 +2715,9 @@
     "say\\|.*bob": "000010000000000000000100000000000",
     "say\\|.*dana": "000010000000000000000100000000000"
   },
+  "open_ended": {
+    "Weather today": true
+  },
   "requests": {
     "Say twenty down over. wait pandas": true,
     "post on instagram about the winter candles": true,
@@ -2774,6 +2777,24 @@
     "um send _İt... what does İt say about cats": 6,
     "um send it... what does it say about cats": 6,
     "… can you change it to Saturday and say that I will bring the": 7
+  },
+  "steps": {
+    "Weather today": [
+      {
+        "a": "weather",
+        "place": "",
+        "when": "today"
+      }
+    ]
+  },
+  "steps_no_view": {
+    "Weather today": [
+      {
+        "a": "weather",
+        "place": "",
+        "when": "today"
+      }
+    ]
   },
   "unfinished": {
     "Sure! Here is the summary you asked for.": false,

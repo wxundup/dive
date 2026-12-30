@@ -101,6 +101,8 @@ pub fn activation(w: isize, active: bool) {
     key_window(s, w);
     std::thread::sleep(Duration::from_millis(15));
 }
+/// The name of the program says it here.
+pub fn shows_another(_hwnd: isize) -> bool { false }
 /// Whether this window only takes clicks and keys while it thinks that it is the active one.
 pub fn wants_telling(_hwnd: isize) -> bool { true }
 

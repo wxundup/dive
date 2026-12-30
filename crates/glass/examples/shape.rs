@@ -143,6 +143,36 @@ fn story(scene: &str) -> (Vec<(f64, What)>, f64) {
             s.push((44.0, What::Say(Say::Note(Do::Off(2)))));
             (s, 47.5)
         }
+        // what `dive-live facts out=<file>` has kept, as Dive shows it
+        cards if cards.starts_with("cards:") => {
+            s.push((0.0, What::Back("teal")));
+            let all: dive_types::Value = serde_json::from_str(&std::fs::read_to_string(&cards[6..]).expect("the file with the cards")).expect("cards");
+            let mut t = 0.3;
+            for (i, c) in all.as_array().into_iter().flatten().map(|c| &c["card"]).enumerate() {
+                let (text, title) = (c["text"].as_str().unwrap_or(""), c["title"].as_str().unwrap_or(""));
+                let views = c["views"].as_array().cloned().unwrap_or_else(|| if c["view"].is_null() { vec![] } else { vec![c["view"].clone()] });
+                s.push((t, show(title, json!(views))));
+                s.push((t, What::Say(Say::Note(Do::Write(Note { id: 100 + i as u64, text: text.into(), place: Place::Under, ..Default::default() })))));
+                t += 3.6 * views.len().max(1) as f64 + 1.0;
+                s.push((t - 0.4, What::Say(Say::Note(Do::Off(100 + i as u64)))));
+            }
+            (s, t)
+        }
+        "facts" => {
+            s.push((0.0, What::Back("teal")));
+            let mut t = 0.3;
+            let sky = |n: &str| json!([{"kind": "icon", "name": n}]);
+            for n in ["cloud", "cloud-sun", "cloud-moon", "moon", "cloud-fog", "cloud-snow", "cloud-lightning", "wind"] { s.push((t, show("", sky(n)))); t += 1.6 }
+            for (title, v) in [
+                ("Porto this week", json!([{"kind": "days", "unit": "°", "mark": "Thu", "items": [["Tue", 9, 14, "cloud-rain"], ["Wed", 8, 15, "cloud-sun"], ["Thu", 7, 18, "sun"], ["Fri", 10, 16, "cloud"], ["Sat", 11, 14, "cloud-rain"], ["Sun", 6, 12, "cloud-lightning"], ["Mon", 3, 9, "cloud-snow"]]}])),
+                ("Porto today", json!([{"kind": "line", "unit": "°", "items": [["09:00", 8, "cloud-fog"], ["11:00", 11, "cloud"], ["13:00", 14, "cloud-sun"], ["15:00", 15, "sun"], ["17:00", 13, "sun"], ["19:00", 10, "moon"], ["21:00", 9, "cloud-moon"]]}])),
+                ("Bitcoin", json!([{"kind": "number", "value": 87432.5, "unit": "$", "change": 2.4, "note": "since yesterday"}])),
+                ("Lisbon", json!([{"kind": "number", "value": 14, "unit": "°C", "note": "feels like 12 °C"}])),
+                ("Last night", json!([{"kind": "score", "sides": [["Benfica", 2], ["Porto", 1]], "note": "after extra time"}])),
+                ("", json!([{"kind": "score", "sides": [["Arsenal", 1], ["Chelsea", 1]]}])),
+            ] { s.push((t, show(title, v))); t += 4.0 }
+            (s, t)
+        }
         "moods" => {
             s.push((0.0, What::Back("white")));
             s.extend(heard(1.0, 2.6, "What do I have to do today?"));

@@ -267,6 +267,8 @@ pub trait Hands: Send + Sync {
     fn meddled(&self, _since: f64) -> Result<Option<bool>> { Ok(None) }
     /// The window it works in like that, or 0 while it uses the mouse and the keyboard.
     fn aside(&self) -> isize { 0 }
+    /// Whether this window shows another computer, which only takes the real mouse and keyboard.
+    fn distant(&self, _hwnd: isize) -> bool { false }
     /// The window they are in themselves meanwhile, or 0.
     fn taken(&self) -> isize { 0 }
     /// From here on, until it is called with false, the steps belong together, such as a double click that opens a label and the words for it. True: without this

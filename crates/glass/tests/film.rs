@@ -38,7 +38,7 @@ fn film(n: &Value) -> Keys {
         press: vec![17.45, 19.8, 20.7, 27.0, 32.0], nudge: vec![22.55, 22.9], k: 1.0, c: Hue::still(ORANGE), turns: None };
     let tri = || Look::Tri(act.clone());
     let week = [24.0, 25.0, 26.0, 27.0, 25.0, 17.0, 16.0];
-    let bars = Bars { x: (0..7).map(|i| 800.0 + (i as f64 - 3.0) * 118.0).collect(), top: week.iter().map(|v| 640.0 - v * 13.5).collect(), base: 640.0, wide: 52.0, marked: Some((3, 13.5)) };
+    let bars = Bars { x: (0..7).map(|i| 800.0 + (i as f64 - 3.0) * 118.0).collect(), top: week.iter().map(|v| 640.0 - v * 13.5).collect(), base: 640.0, foot: vec![], wide: 52.0, marked: Some((3, 13.5)) };
     let geo = [(38.71, -9.14), (38.95, -8.99), (39.24, -8.69), (39.46, -8.47), (39.69, -8.5), (39.92, -8.63), (40.21, -8.43), (40.45, -8.47), (40.64, -8.65), (40.86, -8.63), (41.15, -8.61)];
     let way: Vec<(f64, f64)> = geo.iter().map(|(a, o)| ((o + 8.79) * 155.0 + 700.0, (39.93 - a) * 205.0 + 440.0)).collect();
     let dot = |at, r, c| Look::Dot(Dot { at, r, c: Hue::still(c), hears: 1.0 });

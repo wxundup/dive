@@ -112,12 +112,15 @@ unsafe extern "system" fn proc(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESULT
     }
 }
 /// A window with a button and a field, on a thread of its own.
-fn window(title: &str, at: (i32, i32, i32, i32)) -> isize {
+fn window(title: &str, at: (i32, i32, i32, i32)) -> isize { of(w!("DiveBeside"), title, at) }
+fn of(class: windows::core::PCWSTR, title: &str, at: (i32, i32, i32, i32)) -> isize {
+    let class = class.0 as usize;
     let (tx, rx) = std::sync::mpsc::channel();
     let title = HSTRING::from(title);
     std::thread::spawn(move || unsafe {
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), lpszClassName: w!("DiveBeside"), hbrBackground: HBRUSH((COLOR_WINDOW.0 + 1) as isize as _), ..Default::default() });
-        let top = CreateWindowExW(Default::default(), w!("DiveBeside"), &title, WS_OVERLAPPEDWINDOW, at.0, at.1, at.2, at.3, None, None, None, None).unwrap();
+        let class = windows::core::PCWSTR(class as *const u16);
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), lpszClassName: class, hbrBackground: HBRUSH((COLOR_WINDOW.0 + 1) as isize as _), ..Default::default() });
+        let top = CreateWindowExW(Default::default(), class, &title, WS_OVERLAPPEDWINDOW, at.0, at.1, at.2, at.3, None, None, None, None).unwrap();
         let add = |class, text, id: isize, y| CreateWindowExW(Default::default(), class, text, WS_CHILD | WS_VISIBLE | WS_TABSTOP, 20, y, 200, 40, Some(top), Some(HMENU(id as _)), None, None).unwrap();
         add(w!("BUTTON"), w!("Save"), 1, 20);
         add(w!("EDIT"), w!(""), 2, 80);
@@ -203,6 +206,73 @@ fn own_window() {
     m.rests(5.0);
     h.starts();
     assert_eq!((h.aside(), eyes.front()), (0, two));
+}
+
+/// A window like the one of Parsec, which only passes on what really comes from the mouse and the keyboard.
+#[test]
+fn another_computer_gets_the_real_mouse() { there("another_computer_gets_the_real_mouse", another) }
+fn another() {
+    let (one, far) = (window("One", (700, 60, 500, 400)), of(w!("MTY_Window"), "Their friend", (60, 60, 500, 400)));
+    bring(far);
+    let (m, h, eyes, _b) = pair(false);
+    let save = at(&look(&eyes).elements, "Save");
+    let sent = || std::mem::take(&mut *m.up.lock());
+    // they had the mouse as they said it, and let go of it then
+    h.ends();
+    m.uses();
+    h.starts();
+    assert_eq!(h.aside(), far);
+    let t = Instant::now();
+    h.click(save.0, save.1, "left", 1, None).unwrap();
+    assert!((250..1500).contains(&t.elapsed().as_millis()), "{:?}", t.elapsed());
+    assert_eq!((h.aside(), sent(), (m.x.load(SeqCst), m.y.load(SeqCst))), (0, vec![2, 4], (save.0 as i32, save.1 as i32)));
+    // each letter is a key, because the other computer is told which key it was
+    h.type_text("Hi b").unwrap();
+    assert_eq!(sent(), [0x10, 0x48, 0x48, 0x10, 0x49, 0x49, 0x20, 0x20, 0x42, 0x42].map(|k| 1000 + k));
+    assert!(matches!(h.type_text("so \u{1F600}"), Err(Fault::Failed(e)) if e.contains("their keyboard has none")));
+    assert_eq!(sent(), [0u32; 0]);
+    // these would open something here
+    for k in ["win+r", "win", "alt+tab", "ctrl+esc", "alt+f4"] { assert!(matches!(h.keys(k), Err(Fault::Failed(e)) if e.contains("their own one")), "{k}"); }
+    assert_eq!(sent(), [0u32; 0]);
+    h.keys("ctrl+a").unwrap();
+    assert_eq!(sent(), [0x11, 0x41, 0x41, 0x11].map(|k| 1000 + k));
+    // it is carried there once, also when it gets the mouse only then
+    h.ends();
+    m.uses();
+    h.starts();
+    h.drag(&[save, (save.0 + 60.0, save.1 + 40.0)], "left", None).unwrap();
+    assert_eq!(sent(), [2, 4]);
+    // as long as they go on it says what it needs, and nothing goes astray
+    let t = m.moves(5000);
+    nap(200);
+    let began = Instant::now();
+    let said = h.click(save.0, save.1, "left", 1, None);
+    assert!(matches!(&said, Err(Fault::Failed(e)) if e.contains("let go of the mouse")), "{said:?}");
+    assert!(began.elapsed() < Duration::from_millis(4200), "{:?}", began.elapsed());
+    assert_eq!((sent(), PRESSED.load(SeqCst)), (vec![], 0));
+    // stop is heard while it waits
+    h.ends();
+    h.starts();
+    let (stops, began) = (h.clone(), Instant::now());
+    std::thread::spawn(move || { nap(200); stops.stop() });
+    assert_eq!(h.click(save.0, save.1, "left", 1, None), Err(Fault::Stopped));
+    assert!(began.elapsed() < Duration::from_millis(600), "{:?}", began.elapsed());
+    t.join().unwrap();
+    // asked for while they are in another window: it comes up once they are still
+    h.ends();
+    bring(one);
+    m.uses();
+    h.starts();
+    h.begin();
+    h.focus(far).unwrap();
+    h.click(save.0, save.1, "left", 1, None).unwrap();
+    assert_eq!((h.aside(), apart::front(), sent()), (0, far, vec![2, 4]));
+    // what is done beside a task never takes the mouse
+    let (m, h, ..) = pair(true);
+    m.rests(100.0);
+    let said = h.click(save.0, save.1, "left", 1, None);
+    assert!(matches!(&said, Err(Fault::Failed(e)) if e.contains("main task")), "{said:?}");
+    assert_eq!(m.sent.load(SeqCst), 0);
 }
 
 #[test]

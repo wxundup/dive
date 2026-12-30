@@ -15,6 +15,7 @@ base64 = { workspace = true }
 # local time and English day and month names, as Python's time.localtime and strftime (MIT or Apache)
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde = { workspace = true }
+ureq = { workspace = true }
 
 [lints]
 workspace = true

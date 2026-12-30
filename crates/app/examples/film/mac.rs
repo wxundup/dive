@@ -10,10 +10,10 @@ pub struct Stage(Arc<Alone>);
 pub struct Film { over: Arc<AtomicBool>, takes: JoinHandle<usize> }
 impl Stage {
     pub fn new(folder: &Path, scene: &Scene) -> Stage { Stage(Alone::new(folder, Some((&scene.file(), scene.title)), scene.open)) }
-    pub fn app(&self, folder: PathBuf, brains: dive_core::Brains, fit: impl FnOnce(dive_core::Pc) -> dive_core::Pc + Send + 'static) -> Arc<App> {
+    pub fn app(&self, folder: PathBuf, brains: dive_core::Brains, web: dive_agent::web::Web, fit: impl FnOnce(dive_core::Pc) -> dive_core::Pc + Send + 'static) -> Arc<App> {
         let (screen, mac) = (self.0.clone(), self.0.clone());
         App::start_with(folder, alone::window(), ended, move |w| screen.world(w), move |folder| {
-            Options { folder, brains: Some(brains), linger: 30.0, hands: Some(mac.clone()), eyes: Some(mac.clone()), pc: Some(fit(Default::default())), agent_pc: Some(mac.agent_pc()), ..Default::default() }
+            Options { folder, brains: Some(brains), linger: 30.0, hands: Some(mac.clone()), eyes: Some(mac.clone()), pc: Some(fit(Default::default())), agent_pc: Some(dive_agent::Pc { web, ..mac.agent_pc() }), ..Default::default() }
         })
     }
     /// The page comes by itself when Dive brings it to the front, see Alone::focus.

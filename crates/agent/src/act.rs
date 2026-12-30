@@ -173,7 +173,7 @@ impl Agent {
         };
         for s in steps {
             let kind = if s.is_object() { s.get("a").unwrap_or(&Value::Null) } else { &*s };
-            if !s.is_object() || kind.is_null() || kind.as_str().is_some_and(|k| ["look", "done", "hold", "learn", "run", "reflex", "board", "picture", "show", "research", "wake", "when", "inbox", "read", "find", "seek"].contains(&k)) {
+            if !s.is_object() || kind.is_null() || kind.as_str().is_some_and(|k| ["look", "done", "hold", "learn", "run", "reflex", "board", "picture", "show", "research", "wake", "when", "inbox", "read", "find", "seek", "weather", "lookup"].contains(&k)) {
                 return val(format!("{} cannot be inside a list of steps", repr(kind)));
             }
             if self.st(|s| { s.budget -= 1; s.budget < 0 }) { return run("stopped, because that is more than 400 steps") }
@@ -823,7 +823,7 @@ impl Agent {
         }
         let whole = a;
         let a = &*whole;
-        if !["repeat", "each", "use"].contains(&kind) { // their steps show themselves
+        if !["repeat", "each", "use", "weather", "lookup"].contains(&kind) { // their steps show themselves, and of what is fetched only the answer counts
             if kind == "set" && some(a, "on").is_some() { need(a, "value")?; }
             (self.on_step)(&describe(a, self.st(|s| s.view.clone()).as_deref()), kind);
         }
@@ -1184,15 +1184,11 @@ impl Agent {
             }
             "board" => self.change_board(a)?,
             "show" => {
-                let mut card = valued(sketch::card(a))?;
-                self.st(|s| {
-                    // two questions in one breath: the first may have been answered in words already, and this takes their place
-                    if let (Some(line), first) = (full(&card, "text").map(str_), std::mem::take(&mut s.first_answer)) && !first.is_empty() && !repeats(&line, &first) { card["text"] = json!(format!("{} {line}", first.trim_end())) }
-                    s.said = ["text", "title"].iter().find_map(|k| full(&card, k)).map_or("Here it is".into(), str_);
-                    s.kept_for = s.asked.clone();
-                    s.card = Some(card);
-                });
+                let card = self.drawable(a)?;
+                self.shows_card(card)?;
             }
+            "weather" => self.tell_weather(a)?,
+            "lookup" => self.look_up(a)?,
             _ => return val(format!("unknown action {kind}")),
         }
         if ["open", "url", "focus"].contains(&kind) { self.st(|s| (s.went, s.last_box) = (true, None)) }
@@ -1211,7 +1207,7 @@ impl Agent {
         let low = title.to_lowercase();
         let found = self.hands.find_window(title).or_else(|| self.hands.windows().into_iter().find(|w| w.1.to_lowercase().contains(&low)));
         let (hwnd, title) = found.filter(|w| w.0 != 0).map_or_else(|| run(NO_WINDOW), Ok)?;
-        if hwnd == self.hands.taken() && !self.st(|s| s.been.contains(&hwnd) || names(&s.asked, &title)) { return val(TAKEN) }
+        if hwnd == self.hands.taken() && !self.hands.distant(hwnd) && !self.st(|s| s.been.contains(&hwnd) || names(&s.asked, &title)) { return val(TAKEN) }
         self.st(|s| s.been.insert(hwnd));
         Ok(hwnd)
     }

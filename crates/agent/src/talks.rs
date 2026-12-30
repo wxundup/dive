@@ -514,6 +514,7 @@ impl Agent {
     // --- a head start -------------------------------------------------------
     /// Asks the model while the user may still be talking. Nothing runs until run() is called with the same words. Returns at once.
     pub fn guess(&self, command: &str, view: &View, early: bool) {
+        self.foresees(command);
         if early && self.model() == "nemotron" { return } // its free limit is too small for that
         self.st(|s| s.latest = command.into());
         let (command, view) = (command.to_string(), Arc::new(view.clone()));

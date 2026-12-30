@@ -111,6 +111,8 @@ pats! {
     /// "tell Sam on Relay" and then "yeah I've got five minutes": the words belong to the message
     pub BEGINS_A_MESSAGE = r#"(?i)\b(?:tell|reply|respond|answer|message|text|write|say|saying|ask|post|comment)\b(?:\W+[\w'’-]+){0,5}\W*$"#;
     pub VISUAL = r#"(?i)\b(?:visuali[sz]\w*|draw|diagram|chart|graph|sketch|picture|illustrat\w*|show me how|map out)\b"#;
+    /// The page itself is wanted, and not only what it says.
+    pub WANTS_PAGE = r"(?i)\b(?:open|google|bing|browser|search (?:for|the web|google|online)|go to|pull up|bring up|(?:web ?)?(?:site|page)|tab|results?)\b";
     pub ONE_FACT = r#"(?i)\b(?:how (?:many|much|long|far|old|tall|big|high|hot|cold|fast)|what(?:'|’)?s|what (?:is|are|was|were|does)|who|when|where)\b"#;
     pub IN_DEPTH = r#"(?i)\b(?:research\w*|look(?:ing)? into|reports?|compil\w+|compar\w+|sources?|stud(?:y|ies)|evidence|thorough\w*|properly|in[- ]depth|deep\w*|everything|find out|investigat\w+|pros and cons|best|reviews?|articles?|papers?|effects?|risks?|safe)\b"#;
     pub POINTS = r#"(?i)\b(?:this|that|these|those|here|it|one|selected|highlighted)\b"#;
@@ -199,6 +201,8 @@ pub const TRIED_NOTHING: &str = "You have hardly tried. Open the thing or the pe
 pub const STILL: &str = "\nStill talking.";
 /// Working without the mouse, see beside.rs of the desk.
 pub const ASIDE: &str = "\nThey have the mouse and the keyboard themselves now. You go on without them in your own window, also while another one lies over it: every action works as before and disturbs nobody. Choose from a dropdown with set. If dragging something on a web page changes nothing, use its menu or its keys instead.";
+/// Their window shows the screen of another computer, see beside.rs of the desk.
+pub const DISTANT: &str = "\nThis window shows another computer, and what they ask for here is about that one. Only click, drag, scroll, key and type reach it, by x and y in the screenshot. open, url, focus, set, run, paste and find work on their own computer and not on that one, so to start something there, click its Start button or its icon in the picture and type the name. Keys with Windows and alt+tab stay on their own computer. It takes the real mouse and keyboard, so they have to keep their hands off while you work.";
 pub const TAKEN: &str = "They are working in that window themselves right now, and did not ask for anything in it. Leave it alone and go on in the others. If it cannot be done without it, say in one short line what you need from it";
 /// A password manager is in front.
 pub const GUARDED: &str = "\nThis window holds passwords, so Dive shows you none of what is written in it: it is gray in the screenshot. That is on purpose, so look for no way around it. Press what they name in it, and leave reading and typing passwords to them";

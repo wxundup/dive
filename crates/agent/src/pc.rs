@@ -62,6 +62,8 @@ pub struct Pc {
     pub watch: Option<Arc<dyn Fn() -> Box<dyn Watch> + Send + Sync>>,
     /// Reads the web instead of the real models.
     pub reader: Option<Reader>,
+    /// Fetches the facts that change from day to day.
+    pub web: crate::web::Web,
     /// None: the real time
     pub clock: Option<Clock>,
 }
@@ -113,6 +115,7 @@ impl Default for Pc {
             date: Arc::new(date),
             watch: None,
             reader: None,
+            web: crate::web::Web::default(),
             clock: None,
         }
     }
@@ -134,6 +137,7 @@ impl Pc {
             board: Some(Arc::new(move || Box::new(canvas::RealDesk::new(hands.clone())))),
             run_script: Arc::new(dive_desk::commands::run_script),
             watch: Some(Arc::new(|| Box::new(crate::watch::Windows::new()))),
+            web: crate::web::Web::real(),
             ..Self::default()
         }
     }

@@ -827,6 +827,7 @@ dependencies = [
  "dive-ears",
  "dive-glass",
  "dive-mac",
+ "dive-memory",
  "dive-models",
  "dive-types",
  "dive-ui",
@@ -1029,6 +1030,7 @@ dependencies = [
  "parking_lot",
  "serde",
  "serde_json",
+ "ureq 3.6.0",
 ]
 
 [[package]]

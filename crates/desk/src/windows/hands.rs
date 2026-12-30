@@ -100,6 +100,20 @@ pub fn typed_with_keys(text: &str, first: bool, caps: bool, front: isize) -> Vec
     }
     out
 }
+/// One letter as the keys that make it on their keyboard, for a window that asks which key it was. None: no key makes it.
+pub fn strokes(ch: char, caps: bool, front: isize) -> Option<Vec<INPUT>> {
+    let press = |vk: u16| vec![key(vk, false), key(vk, true)];
+    if let Some(vk) = match ch { '\n' => Some(0x0D), '\t' => Some(0x09), ' ' => Some(0x20), _ => None } { return Some(press(vk)) }
+    let ch = if !caps || !ch.is_alphabetic() { ch } else if ch.is_uppercase() { ch.to_lowercase().next()? } else { ch.to_uppercase().next()? };
+    let layout = unsafe { GetKeyboardLayout(GetWindowThreadProcessId(HWND(front as *mut _), None)) };
+    let at = unsafe { VkKeyScanExW(u16::try_from(ch as u32).ok()?, layout) } as u16;
+    let (vk, with) = (at & 0xFF, at >> 8);
+    if at == u16::MAX || with > 7 { return None }
+    let held: Vec<u16> = [(2, 0x11), (4, 0x12), (1, 0x10)].iter().filter(|k| with & k.0 != 0).map(|k| k.1).collect();
+    let mut out: Vec<INPUT> = held.iter().map(|k| key(*k, false)).chain(press(vk)).chain(held.iter().rev().map(|k| key(*k, true))).collect();
+    if unsafe { MapVirtualKeyExW(vk as u32, MAPVK_VK_TO_CHAR, Some(layout)) } & 0x8000_0000 != 0 && with == 0 { out.extend(press(0x20)) } // an accent that waits for its letter
+    Some(out)
+}
 /// Where an absolute mouse event points to. screen: left, top, width and height of all screens together.
 pub fn absolute(x: f64, y: f64, screen: (i32, i32, i32, i32)) -> (i32, i32) {
     (((x - screen.0 as f64) * 65536.0 / screen.2 as f64) as i32 + 1, ((y - screen.1 as f64) * 65536.0 / screen.3 as f64) as i32 + 1)

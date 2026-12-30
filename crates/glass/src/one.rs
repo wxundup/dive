@@ -1284,19 +1284,32 @@ impl Actor {
             paint_form(p, &m, ink, edge.map(|e| (e, 0.7, 4.0 * s.u)), k * (1.0 - gone) * 0.92)?;
         }
         let dims = pic.marked().map(|i| (i, span(now, since + 2.0, 0.5, sine)));
+        for g in pic.signs.iter().filter(|_| !stops) {
+            let k = t(g.when) * (1.0 - gone) * dims.filter(|d| g.of.is_some_and(|o| o != d.0)).map_or(1.0, |d| mix(1.0, 0.5, d.1));
+            if k <= 0.0 { continue }
+            let lines: Vec<Vec<Spot>> = g.lines.iter().map(|l| l.iter().map(|q| to((g.at.0 + q.0 * g.k, g.at.1 + q.1 * g.k))).collect()).collect();
+            let all: Vec<&[Spot]> = lines.iter().map(Vec::as_slice).collect();
+            // they grow out of nothing, one after the other
+            p.within(0.0, (1.0 - k.min(1.0)) * 10.0 * s.u, 1.0, k, |p| {
+                if let Some(e) = edge { p.stroke(&p.paths(&all)?, e.solid(0.7), 8.0 * s.u)? }
+                p.stroke(&p.paths(&all)?, ink, 4.0 * s.u)
+            })?;
+        }
         // what stands on a line is above it
         for w in pic.words.iter().filter(|w| w.cut == stops) {
             let k = t(w.when) * (1.0 - gone) * dims.filter(|d| w.of.is_some_and(|o| o != d.0)).map_or(1.0, |d| mix(1.0, 0.5, d.1)) * if w.pale { 0.72 } else { 1.0 };
             if k <= 0.0 { continue }
             let face = self.tools.face(w.px * s.u, w.weight, false)?;
-            let long = self.tools.wide(&face, &w.text);
+            let runs = w.count.as_ref().filter(|_| !self.still).map(|c| c.says(span(now, since + w.when, 0.95, out)));
+            let text = runs.as_deref().unwrap_or(&w.text);
+            let long = self.tools.wide(&face, text);
             let q = to(w.at);
             let x = match w.side { Side::Left => q.0, Side::Middle => q.0 - long / 2.0, Side::Right => q.0 - long };
             p.within(0.0, 0.0, 1.0, k, |p| {
                 if let Some(e) = edge.or(w.cut.then_some(s.ground.color)) {
-                    for l in p.outline(&face, &w.text, x, q.1)? { p.stroke(&l, e.solid(if w.cut { 1.0 } else { 0.7 }), if w.cut { 12.0 } else { 4.0 } * s.u)? }
+                    for l in p.outline(&face, text, x, q.1)? { p.stroke(&l, e.solid(if w.cut { 1.0 } else { 0.7 }), if w.cut { 12.0 } else { 4.0 } * s.u)? }
                 }
-                p.write(&face, &w.text, x, q.1, ink)
+                p.write(&face, text, x, q.1, ink)
             })?;
         }
         Ok(())

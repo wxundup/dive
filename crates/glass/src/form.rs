@@ -269,9 +269,121 @@ fn cloud() -> Along {
     }).collect();
     Along::new(&points, true)
 }
+/// Whether the cloud covers that place, with a little room around it.
+fn covers((x, y): Spot, more: f64) -> bool { [(-80.0, 5.0, 55.0), (-8.0, -32.0, 76.0), (84.0, 0.0, 60.0)].iter().any(|(cx, cy, r): &(f64, f64, f64)| (x - cx).hypot(y - cy) < r + more) || x.abs() < 84.0 + more && (0.0..60.0 + more).contains(&y) }
+/// The longest piece of a closed line that is not hidden, in n strokes.
+fn seen(line: impl Fn(f64) -> Spot, hidden: impl Fn(Spot) -> bool, n: usize) -> Vec<Stroke> {
+    const N: usize = 96;
+    let free: Vec<bool> = (0..N).map(|i| !hidden(line(i as f64 / N as f64))).collect();
+    let Some(begin) = (0..N).find(|i| !free[*i]) else { return cut(line, n) };
+    let (mut best, mut run) = ((0, 0), 0);
+    for j in 1..=N { if free[(begin + j) % N] { run += 1; if run > best.1 { best = (begin + j + 1 - run, run) } } else { run = 0 } }
+    if best.1 == 0 { let p = line(0.0); return vec![[p; P]; n] }
+    // the exact place where it comes out, or it would twitch as things move
+    let edge = |mut free: f64, mut not: f64| { for _ in 0..8 { let m = (free + not) / 2.0; if hidden(line(m.rem_euclid(1.0))) { not = m } else { free = m } } free };
+    let (a, b) = (best.0 as f64 / N as f64, (best.0 + best.1 - 1) as f64 / N as f64);
+    let (a, b) = (edge(a, a - 1.0 / N as f64), edge(b, b + 1.0 / N as f64));
+    cut(|u| line((a + (b - a) * u).rem_euclid(1.0)), n)
+}
+/// The edge of a crescent, u from 0 to 1 all the way round.
+fn crescent(u: f64, r: f64) -> Spot {
+    let (d, q, to): (f64, f64, f64) = (r * 0.59, r * 0.76, -0.7);
+    let (a, b) = (((r * r + d * d - q * q) / (2.0 * r * d)).acos(), ((q * q + d * d - r * r) / (2.0 * q * d)).acos());
+    let (long, short) = ((TAU - 2.0 * a) * r, 2.0 * b * q);
+    let s = u * (long + short);
+    if s < long { let g = to + a + s / r; (g.cos() * r, g.sin() * r) } else { let g = to + PI + b - (s - long) / q; (to.cos() * d + g.cos() * q, to.sin() * d + g.sin() * q) }
+}
+/// What the sky does, each with a movement of its own. A sun and a rain cloud are those of the film.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sky { Cloud, Part, Night, Moon, Fog, Snow, Storm, Wind }
+/// strokes of each of them
+const SKY: usize = 18;
+fn sky(of: Sky, (x, y): Spot, k: f64, t: f64, n: usize) -> Form {
+    static CLOUD: std::sync::LazyLock<Along> = std::sync::LazyLock::new(cloud);
+    static WIND: std::sync::LazyLock<Vec<Along>> = std::sync::LazyLock::new(|| crate::icons::lines("wind").unwrap_or_default().iter().map(|l| Along::new(l, false)).collect());
+    let n = n.max(SKY);
+    // a cloud of that size there, in m strokes
+    let puff = |dx: f64, dy: f64, s: f64, m: usize| cut(move |u| { let (a, b) = CLOUD.at(u); (dx + a * s, dy + b * s) }, m);
+    let round = |c: Spot, r: f64| move |u: f64| (c.0 + (u * TAU).cos() * r, c.1 + (u * TAU).sin() * r);
+    let mut a = vec![];
+    let mut s: Vec<Stroke> = match of {
+        Sky::Cloud => {
+            // a second one goes by behind it
+            let (dx, far) = (6.0 * (t * 0.7).sin(), 18.0 * (t * 0.45).sin());
+            let mut s = puff(-18.0 + dx, 26.0, 0.94, n - 5);
+            s.extend(seen(|u| { let (a, b) = CLOUD.at(u); (62.0 + far + a * 0.62, -52.0 + b * 0.62) }, |p| covers(((p.0 + 18.0 - dx) / 0.94, (p.1 - 26.0) / 0.94), 22.0), 5));
+            s
+        }
+        Sky::Part | Sky::Night => {
+            let (dx, at) = (5.0 * (t * 0.7).sin(), (58.0, -58.0));
+            let hid = |p: Spot| covers(((p.0 + 24.0 - dx) / 0.88, (p.1 - 40.0) / 0.88), 22.0);
+            let mut s = puff(-24.0 + dx, 40.0, 0.88, n - 12);
+            if of == Sky::Part {
+                s.extend(seen(round(at, 54.0), hid, 4));
+                for i in 0..8 {
+                    let (g, r) = (i as f64 * TAU / 8.0 + t * 0.5, 84.0 + 4.0 * (t * 3.0 + i as f64 * 2.4).sin());
+                    let (p, q) = ((at.0 + g.cos() * r, at.1 + g.sin() * r), (at.0 + g.cos() * (r + 26.0), at.1 + g.sin() * (r + 26.0)));
+                    s.push(seg(p, q));
+                    // a ray goes out where the cloud begins, and comes back on the other side
+                    a.push(if hid(p) || hid(q) { 0.0 } else { let near = covers(((p.0 + 24.0 - dx) / 0.88, (p.1 - 40.0) / 0.88), 40.0); if near { 0.5 } else { 1.0 } });
+                }
+            } else {
+                s.extend(seen(|u| { let p = crescent(u, 74.0); (at.0 + p.0, at.1 + p.1) }, hid, 8));
+                for (i, p) in [(-62.0, -96.0), (-112.0, -40.0)].iter().enumerate() { s.extend(star(*p, 11.0)); let g = 0.55 + 0.45 * (t * 1.7 + i as f64 * 2.6).sin(); a.extend([g; 2]) }
+            }
+            s
+        }
+        Sky::Moon => {
+            let (g, m) = (0.05 * (t * 0.8).sin(), n - 6);
+            let mut s = cut(|u| { let p = crescent(u, 112.0); (p.0 * g.cos() - p.1 * g.sin() - 14.0, p.0 * g.sin() + p.1 * g.cos() + 6.0) }, m);
+            for (i, (p, r)) in [((62.0, -78.0), 16.0), ((104.0, -18.0), 10.0), ((26.0, -30.0), 9.0)].iter().enumerate() { s.extend(star(*p, *r)); let g = 0.55 + 0.45 * (t * 1.6 + i as f64 * 2.1).sin(); a.extend([g; 2]) }
+            s
+        }
+        Sky::Fog => {
+            let mut s = puff(0.0, -44.0, 0.92, n - 4);
+            for i in 0..4 { let i = i as f64; let (g, y) = (22.0 * (t * 0.9 + i * 1.9).sin(), 42.0 + (i / 2.0).floor() * 40.0); let (l, r) = if i % 2.0 == 0.0 { (-118.0, 28.0) } else { (74.0, 118.0) }; s.push(seg((l + g, y), (r + g, y))) }
+            s
+        }
+        Sky::Snow => {
+            let mut s = puff(0.0, -40.0, 1.0, n - 6);
+            for i in 0..6 { let i = i as f64; let f = (t * 0.42 + i * 0.37).rem_euclid(1.0); let p = (-90.0 + i * 36.0 + 9.0 * (t * 1.6 + i * 1.7).sin(), 54.0 + f * 84.0); s.push(seg((p.0 - 0.5, p.1), (p.0 + 0.5, p.1))); a.push((f * PI).sin()) }
+            s
+        }
+        Sky::Storm => {
+            let mut s = puff(0.0, -46.0, 1.0, n - 7);
+            // two flashes shortly after each other, and then it glows a while
+            let u = (t * 0.55).rem_euclid(1.0);
+            let lit = if u < 0.05 { 1.0 } else if u < 0.09 { 0.2 } else { (1.0 - (u - 0.09) * 1.1).clamp(0.25, 1.0) };
+            let bolt = Along::new(&[(16.0, 34.0), (-18.0, 84.0), (18.0, 84.0), (-12.0, 136.0)], false);
+            s.extend(cut(|u| bolt.at(u), 3));
+            a.extend([lit; 3]);
+            for i in 0..4 { let i = i as f64; let f = (t * 1.3 + i * 0.41).rem_euclid(1.0); let p = ([-92.0, -56.0, 54.0, 92.0][i as usize] - f * 16.0, 50.0 + f * 62.0); s.push(seg(p, (p.0 - 8.0, p.1 + 26.0))); a.push((f * PI).sin()) }
+            s
+        }
+        Sky::Wind => {
+            // each gust comes in, runs along its line and is gone
+            let (lines, mut s) = (&*WIND, vec![]);
+            for i in 0..n {
+                let l = i % lines.len().max(1);
+                let (each, j) = (n.div_ceil(lines.len().max(1)) as f64, (i / lines.len().max(1)) as f64);
+                let h = (t * 0.5 + l as f64 * 0.31).rem_euclid(1.7);
+                let (from, to) = ((h - 0.85).clamp(0.0, 1.0), h.clamp(0.0, 1.0));
+                let Some(line) = lines.get(l) else { s.push([(0.0, 0.0); P]); a.push(0.0); continue };
+                s.push(stroke(|u| line.at(mix(from, to, u)), j / each, (j + 1.0) / each));
+                a.push(((to - from) * 4.0).clamp(0.0, 1.0));
+            }
+            s
+        }
+    };
+    for p in s.iter_mut().flatten() { *p = (x + p.0 * k, y + p.1 * k) }
+    let full = s.len() - a.len();
+    Form { a: (0..full).map(|_| 1.0).chain(a).collect(), ..Form::new(s, 15.0 * k) }
+}
+fn star((x, y): Spot, r: f64) -> [Stroke; 2] { [seg((x - r, y), (x + r, y)), seg((x, y - r), (x, y + r))] }
 /// Bars side by side: the middle of each, its top, and how solid it is. All of them stand on `base`.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Bars { pub x: Vec<f64>, pub top: Vec<f64>, pub base: f64, pub wide: f64, /// this one is meant, since then: the others step back
+pub struct Bars { pub x: Vec<f64>, pub top: Vec<f64>, pub base: f64, /// where each of them ends when they hang free, such as from the coldest to the warmest hour
+    pub foot: Vec<f64>, pub wide: f64, /// this one is meant, since then: the others step back
     pub marked: Option<(usize, f64)> }
 #[derive(Clone)]
 pub enum Look {
@@ -280,6 +392,7 @@ pub enum Look {
     Line { at: Spot, half: f64, k: f64 },
     Sun { at: Spot, k: f64 },
     Rain { at: Spot, k: f64 },
+    Sky { at: Spot, k: f64, of: Sky },
     Check { at: Spot, k: f64 },
     /// two strokes crossing: that did not work
     Cross { at: Spot, k: f64, since: f64 },
@@ -307,7 +420,7 @@ impl Look {
     }
     /// How many strokes it needs.
     pub fn needs(&self, t: f64) -> usize {
-        match self { Look::Bars(b) => b.x.len().max(K), Look::Lines { of, .. } => of.iter().map(Along::wants).sum::<usize>().clamp(K, 96.max(of.len())), Look::Marks { of, .. } => of(t).len().max(K), Look::Still(f) => f.s.len(), Look::Mid(m) => m.from.needs(t).max(m.to.needs(t)), _ => K }
+        match self { Look::Bars(b) => b.x.len().max(K), Look::Lines { of, .. } => of.iter().map(Along::wants).sum::<usize>().clamp(K, 96.max(of.len())), Look::Marks { of, .. } => of(t).len().max(K), Look::Still(f) => f.s.len(), Look::Mid(m) => m.from.needs(t).max(m.to.needs(t)), Look::Sky { .. } => SKY, _ => K }
     }
     /// Whether it moves by itself, so that it has to be drawn again and again.
     pub fn lives(&self, t: f64) -> bool {
@@ -337,6 +450,7 @@ impl Look {
                 s.extend(drops.iter().enumerate().map(|(i, f)| { let (dx, dy) = (-88.0 + i as f64 * 44.0 - f * 16.0, 56.0 + f * 62.0); seg((x + dx * k, y + dy * k), (x + (dx - 8.0) * k, y + (dy + 26.0) * k)) }));
                 Form { a: (0..n - 5).map(|_| 1.0).chain(drops.iter().map(|f| (f * PI).sin())).collect(), ..Form::new(s, 15.0 * k) }
             }
+            Look::Sky { at, k, of } => sky(*of, *at, *k, t, n),
             Look::Check { at: (x, y), k } => {
                 let (f, g) = (Along::new(&[(-100.0, 0.0), (-32.0, 68.0), (108.0, -78.0)], false), (1.0 + 0.02 * (t * 3.0).sin()) * k);
                 Form::new(cut(|u| { let (a, b) = f.at(u); (x + a * g, y + b * g) }, n), 30.0 * k)
@@ -364,7 +478,7 @@ impl Look {
             }, n), *w),
             Look::Bars(b) => {
                 let (last, r) = (b.x.len().saturating_sub(1), b.wide / 2.0);
-                let s = (0..n).map(|i| { let j = i.min(last); let x = b.x.get(j).copied().unwrap_or(0.0); seg((x, b.base - r), (x, b.top.get(j).copied().unwrap_or(b.base) + r)) }).collect();
+                let s = (0..n).map(|i| { let j = i.min(last); let x = b.x.get(j).copied().unwrap_or(0.0); let (top, foot) = (b.top.get(j).copied().unwrap_or(b.base), b.foot.get(j).copied().unwrap_or(b.base)); if b.foot.is_empty() { seg((x, foot - r), (x, top + r)) } else { let mid = (top + foot) / 2.0; seg((x, (foot - r).max(mid)), (x, (top + r).min(mid))) } }).collect();
                 let k = b.marked.map_or(0.0, |m| span(t, m.1, 0.5, sine));
                 Form { a: (0..n).map(|i| if b.marked.is_some_and(|m| m.0 == i) { 1.0 } else { mix(1.0, if i > last { 0.0 } else { 0.3 }, k) }).collect(), ..Form::new(s, b.wide) }
             }
@@ -389,7 +503,7 @@ impl Look {
         match self {
             Look::Dot(d) => d.at.at(t),
             Look::Tri(tri) => { let p = tri.at(t); (p.x, p.y) }
-            Look::Dash { at, .. } | Look::Line { at, .. } | Look::Sun { at, .. } | Look::Rain { at, .. } | Look::Check { at, .. } | Look::Cross { at, .. } | Look::Clock { at, .. } | Look::Ring { at, .. } => *at,
+            Look::Dash { at, .. } | Look::Line { at, .. } | Look::Sun { at, .. } | Look::Rain { at, .. } | Look::Sky { at, .. } | Look::Check { at, .. } | Look::Cross { at, .. } | Look::Clock { at, .. } | Look::Ring { at, .. } => *at,
             _ => { let b = self.form(t, self.needs(t), 0.0).bounds(); ((b.0 + b.2) / 2.0, (b.1 + b.3) / 2.0) }
         }
     }

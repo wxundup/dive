@@ -17,6 +17,7 @@ ed25519-dalek = { workspace = true }
 
 [dev-dependencies]
 dive-agent = { workspace = true }
+dive-memory = { workspace = true }
 image = { workspace = true }
 rand = { workspace = true }
 

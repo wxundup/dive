@@ -140,7 +140,7 @@ impl Agent {
             s.seen.clear();
             s.log.clear();
             s.posted = None;
-            (s.waited, s.held_back) = (0, false);
+            (s.waited, s.held_back, s.lookups) = (0, false, 0);
             s.flipped = None;
             (s.asked, s.t0, s.view, s.struck) = (command.into(), now, view.map(Arc::new), None);
             s.fronted = s.view.as_ref().map_or(0, |v| v.hwnd);
@@ -474,7 +474,7 @@ impl Agent {
         }
         let many = dive_desk::screen::describe(&self.eyes.screens());
         let mut note = note.to_string();
-        if self.hands.aside() != 0 { note += ASIDE }
+        if self.hands.distant(view.hwnd) { note += DISTANT } else if self.hands.aside() != 0 { note += ASIDE }
         let (asked, again) = self.st(|s| (s.asked.clone(), s.again.clone()));
         let strict = self.sounds_like(&asked, view);
         let heard: Vec<&str> = std::iter::once(asked.as_str()).chain(again.split(OR)).filter(|h| !h.is_empty()).collect();
@@ -494,7 +494,7 @@ impl Agent {
         if !written.is_empty() { note += &format!("\nWritten by you on the screen now: {}", last(&written, 6).join("; ")) }
         let taken = self.hands.taken();
         let titles: Vec<String> = self.hands.windows().into_iter().take(15).map(|(h, t)| {
-            let t = py::head(&t, 70).to_string() + if h == taken { " (they are in this one now)" } else { "" };
+            let t = py::head(&t, 70).to_string() + if self.hands.distant(h) { " (another computer)" } else if h == taken { " (they are in this one now)" } else { "" };
             if many.is_empty() { t } else { format!("{t} [screen {}]", self.eyes.screen_of(h)) }
         }).collect();
         let title = py::repr(&view.title);
@@ -708,7 +708,7 @@ impl Agent {
         } else {
             self.quick(text, self.st(|s| s.view.clone()).as_deref())
         }.unwrap_or_default();
-        let behind = |a: &Value| !matches!(a["a"].as_str(), Some("say" | "research" | "unmark")) && !a["k"].as_str().is_some_and(|k| SOUND.contains(&k));
+        let behind = |a: &Value| !matches!(a["a"].as_str(), Some("say" | "research" | "unmark" | "weather")) && !a["k"].as_str().is_some_and(|k| SOUND.contains(&k));
         if self.hands.locked() && (quick.iter().any(behind) || quick.is_empty() && !replies && instructs(text) && !asks(text)) { return Ok(Said(LOCKED.into())) }
         if quick.is_empty() { return self.work(text, kind, replies) }
         self.forget();
@@ -725,6 +725,8 @@ impl Agent {
                     self.st(|s| s.view = None);
                     return self.work(text, kind, replies);
                 }
+                // somewhere it does not know, or no way to the web: the model may know better what was meant
+                Err(E::Run(_) | E::Val(_)) if action["a"] == "weather" => return self.work(text, kind, replies),
                 done => done?,
             }
             self.strikes(action);
@@ -907,7 +909,7 @@ impl Agent {
     fn turn(&self, t: &mut Task) -> R<Option<Out>> {
         let (mut finished, mut acted, mut problem) = (false, Vec::<Value>::new(), None::<String>);
         (t.look, t.place) = (false, None);
-        self.st(|s| (s.reused, s.output, s.report) = (false, None, None));
+        self.st(|s| (s.reused, s.output, s.report, s.fetched) = (false, None, None, false));
         let mut view = self.seen_or_look();
         if view.elements.is_empty() && view.hwnd != 0 && !t.replies { view = self.show_view(self.eyes.look(1.2, Some(view.screen), &self.hands.windows())) } // a large page needs longer than a glance to list its controls
         self.st(|s| s.seen.insert(view.screen, view.clone()));
@@ -1043,7 +1045,7 @@ impl Agent {
         }
         let said = self.st(|s| s.said.clone());
         if finished && problem.is_none() { return Ok(Some(Said(if said.is_empty() { "Done".into() } else { said }))) }
-        if !said.is_empty() && !t.look && acted.len() == 1 && ["say", "show"].contains(&word(&acted[0], "a").as_str()) { return Ok(Some(Said(said))) }
+        if !said.is_empty() && !t.look && acted.len() == 1 && says_or_shows(&acted[0]) { return Ok(Some(Said(said))) }
         let (output, report) = self.st(|s| (s.output.clone(), s.report.clone()));
         let has_problem = problem.is_some();
         let turned;
@@ -1081,7 +1083,7 @@ impl Agent {
         t.looks = if t.look { t.looks + 1 } else { 0 };
         // by eye alone: places in the picture instead of controls
         if acted.iter().any(touches) { t.by_eye = if acted.iter().filter(|a| touches(a)).all(|a| ["click", "drag"].contains(&word(a, "a").as_str()) && ["id", "on"].iter().all(|k| a.get(k).is_none())) { t.by_eye + 1 } else { 0 } }
-        t.picture = Some(t.look && output.is_none() || has_problem || self.view()?.controls() < RICH);
+        t.picture = Some(!self.st(|s| s.fetched) && (t.look && output.is_none() || has_problem || self.view()?.controls() < RICH));
         if self.st(|s| s.loading.is_some()) && (t.look || acted.last().is_some_and(|a| a["a"] == "url")) {
             self.wait_for_page()?;
         } else if (!acted.is_empty() || has_problem) && report.is_none_or(|r| r.is_empty()) { // a game never settles
@@ -1327,8 +1329,11 @@ impl Agent {
         }
         let visual = || VISUAL.is_match(&t.command);
         if action["a"] == "research" && !t.nudged && starts && !t.broad && !IN_DEPTH.is_match(&t.command) && (visual() || ONE_FACT.is_match(&t.command)) { // a report takes a minute
-            let instead = if visual() { "Answer with show or draw now" } else { "This is one fact: answer it in one short say if you know it, or open a web search for it if it changes from day to day" };
+            let instead = if visual() { "Answer with show or draw now" } else { "This is one fact: answer it now if it never changes, or send lookup if it does" };
             return wrong(t, format!("They did not ask for a report, and it takes a minute. {instead}. Send research again only if it truly needs many sources"));
+        }
+        if action["a"] == "url" && !t.nudged && !t.broad && t.kind == "new" && self.tried() == 0 && asks(&t.command) && crate::web::is_search(&word(&action, "u")) && !WANTS_PAGE.is_match(&t.command) {
+            return wrong(t, "They want the answer and not a page to read. Send lookup, or weather, which stay out of their sight".into());
         }
         let says = if action["a"] == "say" { Some(word(&action, "text")) } else { None };
         let refuses = says.as_ref().is_some_and(|s| starts && REFUSES.is_match(s));
@@ -1445,7 +1450,7 @@ impl Agent {
         acted.push(action.clone());
         t.every.push(action.clone());
         let (report, output, reflexed, went) = self.st(|s| (s.report.is_some(), s.output.is_some(), s.reflexed.is_some(), s.went));
-        if report {
+        if report && !self.st(|s| s.fetched) {
             t.sharp = true;
             t.tries += (reflexed && truthy(action.get("code")) || truthy(action.get("again"))) as usize;
         }
@@ -1601,7 +1606,7 @@ fn answer_it(asks: &str) -> String {
     format!("That opened {}. Nothing is done before it is answered, and they have said yes already. Answer it now", py::repr(asks))
 }
 fn says_or_shows(a: &Value) -> bool {
-    ["say", "show"].contains(&word(a, "a").as_str())
+    ["say", "show", "weather"].contains(&word(a, "a").as_str())
 }
 fn acts(a: &Value) -> bool {
     touches(a) || ["open", "url", "focus", "scroll", "run", "reflex", "move"].contains(&word(a, "a").as_str())

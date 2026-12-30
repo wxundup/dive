@@ -19,6 +19,7 @@ mod tools;
 #[cfg_attr(target_os = "macos", path = "watch_mac.rs")]
 mod watch;
 pub mod ways;
+pub mod web;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -251,6 +252,12 @@ struct State {
     /// what a script printed, and what the last reflex or board tells the model
     output: Option<String>,
     report: Option<String>,
+    /// that report came from the web, and the screen has nothing to do with it
+    fetched: bool,
+    /// how often this command has looked something up
+    lookups: usize,
+    /// the weather that was fetched last, and what of it they asked about
+    weather: Option<(dive_memory::facts::Weather, dive_memory::facts::When)>,
     reflexed: Option<draw::Reflexed>,
     /// where the step before this one clicked
     clicked: Option<(f64, f64)>,
@@ -314,6 +321,7 @@ pub struct Agent {
     pub hands: Arc<dyn Hands>,
     pub eyes: Arc<dyn Eyes>,
     pub commands: Arc<Commands>,
+    folder: std::path::PathBuf,
     papers: Papers,
     ways: ways::Ways,
     /// what was asked and answered, and when. Only for whoever makes this file to look for a fault: data/trace.jsonl
@@ -343,7 +351,7 @@ impl Agent {
         let st = State { spares, model, account, fast, gpt: "gpt-6-luna".into(), level: "quick".into(), by_name: true, named: true, ..Default::default() };
         let (papers, ways) = (Papers::new(&folder), ways::Ways::new(&folder));
         let agent = Arc::new_cyclic(|me| Agent {
-            papers, ways,
+            papers, ways, folder: folder.clone(),
             trace: std::env::var_os("DIVE_TRACE").map(Into::into).or_else(|| Some(folder.join("data").join("trace.jsonl"))).filter(|f: &std::path::PathBuf| f.is_file()),
             commands: commands.unwrap_or_else(|| Arc::new(Commands::new(&folder))), hands, eyes, me: me.clone(), st: Mutex::new(st), refilling: Mutex::default(), warm: pure::WARM.into(), guessing: Mutex::default(), bell: Bell::default(),
             on_step, confirm, on_cue, on_limits, brains, pc, single,

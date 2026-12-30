@@ -91,6 +91,8 @@ pub fn draws_itself(hwnd: isize) -> bool {
     let class = win::class(hwnd);
     class.starts_with("Chrome_WidgetWin") || class.starts_with("Mozilla")
 }
+/// Windows of Parsec and of the Remote Desktop, whatever their program is called.
+pub fn shows_another(hwnd: isize) -> bool { matches!(win::class(hwnd).as_str(), "MTY_Window" | "TscShellContainerClass") }
 /// Apps in the newer looks of Windows take a click only from the real mouse. Their buttons can be pressed by asking the app for it.
 pub fn needs_asking(hwnd: isize) -> bool {
     let class = win::class(hwnd);

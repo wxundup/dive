@@ -208,6 +208,70 @@ pub fn with_claude(question: &str, saw: &dyn Fn(&str, &str), stop: Check, exe: &
     listen(&rx, saw, stop, SILENT, LONGEST)
 }
 
+/// Finds pages for one question by a search, and is over as soon as the finds are there: what it would say about them nobody waits for.
+pub struct Looker { p: Kill, stdin: Option<std::process::ChildStdin>, rx: mpsc::Receiver<String> }
+impl Looker {
+    /// Starting costs nothing of their plan. That begins with the question.
+    pub fn start(exe: &Path) -> Result<Looker> {
+        let broke = |e: std::io::Error| Fault::Failed(format!("Claude Code did not start: {e}"));
+        let (out, into) = std::io::pipe().map_err(broke)?;
+        let mut cmd = Command::new(exe);
+        cmd.args(["-p", "--model", MODEL, "--effort", "low", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--tools", "WebSearch", "--allowedTools", "WebSearch", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence", "--system-prompt"])
+            .arg(looks())
+            .stdin(Stdio::piped())
+            .stdout(into.try_clone().map_err(broke)?)
+            .stderr(into);
+        for (k, _) in std::env::vars_os() { if k.to_string_lossy().starts_with("CLAUDE") { cmd.env_remove(k); } }
+        cmd.env("MAX_THINKING_TOKENS", "0");
+        let home = dive_types::home();
+        if home.is_dir() { cmd.current_dir(home); }
+        let mut p = Kill(apart(&mut cmd).spawn().map_err(broke)?);
+        drop(cmd);
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || { for line in BufReader::new(out).split(b'\n').map_while(|l| l.ok()) { if tx.send(String::from_utf8_lossy(&line).into_owned()).is_err() { break } } });
+        let stdin = p.0.stdin.take();
+        Ok(Looker { p, stdin, rx })
+    }
+    /// What the search found, and the addresses.
+    pub fn ask(&mut self, q: &str, stop: Check) -> Result<(String, Vec<String>)> {
+        if let Some(pipe) = &mut self.stdin { let _ = writeln!(pipe, "{}", json!({"type": "user", "message": {"role": "user", "content": q}})).and_then(|()| pipe.flush()); }
+        let (end, mut last) = (Instant::now() + Duration::from_secs(12), String::new());
+        while Instant::now() < end {
+            stop()?;
+            let line = match self.rx.recv_timeout(Duration::from_millis(20)) {
+                Ok(line) => line,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return failed(format!("Claude Code stopped. {}", head(&last, 200))),
+            };
+            match found(&line) { Some(got) => return got, None => if !line.trim().is_empty() && !line.starts_with('{') { last = line } }
+        }
+        let _ = &self.p;
+        failed("the search took too long")
+    }
+}
+/// The finds in one line of Claude Code, or the answer it gave without a search.
+fn found(line: &str) -> Option<Result<(String, Vec<String>)>> {
+    let d: Value = serde_json::from_str(line).ok()?;
+    if d["type"] == "result" {
+        let said = py_str(&d["result"]);
+        return Some(if truthy(&d["is_error"]) || !truthy(&d["result"]) { failed(head(&said, 200)) } else { Ok((said, vec![])) });
+    }
+    let b = d["message"]["content"].as_array()?.iter().find(|b| b["type"] == "tool_result")?;
+    let text = match &b["content"] {
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a.iter().filter_map(|x| x["text"].as_str()).collect::<Vec<_>>().join(" "),
+        _ => String::new(),
+    };
+    if truthy(&b["is_error"]) || text.trim().is_empty() { return None } // it tries another way
+    let mut links: Vec<String> = vec![];
+    for m in re!(r#""url":\s*"(https://[^"]+)""#).captures_iter(text.as_str()).filter_map(|m| m.ok()) { if !links.iter().any(|l| l == &m[1]) { links.push(m[1].into()) } }
+    Some(Ok((text, links)))
+}
+/// The instructions for one quick search, with today's date in them.
+pub fn looks() -> String {
+    format!("Today is {}. You find current facts. Search the web once for what you are asked, with a short query that names the thing and the date it is about, then write down the facts, numbers and dates you found, each with its source, in at most 80 words. No greeting, no advice.", Local::now().format("%A %d %B %Y"))
+}
+
 /// Reads what Claude Code says until its result.
 fn listen(rx: &mpsc::Receiver<String>, saw: &dyn Fn(&str, &str), stop: Check, silent: f64, longest: f64) -> Result<String> {
     let (start, mut heard) = (Instant::now(), Instant::now());

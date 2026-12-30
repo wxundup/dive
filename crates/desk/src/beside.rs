@@ -38,6 +38,20 @@ const STILL: f64 = 3.0;
 const GONE: f64 = 60.0;
 /// Seconds after which a click or a key of theirs in its own window is over.
 const DONE: f64 = 0.8;
+/// Seconds without anything from them after which a window that only takes the real mouse gets it: somebody who has just said "go" has let go of it.
+const LET_GO: f64 = 0.4;
+/// Seconds it waits for that at most, before it says what it needs.
+pub(crate) const ASKS: f64 = 3.0;
+pub(crate) const HANDS_OFF: &str = "nothing was done: this window shows another computer, which only takes the real mouse and keyboard, and they are using them right now. Say in one short line that they should let go of the mouse and the keyboard for a moment and say go, then reply done";
+const NOT_BESIDE: &str = "nothing was done: this window shows another computer, which only takes the real mouse and keyboard, and those belong to the main task. Say in one short line that this has to wait for it";
+
+/// Programs that show the screen of another computer. They pass on what comes from the mouse and the keyboard, and nothing that is sent to their window.
+const DISTANT: [&str; 34] = [
+    "parsec", "parsecd", "mstsc", "msrdcw", "windows app", "microsoft remote desktop", "screen sharing", "anydesk", "teamviewer", "rustdesk", "moonlight", "vmconnect", "vmware", "vmplayer", "vmware-view", "vmware fusion", "virtualboxvm",
+    "virtualbox vm", "parallels desktop", "utm", "wfica32", "citrix viewer", "vncviewer", "vnc viewer", "tvnviewer", "remote-viewer", "nxplayer", "nomachine", "strwinclt", "splashtop business", "streaming_client", "geforcenow", "jump desktop", "royal tsx",
+];
+/// Whether this window shows another computer.
+pub fn distant(hwnd: isize) -> bool { hwnd != 0 && (shows_another(hwnd) || DISTANT.contains(&win::program(win::pid(hwnd)).as_str())) }
 
 /// Their keyboard while a step uses it: the window that gets it back, and what looks after that window and their keys meanwhile.
 struct Lent {
@@ -196,7 +210,7 @@ impl Beside {
     /// The next command is for this window, while they are in another one: it begins there without the mouse, and theirs stays in front.
     pub(crate) fn begin_in(&self, hwnd: isize) -> bool {
         let (w, front) = (root(hwnd), root(screen::front()));
-        if self.busy.load(SeqCst) || !alive(w) || front == w || !self.always && (front == 0 || is_shell(front)) { return false }
+        if self.busy.load(SeqCst) || !alive(w) || front == w || !self.always && (front == 0 || is_shell(front)) || distant(w) { return false }
         *self.next.lock() = Some((w, Instant::now() + Duration::from_secs(5)));
         true
     }
@@ -313,13 +327,23 @@ impl Beside {
     pub(crate) fn clicked_here(&self) { self.meddled.set(now()) }
     /// The mouse is theirs until the command is over.
     pub(crate) fn keeps_off(&self) { self.apart.store(true, SeqCst) }
+    /// Whether its window needs the real mouse and keyboard, and they are still using them.
+    pub(crate) fn waits_for_them(&self) -> bool {
+        self.on() && !self.always && !self.apart.load(SeqCst) && distant(root(self.window())) && (self.quiet() < self.enough() || [1, 2].iter().any(|k| self.real.down(*k)))
+    }
+    /// Seconds they have to be still before a window that shows another computer gets the mouse.
+    fn enough(&self) -> f64 {
+        let front = root(screen::front());
+        if front == 0 || front == root(self.window()) || is_shell(front) { LET_GO } else { LET_GO * 4.0 }
+    }
     /// They have been still for a while: from here on with the real mouse and keyboard again.
     fn comes_back(&self) {
         if !self.on() || self.always || self.apart.load(SeqCst) || self.lent.lock().is_some() || self.posted.holds() || !alive(self.window()) { return }
         let (quiet, front) = (self.quiet(), root(screen::front()));
         let ahead = front == 0 || front == root(self.window()) || is_shell(front);
         let never = quiet >= self.began.since(); // the mouse only came to rest as the command began
-        if quiet < if ahead || never { STILL * 3f64.powi(self.asides.load(SeqCst).min(4) as i32) } else { GONE } { return }
+        let enough = if distant(root(self.window())) { self.enough() } else if ahead || never { STILL * 3f64.powi(self.asides.load(SeqCst).min(4) as i32) } else { GONE };
+        if quiet < enough { return }
         if !ahead && (self.real.fills() || self.real.sounds()) { return } // a game, or a film they are watching
         self.tell_inactive();
         for of in [&self.on, &self.along, &self.back] { of.store(false, SeqCst) }
@@ -427,6 +451,7 @@ impl Beside {
             let (w, front) = (self.window(), root(screen::front()));
             if front != 0 && front != root(w) && !is_shell(front) { self.over.store(front, SeqCst) }
             if !alive(w) { return dive_types::failed("the window you worked in is closed. Focus another one") }
+            if distant(root(w)) { return dive_types::failed(if self.always { NOT_BESIDE } else { HANDS_OFF }) }
             if self.always && self.others().iter().any(|b| b.mine.load(SeqCst) == w) { return dive_types::failed("your other task is working in this window right now, so nothing was done here. If the words belong to that task, reply with only {\"a\":\"pass\"}. Otherwise use another window") }
             if hands::is_elevated(w) { return dive_types::failed("this window runs as administrator, so Windows blocks control of it") }
             self.keep_awake();

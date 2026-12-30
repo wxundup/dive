@@ -113,3 +113,19 @@ fn an_app_comes_to_the_front_however_they_say_it() {
     assert_eq!(with("open ego browser", false), None);
     assert_eq!(plain::bare("Alright, can you open a new tab please?"), "open a new tab");
 }
+
+#[test]
+fn the_weather_needs_no_model() {
+    let w = |t: &str| plain::weather(t).map(|a| (a["place"].as_str().unwrap().to_string(), a["when"].as_str().unwrap().to_string()));
+    for (said, place, when) in [
+        ("What's the weather?", "", ""), ("what's the weather like", "", ""), ("how's the weather today", "", "today"), ("What's the weather in Porto this week?", "Porto", "week"), ("what is the weather going to be like tomorrow", "", "tomorrow"),
+        ("what's the weather like in New York tomorrow", "New York", "tomorrow"), ("what will the weather be like tomorrow in Porto", "Porto", "tomorrow"), ("weather in São Paulo", "São Paulo", ""), ("show me the forecast for Friday", "", "friday"),
+        ("tomorrow's weather", "", "tomorrow"), ("can you tell me the weather forecast for Oslo please", "Oslo", ""), ("what's the weather like outside right now", "", ""), ("weather for the weekend", "", "weekend"), ("what's the weather here", "", ""),
+    ] {
+        assert_eq!(w(said), Some((place.into(), when.into())), "{said}");
+    }
+    // a yes, advice, a comparison, or words that are about something else
+    for said in ["will it rain tomorrow", "do I need a coat", "is the weather better in Rome or in Nice", "what's the weather like where Anna lives", "what's the weather in that city", "write what's the weather like to Tom", "weather app", "how's the weather and what's on my calendar", "whether he comes", "what was the weather in 1987", "the weather in Paris was lovely", "the weather in Rome ruined our trip", "weather in Oslo is what we talked about"] {
+        assert_eq!(w(said), None, "{said}");
+    }
+}

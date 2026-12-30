@@ -643,19 +643,48 @@ pub fn card(a: &Value) -> Result<Value> {
     if views.len() > 1 { out["views"] = json!(views) }
     Ok(out)
 }
+/// A table of names and one number each says more as bars. Anything else stays the table it is.
+fn counted(v: &Value) -> Option<Value> {
+    if get(v, "keep") == &json!(true) { return None }
+    let rows = list(get(v, "rows"));
+    if !(2..=8).contains(&rows.len()) || rows.iter().any(|r| list(r).len() != 2) { return None }
+    let mut unit: Option<String> = None;
+    let mut items = vec![];
+    for r in rows {
+        let said = say(r.get(1)?);
+        let from = said.find(|c: char| c.is_ascii_digit())?;
+        let to = said.rfind(|c: char| c.is_ascii_digit())? + 1;
+        // "9:00" and "3 to 5" are no single number, and "1.250,50" can be read two ways
+        let digits = said[from..to].replace(',', "");
+        if said[from..to].contains(',') && !said[from..to].split(',').skip(1).all(|p| p.split('.').next().is_some_and(|p| p.len() == 3)) { return None }
+        let n: f64 = digits.parse().ok()?;
+        let (before, after) = (said[..from].trim(), said[to..].trim());
+        let less = before.starts_with(['-', '\u{2212}']);
+        let before = before.trim_start_matches(['-', '+', '\u{2212}']).trim();
+        let of = match (before.is_empty(), after.is_empty()) { (true, _) => after, (false, true) if ["$", "€", "£", "¥"].contains(&before) => before, _ => return None };
+        if of.chars().count() > 8 || unit.as_deref().is_some_and(|u| u != of) { return None }
+        unit = Some(of.into());
+        items.push(json!([r.get(0)?, if less { -n } else { n }]));
+    }
+    Some(json!({"kind": "bars", "items": items, "unit": unit?}))
+}
 fn short(s: &Value, n: usize) -> String { py::head(&split(&say(s)).collect::<Vec<_>>().join(" "), n).to_string() }
 /// One picture. Each kind keeps only what it is drawn from.
 fn view(v: &Value) -> Result<Value> {
     let blank = json!("");
     let mut kind = say(or(get(v, "kind"), &blank)).trim().to_lowercase();
     // "pie", "column" and the like, with numbers in them
-    if !["bars", "line", "steps", "table", "clock", "part", "map", "flow", "icon", ""].contains(&&*kind) && get(v, "items").is_array() { kind = "bars".into() }
+    if !["bars", "line", "days", "number", "score", "photo", "steps", "table", "clock", "part", "map", "flow", "icon", ""].contains(&&*kind) && get(v, "items").is_array() { kind = "bars".into() }
+    if kind == "table" && let Some(bars) = counted(v) { return view(&bars) }
     Ok(match kind.as_str() {
         "" => Value::Null,
         "bars" | "line" => {
             let mut items = vec![];
             for i in first(list(or(get(v, "items"), get(v, "points"))), if kind == "line" { 24 } else { 8 }) {
-                items.push(json!([short(i.get(0).unwrap_or(&NONE), 40), number(i.get(1).unwrap_or(&NONE), "a value")?]));
+                let mut one = json!([short(i.get(0).unwrap_or(&NONE), 40), number(i.get(1).unwrap_or(&NONE), "a value")?]);
+                // the sky over that hour
+                if kind == "line" && let Some(sky) = i.get(2).and_then(Value::as_str).filter(|s| icons::find(s).is_some()) { push(&mut one, json!(short(&json!(sky), 40))) }
+                items.push(one);
             }
             if items.len() < if kind == "line" { 2 } else { 1 } {
                 return failed(format!("{kind} needs items as [name, number]"));
@@ -663,6 +692,41 @@ fn view(v: &Value) -> Result<Value> {
             let mut out = json!({"kind": kind, "items": items, "unit": short(or(get(v, "unit"), &blank), 12)});
             if kind == "bars" && !get(v, "mark").is_null() { out["mark"] = get(v, "mark").clone() }
             out
+        }
+        "days" => {
+            let mut items = vec![];
+            for i in first(list(get(v, "items")), 10) {
+                let mut one = json!([short(i.get(0).unwrap_or(&NONE), 20), number(i.get(1).unwrap_or(&NONE), "a lowest value")?, number(i.get(2).unwrap_or(&NONE), "a highest value")?]);
+                if let Some(sky) = i.get(3).and_then(Value::as_str).filter(|s| icons::find(s).is_some()) { push(&mut one, json!(short(&json!(sky), 40))) }
+                items.push(one);
+            }
+            if items.is_empty() { return failed("days needs items as [name, lowest, highest, sky]") }
+            let mut out = json!({"kind": kind, "items": items, "unit": short(or(get(v, "unit"), &blank), 12)});
+            if !get(v, "mark").is_null() { out["mark"] = get(v, "mark").clone() }
+            out
+        }
+        "number" => {
+            // "1.101.0" and "3 days" are written as large, and only do not run up
+            let value = number(get(v, "value"), "value").map(|n| json!(n)).or_else(|e| { let s = short(get(v, "value"), 14); if s.is_empty() || !s.contains(|c: char| c.is_ascii_digit()) { Err(e) } else { Ok(json!(s)) } })?;
+            // "people" belongs in the line below the number, not cut off beside it
+            let (mut unit, mut note) = (short(or(get(v, "unit"), &blank), 40), short(or(get(v, "note"), &blank), 90));
+            if unit.chars().count() > 6 { if !note.to_lowercase().contains(&unit.to_lowercase()) { note = short(&json!(format!("{unit}, {note}").trim_end_matches([',', ' '])), 90) } unit.clear() }
+            let mut out = json!({"kind": kind, "value": value, "unit": unit, "note": note});
+            if !get(v, "change").is_null() { out["change"] = json!(number(get(v, "change"), "change")?) }
+            if !get(v, "change_unit").is_null() { out["change_unit"] = json!(short(get(v, "change_unit"), 12)) }
+            out
+        }
+        "score" => {
+            let mut sides = vec![];
+            for i in first(list(or(get(v, "sides"), get(v, "items"))), 2) { sides.push(json!([short(i.get(0).unwrap_or(&NONE), 24), number(i.get(1).unwrap_or(&NONE), "a score")?])) }
+            if sides.len() < 2 { return failed("score needs sides as [[name, number], [name, number]]") }
+            json!({"kind": kind, "sides": sides, "unit": short(or(get(v, "unit"), &blank), 12), "note": short(or(get(v, "note"), &blank), 90)})
+        }
+        // the picture itself was fetched before: only a file of Dive's own gets here
+        "photo" => {
+            let path = say(or(get(v, "path"), &blank));
+            if path.is_empty() { return failed("a photo needs a url") }
+            json!({"kind": kind, "path": path, "name": short(or(get(v, "name"), &blank), 60)})
         }
         "table" => {
             let rows: Vec<Vec<String>> = first(list(get(v, "rows")), 8).iter().map(|r| first(list(r), 4).iter().map(|c| short(c, 60)).collect()).collect();
@@ -722,7 +786,7 @@ fn view(v: &Value) -> Result<Value> {
             let name = if kind == "icon" { short(or(get(v, "name"), &blank), 40) } else { kind.clone() };
             let paths: Vec<String> = first(list(get(v, "paths")), 24).iter().map(|p| py::head(&say(p), 600).to_string()).collect();
             if paths.is_empty() && icons::find(&name).is_none() {
-                return failed(if kind == "icon" { format!("there is no icon for {}. Take a plainer word, or give its lines in paths", py::repr(&name)) } else { "kind is icon, bars, line, part, clock, map, table, steps or flow".into() });
+                return failed(if kind == "icon" { format!("there is no icon for {}. Take a plainer word, or give its lines in paths", py::repr(&name)) } else { "kind is icon, number, score, days, bars, line, part, clock, map, photo, steps, flow or table".into() });
             }
             if !paths.is_empty() && icons::own(&paths.iter().map(String::as_str).collect::<Vec<_>>()).iter().all(|l| l.len() < 2) {
                 return failed("paths needs SVG paths such as \"M4 20 L12 4 L20 20 Z\", on a square of 24");

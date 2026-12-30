@@ -76,6 +76,7 @@ cargo run --release -p dive-live -- coherence haiku
 | `writing haiku [times]` | Nine conversations about what stands on the screen: what it writes and when, how that is changed, and lists that are ticked |
 | `listening endings`, `listening talk` | Recorded voices with pauses, and talk in which something is taken back |
 | `sim` | Recorded speech through the speech models, with a simulated window |
+| `facts [auto] [only=words] [out=cards.json]` | 22 questions about today, with the real web: how long each takes, that nothing opened, and which picture answered. `cargo run -p dive-glass --example shape -- <folder> cards:<file>` draws them |
 | `remembering` | Ten days of an invented person |
 | `waiting`, `background_real` | A condition and background jobs, on made-up files and windows |
 | `work front [ids] [model=haiku]` | 135 practice tasks in `bench/work` with mail, sheets, accounts, drawing, video, design and games, done in a window as if on your screen. `model=` also takes `sonnet`, `opus` and `nemotron`; `part=1/3` does every third task |

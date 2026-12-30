@@ -13,7 +13,7 @@
 
 <p align="center"><b>Say it once and go on with your day. Dive does it on your computer, beside you.</b></p>
 
-<img src="docs/media/weather.webp" width="100%" alt="Somebody asks what the weather in Porto is this week. An orange dot listens, runs across the screen and leaves the words Sunny until Friday behind it. Then it stretches into a line, which turns into a sun, a rain cloud and a bar chart of the week with Thursday marked.">
+<img src="docs/media/weather.webp" width="100%" alt="Somebody asks what the weather in Porto is this week. An orange dot listens, runs across the screen and leaves the words Sunny until Friday behind it. Then it stretches into a line, which turns into a turning sun, a cloud with falling rain and the seven days of the week, each a bar from its lowest to its highest temperature with its sky below.">
 
 Dive is a voice agent for Windows and Mac. Say "Hey Dive" and what you want done, and it clicks, types, drags and draws while you are still talking. A speech model on your own computer hears you, and Claude, ChatGPT or a model on OpenRouter decides what to do. All you see of it is one small orange shape, which turns into whatever it does or wants to show you.
 
@@ -152,6 +152,8 @@ The clips are recordings of the real app at real speed. The trains, the bakery a
 | --- | --- |
 | "Complete all three exercises on this page" | It goes on until all of it is done, however many steps that takes |
 | "When the export is done, close the window" | Dive watches that window and acts when it happens |
+| "What's the weather in Porto this week?" | The sky moves on your screen and turns into the week, in under a second. Nothing opens for it |
+| "How much is bitcoin?", "Did Arsenal win?" | It fetches the answer out of sight and draws it, in about two seconds |
 | "Research how lyrics affect students, with a diagram" | It reads the web and makes a report with its sources |
 | "Rename every photo in this folder to lowercase" | It writes a script, shows it to you and runs it after your yes |
 | "Make a command called focus time that mutes the sound" | "Focus time" works from then on, without a model |
@@ -225,6 +227,7 @@ From their own pages and READMEs, as of 27 December 2026. "Not stated" means tha
 | A command | Your words, the names of the controls in the active window, open window titles and, when needed, a screenshot go to the model you chose. With an OpenRouter key, a small decision model also gets the sentence and window titles, unless you switch it off |
 | A background task | The web pages, files and windows it opens for that task go to Claude. When Dive looks after your messages, that is the text of the window it watches |
 | Documents Dive wrote in with you | The names of the last eight stay in `data/papers.json`. The model sees them when you ask for one. Clearing the history deletes them |
+| Questions about today | The weather comes from Open-Meteo, which gets the place. For the weather where you are, geojs.io tells your town from your internet address. Prices, results and other facts are read from the pages that hold them, which see your internet address as with any visit. When no page is known for a question, it goes to the web search of your model |
 | Fonts you ask to see and don't have | Their names go to Google Fonts, which sends the font back |
 | Looking for updates | Every six hours Dive asks GitHub for the newest version, which sees your internet address as with any download. Nothing about you or your computer is sent. Settings, **Updates**, switches it off |
 | Keys and sign-ins | Stay with your system: Credential Manager and encryption for your user on Windows, the Keychain on a Mac |

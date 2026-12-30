@@ -1,6 +1,6 @@
 //! Mouse, keyboard, windows and app launching. Nothing here decides anything.
 use crate::beside::{self, Beside};
-use crate::os::hands::{BLOCKED, Bell, before, NOT_YOURS, button, held, instead, is_app, last_input, launch, letters, meant, moved, named, open_apart, scan, show, start, ticks, to_screen, typed_with_keys, wheel, whole_pc, window_of};
+use crate::os::hands::{BLOCKED, Bell, before, NOT_YOURS, button, held, instead, is_app, last_input, launch, letters, meant, moved, named, open_apart, scan, show, start, strokes, ticks, to_screen, typed_with_keys, wheel, whole_pc, window_of};
 use crate::papers;
 use crate::screen::{self, Eyes, front};
 use crate::text::{self, split};
@@ -32,6 +32,12 @@ pub const KEYS: [(&str, u16); 46] = [
 pub const WANTS_IT: f64 = 0.25;
 /// They did something in the very window it works in.
 pub const MEDDLED: &str = "they clicked, typed or scrolled in this window themselves just now, so it may look different and the keyboard may be in another field. What they did there is wanted: leave it as it is, look again and go on from there";
+/// Keys that this computer takes for itself, so the one that a window shows never gets them, or gets them only with a setting nobody can see.
+const STAYS_HERE: &str = "this window shows another computer, and this key would work on their own one instead. Click the Start button, the taskbar or the X in the picture";
+fn stays_here(codes: &[u16]) -> bool {
+    let (ctrl, alt) = (codes.contains(&0x11), codes.contains(&0x12));
+    codes.iter().any(|c| matches!(c, 0x5B | 0x5C)) || alt && codes.iter().any(|c| matches!(c, 0x09 | 0x1B | 0x73)) || ctrl && codes.contains(&0x1B) || ctrl && alt && codes.contains(&0x2E)
+}
 /// Seconds it waits at most for them to be done there.
 const WAITS: f64 = 30.0;
 
@@ -258,6 +264,8 @@ impl Hands {
     }
     /// The window that is in front for these hands.
     fn front(&self) -> isize { self.mode().map_or_else(front, |b| b.front()) }
+    /// Whether what is sent now goes to another computer. Hands that are only made up reach none.
+    fn reaches_another(&self, front: isize) -> bool { self.real && beside::distant(front) }
     /// An error once they stopped it. Waits while they talk or move the mouse.
     pub fn check(&self) -> Result {
         self.wait_while_held();
@@ -323,6 +331,8 @@ impl Hands {
         self.check()?;
         let Some(b) = self.mode() else { return Ok(()) };
         let aside = b.on();
+        let begun = Instant::now();
+        while b.waits_for_them() && begun.elapsed().as_secs_f64() < beside::ASKS { self.pause(0.02)? }
         b.steps()?;
         if aside && !b.on() { self.expect(None) } // the real mouse is wherever they left it
         Ok(())
@@ -332,6 +342,7 @@ impl Hands {
         self.step()?;
         let front = self.front();
         let codes = meant(parse_keys(combo)?, front);
+        if stays_here(&codes) && self.reaches_another(front) { return failed(STAYS_HERE) }
         if whole_pc(&codes) && self.aside().is_some_and(|b| b.stays()) { return failed(NOT_YOURS) }
         if let Some(done) = instead(&codes, front) { return done }
         if codes.contains(&0x1B) { self.escaped() }
@@ -347,6 +358,16 @@ impl Hands {
             if self.meddled(begun)? == Some(true) { return failed(format!("{MEDDLED}. {} of {n} letters of this text were typed before that", n - rest.chars().count())) }
             self.reach()?;
             self.step()?;
+            let front = self.front();
+            if self.reaches_another(front) {
+                let caps = self.device.caps();
+                let none: String = rest.chars().filter(|c| strokes(*c, caps, front).is_none()).take(10).collect();
+                if !none.is_empty() { return failed(format!("this window shows another computer, which only takes keys, and their keyboard has none for {none:?}. Write it without them. {} of {n} letters were typed before that", n - rest.chars().count())) }
+                let part = py::head(rest, 4); // over a network they come one by one
+                rest = &rest[part.len()..];
+                for c in part.chars() { self.send(&strokes(c, caps, front).unwrap_or_default())?; self.nap(0.008, false) }
+                continue;
+            }
             let whole = self.beside.as_ref().filter(|b| b.0.on() && beside::needs_asking(b.0.focused()));
             let part = py::head(rest, if whole.is_some() { 40 } else { few });
             rest = &rest[part.len()..];
@@ -386,6 +407,7 @@ impl Hands {
         if let Some((b, eyes)) = self.beside.as_ref().filter(|b| b.0.on()) && which == "left" && b.posted.part(x as i32, y as i32).is_some_and(beside::needs_asking) { return eyes.press(x as i32, y as i32) }
         self.nap(0.004, false); // lets hover state register before the press
         let codes = held_keys(hold, false)?;
+        if self.reaches_another(self.front()) { return self.click_there(x, y, which, count, &codes) }
         let mut items: Vec<Input> = down(&codes).collect();
         for _ in 0..count.clamp(1, 3) { items.extend([button(which, false), button(which, true)]) }
         items.extend(up(&codes));
@@ -393,11 +415,27 @@ impl Hands {
         if sent.is_err() && !codes.is_empty() { self.device.send(&up(&codes).collect::<Vec<_>>()); }
         sent
     }
+    /// A click on another computer: it hears of the mouse a moment later, and of a press only when that lasts.
+    fn click_there(&self, x: f64, y: f64, which: &str, count: u32, codes: &[u16]) -> Result {
+        self.glide(x, y)?;
+        self.nap(0.05, false);
+        self.check()?;
+        let _held = self.holding(codes.to_vec())?;
+        for _ in 0..count.clamp(1, 3) {
+            let up = Holding(self, vec![button(which, true)]);
+            self.send(&[button(which, false)])?;
+            self.nap(0.035, false);
+            drop(up);
+            self.nap(0.035, false);
+        }
+        self.nap(0.1, false); // the picture of it has to come back
+        Ok(())
+    }
     /// A key several times, or held down for a while.
     pub fn press(&self, combo: &str, times: u32, ms: u32) -> Result {
         for _ in 0..times.clamp(1, 200) {
             if ms > 0 {
-                self.check()?;
+                self.step()?;
                 let _held = self.holding(parse_keys(combo)?)?;
                 self.pause(ms.min(10000) as f64 / 1000.0)?;
             } else {
@@ -410,6 +448,8 @@ impl Hands {
     /// Two points: pick up, carry, drop. More points: one stroke through all of them, for drawing.
     pub fn drag(&self, points: &[(f64, f64)], which: &str, hold: Option<&str>) -> Result {
         let Some(b) = self.mode() else { return self.dragged(points, which, hold) };
+        self.reach()?;
+        self.step()?; // it may get the mouse back here, and that is no reason to do it twice
         let aside = b.on();
         b.carries.store(points.len() == 2, Ordering::SeqCst);
         let mut done = self.dragged(points, which, hold);
@@ -615,6 +655,7 @@ impl dive_types::Hands for Hands {
     fn step_aside(&self) -> bool { self.mode().is_some_and(|b| { b.keeps_off(); b.step_aside() }) }
     fn meddled(&self, since: f64) -> Result<Option<bool>> { self.meddled(since) }
     fn aside(&self) -> isize { self.aside().map_or(0, |b| b.window()) }
+    fn distant(&self, hwnd: isize) -> bool { beside::distant(hwnd) }
     fn taken(&self) -> isize { self.aside().map_or(0, |b| b.taken()) }
     fn check(&self) -> Result { self.check() }
     fn stop(&self) { self.stop() }

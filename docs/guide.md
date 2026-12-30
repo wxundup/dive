@@ -73,6 +73,8 @@ Two such things run at once beside the task. More wait their turn, and each gets
 - An app or page that you only asked to open comes to the front when it is there, unless you are typing or in something that fills the screen.
 - The screen stays on while Dive works, because browsers stop updating their pages once it goes off.
 
+**Another computer in a window.** Parsec, Remote Desktop, AnyDesk, TeamViewer, Moonlight, virtual machines and the like only take the real mouse and keyboard. When you ask for something in such a window, let go of both and keep your hands off until it is done. Dive starts once you have been still for about half a second. When you are still moving after 3 seconds, it says that it needs the mouse. It types there key by key, so letters your keyboard has no key for do not work, and it leaves the Windows key, Alt+Tab and Alt+F4 alone because they would act on your own computer. Apps, files and pages Dive opens directly open on your own computer. On the other one it clicks what it sees.
+
 What to know about that:
 
 - Programs that read the mouse directly, such as games and some drawing programs, take nothing from a window behind. Apps from the Microsoft Store take only presses of buttons and words in fields.
@@ -251,6 +253,10 @@ Dive does the same things on a Mac with macOS 14 or newer, with Apple chips or I
 - The next drawing replaces the last one unless you say "also". Clear them with "clear the drawings", or click on something else.
 
 **Answers with a picture.** "Show me a chart of these numbers", "compare the two plans", "explain how this works". Bars, a line, a table, steps or a diagram are drawn large on the screen and stay until you are done with them. The model reads the numbers off your screen, so check them when it matters.
+
+**Questions about today.** "What's the weather this week?", "how much is bitcoin?", "did Arsenal win?", "when does the Louvre open tomorrow?", "show me what a pangolin looks like". Dive fetches the answer out of sight and draws it: a sky that moves, a number that runs up, a score, a clock, a photo. No browser opens for it. The weather takes under a second, most other facts about two, and up to eight when Dive knows no page for a question and has to search. To see the page itself, say so: "open the Louvre's website" or "google the opening hours".
+
+The weather is a forecast by [Open-Meteo](https://open-meteo.com) (CC BY 4.0). It counts in °F in the countries that do. "Here" is the town of your internet connection, which can be the next one, so name yours if it is wrong. Everything else is what a page says at that moment. Dive does not check it against a second one, so ask for research when it matters.
 
 **How long they stay.** Drawings, diagrams and answers have no time limit. They go when you say "move it away", "clear that" or "I'm done with that", when you go on to another task, or when you click beside them. Turning up the music, scrolling or asking about them leaves them where they are. A click on another screen does too.
 

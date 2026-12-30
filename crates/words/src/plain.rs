@@ -49,6 +49,10 @@ pats! {
     PLUS = r"\s+(?:plus)\s+";
     MINUS = r"\s+(?:minus)\s+";
     ASKS_SEARCH = format!(r"\A(?:google (?!maps|docs|drive)(?P<a>.+)|(?:search|look) (?:on |up |in |through )?(?P<on>{w}) for (?P<b>.+)|(?:search(?: for)?|look up|find|look for) (?P<c>.+?) (?:on |in )?(?P<at>{w}))$", w = *WHERE);
+    WEATHER = {
+        let when = r"(?:(?:for |on |over )?(?:right now|now|currently|at the moment|outside|(?:around |over )?here|today|tonight|tomorrow|(?:the |this |the coming |the next few )?(?:week|weekend|days)|(?:this |coming )?(?:mon|tues|wednes|thurs|fri|satur|sun)day))";
+        format!(r"(?i)\A(?:(?:what(?:['’]?s| is| will| was)?|how(?:['’]?s| is| will)?|show(?: me)?|tell me|check|get(?: me)?|give me) )?(?:the )?(?:(?P<w1>today|tonight|tomorrow|this week)(?:['’]s) )?(?:weather(?: forecast| report)?|forecast)(?: (?:looking|look|going to be|gonna be|be|like|is))*(?: (?P<w2>{when}))?(?: (?:in|for|at|over in) (?P<in>\p{{L}}[\p{{L}} .,'’-]{{1,48}}?))?(?: (?:be|look|like|looking))*(?: (?P<w3>{when}))?\z")
+    };
     OPENS_IT = r"\A(?:open|launch|start|go to|pull up|bring up|take me to|switch to|go back to|show me)(?: up)?(?: the)? (.+?)(?: (?:website|site|app|page))?(?: in (?:a|the) (?:new tab|browser))?$";
     /// To an app that is open already, said in one of the many ways there are for it.
     TURNS_TO = r"\A(?:(?:(?:alt[ -]?)?tab|cmd[ -]?tab|command[ -]?tab|switch|change|jump|hop|flip|swap|move|go|get|take me|bring me|get me)(?: (?:over|back))* (?:in ?)?to|(?:tab|hop|jump|go) (?:back )?in|back to|return to|focus(?: on)?|show me)(?: the| my)? (.+?)(?: (?:app|window|again))*$";
@@ -344,6 +348,20 @@ pub fn undoes(text: &str) -> bool { UNDO.is_match(text) }
 /// Said right after "open Discord", this shows that it was no request: "is what I told him yesterday".
 pub fn no_order(text: &str) -> bool { NO_ORDER.is_match(text) }
 
+/// "What's the weather like in Porto tomorrow?" when nothing else is asked: {"a":"weather","place","when"}. A question that wants a yes or advice is for the model.
+pub fn weather(text: &str) -> Option<Value> {
+    let c = bare(text);
+    let m = WEATHER.captures(c.trim_matches([' ', '?', '.', '!', ',']))?;
+    let g = |k: &str| m.name(k).map_or("", |g| g.as_str().trim());
+    let mut place = g("in");
+    if p!(r"(?i)\A(?:my (?:area|town|city|place)|here|town|the area|general)\z").is_match(place) { place = "" }
+    if DOUBT.is_match(place) || p!(r"(?i)\b(?:next|weeks?|days?|hours?|month|weekend|morning|evening|afternoon|night|where|which|like|with|than|and|was|were|is|are|be|been|has|had|have|will|would|can|could|got|gets|looks?|looked|seems?|feels?|made|makes|ruined|sucks?|so|very|really|too|we|you|i|he|she|please)\b|\d").is_match(place) || split_space(place).count() > 4 { return None }
+    let when = [g("w1"), g("w2"), g("w3")].into_iter().find(|w| !w.is_empty()).unwrap_or("").to_lowercase();
+    let when = p!(r"\A(?:for |on |over )?(?:the |this |coming )?(?:next few )?").replace(&when, "").into_owned();
+    let when = match when.as_str() { "right now" | "outside" | "here" | "around here" | "over here" | "now" | "currently" | "at the moment" => "", w => w };
+    Some(json!({"a": "weather", "place": place, "when": when}))
+}
+
 /// The actions for one part, or None. before: what the parts before it came to.
 fn one(part: &str, hands: &dyn Hands, view: Option<&View>, before: &[Value]) -> Option<Vec<Value>> {
     let c = bare(part);
@@ -371,6 +389,7 @@ fn one(part: &str, hands: &dyn Hands, view: Option<&View>, before: &[Value]) -> 
         let base = SEARCH.iter().find(|s| s.0 == at)?.1;
         return Some(vec![json!({"a": "url", "u": format!("{base}{}", quote_plus(&digits(&what)))})]);
     }
+    if before.is_empty() && let Some(a) = weather(c) { return Some(vec![a]) }
     if before.is_empty() && let Some(a) = turns(&low, hands, view) { return Some(vec![a]) }
     if let Some(m) = OPENS_IT.captures(&low) {
         let name = digits(&m[1]);
@@ -450,5 +469,5 @@ pub fn steps(text: &str, hands: &dyn Hands, view: Option<&View>) -> Option<Vec<V
 
 /// The words may go on, as in "google cheap flights ... to Lisbon", so a short pause is not the end yet.
 pub fn open_ended(actions: &[Value]) -> bool {
-    actions.iter().any(|a| a["a"] == "type" || a["a"] == "url" && a["u"].as_str().is_some_and(|u| u.contains('=')))
+    actions.iter().any(|a| a["a"] == "type" || a["a"] == "weather" && a["place"] == "" || a["a"] == "url" && a["u"].as_str().is_some_and(|u| u.contains('=')))
 }

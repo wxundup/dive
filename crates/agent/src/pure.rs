@@ -223,6 +223,8 @@ pub fn describe(a: &Value, view: Option<&View>) -> String {
         "read" => "Read the text".into(),
         "seek" => format!("Look for {}", match a.get("for") { Some(Value::Array(all)) => all.first().map(str_).unwrap_or_default(), Some(v) => str_(v), None => "it".into() }),
         "swap" => if has("new") { format!("Change “{}” to “{}”", dot("old"), dot("new")) } else { format!("Take out “{}”", dot("old")) },
+        "weather" => "Show the weather".into(),
+        "lookup" => format!("Look up {}", dot("q")),
         "find" => format!("Look for {}", if has("name") { dot("name") } else if has("kind") { dot("kind") } else { "files".into() }),
         "picture" => "Put a picture in".into(),
         "board" => if has("edit") || has("add") { "Change the board" } else { "Read the board" }.into(),

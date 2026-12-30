@@ -161,6 +161,14 @@ pub fn moved(x: f64, y: f64, _desktop: (i32, i32, i32, i32)) -> Input { Input::M
 pub fn wheel(notches: i32) -> Input { Input::Wheel { by: notches } }
 /// Every letter goes out as the key that has it, where the keyboard has one, so there is nothing else to do for the first one.
 pub fn typed_with_keys(text: &str, _first: bool, _caps: bool, _front: isize) -> Vec<Input> { typed(text) }
+/// One letter as the keys that make it, for a window that asks which key it was. None: no key makes it.
+pub fn strokes(ch: char, caps: bool, _front: isize) -> Option<Vec<Input>> {
+    let press = |n: u16| vec![key(n, false), key(n, true)];
+    if let Some(n) = match ch { '\n' => Some(0x0D), '\t' => Some(0x09), _ => None } { return Some(press(n)) }
+    let (number, shift) = keys::scan(ch)?;
+    let shift = shift != (caps && ch.is_ascii_alphabetic());
+    Some(if shift { [key(SHIFT, false)].into_iter().chain(press(number)).chain([key(SHIFT, true)]).collect() } else { press(number) })
+}
 
 /// How far one notch of the wheel goes, in points. As far as in the browsers of Windows.
 const NOTCH: i32 = 100;

@@ -1,7 +1,7 @@
 //! Films the whole of Dive doing what docs/look/dive-loop.mp4 shows, on a desktop nobody sees: the real core, agent, hands and eyes on a real page in a real
 //! browser (docs/look/trains.html), in a throwaway folder. Only the model is scripted, and the words come as text instead of sound. On a Mac it takes pictures of the same, on a screen
 //! that is only made up, where the hands and eyes reach nothing but that page.
-//! cargo run --release -p dive --example film -- <film.mp4, on a Mac a folder> [film, writes, marks, things or messages] [frames a second]
+//! cargo run --release -p dive --example film -- <film.mp4, on a Mac a folder> [film, writes, marks, facts, things or messages] [frames a second]
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
@@ -40,12 +40,36 @@ struct Scene {
 impl Scene {
     fn file(&self) -> PathBuf { std::fs::canonicalize(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/look")).join(self.page).with_extension("html")).expect("the page") }
 }
+/// Questions about today. The weather is the real one, fetched as Dive always does it, and so are the pages. What the model makes of them is written down before.
+const FACTS: Scene = Scene {
+    said: &[(1.0, 3.0, "Hey Dive, what’s the weather in Porto this week?"), (13.0, 14.4, "Hey Dive, how much is bitcoin?"), (21.0, 22.6, "Hey Dive, did Arsenal win last week?")],
+    replies: &[
+        r#"~600
+{"a":"lookup","q":"price of bitcoin","pages":["https://api.coinbase.com/v2/prices/BTC-USD/spot"]}"#,
+        r#"~600
+{"a":"show","text":"Bitcoin is at $87,432.","views":[{"kind":"icon","name":"bitcoin"},{"kind":"number","value":87432,"unit":"$","change":2.4,"note":"since yesterday"}]}
+{"a":"done"}"#,
+        r#"~600
+{"a":"lookup","q":"last game of Arsenal","pages":["https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/teams/arsenal/schedule"]}"#,
+        r#"~600
+{"a":"show","text":"They won 3-2 on Sunday.","view":{"kind":"score","sides":[["Arsenal",3],["Man United",2]],"note":"20 Dec, Premier League"}}
+{"a":"done"}"#,
+    ],
+    page: "trains", title: "Trains", open: false, tint: None, secs: 29.0,
+};
+/// The weather of the film: sun until Friday and rain after it.
+fn mild() -> dive_agent::web::Web {
+    let days: Vec<String> = (1..9).map(|d| format!("2026-06-0{d}")).collect(); // the first is a Monday
+    let hours: Vec<String> = days.iter().take(2).flat_map(|d| (0..24).map(move |h| format!("{d}T{h:02}:00"))).collect();
+    let n = hours.len();
+    let all = json!({"current": {"time": "2026-06-01T10:00", "temperature_2m": 21, "apparent_temperature": 21, "weather_code": 0, "is_day": 1, "wind_speed_10m": 9},
+        "daily": {"time": days, "weather_code": [0, 0, 1, 0, 1, 61, 61, 3], "temperature_2m_max": [24, 25, 26, 27, 25, 17, 18, 20], "temperature_2m_min": [14, 15, 15, 16, 16, 12, 11, 12], "precipitation_probability_max": [0, 0, 0, 0, 5, 90, 80, 20]},
+        "hourly": {"time": hours, "temperature_2m": vec![20; n], "weather_code": vec![0; n], "precipitation_probability": vec![0; n], "is_day": vec![1; n]}});
+    dive_agent::web::Web { weather: Arc::new(move |_, _| dive_memory::facts::weather_of(&all, "Porto", false).ok_or(dive_types::Fault::Failed("no weather".into()))), ..Default::default() }
+}
 const FILM: Scene = Scene {
     said: &[(1.0, 3.3, "Hey Dive, what’s the weather in Porto this week?"), (13.1, 14.95, "Thursday looks good. Find me a train."), (24.5, 25.5, "Yes, that one."), (30.3, 31.0, "Go ahead.")],
     replies: &[
-        r#"~100
-{"a":"show","title":"High each day in Porto","text":"Sunny until Friday","views":[{"kind":"icon","name":"sun"},{"kind":"icon","name":"cloud rain"},{"kind":"bars","items":[["Mon",24],["Tue",25],["Wed",26],["Thu",27],["Fri",25],["Sat",17],["Sun",16]],"unit":"°C","mark":"Thu"}]}
-{"a":"done"}"#,
         r#"~400
 {"a":"focus","title":"Trains"}
 {"a":"wait","ms":700}
@@ -175,6 +199,7 @@ impl Outside for Shows {
 }
 /// What the model would say to each kind of question about messages.
 fn about_messages(system: &str, text: &str) -> Option<String> {
+    if text.contains("(still being said)") { return Some("0".into()) } // nothing is done before the sentence is over
     Some(match system {
         // the window of Listed: the names of the list, the messages, the box
         s if s == minds::READS => {
@@ -236,7 +261,7 @@ fn main() { os::run(work) }
 fn work(folder: PathBuf) {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let to = PathBuf::from(args.first().expect("where the film goes"));
-    let scene = match args.get(1).map_or("film", String::as_str) { "writes" => WRITES, "marks" => MARKS, "things" => THINGS, "messages" => MESSAGES, _ => FILM };
+    let scene = match args.get(1).map_or("film", String::as_str) { "writes" => WRITES, "marks" => MARKS, "facts" => FACTS, "things" => THINGS, "messages" => MESSAGES, _ => FILM };
     let fps: f64 = args.get(2).and_then(|f| f.parse().ok()).unwrap_or(30.0);
     let mut stage = os::Stage::new(&folder, &scene);
 
@@ -246,7 +271,8 @@ fn work(folder: PathBuf) {
     let talks: Talks = Arc::new(Mutex::new(vec![("Sam", before("Then on Friday"), 0), ("Mei", before("Is it Monday or Tuesday?"), 0)]));
     let listed = talks.clone();
     let brains: dive_core::Brains = Arc::new(move |_, system, _| Ok(Arc::new(Scripted { system: system.into(), replies: replies.clone(), now: Default::default(), turns: AtomicUsize::new(0) })));
-    let app = stage.app(folder, brains, move |pc| dive_core::Pc { chat: Arc::new(move |_| Box::new(Listed(listed.clone(), 0))), outside: Arc::new(Shows), idle: Arc::new(|| 1.0), ..pc });
+    let web = if args.get(1).is_some_and(|s| s == "facts") { dive_agent::web::Web::real() } else { mild() };
+    let app = stage.app(folder, brains, web, move |pc| dive_core::Pc { chat: Arc::new(move |_| Box::new(Listed(listed.clone(), 0))), outside: Arc::new(Shows), idle: Arc::new(|| 1.0), ..pc });
     let core = loop {
         if let Some(c) = app.core() { break c.clone() }
         std::thread::sleep(Duration::from_millis(10));

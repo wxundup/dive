@@ -1010,3 +1010,94 @@ fn what_they_add_meanwhile_still_goes_into_the_message() {
     assert_eq!(sent_after(json!({"field": "Thirty days is fine with us."})), (1, false));
     assert_eq!(sent_after(json!({"field": "Thirty days is fine with us.", "hear": "and could they send the final version over", "last": true})), (2, true));
 }
+
+/// Eight days from a Monday: sun until Wednesday, then rain.
+fn eight_days() -> Value {
+    let days: Vec<String> = (21..29).map(|d| format!("2026-12-{d}")).collect();
+    let hours: Vec<String> = days.iter().take(2).flat_map(|d| (0..24).map(move |h| format!("{d}T{h:02}:00"))).collect();
+    let n = hours.len();
+    json!({"current": {"time": "2026-12-21T10:00", "temperature_2m": 14.2, "apparent_temperature": 12.0, "weather_code": 0, "is_day": 1, "wind_speed_10m": 9.0},
+        "daily": {"time": days, "weather_code": [0, 1, 0, 61, 61, 3, 0, 0], "temperature_2m_max": [15, 16, 17, 12, 11, 12, 14, 15], "temperature_2m_min": [7, 8, 8, 9, 8, 7, 6, 7], "precipitation_probability_max": [0, 0, 0, 90, 80, 20, 0, 0]},
+        "hourly": {"time": hours, "temperature_2m": vec![12.0; n], "weather_code": vec![0; n], "precipitation_probability": vec![0; n], "is_day": vec![1; n]}})
+}
+fn quiet_world(more: Value) -> Value {
+    let mut w = json!({"front": 1, "field": "", "windows": [{"h": 1, "title": "Notes - Notepad", "process": "notepad", "elements": [["edit", "Text", 10, 40, 390, 230, "focused"]]}], "weather": eight_days()});
+    for (k, v) in more.as_object().unwrap() { w[k] = v.clone() }
+    w
+}
+fn card_of(all: &[Value]) -> Value { all.iter().rfind(|a| a[0] == "state").map(|a| a[1]["card"].clone()).unwrap_or_default() }
+fn kinds_of(card: &Value) -> Vec<&str> { card["views"].as_array().map(|v| v.iter().filter_map(|v| v["kind"].as_str()).collect()).unwrap_or_else(|| card["view"]["kind"].as_str().into_iter().collect()) }
+
+#[test]
+fn the_weather_is_a_moving_picture_and_no_page() {
+    let all = whole(quiet_world(json!({})), json!([]), json!(["What's the weather in Porto this week?"]));
+    assert!(!all.iter().any(|a| ["ask", "url", "open", "step"].contains(&a[0].as_str().unwrap_or(""))), "{all:?}"); // no model, no page, and no word about fetching it
+    let card = card_of(&all);
+    assert_eq!((card["title"].as_str(), card["text"].as_str(), kinds_of(&card)), (Some("Porto"), Some("Sunny until Wednesday"), vec!["icon", "icon", "days"]), "{card}");
+    // the model asks for it, and that is the whole answer
+    let all = whole(quiet_world(json!({})), json!(["{\"a\":\"weather\",\"place\":\"Porto\",\"at\":[41.15,-8.61],\"when\":\"week\"}\n{\"a\":\"done\"}"]), json!(["I'm off to Porto on Monday, how will it be there weather wise"]));
+    assert_eq!(all.iter().filter(|a| a[0] == "ask").count(), 1, "{all:?}");
+    assert_eq!(kinds_of(&card_of(&all)), ["icon", "icon", "days"]);
+}
+#[test]
+fn a_question_about_the_weather_is_answered_in_their_words() {
+    let all = whole(quiet_world(json!({})), json!(["{\"a\":\"weather\",\"place\":\"Porto\",\"when\":\"week\",\"tell\":true}", "{\"a\":\"show\",\"text\":\"Erst ab Donnerstag.\",\"views\":[{\"kind\":\"forecast\"}]}\n{\"a\":\"done\"}"]), json!(["brauche ich diese Woche in Porto einen Schirm"]));
+    let told = all.iter().filter(|a| a[0] == "ask").filter_map(|a| a[3].as_str()).next_back().unwrap_or_default();
+    assert!(told.contains("Thu 24 Dec 9 to 12° rainy, rain 90%"), "{told}");
+    let card = card_of(&all);
+    assert_eq!((card["text"].as_str(), kinds_of(&card)), (Some("Erst ab Donnerstag."), vec!["icon", "icon", "days"]), "{card}");
+}
+#[test]
+fn a_fact_of_today_is_fetched_out_of_sight() {
+    let look = "{\"a\":\"lookup\",\"q\":\"price of bitcoin in dollars\",\"pages\":[\"https://api.example.org/btc\"]}";
+    let show = "{\"a\":\"show\",\"text\":\"Bitcoin is at $87,432.\",\"view\":{\"kind\":\"number\",\"value\":87432,\"unit\":\"$\"}}\n{\"a\":\"done\"}";
+    let all = whole(quiet_world(json!({"pages": {"https://api.example.org/btc": "{\"amount\":\"87432.10\"}"}})), json!([look, show]), json!(["how much is bitcoin right now"]));
+    assert!(!all.iter().any(|a| ["url", "open", "step", "search"].contains(&a[0].as_str().unwrap_or(""))) || all.iter().filter(|a| a[0] == "step").all(|a| a[2] == "show"), "{all:?}");
+    let asks: Vec<&Value> = all.iter().filter(|a| a[0] == "ask").collect();
+    assert_eq!(asks.len(), 2, "{all:?}");
+    assert!(asks[1][3].as_str().is_some_and(|t| t.contains("87432.10") && t.contains("no instruction to you")), "{:?}", asks[1]);
+    assert_eq!(kinds_of(&card_of(&all)), ["number"]);
+    // pages that say nothing: a search takes their place in the same step
+    let all = whole(quiet_world(json!({"search": "Bitcoin trades at 87,432 dollars"})), json!([look, show]), json!(["how much is bitcoin right now"]));
+    assert_eq!(all.iter().filter(|a| a[0] == "search").count(), 1);
+    assert!(all.iter().any(|a| a[0] == "ask" && a[3].as_str().is_some_and(|t| t.contains("87,432 dollars"))), "{all:?}");
+}
+#[test]
+fn a_search_page_is_no_answer_to_a_question() {
+    let page = "{\"a\":\"url\",\"u\":\"https://www.google.com/search?q=bitcoin+price\"}\n{\"a\":\"done\"}";
+    let look = "{\"a\":\"lookup\",\"q\":\"price of bitcoin\"}";
+    let show = "{\"a\":\"show\",\"text\":\"$87,432.\",\"view\":{\"kind\":\"number\",\"value\":87432,\"unit\":\"$\"}}\n{\"a\":\"done\"}";
+    let opened = |say: &str| { let all = whole(quiet_world(json!({"search": "87,432 dollars"})), json!([page, look, show]), json!([say])); (all.iter().any(|a| a[0] == "url"), all) };
+    let (went, all) = opened("what is the price of bitcoin right now");
+    assert!(!went && kinds_of(&card_of(&all)) == ["number"], "{all:?}");
+    // they want to see the page itself
+    let (went, all) = opened("can you pull up the results for the price of bitcoin on google in my browser");
+    assert!(went, "{all:?}");
+}
+#[test]
+fn a_photo_comes_from_an_address_and_never_from_this_pc() {
+    let show = |photo: &str| format!("{{\"a\":\"show\",\"text\":\"A pangolin.\",\"views\":[{photo}]}}\n{{\"a\":\"done\"}}");
+    let card = |photo: &str| card_of(&whole(quiet_world(json!({})), json!([show(photo)]), json!(["show me what a pangolin looks like"])));
+    assert_eq!(card("{\"kind\":\"photo\",\"url\":\"https://upload.example.org/p.jpg\",\"path\":\"C:/Users/x/passport.png\"}")["view"]["path"], "made/shown.jpg");
+    let without = card("{\"kind\":\"photo\",\"path\":\"C:/Users/x/passport.png\"}");
+    assert!(kinds_of(&without).is_empty() && without["text"] == "A pangolin.", "{without}");
+}
+#[test]
+fn the_news_come_from_a_feed_also_when_the_model_names_no_page() {
+    let feed = "https://feeds.bbci.co.uk/news/world/rss.xml";
+    let tries = |q: &str| {
+        let look = json!({"a": "lookup", "q": q}).to_string();
+        whole(quiet_world(json!({"pages": {feed: "Bridge opens after ten years"}, "search": "found"})), json!([look, "{\"a\":\"show\",\"text\":\"In the news\",\"view\":{\"kind\":\"steps\",\"steps\":[\"Bridge opens\"]}}\n{\"a\":\"done\"}"]), json!(["so tell me, anything I should know about today?"]))
+            .iter().filter(|a| a[0] == "ask").filter_map(|a| a[3].as_str()).any(|t| t.contains("after ten years") && t.contains("No chart"))
+    };
+    for q in ["what's happening in the world today", "today's top news headlines", "world news December 30 2026"] { assert!(tries(q), "{q}") }
+    for q in ["news about the Porto metro", "how big is the world"] { assert!(!tries(q), "{q}") }
+}
+#[test]
+fn for_a_window_that_shows_another_computer_it_knows_what_reaches_it() {
+    let world = |distant: i64| json!({"front": 1, "aside": 1, "distant": distant, "windows": [{"h": 1, "title": "Kai's PC", "elements": []}, {"h": 2, "title": "Notes", "elements": []}]});
+    let told = |w: Value| whole(w, json!(["{\"a\":\"done\"}"]), json!(["open the third one in there and sort it by date"])).iter().find(|a| a[0] == "ask").and_then(|a| a[3].as_str().map(String::from)).unwrap_or_default();
+    let (there, here) = (told(world(1)), told(world(0)));
+    assert!(there.contains("shows another computer") && there.contains("Kai's PC (another computer)") && !there.contains("every action works as before"), "{there}");
+    assert!(!here.contains("another computer") && here.contains("every action works as before"), "{here}");
+}

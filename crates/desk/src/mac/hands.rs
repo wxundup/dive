@@ -165,10 +165,12 @@ pub fn typed_with_keys(text: &str, _first: bool, _caps: bool, _front: isize) -> 
 /// Whether caps lock is on does not matter: what is sent says of itself that it is not.
 pub fn strokes(ch: char, _caps: bool, _front: isize) -> Option<Vec<Input>> {
     if matches!(ch, '\n' | '\t') { return Some(typed(&ch.to_string())) }
-    let shift = keys::layout().types(ch)?.1;
+    let layout = keys::layout();
+    let shift = layout.types(ch)?.1;
     let mut out = if shift { vec![key(SHIFT, false)] } else { vec![] };
     letters(ch, &mut out);
     if shift { out.push(key(SHIFT, true)) }
+    if layout.waits(ch) { letters(' ', &mut out) } // the space gives it free, or it would join the next letter
     Some(out)
 }
 

@@ -229,7 +229,7 @@ fn another() {
     // each letter is a key, because the other computer is told which key it was
     h.type_text("Hi b").unwrap();
     assert_eq!(sent(), [0x10, 0x48, 0x48, 0x10, 0x49, 0x49, 0x20, 0x20, 0x42, 0x42].map(|k| 1000 + k));
-    assert!(matches!(h.type_text("so \u{1F600}"), Err(Fault::Failed(e)) if e.contains("their keyboard has none")));
+    assert!(matches!(h.type_text("so \u{1F600}"), Err(Fault::Failed(e)) if e.contains("cannot be typed with one")));
     assert_eq!(sent(), [0u32; 0]);
     // these would open something here
     for k in ["win+r", "win", "alt+tab", "ctrl+esc", "alt+f4"] { assert!(matches!(h.keys(k), Err(Fault::Failed(e)) if e.contains("their own one")), "{k}"); }

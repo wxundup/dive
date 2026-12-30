@@ -120,16 +120,18 @@ pub fn scan(ch: char) -> Option<(u16, bool)> {
 
 /// Which letter lies on which key: alone, with Shift, and with cmd, where a Greek or a Russian keyboard has Latin ones.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Layout { plain: Vec<(u16, char)>, shift: Vec<(u16, char)>, command: Vec<(u16, char)> }
+pub struct Layout { plain: Vec<(u16, char)>, shift: Vec<(u16, char)>, command: Vec<(u16, char)>, /** accents that wait for the next letter */ waits: Vec<char> }
 impl Layout {
-    pub const fn none() -> Self { Self { plain: vec![], shift: vec![], command: vec![] } }
+    pub const fn none() -> Self { Self { plain: vec![], shift: vec![], command: vec![], waits: vec![] } }
     fn american() -> Self {
         let all = |upper: bool| (0x30..=0xDE).filter_map(|n| Some((codes::code(n)?, signs(n)?))).map(|(c, s)| (c, if upper { s.1 } else { s.0 })).chain([(49, ' ')]).collect::<Vec<_>>();
-        Self { plain: all(false), shift: all(true), command: all(false) }
+        Self { plain: all(false), shift: all(true), command: all(false), waits: vec![] }
     }
     fn on(level: &[(u16, char)], ch: char) -> Option<u16> { level.iter().find(|k| k.1 == ch).map(|k| k.0) }
     /// The key for a letter of a text, and whether Shift belongs to it. None: this keyboard makes it in another way.
     pub fn types(&self, ch: char) -> Option<(u16, bool)> { Self::on(&self.plain, ch).map(|c| (c, false)).or_else(|| Self::on(&self.shift, ch).map(|c| (c, true))) }
+    /// Whether this sign only comes once another key is pressed after it, as ^ does on a German keyboard.
+    pub fn waits(&self, ch: char) -> bool { self.waits.contains(&ch) }
     /// The key to press for one of our numbers, and whether Shift belongs to it. On a French keyboard "a" is where an American one has "q", and cmd+q would quit.
     pub fn place(&self, number: u16, shift: bool, command: bool) -> Option<(u16, bool)> {
         let Some((plain, upper)) = signs(number) else { return codes::code(number).map(|c| (c, shift)) };
@@ -163,7 +165,11 @@ fn read(_: objc2::MainThreadMarker) -> Option<Layout> {
                 let ch = char::decode_utf16(out[..long.min(4)].iter().copied()).next()?.ok()?;
                 (done == 0 && !ch.is_control()).then_some((c, ch))
             }).collect::<Vec<_>>();
-            Layout { plain: level(0), shift: level(2), command: level(1) }
+            let (plain, shift) = (level(0), level(2));
+            // pressed as it is, such a key gives nothing yet and only leaves something behind for the next one
+            let leaves = |code: u16, held: u32| { let (mut dead, mut long, mut out) = (0, 0, [0u16; 4]); UCKeyTranslate(d.byte_ptr(), code, 0, held, kind, 0, &mut dead, out.len(), &mut long, out.as_mut_ptr()) == 0 && dead != 0 };
+            let waits = plain.iter().filter(|k| leaves(k.0, 0)).chain(shift.iter().filter(|k| leaves(k.0, 2))).map(|k| k.1).collect();
+            Layout { plain, shift, command: level(1), waits }
         });
         CFRelease(source);
         found.filter(|l| !l.plain.is_empty())
@@ -214,10 +220,10 @@ mod tests {
         assert_eq!((us.types('a'), us.types('A'), us.types('?'), us.types('é'), us.types(' ')), (Some((0, false)), Some((0, true)), Some((44, true)), None, Some((49, false))));
         assert_eq!((us.place(0x41, false, true), us.place(0xBF, true, false), us.place(0x25, true, false)), (Some((0, false)), Some((44, true)), Some((123, true))));
         // French: a and q have changed places, and digits need Shift
-        let french = Layout { plain: vec![(0, 'q'), (12, 'a'), (18, '&')], shift: vec![(0, 'Q'), (12, 'A'), (18, '1'), (43, '?')], command: vec![(0, 'q'), (12, 'a'), (18, '&')] };
+        let french = Layout { plain: vec![(0, 'q'), (12, 'a'), (18, '&')], shift: vec![(0, 'Q'), (12, 'A'), (18, '1'), (43, '?')], command: vec![(0, 'q'), (12, 'a'), (18, '&')], ..Layout::none() };
         assert_eq!((french.place(0x41, false, true), french.place(0x51, false, true), french.place(0x31, false, true), french.place(0xBF, true, true)), (Some((12, false)), Some((0, false)), Some((18, true)), Some((43, true))));
         // Russian: only with cmd are there Latin letters
-        let russian = Layout { plain: vec![(8, 'с')], shift: vec![(8, 'С')], command: vec![(8, 'c')] };
+        let russian = Layout { plain: vec![(8, 'с')], shift: vec![(8, 'С')], command: vec![(8, 'c')], ..Layout::none() };
         assert_eq!((russian.place(0x43, false, true), russian.types('c')), (Some((8, false)), None));
         for ch in "abcXYZ019;:'\"[]{}/?<>,.-_=+`~!@#$%^&*()| \\".chars() { let (n, shift) = scan(ch).unwrap(); assert_eq!(us.place(n, shift, false), us.types(ch), "{ch}") }
     }

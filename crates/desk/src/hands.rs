@@ -363,7 +363,7 @@ impl Hands {
                 let caps = self.device.caps();
                 let none: String = if checked == front { String::new() } else { rest.chars().filter(|c| strokes(*c, caps, front).is_none()).take(10).collect() };
                 checked = front;
-                if !none.is_empty() { return failed(format!("this window shows another computer, which only takes keys, and their keyboard has none for {none:?}. Write it without them. {} of {n} letters were typed before that", n - rest.chars().count())) }
+                if !none.is_empty() { return failed(format!("this window shows another computer, which only takes single keys, and {none:?} cannot be typed with one on their keyboard. Write it without them, or say what is left for them to type. {} of {n} letters were typed before that", n - rest.chars().count())) }
                 let part = py::head(rest, 4); // over a network they come one by one
                 rest = &rest[part.len()..];
                 for c in part.chars() { self.send(&strokes(c, caps, front).unwrap_or_default())?; self.nap(0.008, false) }

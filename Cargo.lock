@@ -818,7 +818,7 @@ dependencies = [
 
 [[package]]
 name = "dive"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "base64 0.22.1",
  "dive-agent",
@@ -843,7 +843,7 @@ dependencies = [
 
 [[package]]
 name = "dive-agent"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -863,7 +863,7 @@ dependencies = [
 
 [[package]]
 name = "dive-background"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "base64 0.22.1",
  "dive-desk",
@@ -885,7 +885,7 @@ dependencies = [
 
 [[package]]
 name = "dive-core"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "chrono",
  "dive-agent",
@@ -909,7 +909,7 @@ dependencies = [
 
 [[package]]
 name = "dive-desk"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "base64 0.22.1",
  "block2 0.6.2",
@@ -936,7 +936,7 @@ dependencies = [
 
 [[package]]
 name = "dive-ears"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "cpal",
  "dive-mac",
@@ -956,7 +956,7 @@ dependencies = [
 
 [[package]]
 name = "dive-glass"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "dive-mac",
  "dive-types",
@@ -977,7 +977,7 @@ dependencies = [
 
 [[package]]
 name = "dive-live"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "ab_glyph",
  "base64 0.22.1",
@@ -1002,7 +1002,7 @@ dependencies = [
 
 [[package]]
 name = "dive-mac"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
@@ -1020,7 +1020,7 @@ dependencies = [
 
 [[package]]
 name = "dive-memory"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1035,7 +1035,7 @@ dependencies = [
 
 [[package]]
 name = "dive-models"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
@@ -1057,7 +1057,7 @@ dependencies = [
 
 [[package]]
 name = "dive-office"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "calamine",
  "dive-types",
@@ -1072,7 +1072,7 @@ dependencies = [
 
 [[package]]
 name = "dive-reflex"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "bzip2 0.6.1",
  "dive-mac",
@@ -1088,7 +1088,7 @@ dependencies = [
 
 [[package]]
 name = "dive-types"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "base64 0.22.1",
  "fancy-regex",
@@ -1099,7 +1099,7 @@ dependencies = [
 
 [[package]]
 name = "dive-ui"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -1124,7 +1124,7 @@ dependencies = [
 
 [[package]]
 name = "dive-words"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "dive-mac",
  "dive-types",

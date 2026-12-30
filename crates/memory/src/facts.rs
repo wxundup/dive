@@ -10,6 +10,8 @@ use chrono::{NaiveDate, NaiveDateTime, Timelike as _};
 use dive_types::py::head;
 use dive_types::{Check, Fault, Result, Value, failed, json, re};
 use parking_lot::Mutex;
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 
 /// Seconds that one page may take.
 const LONGEST: u64 = 3;
@@ -29,7 +31,15 @@ fn open_to_all(ip: IpAddr) -> bool {
         }
         IpAddr::V6(a) => match a.to_ipv4_mapped() {
             Some(v4) => open_to_all(IpAddr::V4(v4)),
-            None => !(a.is_loopback() || a.is_unspecified() || a.is_multicast() || a.segments()[0] & 0xfe00 == 0xfc00 || a.segments()[0] & 0xffc0 == 0xfe80),
+            None => {
+                let s = a.segments();
+                let v4 = |high: u16, low: u16| open_to_all(IpAddr::V4((u32::from(high) << 16 | u32::from(low)).into()));
+                match s {
+                    [0x64, 0xff9b, 0, 0, 0, 0, high, low] | [0x2002, high, low, ..] => v4(high, low), // an IPv4 address on its way through IPv6
+                    [0x2001, 0 | 0xdb8, ..] => false,
+                    _ => s[0] & 0xe000 == 0x2000, // the only part that is given out to the public
+                }
+            }
         },
     }
 }
@@ -38,11 +48,22 @@ fn host(url: &str) -> Result<String> {
     let m = re!(r"(?i)^https://([a-z0-9.-]+\.[a-z]{2,})(?:/|\?|#|$)").captures(url).ok().flatten();
     m.map(|m| m[1].to_lowercase()).ok_or_else(|| Fault::Failed("only public https pages can be read".into()))
 }
+/// Looks a name up once and connects to what it found, so that a name cannot mean a public address for the check and one at home for the visit.
+#[derive(Debug)]
+struct Public(DefaultResolver);
+impl Resolver for Public {
+    fn resolve(&self, uri: &ureq::http::Uri, config: &ureq::config::Config, timeout: NextTimeout) -> std::result::Result<ResolvedSocketAddrs, ureq::Error> {
+        let all = self.0.resolve(uri, config, timeout)?;
+        let proxy = config.proxy().is_some_and(|p| uri.host() == Some(p.host())); // the one of a company is on its own network
+        if proxy || all.iter().all(|a| open_to_all(a.ip())) { Ok(all) } else { Err(ureq::Error::Other(format!("{} is not on the public web", uri.host().unwrap_or("that")).into())) }
+    }
+}
 fn agent() -> &'static ureq::Agent {
     static ONE: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
     ONE.get_or_init(|| {
         let safe = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
-        ureq::Agent::config_builder().tls_config(safe).https_only(true).max_redirects(0).max_redirects_will_error(false).timeout_global(Some(Duration::from_secs(LONGEST))).build().into()
+        let config = ureq::Agent::config_builder().tls_config(safe).https_only(true).max_redirects(0).max_redirects_will_error(false).timeout_global(Some(Duration::from_secs(LONGEST))).build();
+        ureq::Agent::with_parts(config, DefaultConnector::new(), Public(DefaultResolver::default()))
     })
 }
 /// What is at that address, and what kind of thing it says it is.
@@ -422,7 +443,7 @@ impl Weather {
     /// "today", "tomorrow", "Friday", "week" or a date. Anything else is now.
     pub fn when(&self, word: &str) -> When {
         let w = word.trim().to_lowercase();
-        let day = self.days.iter().position(|d| { let name = d.date.format("%A").to_string().to_lowercase(); w.len() > 2 && name.starts_with(&w[..w.len().min(3).min(w.char_indices().nth(3).map_or(w.len(), |c| c.0))]) && name.starts_with(w.trim_end_matches('s')) || d.date.format("%Y-%m-%d").to_string() == w });
+        let day = self.days.iter().position(|d| { let name = d.date.format("%A").to_string().to_lowercase(); w.len() > 2 && name.starts_with(head(&w, 3)) && name.starts_with(w.trim_end_matches('s')) || d.date.format("%Y-%m-%d").to_string() == w });
         match w.as_str() { "week" | "weekend" | "days" | "forecast" | "next days" => When::Week, "today" | "tonight" => When::Day(0), "tomorrow" if self.days.len() > 1 => When::Day(1), _ => day.map_or(When::Now, When::Day) }
     }
     fn clock(&self, h: &Hour) -> String {
@@ -540,6 +561,21 @@ mod tests {
         // a little drizzle that will hardly come is no rain
         assert_eq!(week([0, 1, 51, 0, 0, 80, 0, 0], [10.0; 8]).says(When::Week), "Sunny all week");
         for codes in [[0, 1, 0, 0, 61, 63, 0, 0], [61, 61, 61, 0, 0, 0, 0, 0], [71, 0, 0, 71, 0, 0, 0, 0]] { assert!(week(codes, LIKELY).says(When::Week).chars().count() <= 34, "it is written large") }
+    }
+    #[test]
+    fn a_day_in_another_language_is_no_day_and_no_crash() {
+        let w = week([0; 8], LIKELY);
+        for word in ["mañana", "ma\u{f1}", "\u{660e}\u{65e5}", "ñ", ""] { assert_eq!(w.when(word), When::Now, "{word}") }
+        assert_eq!((w.when("Fri"), w.when("fridays"), w.when("week")), (When::Day(4), When::Day(4), When::Week));
+    }
+    #[test]
+    fn only_the_public_web_is_reached() {
+        for (ip, open) in [("93.184.215.14", true), ("10.0.0.1", false), ("169.254.169.254", false), ("2606:2800:21f:cb07::1", true), ("::1", false), ("::ffff:127.0.0.1", false), ("::7f00:1", false), ("fd00::1", false), ("fe80::1", false), ("64:ff9b::5db8:d70e", true), ("64:ff9b::a00:1", false), ("2002:c0a8:101::1", false), ("2001:db8::1", false)] {
+            assert_eq!(open_to_all(ip.parse().unwrap()), open, "{ip}");
+        }
+        // also when the check before it was passed: the name is looked up for the visit itself
+        let went = agent().get("https://localhost/").call();
+        assert!(went.as_ref().is_err_and(|e| e.to_string().contains("not on the public web")), "{went:?}");
     }
     #[test]
     fn one_day_and_now() {

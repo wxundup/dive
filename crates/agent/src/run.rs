@@ -429,6 +429,7 @@ impl Agent {
         if t.brain.broad() && self.st(|s| is(&s.small, t)) {
             let (text, _) = self.message(note, &mut view, 0, true);
             self.trace("ask", &text);
+            self.st(|s| crate::web::remember(&mut s.read, &text));
             t.brain.ask(&text, &[], nemotron::hard(command, self.talking()), &check)?;
             return Ok(view);
         }
@@ -459,6 +460,7 @@ impl Agent {
             pictures.push(film);
         }
         self.trace(if pictures.is_empty() { "ask" } else { "ask with a picture" }, &text);
+        self.st(|s| crate::web::remember(&mut s.read, &text));
         t.brain.ask(&text, &pictures, false, &check)?;
         Ok(view)
     }

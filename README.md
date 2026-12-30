@@ -8,7 +8,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Windows-10%20and%2011-0b2630" alt="Windows 10 and 11"></a>
   <a href="#install"><img src="https://img.shields.io/badge/macOS-14%2B-0b2630?logo=apple" alt="macOS 14 or newer"></a>
-  <a href="#install"><img src="https://img.shields.io/badge/release-1.0.0--rc.4-ff5426" alt="Release 1.0.0-rc.4"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/release-1.0.0--rc.5-ff5426" alt="Release 1.0.0-rc.5"></a>
 </p>
 
 <p align="center"><b>Say it once and go on with your day. Dive does it on your computer, beside you.</b></p>

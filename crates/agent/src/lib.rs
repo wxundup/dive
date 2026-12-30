@@ -256,6 +256,8 @@ struct State {
     fetched: bool,
     /// how often this command has looked something up
     lookups: usize,
+    /// what the model was told lately, in small letters: an address it makes up may take nothing of that along
+    read: String,
     /// the weather that was fetched last, and what of it they asked about
     weather: Option<(dive_memory::facts::Weather, dive_memory::facts::When)>,
     reflexed: Option<draw::Reflexed>,

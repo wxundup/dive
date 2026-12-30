@@ -121,6 +121,7 @@ impl State {
         (self.talking, self.dropped, self.upto, self.mark, self.guesses, self.early) = (false, false, 0, 0, 0, 0);
         self.set_apart = false;
         self.attended = Default::default();
+        self.awaited = (0, 0); // else the next sentence would be cut where this one was
         self.guessed.clear();
     }
     /// What Dive said last, when these words may be the answer to it.

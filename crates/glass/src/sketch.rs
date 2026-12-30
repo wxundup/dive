@@ -669,10 +669,21 @@ fn counted(v: &Value) -> Option<Value> {
     Some(json!({"kind": "bars", "items": items, "unit": unit?}))
 }
 fn short(s: &Value, n: usize) -> String { py::head(&split(&say(s)).collect::<Vec<_>>().join(" "), n).to_string() }
+/// What kind of picture is asked for, however it is written.
+pub fn kind_of(v: &Value) -> String { say(or(get(v, "kind"), &json!(""))).trim().to_lowercase() }
+/// The same for what a model sent as it stands: a file on this PC is never shown because a model named it.
+pub fn asked_card(a: &Value) -> Result<Value> {
+    let mut a = a.clone();
+    for k in ["view", "views"] {
+        match a.get_mut(k) { Some(Value::Array(all)) => all.iter_mut().for_each(no_file), Some(one) => no_file(one), None => {} }
+    }
+    card(&a)
+}
+fn no_file(v: &mut Value) { if let Some(o) = v.as_object_mut() { o.remove("path"); } }
 /// One picture. Each kind keeps only what it is drawn from.
 fn view(v: &Value) -> Result<Value> {
     let blank = json!("");
-    let mut kind = say(or(get(v, "kind"), &blank)).trim().to_lowercase();
+    let mut kind = kind_of(v);
     // "pie", "column" and the like, with numbers in them
     if !["bars", "line", "days", "number", "score", "photo", "steps", "table", "clock", "part", "map", "flow", "icon", ""].contains(&&*kind) && get(v, "items").is_array() { kind = "bars".into() }
     if kind == "table" && let Some(bars) = counted(v) { return view(&bars) }

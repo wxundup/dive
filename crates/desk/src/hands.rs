@@ -338,15 +338,20 @@ impl Hands {
         Ok(())
     }
     pub fn keys(&self, combo: &str) -> Result {
+        let Some(codes) = self.to_press(combo)? else { return Ok(()) };
+        self.send(&down(&codes).chain(up(&codes)).collect::<Vec<_>>())
+    }
+    /// The keys that mean this in the window in front, when they may be pressed there. None: it was done without a key.
+    fn to_press(&self, combo: &str) -> Result<Option<Vec<u16>>> {
         if !parse_keys(combo).is_ok_and(|codes| codes.iter().all(|c| for_sound(*c))) { self.reach()? }
         self.step()?;
         let front = self.front();
         let codes = meant(parse_keys(combo)?, front);
         if stays_here(&codes) && self.reaches_another(front) { return failed(STAYS_HERE) }
         if whole_pc(&codes) && self.aside().is_some_and(|b| b.stays()) { return failed(NOT_YOURS) }
-        if let Some(done) = instead(&codes, front) { return done }
+        if let Some(done) = instead(&codes, front) { return done.map(|()| None) }
         if codes.contains(&0x1B) { self.escaped() }
-        self.send(&down(&codes).chain(up(&codes)).collect::<Vec<_>>())
+        Ok(Some(codes))
     }
     /// At most forty letters at a time, so that it stops within a word or two when they say so.
     pub fn type_text(&self, text: &str) -> Result {
@@ -397,6 +402,13 @@ impl Hands {
         self.expect(Some((x as i32, y as i32)));
         Ok(())
     }
+    /// The keys to hold during a click or a drag.
+    fn held_keys(&self, combo: Option<&str>, drags: bool) -> Result<Vec<u16>> {
+        let Some(combo) = combo.filter(|c| !c.is_empty()) else { return Ok(vec![]) };
+        let codes = parse_keys(combo)?;
+        if stays_here(&codes) && self.reaches_another(self.front()) { return failed(STAYS_HERE) }
+        Ok(held(codes, drags))
+    }
     fn holding(&self, codes: Vec<u16>) -> Result<Holding<'_>> {
         let release = Holding(self, up(&codes).collect()); // made first, so that the keys come up even when only some of them were taken
         if !codes.is_empty() { self.send(&down(&codes).collect::<Vec<_>>())? }
@@ -407,7 +419,7 @@ impl Hands {
         self.move_to(x, y)?;
         if let Some((b, eyes)) = self.beside.as_ref().filter(|b| b.0.on()) && which == "left" && b.posted.part(x as i32, y as i32).is_some_and(beside::needs_asking) { return eyes.press(x as i32, y as i32) }
         self.nap(0.004, false); // lets hover state register before the press
-        let codes = held_keys(hold, false)?;
+        let codes = self.held_keys(hold, false)?;
         if self.reaches_another(self.front()) { return self.click_there(x, y, which, count, &codes) }
         let mut items: Vec<Input> = down(&codes).collect();
         for _ in 0..count.clamp(1, 3) { items.extend([button(which, false), button(which, true)]) }
@@ -436,8 +448,8 @@ impl Hands {
     pub fn press(&self, combo: &str, times: u32, ms: u32) -> Result {
         for _ in 0..times.clamp(1, 200) {
             if ms > 0 {
-                self.step()?;
-                let _held = self.holding(parse_keys(combo)?)?;
+                let Some(codes) = self.to_press(combo)? else { continue };
+                let _held = self.holding(codes)?;
                 self.pause(ms.min(10000) as f64 / 1000.0)?;
             } else {
                 self.keys(combo)?;
@@ -463,7 +475,7 @@ impl Hands {
         let drop = points.len() == 2;
         self.move_to(x, y)?;
         self.pause(0.05)?;
-        let _held = self.holding(held_keys(hold, true)?)?;
+        let _held = self.holding(self.held_keys(hold, true)?)?;
         let _button = Holding(self, vec![button(which, true)]); // comes up before the keys do, whatever happens
         self.send(&[button(which, false)])?;
         let done = self.carry(points, drop);
@@ -623,9 +635,6 @@ impl Hands {
     }
 }
 
-fn held_keys(combo: Option<&str>, drags: bool) -> Result<Vec<u16>> {
-    match combo { Some(c) if !c.is_empty() => Ok(held(parse_keys(c)?, drags)), _ => Ok(vec![]) }
-}
 /// The points between two points: with a soft start and end for carrying, evenly for drawing.
 pub fn way((x, y): (f64, f64), (x2, y2): (f64, f64), drop: bool) -> Vec<(f64, f64)> {
     let far = (x2 - x).hypot(y2 - y);

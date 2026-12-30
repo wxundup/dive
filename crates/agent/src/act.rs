@@ -1344,7 +1344,7 @@ impl Agent {
         // without Core there is nobody to do it in the background
         let step = self.on_step.clone();
         let stop = || if self.hands.stopped() { Err(Fault::Stopped) } else { Ok(()) };
-        let report = research::run(&q, move |text, kind| step(text, kind), &stop, |q, saw, check| reader(q, saw, check), &|v| sketch::card(v))?;
+        let report = research::run(&q, move |text, kind| step(text, kind), &stop, |q, saw, check| reader(q, saw, check), &|v| sketch::asked_card(v))?;
         let view = ["diagram", "chart"].iter().find_map(|k| full(&report, k)).and_then(|d| d.get("view")).cloned().unwrap_or(Value::Null);
         self.st(|s| {
             s.news.push(research::told(&report));

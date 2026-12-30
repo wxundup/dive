@@ -438,6 +438,17 @@ fn what_they_have_put_right_is_begun_once_they_go_on() {
     });
 }
 #[test]
+fn where_the_sentence_before_was_to_be_cut_says_nothing_about_the_next() {
+    with(json!({"plan": [["end", "Done"]], "listens": true, "judge_else": "dive", "listener_takes": 0.3, "finished": ["one for the gate"]}), |s| {
+        // they take it back, so the first piece was still waiting when the sentence was over
+        says(s, "Hey Dive, Juniper Hall want two signs, one for the gate, and more no wait");
+        s.w.now.lock()["finished"] = json!([]);
+        says(s, "Hey Dive, Juniper Hall want two signs, one for the gate, and the other one for the barn");
+        let got: Vec<String> = got(s).into_iter().map(|g| g.1).collect();
+        assert_eq!(got, ["Juniper Hall want two signs, one for the gate, and the other one for the barn"]);
+    });
+}
+#[test]
 fn an_answer_for_the_sentence_before_does_nothing() {
     with(json!({"plan": [["end", "Done"]], "listens": true, "listener_takes": 2.5, "finished": ["one for the gate"]}), |s| {
         says(s, "Hey Dive, Juniper Hall want two signs, one for the gate, and more");

@@ -233,7 +233,12 @@ fn another() {
     assert_eq!(sent(), [0u32; 0]);
     // these would open something here
     for k in ["win+r", "win", "alt+tab", "ctrl+esc", "alt+f4"] { assert!(matches!(h.keys(k), Err(Fault::Failed(e)) if e.contains("their own one")), "{k}"); }
+    for k in ["win+d", "alt+tab"] { assert!(matches!(h.press(k, 1, 300), Err(Fault::Failed(e)) if e.contains("their own one")), "{k} for a while"); }
+    let far_off = |r: dive_types::Result| matches!(r, Err(Fault::Failed(e)) if e.contains("their own one"));
+    assert!(far_off(h.click(save.0, save.1, "left", 1, Some("win"))) && far_off(h.drag(&[save, (save.0 + 60.0, save.1)], "left", Some("win"))));
     assert_eq!(sent(), [0u32; 0]);
+    h.press("w", 1, 30).unwrap();
+    assert_eq!(sent(), [1000 + 0x57; 2]);
     h.keys("ctrl+a").unwrap();
     assert_eq!(sent(), [0x11, 0x41, 0x41, 0x11].map(|k| 1000 + k));
     // it is carried there once, also when it gets the mouse only then

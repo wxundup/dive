@@ -134,7 +134,7 @@ impl Mind for Agent {
     fn ask_well(&self, system: &str, text: &str) -> Result<String> { self.ask_well(system, text) }
     fn research(&self, question: &str, step: Box<dyn Fn(&str, &str) + Send + Sync>, stop: Check) -> Result<Value> {
         let read = self.reader()?;
-        dive_memory::research::run(question, step, stop, |question, saw, stop| read(question, saw, stop), &dive_glass::sketch::card)
+        dive_memory::research::run(question, step, stop, |question, saw, stop| read(question, saw, stop), &dive_glass::sketch::asked_card)
     }
     fn renamed(&self) { self.renamed() }
     fn learn_about(&self, question: &str, found: &str, asked: &str) { self.learn_about(question, found, asked) }

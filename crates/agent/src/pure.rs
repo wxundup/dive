@@ -45,8 +45,6 @@ pub const FRUITLESS: usize = 10;
 pub const SAME: [(usize, usize); 2] = [(3, 6), (40, 200)];
 /// With at least this many named controls, the list alone is enough to act on.
 pub const RICH: usize = 6;
-/// with so many a page is made of controls, and the list alone tells what came of a step
-pub const LISTED: usize = 12;
 
 pub fn is_claude(model: &str) -> bool {
     model == "auto" || is_tier(model)

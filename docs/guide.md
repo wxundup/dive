@@ -106,6 +106,15 @@ These run on your PC, without a model. Anything else, such as "shorter", "in Spa
 
 ## Saying yes or no
 
+What you order is done without a question. "Delete this file and tell Kai it's gone" deletes the file and sends the message, in the words you gave or in words that fit. Dive asks once when a step
+
+- spends money, deletes for good, or changes a password, an account or who may get into something,
+- reaches another person, another thing or more things than you spoke of,
+- would say yes, no or something new in your name, such as a price or a promise,
+- or was not part of what you asked for.
+
+To see a message first, say so: "write Dana an answer, but let me read it before you send it".
+
 Every question can be answered by voice, in your own words and without the name.
 
 | You say | Dive does |
@@ -281,7 +290,7 @@ A model needs about a second for each answer, which is too slow for a moving gam
 - **Your Claude connectors**, such as mail and calendar, are used when you have set them up in Claude.
 - **Files, PowerShell and web search** are there too.
 
-**What it asks.** The task is the yes for what belongs to it: "tell Sam I am in" covers Send, "complete the quiz" covers its answers and Submit. Buying, agreeing to terms, deleting something you did not name, signing in and scripts that Dive cannot prove harmless need a yes of their own. Dive collects these questions until all the rest is done. Only a step that cannot wait, such as the next bid in an auction, is asked about at once. The question shows what is filled in, such as the amount. No question and no result appears while a game, film or presentation fills your screen.
+**What it asks.** The task is the yes for what belongs to it: "tell Sam I am in" covers Send, "complete the quiz" covers its answers and Submit. Where the rules are not sure, a second model compares the step with your words, as it does for tasks in front of you. Buying, agreeing to terms, deleting something you did not name, signing in and scripts that Dive cannot prove harmless need a yes of their own. Dive collects these questions until all the rest is done. Only a step that cannot wait, such as the next bid in an auction, is asked about at once. The question shows what is filled in, such as the amount. No question and no result appears while a game, film or presentation fills your screen.
 
 **While it runs.** "How is the background job going?", "tell the background job to skip March", "stop the background job". Click the dot to see each step, and to stop any of them by hand. "Switch to background mode" sends every task there until you say "normal mode". A task may wait for something on a page, such as a price going over 150, and act within a tenth of a second. It can run for hours as long as it does something. If it only thinks for three minutes, or shows no sign of life for four, Dive ends it and says so.
 

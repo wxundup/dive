@@ -42,6 +42,7 @@ type Board = dive_desk::canvas::Board<draw::Lent, draw::Ours>;
 type Brief = Arc<dyn Fn() -> String + Send + Sync>;
 type OnFind = Arc<dyn Fn(&Map<String, Value>) -> String + Send + Sync>;
 type Harmful = Arc<dyn Fn(&Value, &View, &str) -> bool + Send + Sync>;
+type Ordered = Arc<dyn Fn(&str) -> Option<dive_words::judge::Ruling> + Send + Sync>;
 /// How to tell without a model that a condition has come true. Either may be empty.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Sign<'a> {
@@ -291,6 +292,7 @@ struct State {
     // --- set by Core ---
     memory: Option<Brief>,
     harmful: Option<Harmful>,
+    ordered: Option<Ordered>,
     on_when: Option<OnWhen>,
     on_inbox: Option<OnInbox>,
     on_research: Option<OnResearch>,
@@ -445,6 +447,10 @@ impl Agent {
     /// A second look at a step (action, view, title of the window). It can only add a question.
     pub fn set_harmful(&self, f: impl Fn(&Value, &View, &str) -> bool + Send + Sync + 'static) {
         self.st(|s| s.harmful = Some(Arc::new(f)));
+    }
+    /// Whether they have ordered a step already (see judge::ORDERED), so that nobody is asked for it. Without an answer they are asked.
+    pub fn set_ordered(&self, f: impl Fn(&str) -> Option<dive_words::judge::Ruling> + Send + Sync + 'static) {
+        self.st(|s| s.ordered = Some(Arc::new(f)));
     }
     /// (condition, then, window, its title, the sign of it)
     pub fn set_on_when(&self, f: impl Fn(&str, &str, isize, &str, Sign) -> Result + Send + Sync + 'static) {

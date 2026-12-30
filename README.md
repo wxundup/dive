@@ -64,7 +64,7 @@ flowchart TD
   meant -- no --> gone["Forgotten at once"]
   meant -- "a plain command" --> hands["Clicks, types, drags, draws"]
   meant -- "anything else" --> model["The model you chose plans the steps"]
-  model -- "sends, deletes, buys, runs a script" --> ask["Asks you first"]
+  model -- "spends money, runs a script, or does what you did not ask for" --> ask["Asks you first"]
   model -- "everything else" --> hands
   ask -- "go ahead" --> hands
   hands -- "looks whether it worked" --> model
@@ -233,7 +233,7 @@ From their own pages and READMEs, as of 27 December 2026. "Not stated" means tha
 
 ## Safety
 
-- **It asks before anything that counts:** sending, deleting, buying, running a script. The buttons that belong to your task, such as Submit in "finish this exercise", need no second yes. Dive recognizes these steps by rules and by the model's own warning, and can miss one, so keep an eye on it.
+- **What you order needs no second yes.** "Delete this file and tell Kai" deletes it and sends the message. Dive asks before it spends money, deletes for good, changes who gets into what or runs a script, and when a step goes beyond your words: another person, more files, or a promise you did not make. A second model compares each such step with what you said. Both can be wrong, so keep an eye on it.
 - **It controls your computer as you.** Scripts run with your rights, not in a sandbox. Read a script before you allow it.
 - **"Stop" always works,** and anybody in the room can say it. Only you can say yes, as far as Dive can tell voices apart. That is not a lock: a voice much like yours may pass.
 - **Password managers stay out of the picture.** Their windows are gray in every screenshot a model gets, what is written in them is left out, and password fields are never read or filled in.

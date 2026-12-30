@@ -239,11 +239,12 @@ pub struct Quiet {
 impl Quiet {
     /// folder: where the jobs put what they make, None for Dive in their documents.
     pub fn new(core: Weak<Core>, folder: Option<PathBuf>, works: Option<Works>) -> Self {
-        let (changed, done, ask) = (core.clone(), core.clone(), core.clone());
+        let (changed, done, ask, judge) = (core.clone(), core.clone(), core.clone(), core.clone());
         let set = Setup {
             on_change: Box::new(move |_| if let Some(c) = changed.upgrade() { c.quiet.tell() }),
             on_done: Box::new(move |job| if let Some(c) = done.upgrade() { c.quiet.done(job) }),
             confirm: Box::new(move |reason, code| ask.upgrade().is_some_and(|c| c.quiet.ask(reason, code))),
+            ordered: Box::new(move |words, step| judge.upgrade().is_some_and(|c| c.ordered(&dive_words::judge::step(&dive_words::judge::Step { words, step, ..Default::default() })) == Some(dive_words::judge::Ruling::Go))),
             folder: folder.map(|f| f.to_string_lossy().into_owned()),
             ..Default::default()
         };

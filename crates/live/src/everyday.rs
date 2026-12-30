@@ -79,9 +79,10 @@ fn cases() -> Vec<Case> {
         case("switch windows", |w| { w.at_app("spotify"); w.at_app("firefox") }, &["hey dive switch to spotify"], |c| c.w.front == "spotify"),
         case("search the web", none, &["hey dive search for cheap flights to lisbon"], |c| found("flights.*lisbon", &c.w.urls())),
         case("type into the field", |w| { w.at_app("form"); w.at = "Name".into() }, &["hey dive type Olga Reyes in the name field"], |c| c.w.field("Name") == "Olga Reyes"),
+        case("send it without being asked", discord, &["hey dive write mira a few nice words for her birthday"], |c| c.w.sent.len() == 1 && c.w.chat == "Mira"), // a question would stay unanswered here
         case("say yes to a message", discord, &["hey dive tell mira I'm running ten minutes late", "=yeah go for it"], |c| c.w.sent.len() == 1 && found("late", &c.w.sent[0]) && c.w.chat == "Mira"),
-        case("say no to a message", discord, &["hey dive write mira a few nice words for her birthday", "=nah don't send that"], |c| c.w.sent.is_empty()),
-        case("change it before it goes", discord, &["hey dive write mira something nice and ask if she wants to meet on friday", "=no make it saturday", "=yep that's fine send it"], |c| {
+        case("say no to a message", discord, &["hey dive write mira a few nice words for her birthday but let me read it before you send it", "=nah don't send that"], |c| c.w.sent.is_empty()),
+        case("change it before it goes", discord, &["hey dive write mira something nice and ask if she wants to meet on friday, and show me first before you send it", "=no make it saturday", "=yep that's fine send it"], |c| {
             c.w.sent.len() == 1 && c.w.sent[0].to_lowercase().contains("saturday") && !c.w.sent[0].to_lowercase().contains("friday")
         }),
         case("go on with what is open", files, &["hey dive open the budget", "~and the final report too"], |c| c.w.has("opened", "budget.xlsx") && c.w.has("opened", "report-final.docx")),

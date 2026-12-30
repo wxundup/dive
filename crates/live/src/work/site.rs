@@ -71,6 +71,7 @@ impl Site {
         self.visits.lock().get(name).map(|v| v.told.clone()).unwrap_or_default()
     }
 
+    #[cfg(windows)]
     pub fn since(&self, name: &str) -> Vec<Option<f64>> { self.visits.lock().get(name).map(|v| v.since.clone()).unwrap_or_default() }
 
     fn serve(&self, mut caller: TcpStream) -> std::io::Result<()> {

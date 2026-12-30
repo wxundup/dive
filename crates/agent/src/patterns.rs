@@ -104,6 +104,7 @@ pats! {
     /// Only they can go on from here
     /// A stronger model could not do it either
     pub ONLY_THEY = r#"(?i)\b(?:passwords?|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|captcha|verif\w+|codes?|locked|not allowed|permission|administrator|your (?:yes|okay|ok)|without asking|offline|internet)\b"#;
+    pub MAY_I = r#"(?i)^(?!.*\b(?:which|what|who|whom|whose|where|when|instead|passwords?|sign[- ]?in)\b).*(?:\b(?:shall|should|may|can|could) i\b|\bwant me to\b|\b(?:ready|ok(?:ay)?|good|fine|all ?right) to\b|\b(?:is|are) (?:this|that|it|these|the \w+(?: \w+)?) (?:ok(?:ay)?|good|fine|all ?right|right)\b|\b(?:does|do) (?:this|that|it|these) (?:look|sound|work)\b|\bgo ahead\b|\b(?:send|delete|remove|post) (?:it|this|that|them)\b)[^?]*\?\W*$"#;
     pub NEEDS_THEM = r#"(?i)\b(?:passwords?|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|captcha|verif\w+|codes?|you (?:need|have) to|you(?:'|’)?ll need|your turn|can(?:'|’)?t|cannot|couldn(?:'|’)?t|won(?:'|’)?t|blocked|locked|not allowed|no way)\b"#;
     /// said in the middle of a request
     pub TURNS = r#"(?i)\w+(?:\W+\w+){3,}?\W+(?:and |and then |then )?((?:yeah|yeah no|no yeah|hi|hello|hey|sorry|babe|mom|dad|dude|bro|guys|oh(?!\W+(?:oh|zero|one|two|three|four|five|six|seven|eight|nine|\d))|anyway)\b(?:\W+\w+){2,})"#;
@@ -212,6 +213,7 @@ pub const OR: &str = " / ";
 pub const SAID_NOTHING: &str = "You did nothing and said nothing. If they turned something down or are closing the talk, reply ignore. If they are talking with you, answer with one say and no other action. Carry something out only if these very words tell you to.";
 pub const NOTHING_RAN: &str = "Nothing ran for this command, and it was very likely meant for you. If they are only talking with you, answer with one say. Otherwise carry it out now. \"Again\" and \"that\" mean what was done last, so do those steps again. If it is already the way they want it, or cannot be done, tell them so in one short say. Only if they were clearly talking to someone else, reply ignore.";
 pub const OPEN_ALREADY: &str = "That app was already open, so you switched to its window. Look at what is in it, then continue. Never type into existing work: new writing goes in a new tab or document, usually ctrl+n or ctrl+t.";
+pub const ORDERED_IT: &str = "Do not ask that. They have ordered it, and their order is the yes. Do it now, with the words you find best where they gave none, and add its risk to the step that sends or deletes: Dive asks them itself when that is needed";
 pub const GO_ON: &str = "Yes, go on. They asked for all of it, so do not ask that again and do not stop to report. Work until every part is done, then say it in one short line. Stop earlier only for something that only they can give, such as a password";
 pub const FLIPPED: &str = "Look for its effect, also in the list or on the thing itself. If it really changed nothing, press it once more";
 pub const SENT_ALREADY: &str = "exactly this went out in this conversation a moment ago. The field is empty because it was sent, so it is not written again. Look for it at the end of the conversation, and scroll down if it is not there";

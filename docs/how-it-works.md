@@ -26,11 +26,12 @@ You can say a whole list in one breath, and Dive begins with the first thing whi
 
 - **Where one thing ends.** Rules in `intent.rs` know it when the next instruction begins with a verb: "put Anna in the name field, then turn on ...". For anything else, such as "we're out of blue vinyl, and Mrs Porter is here", a small Haiku listens too. It gets the words so far in numbered pieces and answers with one number, the last piece that is finished. `list.rs` checks that number: a reason or a "like in a mirror" stays with what it belongs to, and while you correct yourself nothing is cut.
 - **In batches.** What you add while a step runs goes into the very next message to the model, so it plans what is left as a whole. A correction stops the step it is about.
-- **What waits.** Until you have finished speaking, nothing is done that cannot be undone.
-- **Several steps in one answer.** The model writes the steps on pages it has not seen yet as well, with the names their controls most likely have, and several names where it is not sure. Dive waits for each control on the PC, takes the first that is there, and comes back with a picture only when none is.
+- **What waits.** Until you have finished speaking, nothing is done that cannot be undone. A send or a delete waits even when you ordered it, because "and ask for the final version too" may still be on its way.
+- **Several steps in one answer.** The model writes the steps on pages it has not seen yet as well, with the names their controls most likely have, and several names where it is not sure. Dive waits for each control on the PC, takes the first that is there, and comes back with a picture only when none is. It prefers what the last press has opened over something of the same name that stood there before, and types only where words can stand: many programs also have a menu called Message.
 - **Finding a page.** With `seek` the model names what it looks for and the tabs or pages it may be on. Dive opens one after the other without asking again, and leaves alone every control that could do more than show something.
 - **The second time.** `ways.rs` remembers which controls lie behind which, for 40 programs, in `data/ways.json` on your PC. It keeps the names of buttons and fields, never rows, cells, texts or what you typed. At the next command there the model gets them at once and can plan all the way to the end.
-- **"Done" is checked here.** The model says which words will be there when it has worked, such as "Saved". Dive looks for them itself, and asks the model again only when they do not come.
+- **"Done" is checked here.** The model says which words will be there when it has worked, such as "Saved". Dive looks for them itself, and asks the model again only when they do not come. Words that Dive typed itself prove nothing.
+- **When it asks.** `asked.rs` knows the steps that always need a yes: money, deleting for good, passwords and accounts. For any other step that sends, deletes or changes something, Claude Sonnet gets your words, what was done so far, what is selected and the step, and answers `go` or a short question. That takes 0.8 seconds. Without an answer, Dive asks you. In our own test it let 75 of 77 ordered steps through, and stopped 58 of 60 that went beyond the words. Both it missed were the same case: "throw this away" with a second folder selected too.
 
 ## How it does two things at once
 
@@ -101,11 +102,27 @@ Measured with nothing going on and a recording of a quiet room.
 | Memory of Dive itself | 400 MB | 312 MB, or 195 MB before the first use |
 | Memory of a waiting Claude Haiku | 45 MB | 11 to 20 MB |
 
+One more small Claude Haiku is kept ready to hear where one thing you list ends and the next begins. It takes as much memory again, and an answer is a single number.
+
 Then Windows gives the processor and the memory to every other program first. The first word for Dive lifts that. When people talk near the microphone, the speech model has to listen for the name, which takes about 1.2 cores and up to 660 MB while they talk without a break. Push to talk avoids that, at 0.2 % of one core: the microphone stays closed.
 
 On a MacBook with an M5 Max, the dot is there after 0.4 seconds and Dive listens after 0.9, or 1.3 the first time. It takes 330 to 420 MB, and up to 600 MB while somebody talks. When nothing goes on it needs 9 to 13 % of one core, and 1.1 to 1.3 cores while somebody talks without a break. Much of that memory is the speech model, which macOS maps from the disk and takes back when other programs need the room.
 
 To repeat the measurement of the whole program, run `cargo run --release -p dive --example cost`.
+
+## What working along brings
+
+Measured on 29 December 2026 in made-up programs, with the versions taking turns on the same PC. "Before" is 1.0.0-rc.4. The words came as text at the speed of speech.
+
+| | Before | Now |
+| --- | --- | --- |
+| Lists of three things, 9 lists, three times each | 26 of 27 right | 26 of 27 right |
+| From the end of the words to the end of the list | 7.0 to 7.9 s | 4.8 to 5.9 s |
+| Things of the 81 that were done while the person still talked | 0 | 22 |
+| Everyday tasks, 165 of them | 164 right, 15.5 s each | 163 right, 12.2 s each |
+| Questions during those 165 tasks | 40 | 4 |
+
+The PC's screens were asleep during the 165 tasks, which slows both versions, so only the difference counts there. The list that failed was a dialog whose title was pressed instead of its button. That is fixed. What still fails now and then is a task where something shows up for only a few seconds and has to be caught.
 
 ## How much real work it finishes
 

@@ -103,7 +103,7 @@ pub fn run(args: &Args) -> bool {
         let (mut words, mut ends) = (vec![], vec![]);
         for w in text.split_whitespace() { if w == "|" { ends.push(words.len()) } else { words.push(w.to_string()) } }
         let began = now();
-        let state = Mutex::new((0usize, Vec::<Cut>::new(), false)); // from here on, the cuts, somebody is asking
+        let state = Mutex::new((0usize, Vec::<Cut>::new(), false, 0usize)); // from here on, the cuts, somebody is asking, an end that waits for more words
         std::thread::scope(|s| {
             let (mut asked, mut last) = ((vec![], 0), 0.0);
             for n in 1..=words.len() {
@@ -111,6 +111,14 @@ pub fn run(args: &Args) -> bool {
                 let (so_far, upto) = (words[..n].to_vec(), state.lock().0);
                 let pause = ends.iter().copied().filter(|e| *e <= n).max().unwrap_or(0); // there they take a breath
                 let end = list::by_rules(&so_far, upto, pause, true);
+                {
+                    let mut st = state.lock();
+                    if st.0 == upto && let Some(end) = list::settled(&so_far, upto, pause, st.3) {
+                        (st.0, st.3) = (end, 0);
+                        st.1.push(Cut { at: end, when: now() - began, by: "model" });
+                        continue;
+                    }
+                }
                 if end > 0 {
                     let mut st = state.lock();
                     if st.0 == upto { st.0 = end; st.1.push(Cut { at: end, when: now() - began, by: "rule" }) }
@@ -124,12 +132,12 @@ pub fn run(args: &Args) -> bool {
                 s.spawn(move || {
                     let at = now();
                     let reply = agent.who_for(&q, list::PROMPT);
-                    let got = reply.as_ref().ok().and_then(|r| list::finished(r, &cuts)).and_then(|end| list::whole(&so_far, upto, &cuts, end));
+                    let got = reply.as_ref().ok().and_then(|r| list::finished(r, &cuts));
                     took.lock().push(now() - at);
                     if told { println!("{:5.1} to {:4.1} {} => {reply:?} so {got:?}", at - began, now() - began, q.replace('\n', " / ")) }
                     let mut st = state.lock();
                     st.2 = false;
-                    if let Some(end) = got && st.0 == upto { st.0 = end; st.1.push(Cut { at: end, when: now() - began, by: "model" }) }
+                    if let Some(end) = got && st.0 == upto { st.3 = end } // the next word shows whether it holds
                 });
             }
         });

@@ -11,12 +11,12 @@ use dive_words::plain;
 use crate::act::holds;
 use crate::lines::{lines_to_actions, said};
 use crate::patterns::*;
-use crate::pure::{FRUITLESS, LISTED, RICH, SAME, clears, combo, describe, fast_actions, hard_to_hear, is_small, needs_a_look, pat, same, telling, wants_picture};
+use crate::pure::{FRUITLESS, RICH, SAME, clears, combo, describe, fast_actions, hard_to_hear, is_small, needs_a_look, pat, same, telling, wants_picture};
 use crate::py::{E, R, dump_list, dumps, last, need, rows, some, str_, strip, truthy, val, word};
 use crate::talks::{KEEP_TURNS, Talk, is};
 use crate::Agent;
 
-const PRESSED: [&str; 7] = ["button", "link", "tab", "item", "listitem", "menuitem", "treeitem"];
+pub(crate) const PRESSED: [&str; 7] = ["button", "link", "tab", "item", "listitem", "menuitem", "treeitem"];
 
 /// How one step of a command ended.
 #[derive(Debug, PartialEq)]
@@ -56,15 +56,13 @@ struct Task {
     looks: usize,
     /// replies in a row that only pointed at places in the picture
     by_eye: usize,
-    /// the next message can do with the list of controls
-    listed: bool,
-    /// it has asked for the picture that was left out, or works by eye, so it gets one every time
-    wants_eyes: bool,
     picture: Option<bool>,
     sharp: bool,
     tries: usize,
     /// corrected once; it only told what it would do; asked once whether the goal is really reached
     nudged: bool,
+    /// told once that what they ordered needs no "is this good?"
+    allowed: bool,
     /// it has compared the form with what they said, before the button that hands it in
     compared: bool,
     /// told that it is its own to do, after this many steps
@@ -263,9 +261,12 @@ impl Agent {
             if self.talking() || !self.st(|s| s.parts.is_empty() && s.unseen && !s.sent && (s.log.iter().filter(|l| touches(&l.1)).count() > usize::from(!alone) || s.log.iter().any(|l| PRECISE.contains(&word(&l.1, "a").as_str()) || guessed(&l.1)) || FAILED.is_match(&s.asked) || s.struck.is_some())) { break }
             let told = told.clone();
             self.settle()?;
+            let before = self.st(|s| s.struck.as_ref().map(|k| k.0.clone()));
             let nothing = self.insists()?.is_some();
-            if !nothing && !self.needs_a_look(!alone) { break }
-            let view = self.ahead();
+            let view = self.ahead().or_else(|| (!nothing && before.is_some()).then(|| self.look()));
+            // the app asks back, a moment after the press: "Delete this?". Nothing is deleted yet
+            let asks = before.zip(view.as_ref()).is_some_and(|(before, now)| question(now, &before).is_some());
+            if !nothing && !asks && !self.needs_a_look(!alone) { break }
             self.st(|s| (s.unseen, s.view) = (false, view));
             let asked = self.st(|s| s.asked.clone());
             self.st(|s| s.nothing = nothing);
@@ -295,7 +296,7 @@ impl Agent {
         self.st(|s| s.touched = s.view.clone());
     }
     /// The last step was a press on something that opens or does something.
-    fn pressed(&self) -> bool {
+    pub(crate) fn pressed(&self) -> bool {
         self.st(|s| s.struck.as_ref().and_then(|(v, at)| crate::act::target(v, (*at)?)).is_some_and(|e| PRESSED.contains(&e.role.as_str())))
     }
     /// A click that puts the cursor into a field.
@@ -747,6 +748,7 @@ impl Agent {
         // a reply under way belongs to whoever gives it
         let mut talk = if replies { self.st(|s| s.active.clone()) } else { None };
         if kind == "new" {
+            self.expects(command);
             talk = self.head_start(command);
             replies = talk.is_some();
         }
@@ -788,7 +790,7 @@ impl Agent {
         });
         let mut t = Task {
             broad: small && talk.brain.broad(), talk, small, command: command.into(), kind: kind.into(), named: self.named(), by_name: self.by_name(), note, replies, partial: false, every: vec![], look: false, place: None, troubles: 0, blind: String::new(), idle: false,
-            looks: 0, by_eye: 0, listed: false, wants_eyes: false, picture: check.then_some(true), sharp: check, tries: 0, nudged: check, compared: false, pushed_at: None, announced: false, promised: false, pushed: check, silent: 0, tidy: false, before, fixes: vec![], open_fixes: vec![], since: 0, halted,
+            looks: 0, by_eye: 0, picture: check.then_some(true), sharp: check, tries: 0, nudged: check, compared: false, allowed: false, pushed_at: None, announced: false, promised: false, pushed: check, silent: 0, tidy: false, before, fixes: vec![], open_fixes: vec![], since: 0, halted,
             seen: HashMap::new(), fruitless: 0, broken: 0, sent_on: None, shown: None, proven: false, missed: String::new(), other_way: false, selects: false, doubted: false,
         };
         loop { // as long as it gets somewhere
@@ -913,8 +915,7 @@ impl Agent {
         (t.shown, t.proven) = (Some(view.clone()), false);
         self.trace("seen", "");
         if !t.replies {
-            let mut picture = *t.picture.get_or_insert_with(|| self.sees(&t.talk, &t.command, &view));
-            if std::mem::take(&mut t.listed) && view.controls() >= LISTED { picture = false }
+            let picture = *t.picture.get_or_insert_with(|| self.sees(&t.talk, &t.command, &view));
             // To a small model a small picture beside a good list of controls, the full one when it is all there is or a small one was not enough.
             let width = if !picture { 0 } else if t.small && !t.sharp && view.controls() >= RICH && t.looks < 2 && !LOOKS.is_match(&t.command) { 1024 } else { WIDTH };
             let still = self.st(|s| s.removed.take()).filter(|(role, name, n)| count(&view, role, name) >= *n && !view.elements.iter().any(|e| e.role == "dialog"));
@@ -1081,9 +1082,6 @@ impl Agent {
         // by eye alone: places in the picture instead of controls
         if acted.iter().any(touches) { t.by_eye = if acted.iter().filter(|a| touches(a)).all(|a| ["click", "drag"].contains(&word(a, "a").as_str()) && ["id", "on"].iter().all(|k| a.get(k).is_none())) { t.by_eye + 1 } else { 0 } }
         t.picture = Some(t.look && output.is_none() || has_problem || self.view()?.controls() < RICH);
-        // a picture makes the larger models answer 0.4 s later. After steps on controls the list shows what came of them, and a look without any step means that it does not
-        t.wants_eyes |= t.by_eye > 0 || t.look && acted.is_empty() || VISUAL.is_match(&t.command);
-        t.listed = t.look && !t.wants_eyes && !has_problem && output.is_none() && !t.small && ["sonnet", "opus"].contains(&t.talk.brain.kind());
         if self.st(|s| s.loading.is_some()) && (t.look || acted.last().is_some_and(|a| a["a"] == "url")) {
             self.wait_for_page()?;
         } else if (!acted.is_empty() || has_problem) && report.is_none_or(|r| r.is_empty()) { // a game never settles
@@ -1098,8 +1096,8 @@ impl Agent {
     /// The quickest model hands on what it has begun: the first thing of a list, when that takes more than one look and what came after needs more thought anyway, or a dial it has turned twice by eye without getting there.
     fn steps_up(&self, t: &mut Task) {
         let waits = self.st(|s| s.later.iter().any(|x| !x.is_empty()) && !s.later.iter().any(|x| asks(x)));
-        // the size was judged anew while they spoke on, and its first answer was from before that
-        let grown = self.level() != "quick" && self.st(|s| !s.parts.is_empty());
+        // it was given the first thing alone, and now there is a list to plan. The next one up answers just as fast
+        let grown = self.st(|s| s.parts.iter().any(|p| instructs(p) || p.split_whitespace().count() > 8));
         if !(waits || grown || t.by_eye > 1) || self.model() != "auto" || t.small || t.talk.brain.kind() != "haiku" { return }
         if self.level() == "quick" { self.set_level("careful") }
         self.st(|s| s.on = None); // the size this command began with
@@ -1133,13 +1131,17 @@ impl Agent {
     fn shows(&self, t: &Task, sign: &str) -> R<bool> {
         let plain = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
         let sign = plain(sign);
-        let there = |v: &View| v.elements.iter().filter(|e| plain(&e.name).contains(&sign) || plain(&e.state).contains(&sign)).count() + usize::from(plain(&v.title).contains(&sign));
+        // what it has written itself stands in the field, whether the program took it or not
+        let written = t.every.iter().any(|a| ["value", "text"].iter().any(|k| { let w = plain(&word(a, k)); !w.is_empty() && (w.contains(&sign) || sign.contains(&w)) }));
+        let counts = |e: &Element| !(written && ["edit", "number", "combobox", "document"].contains(&e.role.as_str()));
+        let there = |v: &View| v.elements.iter().filter(|e| counts(e) && (plain(&e.name).contains(&sign) || plain(&e.state).contains(&sign))).count() + usize::from(plain(&v.title).contains(&sign));
         let before = t.shown.as_ref().map_or(0, |v| there(v));
         if sign.chars().count() < 2 { return Ok(false) }
         let (end, mut last, mut still) = (self.now() + 1.2, String::new(), self.now());
         loop {
             let view = self.look();
-            if there(&view) > before {
+            // a dialog that is still open has not taken what was filled in
+            if there(&view) > before && !(written && view.elements.iter().any(|e| e.role == "dialog")) {
                 self.finds_way(self.st(|s| s.struck.clone()), &view);
                 return Ok(true);
             }
@@ -1303,6 +1305,15 @@ impl Agent {
             if !NEEDS_THEM.is_match(&text) && (!starts && MAY_I_GO_ON.is_match(&text) || !text.contains('?') && SOME_LEFT.is_match(&text) && (!starts || t.kind == "new")) {
                 t.sent_on = Some(t.every.len());
                 *problem = Some(GO_ON.into());
+                return Ok(Next::Break);
+            }
+        }
+        // "Is this reply good?" is a question too many: they have ordered it, and what does need a yes is asked at the step itself
+        if action["a"] == "say" && !t.broad && !t.allowed && t.kind != "check" && self.st(|s| s.ordered.is_some()) {
+            let ordered = self.st(|s| format!("{} {}", s.asked, s.heeded));
+            if MAY_I.is_match(&word(&action, "text")) && dive_words::asked::orders(&ordered) && !dive_words::asked::holds_back(&ordered) {
+                t.allowed = true;
+                *problem = Some(ORDERED_IT.into());
                 return Ok(Next::Break);
             }
         }

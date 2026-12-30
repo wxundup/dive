@@ -411,6 +411,14 @@ impl Core {
         deciding::harm(self.decider.ask((&state, questions), 0.6).as_ref()) >= HARMFUL
     }
 
+    /// Whether a step is what they ordered. None: nobody could tell in time, so they are asked.
+    pub fn ordered(&self, step: &str) -> Option<judge::Ruling> {
+        // Haiku is 0.3 s quicker and once took Ivan for Ivy, see `ordered` in dive-live
+        let reply = self.agent.who_well(step, judge::ORDERED).or_else(|_| self.agent.who_for(step, judge::ORDERED));
+        self.agent.trace("ordered", &format!("{step}\n=> {reply:?}"));
+        judge::ruling(&reply.ok()?)
+    }
+
     /// An answer came in while they may still be talking. A yes shows their words from here on.
     pub(crate) fn judged(&self, words: &str, verdict: Option<For>) {
         if verdict == Some(For::Dive) && self.set(|s| {
@@ -590,6 +598,11 @@ impl Core {
     }
     /// Asks the listener what is finished in the words so far, when something may be.
     fn attend(&self, words: &[String], upto: usize, mark: usize) {
+        let awaited = self.get(|s| s.awaited);
+        if awaited.1 > 0 && awaited.0 == upto {
+            self.finished(words, upto, awaited.1);
+            if self.get(|s| s.upto != upto) { return }
+        }
         let (now, cuts) = (self.now(), list::cuts(words, upto, mark));
         if !list::asks(words, upto, &cuts) || !self.set(|s| {
             let asks = !s.attending && now - s.attended_at >= list::APART && list::news(&s.attended, &cuts, words.len());
@@ -602,7 +615,7 @@ impl Core {
         self.go("attend", move |c| {
             let reply = c.agent.who_for(&question, list::PROMPT);
             c.agent.trace("listened", &format!("{question}\n=> {reply:?}"));
-            let end = reply.ok().and_then(|r| list::finished(&r, &cuts)).and_then(|end| list::whole(&words, upto, &cuts, end));
+            let end = reply.ok().and_then(|r| list::finished(&r, &cuts));
             c.set(|s| s.attending = false);
             if let Some(end) = end { c.finished(&words, upto, end) }
         });
@@ -614,9 +627,11 @@ impl Core {
         let said = self.get(|s| (s.talking && s.sure && !s.dropped && !s.set_apart && !s.asking && s.upto == upto && s.mark < s.said.len() && list::holds(&s.said, words, end)).then(|| s.said.clone()));
         let Some(said) = said else { return self.agent.trace("not taken", &self.get(|s| format!("talking {} sure {} mark {} of {}", s.talking, s.sure, s.mark, s.said.len()))) };
         let rest = join(from(&said, upto));
-        if self.closed() || self.quiet.on() || MAYBE.is_match(&rest) || list::corrects(&said[end..]) || self.ours(&join(&said[upto..end])) { return }
-        // more has been said since the question, and it may belong to it
-        let Some(end) = list::whole(&said, upto, &list::cuts(&said, upto, self.get(|s| s.mark)), end) else { return };
+        if self.closed() || self.quiet.on() || MAYBE.is_match(&rest) || self.ours(&join(&said[upto..end])) { return }
+        // more has been said since the question, and it may belong to it. Then it waits for what comes next
+        let cut = list::settled(&said, upto, self.get(|s| s.mark), end);
+        self.set(|s| s.awaited = if cut.is_none() { (upto, end) } else { (0, 0) });
+        let Some(end) = cut else { return };
         self.take(&said, end);
     }
 

@@ -46,11 +46,6 @@ impl Brain for Program {
         let by_eye = self.kind == "haiku" && text.contains("crank") || tried && self.got.lock().iter().any(|m| m.contains("crank"));
         let tries = self.kind == "haiku" && (text.contains("knob") || text.contains("lever")); // a list goes on while it is at the first thing
         if tries { std::thread::sleep(Duration::from_millis(150)) }
-        let spindle = self.kind == "sonnet" && self.got.lock().iter().any(|m| m.contains("spindle"));
-        if spindle {
-            *self.says.lock() = Some(match self.got.lock().iter().rev().take_while(|m| !m.contains("Connection check")).count() { 1 | 3 => "{\"a\":\"click\",\"id\":0}\n{\"a\":\"look\"}\n", 2 => "{\"a\":\"look\"}\n", _ => "{\"a\":\"done\"}\n" }.into());
-            return Ok(());
-        }
         *self.says.lock() = Some(if by_eye { format!("{{\"a\":\"drag\",\"path\":[[10,10],[{},60]]}}\n{{\"a\":\"look\"}}\n", 40 + self.got.lock().len()) } else if tried && self.got.lock().iter().any(|m| m.contains("lever")) { "{\"a\":\"say\",\"text\":\"The lever keeps snapping back, and I can't yet tell which way opens it\"}\n{\"a\":\"done\"}\n".into() } else if tries { "{\"a\":\"click\",\"id\":0}\n{\"a\":\"look\"}\n".into() } else if ignores { "{\"a\":\"ignore\"}\n".into() } else { format!("{{\"a\":\"say\",\"text\":\"{says}\"}}\n{{\"a\":\"done\"}}\n") });
         Ok(())
     }
@@ -74,7 +69,7 @@ fn folder() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("dive_agent_brains_{}_{}", std::process::id(), N.fetch_add(1, SeqCst)))
 }
 fn bench(model: &str, fast: bool, change: impl FnOnce(&mut Setup)) -> Bench {
-    let elements: Vec<_> = (0..14).map(|i| json!(["button", format!("Button {i}"), 0, i * 50, 90, i * 50 + 40, ""])).collect();
+    let elements: Vec<_> = (0..8).map(|i| json!(["button", format!("Button {i}"), 0, i * 50, 90, i * 50 + 40, ""])).collect();
     let (_, hands, eyes) = game::pc(json!({"on": {}, "front": 7, "windows": [{"h": 7, "title": "Notes", "elements": elements}]}));
     let (started, slow) = (Arc::new(Mutex::new(Vec::<Arc<Program>>::new())), Arc::new(Mutex::new(0)));
     let mut setup = Setup::with(folder(), hands, eyes.clone());
@@ -192,13 +187,6 @@ fn what_the_quick_one_has_tried_in_vain_goes_to_the_next() {
         assert_eq!(got("haiku").len(), looks, "{command}: {:?}", got("haiku"));
         assert!(got("sonnet").iter().any(|m| m.contains(command)) && !said.contains("can't"), "{command}: {said}, {:?}", got("sonnet"));
     }
-}
-#[test]
-fn a_step_on_controls_needs_no_picture_until_it_is_asked_for() {
-    let b = quiet("sonnet");
-    b.agent.run("oil the spindle", Some(b.eyes.look(0.0, None, &[]))).unwrap();
-    let got: Vec<bool> = b.all().iter().flat_map(|p| p.got.lock().clone()).filter(|m| m.contains("spindle") || m.contains("screen now")).map(|m| m.contains("No screenshot this time")).collect();
-    assert_eq!(got[..4], [false, true, false, false]);
 }
 #[test]
 fn auto_with_fast_leaves_haiku_alone() {

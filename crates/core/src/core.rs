@@ -303,6 +303,8 @@ pub struct State {
     pub attended_at: f64,
     /// the words a model answers already although they are still talking
     pub guessed: String,
+    /// where the listener said that something ends, asked at which `upto`. It is taken as soon as what comes after it is plainly something else
+    pub awaited: (usize, usize),
     pub upto: usize,
     pub mark: usize,
     pub dropped: bool,
@@ -594,7 +596,7 @@ impl Core {
             history, muted: false, mic_problem: None, own: Value::Null, loads: o.listen.then(|| ("Starting".into(), String::new())), allowed: (pc.allowed)(), limits: Value::Null, notes: Map::new(), gpts: vec![], state: json!({"type": "state", "phase": "starting", "text": "Starting", "hint": "", "running": false}), idle_at: None, steps: vec![], closed: false,
             jobs: vec![], used: vec![], halted: f64::NEG_INFINITY, reading: false, kept: None, kept_told: false, drawn: false, teaching: None, orders: 0,
             heard_at: 0.0, talking: false, same_thought: false, window_until: 0.0, strikes: 0, cut: false, linger: o.linger, question: false, named: false, carry: None, carry_until: 0.0, before: Default::default(), sure: true, everyday: String::new(), vouched: String::new(),
-            aside: false, attending: false, attended: Default::default(), attended_at: 0.0, guessed: String::new(), deciding: 0, pricked: false, told: vec![], ended_at: 0.0, call: false, called_at: 0.0, said: vec![], unnamed: Default::default(), half: Default::default(), quietly: String::new(), unsure_until: 0.0, others: (0.0, 0.0), called_off: 0.0, upto: 0, mark: 0, dropped: false, speech: String::new(), guesses: 0, early: 0, ahead: None,
+            aside: false, attending: false, attended: Default::default(), attended_at: 0.0, guessed: String::new(), awaited: (0, 0), deciding: 0, pricked: false, told: vec![], ended_at: 0.0, call: false, called_at: 0.0, said: vec![], unnamed: Default::default(), half: Default::default(), quietly: String::new(), unsure_until: 0.0, others: (0.0, 0.0), called_off: 0.0, upto: 0, mark: 0, dropped: false, speech: String::new(), guesses: 0, early: 0, ahead: None,
             began: 0.0, view: None, view_at: 0.0, scout_on: false, turn: (0, 0), releases: vec![], keys: vec![], held: false, tapped: 0.0, down_at: f64::INFINITY, chord: false, pressed: None,
             running: false, handing: 0, ending: false, command: String::new(), started: 0.0, was_open: (0.0, false), task_at: 0.0, stepped_aside: false, lanes: vec![], lane_ids: 0, over: None, read_until: 0.0, unread: vec![], turns: vec![], set_apart: false, asker: 0, escaped: 0.0, lead: String::new(), turned_down: HashSet::new(),
             asking: false, answered: None, one_question: false, about: Default::default(), about_id: 0, ask_until: 0.0, asked_at: 0.0, note: String::new(), noted: false, weighing: 0, weighed: Map::new(), job: None, written: Written::default(), cfg,
@@ -705,6 +707,7 @@ impl Core {
             }};
         }
         agent.set_harmful(back!(|c, a, view, title| c.harmful(a, view, title), false));
+        agent.set_ordered(back!(|c, step| c.ordered(step), None));
         agent.set_on_when(back!(|c, condition, then, hwnd, title, sign| c.quiet.when_sign(condition, then, hwnd, title, sign), Err(Fault::Stopped)));
         agent.set_on_inbox(back!(|c, wish, hwnd, title| c.post.begins(wish, hwnd, title), Err(Fault::Stopped)));
         agent.set_on_find(dive_background::finder::find);

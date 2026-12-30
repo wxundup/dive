@@ -232,7 +232,7 @@ To run exactly the same code again, now or when they ask later: {{\"a\":\"reflex
             }
             return self.paint(a, vec![Mark { points, ..style }], Some(hwnd), strip(&format!("{shape} {about}")).into(), None);
         } else if some(a, "id").is_some() || some(a, "on").is_some() {
-            let e = match some(a, "on") { Some(on) => self.named_control(on)?, None => self.still_there(&view, element(&view, need(a, "id")?)?) };
+            let e = match some(a, "on") { Some(on) => self.named_control(on, false)?, None => self.still_there(&view, element(&view, need(a, "id")?)?) };
             if about.is_empty() { about = e.name.clone() }
             vec![wide(e.area())]
         } else if let (Some(x), Some(y)) = (some(a, "x"), some(a, "y")) {

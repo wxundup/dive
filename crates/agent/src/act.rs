@@ -8,6 +8,7 @@ use dive_glass::sketch;
 use dive_memory::research;
 use dive_models::nemotron;
 use dive_types::{Element, Fault, MAC, Map, Together, Value, difflib, here, json, py};
+use dive_words::judge::{self, Ruling};
 use dive_words::halts;
 use dive_words::persona::plainer;
 
@@ -68,6 +69,8 @@ pub(crate) fn target(view: &dive_types::View, p: (f64, f64)) -> Option<&Element>
     view.elements.iter().filter(|e| e.role != "text" && !e.name.trim().is_empty() && holds(e, p)).min_by_key(|e| space(e))
 }
 
+/// where words can be written
+const FIELDS: &[&str] = &["edit", "document", "combobox", "number", "cell"];
 /// characters of a text that are given to the model at once
 const READS: usize = 40_000;
 
@@ -78,7 +81,7 @@ impl Agent {
     /// Where on the screen. end "2" is the second end of a drag.
     fn point(&self, a: &Value, end: &str) -> R<Option<(f64, f64)>> {
         let key = |k: &str| format!("{k}{end}");
-        if let Some(on) = some(a, &key("on")) { return Ok(Some(spot(&self.named_control(on)?))) }
+        if let Some(on) = some(a, &key("on")) { return Ok(Some(spot(&self.named_control(on, a["a"] == "type")?))) }
         if let Some(id) = some(a, &key("id")) {
             let view = self.view()?;
             let e = element(&view, id)?;
@@ -103,7 +106,8 @@ impl Agent {
         Ok(Some(view.to_screen(num(x)?, num(y)?)))
     }
     /// The control with this name, as the screen is now. A window that is still loading gets a moment.
-    pub(crate) fn named_control(&self, name: &Value) -> R<Element> {
+    /// It was named without having been seen, so it is what the last press opened, and not something of that name which stood there before. Words only go where words can stand: "Message" is also a menu. While a dialog is open its own controls come first, and never its title: "Mate up, box 4" is no button.
+    pub(crate) fn named_control(&self, name: &Value, written: bool) -> R<Element> {
         let names: Vec<&str> = match name { Value::Array(all) => all.iter().filter_map(Value::as_str).filter(|n| !n.trim().is_empty()).collect(), one => one.as_str().into_iter().collect() };
         if names.is_empty() { return val(format!("expected string or bytes-like object, got '{}'", kind_of(name))) }
         let end = self.now() + 4.0;
@@ -111,14 +115,37 @@ impl Agent {
         let shown = |v: &dive_types::View| format!("{}{}", v.title, v.elements.iter().filter(|e| e.role != "text").map(|e| e.name.trim()).collect::<Vec<_>>().join("|"));
         let (mut last, mut steady, hasty) = (String::new(), self.now(), self.st(|s| s.hasty));
         // the step before this one has brought something else already, and what is not on that will not come either
-        let was = self.st(|s| s.struck.as_ref().map(|k| k.0.clone())).map(|v| shown(&v));
+        let struck = self.st(|s| s.struck.as_ref().map(|k| k.0.clone()));
+        let was = struck.as_ref().map(|v| shown(v));
+        let (begun, opens) = (self.now(), self.pressed());
         loop {
             let view = self.look();
-            let found = names.iter().map(|n| nemotron::find(n, &view, &[])).reduce(|a, b| if a.is_ok() { a } else { b });
-            match found.expect("there is a name") {
-                Ok(i) => {
+            let among = |fits: &dyn Fn(&Element) -> bool| {
+                let some = dive_types::View { elements: view.elements.iter().filter(|e| e.role != "dialog" && (!written || FIELDS.contains(&e.role.as_str())) && fits(e)).cloned().collect(), ..Default::default() };
+                names.iter().map(|n| nemotron::find(n, &some, if written { FIELDS } else { &[] }).map(|i| some.elements[i].clone())).reduce(|a, b| if a.is_ok() { a } else { b }).expect("there is a name")
+            };
+            if let Some(d) = view.elements.iter().find(|e| e.role == "dialog") && let Ok(e) = among(&|e| holds(d, e.center())) {
+                self.finds_way(self.st(|s| s.struck.clone()), &view);
+                return Ok(e);
+            }
+            let found = among(&|_| true);
+            let stood = |e: &Element| struck.as_ref().is_some_and(|v| v.elements.iter().any(|o| o.role == e.role && o.name.trim() == e.name.trim()));
+            match found {
+                Ok(e) if opens && stood(&e) => {
+                    let new = among(&|e| !stood(e));
+                    let (now, shows) = (self.now(), shown(&view));
+                    if shows != last { (last, steady) = (shows, now) }
+                    // what the press brings is there at once, or the press was no door
+                    let over = now - begun > 0.6 || was.as_ref().is_some_and(|w| *w != last) && now - steady > 0.2;
+                    if let Some(e) = new.ok().or_else(|| over.then_some(e)) {
+                        self.finds_way(self.st(|s| s.struck.clone()), &view);
+                        return Ok(e);
+                    }
+                    self.hands.pause(0.04)?;
+                }
+                Ok(e) => {
                     self.finds_way(self.st(|s| s.struck.clone()), &view);
-                    return Ok(view.elements[i].clone());
+                    return Ok(e);
                 }
                 Err(r) => {
                     let (now, shows) = (self.now(), shown(&view));
@@ -409,6 +436,34 @@ impl Agent {
             "click" => some(a, "id").is_some_and(|id| self.st(|s| s.view.clone()).is_some_and(|v| element(&v, id).is_ok_and(|e| SENDS.is_match(e.name.trim())))),
             _ => false,
         }
+    }
+    /// Whether they have ordered just this already. Money, rights and what is gone for good are asked about whatever they said, and so is what they did not allow a moment ago.
+    fn is_ordered(&self, a: &Value, point: Option<(f64, f64)>, reason: &str) -> Option<Ruling> {
+        let judge = self.st(|s| s.ordered.clone().filter(|_| s.refused.is_empty() && !s.waits.iter().any(|w| w.0 == s.asked)))?;
+        let view = self.eyes.look(GLANCE, None, &[]);
+        let name = |e: &Element| e.name.trim().to_string();
+        let dialog = view.elements.iter().find(|e| e.role == "dialog").map(|d| std::iter::once(name(d)).chain(view.elements.iter().filter(|e| e.role == "text" && holds(d, e.center())).map(name)).filter(|n| !n.is_empty()).collect::<Vec<_>>().join(": ")).unwrap_or_default();
+        let label = point.and_then(|p| self.name_at(p)).unwrap_or_default();
+        if [reason, &dialog, &label].into_iter().any(dive_words::asked::always_asks) { return None }
+        let selected: Vec<String> = view.elements.iter().filter(|e| e.role != "text" && e.state.contains("selected") && !e.name.trim().is_empty()).map(name).collect();
+        let (words, before, done) = self.st(|s| (format!("{} {}", s.asked, s.heeded), s.recent.clone(), s.did.clone()));
+        let step = if label.trim().is_empty() { describe(a, self.st(|s| s.view.clone()).as_deref()) } else { format!("Click “{}”", label.trim()) };
+        judge(&judge::step(&judge::Step { words: words.trim(), before: &before, window: &view.title, done: &done, selected: &selected, dialog: &dialog, text: &self.written(), step: &step, note: reason }))
+    }
+    /// The text it wrote for a message went somewhere else, and an empty one would go out.
+    fn nothing_in_it(&self, a: &Value, point: Option<(f64, f64)>) -> R<()> {
+        let text = self.written();
+        let sends = match point { Some(p) => self.name_at(p).is_some_and(|l| SENDS.is_match(l.trim())), None => self.about_to_send(a) };
+        if !sends || text.trim().is_empty() { return Ok(()) }
+        let plain = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        let begins = py::head(&plain(&text), 20).to_string();
+        let view = self.eyes.look(GLANCE, None, &[]);
+        let fields: Vec<&Element> = view.elements.iter().filter(|e| e.role == "edit" && pat!(r"(?i)\b(?:message|reply|body|comment|write|text)\b").is_match(&e.name)).collect();
+        if fields.is_empty() || view.elements.iter().any(|e| plain(&e.state).contains(&begins)) { return Ok(()) }
+        let empty = |e: &&Element| { let (x, y) = e.center(); self.eyes.text_in(Some((x as i32, y as i32))).is_some_and(|t| t.trim().is_empty()) };
+        if !fields.iter().all(empty) { return Ok(()) }
+        self.st(|s| s.typed = Default::default());
+        val("the message is still empty, because what you wrote went somewhere else. Nothing was sent. Look at the screen, click into the message field and write it again")
     }
     /// It says itself that this goes to somebody whose name was in none of the hearings: they said "tell Tim", and it goes to Tom.
     fn to_another(&self, risk: &str) -> bool {
@@ -715,13 +770,17 @@ impl Agent {
             return run("the browser did not come to the front, so this would have gone to the window from before. Look, and use focus to go to the browser");
         }
         if ["type", "key", "click", "set", "repeat", "each", "swap", "read", "seek"].contains(&kind) { self.wait_until_ready()? }
-        if a.get("on").is_some_and(Value::is_array) { a["on"] = json!(self.named_control(&a["on"])?.name.trim()) } // what follows checks the one it is
+        let mut named = None;
+        if a.get("on").is_some_and(Value::is_array) {
+            let e = self.named_control(&a["on"], kind == "type")?;
+            (a["on"], named) = (json!(e.name.trim()), Some(spot(&e))); // what follows checks the one it is
+        }
         for id in ["id", "id2"] { // models also write the name where the number belongs
             let Some(name) = a.get(id).and_then(Value::as_str).filter(|n| !n.trim().is_empty() && n.trim().parse::<i64>().is_err()).map(str::to_string) else { continue };
             let view = self.view()?;
             a[id] = json!(nemotron::find(&name, &view, &[]).map_err(|r| E::Val(format!("{}. Use its number", r.why)))?);
         }
-        let mut point = if ["click", "type", "scroll", "hover", "set", "drag"].contains(&kind) { self.point(a, "")? } else { None };
+        let mut point = if ["click", "type", "scroll", "hover", "set", "drag"].contains(&kind) { if named.is_some() { named } else { self.point(a, "")? } } else { None };
         if ["click", "type", "key", "drag", "scroll", "hover", "set", "board", "swap", "read"].contains(&kind) && self.eyes.is_elevated(self.eyes.front()) {
             return run(here("the active window runs as administrator, so Windows blocks control of it"));
         }
@@ -781,11 +840,19 @@ impl Agent {
         if kind == "click" && let Some(p) = aim { point = Some(self.follow(p, false)?) }
         let looked = point != aim || self.now() - began > 0.1;
         self.spares(a, kind, &key, point)?;
-        if let Some(reason) = self.risk(a, kind, point)? {
+        if ["click", "key"].contains(&kind) { self.nothing_in_it(a, point)? }
+        // what was ordered needs no yes, but what they add meanwhile may still belong into it: "answer Dana, thirty days is fine, and could they send the final version"
+        let risk = self.risk(a, kind, point)?;
+        if risk.is_none() && ["click", "key"].contains(&kind) && (self.talking() || self.st(|s| !s.parts.is_empty())) {
+            let label = if kind == "click" { point.and_then(|p| self.name_at(p)).unwrap_or_default() } else { String::new() };
+            if SENDS.is_match(label.trim()) || RISKY.is_match(&label) && !NAMED.is_match(&label) || self.about_to_send(a) { self.let_them_finish()? }
+        }
+        if let Some(reason) = risk {
             if point.is_some() && self.talking() { self.show("aim", point) }
             self.let_them_finish()?;
-            self.show("ask", point);
-            let yes = (self.confirm)(&reason, "");
+            let (ordered, reason) = match self.is_ordered(a, point, &reason) { Some(Ruling::Go) => (true, reason), Some(Ruling::Ask(why)) if !why.is_empty() => (false, why), _ => (false, reason) };
+            if !ordered { self.show("ask", point) }
+            let yes = ordered || (self.confirm)(&reason, "");
             if yes && let Some(p) = point.filter(|_| kind == "click") {
                 let label = self.name_at(p).unwrap_or_default();
                 let text = self.written();

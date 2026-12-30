@@ -122,6 +122,8 @@ pub struct Setup {
     pub on_done: Tell,
     /// (reason, code) -> may it? It may take as long as it wants
     pub confirm: Box<dyn Fn(&str, &str) -> bool + Send + Sync>,
+    /// (what they said for the job, what it wants to do): whether that is what they ordered, so that nobody is asked
+    pub ordered: Box<dyn Fn(&str, &str) -> bool + Send + Sync>,
     /// where the folders of the jobs go. None: Dive in their documents
     pub folder: Option<String>,
     /// the Claude Code program, with arguments of its own if it has any
@@ -145,7 +147,7 @@ impl Default for Setup {
     fn default() -> Self {
         let me = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         Self {
-            on_change: Box::new(|_| ()), on_done: Box::new(|_| ()), confirm: Box::new(|_, _| false), folder: None, claude: Box::new(|| Ok(vec![dive_models::claude::claude_exe()?.to_string_lossy().into_owned()])),
+            on_change: Box::new(|_| ()), on_done: Box::new(|_| ()), confirm: Box::new(|_, _| false), ordered: Box::new(|_, _| false), folder: None, claude: Box::new(|| Ok(vec![dive_models::claude::claude_exe()?.to_string_lossy().into_owned()])),
             controls: vec![me.clone(), "--controls".into()], desk: if MAC { vec![] } else { vec![me, "--on-desk".into()] }, web: Arc::default(), connectors: true, worker: dive_words::persona::WORKER.into(), silent: SILENT, thinks: THINKS,
         }
     }
@@ -1183,8 +1185,13 @@ impl Work {
                 self.job.lock().status = "asking";
             }
         }
-        self.step(&e.reason, "ask");
-        let ok = {
+        // their order is the yes. A script is always shown, and what another program gave was not ordered by them
+        let words = if self.job.lock().by.is_empty() { self.places.lock().words.clone() } else { String::new() };
+        let settled = !words.is_empty() && tool != SHELL && ![&e.reason, &e.code].into_iter().any(|t| dive_words::asked::always_asks(t));
+        let ordered = settled && catch_unwind(AssertUnwindSafe(|| (self.office.set.ordered)(&words, &format!("{} ({})", e.reason, dive_types::py::head(&e.code, 1200))))).unwrap_or(false);
+        if self.over() { return None }
+        if !ordered { self.step(&e.reason, "ask") }
+        let ok = ordered || {
             let _one = self.office.asking.lock(); // one question at a time, over all jobs
             let (title, by) = { let j = self.job.lock(); (j.title.clone(), if j.by.is_empty() { String::new() } else { format!(", a task from {}", j.by) }) };
             !self.over() && catch_unwind(AssertUnwindSafe(|| (self.office.set.confirm)(&format!("{} (for “{title}”{by})", e.reason), &e.code))).unwrap_or(false)

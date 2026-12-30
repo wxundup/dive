@@ -89,7 +89,7 @@ pub fn whole<S: AsRef<str>>(words: &[S], start: usize, cuts: &[usize], end: usiz
     let mut told = !cuts.iter().chain([&start]).any(|&c| c < end && does(&text(c..end)));
     for to in ends {
         let piece = text(from..to);
-        let (open, short) = (to == words.len(), to - from <= 2);
+        let open = to == words.len();
         let belongs = p!(r"(?i)^(?:so|like|which|who|because|cause|since|so that|until|till|with|without|for|by|instead|as|just)\b").is_match(&piece) || value(&piece);
         let answers = told && does(&piece);
         // "..., can you": what they want done about it is about to come
@@ -98,13 +98,23 @@ pub fn whole<S: AsRef<str>>(words: &[S], start: usize, cuts: &[usize], end: usiz
         let last = cuts.iter().copied().filter(|&c| c < end).max().unwrap_or(start).max(start);
         let lacks = end > last && p!(r"(?i)^(?:(?:and|then|oh|also|so|please|just|now|well|(?:can|could) you)\W+)*(?:put|set|move|place|pair|match|stick|drag|seat)(?:\W+[\w'-]+){1,4}\W*$").is_match(&text(last..end))
             && !p!(r"(?i)\b(?:in|on|to|into|onto|at|off|down|up|back|away|out|under|over|by|next|for|with|together|as|it|them|here|there)\b").is_match(&text(last..end));
-        if belongs || answers || begins || lacks {
+        // "two coats, the red": one or two words may still be a part of it. "Write to Nora that they are here, and she can come any day": all of that goes into the message
+        let bit = to - from <= 2 && !does(&piece);
+        let message = p!(r"(?i)^\W*(?:(?:and|or|but)\W+)+(?:(?:could|would|can|will|should|do|does|is|are) (?:he|she|they|it|we|i)|he|she|they|it|we|i|you|that|if|whether|to|ask|tell)\b").is_match(&piece)
+            && p!(r"(?i)\b(?:write|tell|ask|say|message|text|mail|email|remind|answer|reply|explain|let \w+ know)\b").is_match(&text(start..end));
+        if belongs || answers || begins || lacks || bit || message {
             if open { return None }
             (end, told) = (to, told && !answers);
-        } else if !(told && short && !open) { break }
+        } else { break }
         from = to;
     }
     Some(end)
+}
+
+/// The same once more words are there: they may belong to it, or put it right.
+pub fn settled<S: AsRef<str>>(words: &[S], start: usize, pause: usize, end: usize) -> Option<usize> {
+    if end <= start || words.len() < end || corrects(&words[end..]) { return None }
+    whole(words, start, &cuts(words, start, pause), end)
 }
 
 /// Whether to ask now, given what was asked last as (cuts, number of words). The same place is asked about again when more has been said since: that may have made it clear.
@@ -232,6 +242,12 @@ mod tests {
         assert_eq!(at("Duke's just been on the scales, thirty four point six kilos, put that on their record, Mrs Porter is here", 1).as_deref(), Some("Duke's just been on the scales, thirty four point six kilos, put that on their record,"));
         assert_eq!(at("mark them as fit again, and put Copper Duke, and Miss Ashby together", 2), None);
         assert_eq!(at("put Copper Duke, and Miss Ashby together in box four, Harbour Jack is", 1).as_deref(), Some("put Copper Duke, and Miss Ashby together in box four,"));
+        assert_eq!(at("the Kittiwake needs antifouling, two coats, the red", 2), None);
+        assert_eq!(at("the Kittiwake needs antifouling, two coats, the red, and someone's parked a trailer", 2).as_deref(), Some("the Kittiwake needs antifouling, two coats, the red,"));
+        assert_eq!(at("write to Nora that the parts are here, and she can come any day", 1), None);
+        assert_eq!(at("answer Dana, thirty days is fine with us, and could they send", 2), None);
+        assert_eq!(at("write to Nora that the parts are here, and book the van in", 1).as_deref(), Some("write to Nora that the parts are here,"));
+        assert_eq!(settled(&split("I want it mirrored, no wait the other"), 0, 0, 4), None);
         // two things that have nothing to do with each other
         assert_eq!(at("Mrs Porter's just walked in, the Dunmores are sick of texts, so stop", 1).as_deref(), Some("Mrs Porter's just walked in,"));
         assert_eq!(at("open the vent right up, make it", 1).as_deref(), Some("open the vent right up,"));

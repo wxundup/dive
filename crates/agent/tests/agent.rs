@@ -19,12 +19,14 @@ fn kinds(chunks: &[&str]) -> Vec<String> {
 /// Plays one situation and returns what happened of this kind.
 fn played(world: Value, replies: Value, say: Value, what: &str) -> Vec<Value> { whole(world, replies, say).into_iter().filter(|t| t[0] == what).collect() }
 /// All that happened.
-fn whole(world: Value, replies: Value, say: Value) -> Vec<Value> {
+fn whole(world: Value, replies: Value, say: Value) -> Vec<Value> { judged(Value::Null, world, replies, say) }
+/// The same with somebody who judges whether a step was ordered, and always answers this.
+fn judged(ordered: Value, world: Value, replies: Value, say: Value) -> Vec<Value> {
     static TURN: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
     let mut n = TURN.lock().unwrap(); // the name they call it by is shared by the whole program
     *n += 1;
     let folder = std::env::temp_dir().join(format!("dive_agent_test_{}_{n}", std::process::id()));
-    game::play(&json!({"world": world, "replies": {"haiku": replies}, "say": say}), &folder)
+    game::play(&json!({"ordered": ordered, "world": world, "replies": {"haiku": replies}, "say": say}), &folder)
 }
 
 #[test]
@@ -897,6 +899,11 @@ fn done_is_only_believed_when_its_sign_comes_up() {
     let all = asked("All good");
     assert!(count(&all) > 1 && all.iter().any(|a| a[0] == "ask" && a[3].as_str().is_some_and(|t| t.contains("'All good' has not come up"))), "{all:?}");
     assert!(count(&asked("Diary")) > 1, "that was there before");
+    // its own words in the field prove nothing
+    let mut world = vet();
+    world["on"]["click:Patients"]["elements"][4] = json!(["edit", "Search", 10, 50, 90, 70, "value='Rexi'"]);
+    let written = |set: &str| count(&whole(world.clone(), json!([format!("{{\"a\":\"click\",\"id\":1}}\n{set}{{\"a\":\"done\",\"shows\":\"Rexi\"}}"), "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["look up Rexi"])));
+    assert_eq!((written(""), written("{\"a\":\"set\",\"on\":\"Search\",\"value\":\"Rexi\"}\n") > 1), (1, true));
 }
 #[test]
 fn a_control_it_has_not_seen_may_have_several_names() {
@@ -907,6 +914,82 @@ fn a_control_it_has_not_seen_may_have_several_names() {
     let told = all.iter().filter(|a| a[0] == "ask").nth(1).and_then(|a| a[3].as_str()).unwrap().to_string();
     assert!(told.contains("no control with one of the names 'Fax', 'Telex'"), "{told}");
 }
+/// Mail with a menu called Message, labels at the side, and a menu of labels that opens over it.
+fn letters() -> Value {
+    let around = |more: &[Value]| { let mut all = vec![json!(["menuitem", "Message", 10, 10, 90, 30, ""]), json!(["link", "Travel", 10, 50, 90, 70, ""]), json!(["button", "Label", 100, 10, 190, 30, ""]), json!(["button", "Reply", 200, 10, 290, 30, ""])]; all.extend_from_slice(more); json!(all) };
+    json!({"front": 1, "windows": [{"h": 1, "title": "Mail", "process": "mail", "elements": around(&[])}], "on": {
+        "click:Label": {"later": [[0.15, {"elements": around(&[json!(["menuitem", "Travel", 100, 50, 190, 70, ""])])}]]},
+        "click:Reply": {"later": [[0.15, {"elements": around(&[json!(["edit", "Message body", 100, 50, 390, 170, ""]), json!(["button", "Send", 100, 180, 190, 200, ""])])}]]}}})
+}
+#[test]
+fn a_name_means_what_the_last_press_opened() {
+    let clicks = |reply: &str| -> Vec<Value> { whole(letters(), json!([reply, "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["put the travel label on it"])).into_iter().filter(|a| a[0] == "click").collect() };
+    let labels = clicks("{\"a\":\"click\",\"id\":2}\n{\"a\":\"click\",\"on\":\"Travel\"}\n{\"a\":\"done\"}");
+    assert!(labels.len() == 2 && labels[1][1].as_f64() > Some(100.0), "the label in the menu, not the one at the side: {labels:?}");
+    let alone = clicks("{\"a\":\"click\",\"on\":\"Travel\"}\n{\"a\":\"done\"}");
+    assert!(alone[0][1].as_f64() < Some(100.0), "nothing was opened: {alone:?}");
+}
+#[test]
+fn words_go_into_a_field_and_not_into_a_menu_of_that_name() {
+    let clicks = |names: &str| -> Vec<Value> { whole(letters(), json!([format!("{{\"a\":\"click\",\"id\":3}}\n{{\"a\":\"type\",\"on\":{names},\"text\":\"Wednesday then.\"}}\n{{\"a\":\"done\"}}"), "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["answer Wednesday"])).into_iter().filter(|a| a[0] == "click").collect() };
+    for names in ["[\"Message\",\"Reply\",\"Body\"]", "\"Message\""] {
+        let all = clicks(names);
+        assert!(all.len() > 1 && all[1..].iter().all(|c| c[2].as_f64() > Some(50.0)), "{names}: {all:?}");
+    }
+}
+/// "Delete this file and then message Kai that it's gone", from beginning to end.
+#[test]
+fn nobody_is_asked_for_what_they_have_ordered() {
+    let world = || json!({"front": 1, "field": "", "windows": [
+        {"h": 1, "title": "Downloads", "process": "explorer", "elements": [["listitem", "old plan.pdf", 10, 10, 190, 30, "selected"], ["listitem", "photo.jpg", 10, 40, 190, 60, ""]]},
+        {"h": 2, "title": "Kai - Discord", "process": "discord", "elements": [["edit", "Message Kai", 10, 200, 390, 230, "focused"]]}],
+        "on": {"key:delete": {"elements": [["listitem", "photo.jpg", 10, 10, 190, 30, ""]]}, "type": {"field": "it's gone"}, "key:enter": {"field": ""}}});
+    let count = |all: &[Value], what: &str| all.iter().filter(|a| a[0] == what).count();
+    let steps = |delete: &str| json!([format!("{{\"a\":\"key\",\"k\":\"delete\",\"risk\":\"{delete}\"}}\n{{\"a\":\"focus\",\"w\":2}}\n{{\"a\":\"look\"}}"),
+        "{\"a\":\"say\",\"text\":\"Here is the message: it's gone. Is this okay to send?\"}", "{\"a\":\"type\",\"text\":\"it's gone\"}\n{\"a\":\"key\",\"k\":\"enter\",\"risk\":\"Sends the message to Kai\"}\n{\"a\":\"done\"}", "{\"a\":\"done\"}", "{\"a\":\"done\"}"]);
+    let say = json!(["delete this file and then message Kai that it's gone"]);
+    let all = judged(json!("go"), world(), steps("Deletes old plan.pdf"), say.clone());
+    assert_eq!((count(&all, "confirm"), all.iter().filter(|a| a[0] == "keys" && (a[1] == "delete" || a[1] == "enter")).count()), (0, 2), "{all:?}");
+    let told = all.iter().find(|a| a[0] == "ordered").and_then(|a| a[1].as_str()).unwrap_or("").to_string();
+    assert!(told.contains("They said: \"delete this file and then message Kai that it's gone\"") && told.contains("Selected, as far as it is on the screen: 'old plan.pdf'"), "{told}");
+    // it would do something else: one question, in the words of whoever judged it
+    let all = judged(json!("ask: This deletes three files, not one."), world(), steps("Deletes old plan.pdf"), say.clone());
+    assert_eq!(all.iter().find(|a| a[0] == "confirm").map(|a| a[1].clone()), Some(json!("This deletes three files, not one.")));
+    // no order covers what cannot be taken back, and without an answer they are asked as well
+    let all = judged(json!("go"), world(), steps("Deletes old plan.pdf for good"), say.clone());
+    assert_eq!(all.iter().find(|a| a[0] == "confirm").map(|a| a[1].clone()), Some(json!("Deletes old plan.pdf for good")));
+    assert!(count(&judged(json!("I am not sure"), world(), steps("Deletes old plan.pdf"), say), "confirm") > 0);
+}
+#[test]
+fn an_empty_message_is_not_sent() {
+    let world = json!({"front": 1, "field": "", "windows": [{"h": 1, "title": "Mail", "process": "mail", "elements": [["edit", "Message body", 10, 50, 390, 170, "focused"], ["button", "Send", 10, 180, 90, 200, ""]]}]});
+    let all = whole(world, json!(["{\"a\":\"type\",\"text\":\"Wednesday then.\"}\n{\"a\":\"click\",\"id\":1}\n{\"a\":\"done\"}", "{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["answer Wednesday"]));
+    assert_eq!(all.iter().filter(|a| a[0] == "click").count(), 0, "{all:?}");
+    assert!(all.iter().any(|a| a[0] == "ask" && a[3].as_str().is_some_and(|t| t.contains("the message is still empty"))), "{all:?}");
+}
+#[test]
+fn a_question_that_comes_up_late_is_answered_too() {
+    let split = json!(["button", "Split", 10, 10, 60, 30, ""]);
+    let dialog = json!([["dialog", "Split pair", 100, 100, 300, 200, ""], ["button", "Cancel", 120, 160, 190, 190, ""], ["button", "Split", 200, 160, 280, 190, ""], ["text", "Split the pair in box 1?", 120, 120, 280, 140, ""]]);
+    let world = json!({"front": 1, "windows": [{"h": 1, "title": "Loft - Browser", "process": "thorium", "elements": [split]}], "on": {"settle": [[{"elements": dialog}], []], "click:Split": [[], [{"elements": [split]}]]}});
+    let all = whole(world, json!(["{\"a\":\"click\",\"id\":0}\n{\"a\":\"done\"}", "{\"a\":\"click\",\"id\":2}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["split up the pair in box one"]));
+    assert_eq!(all.iter().filter(|a| a[0] == "click").count(), 2, "{all:?}");
+}
+#[test]
+fn a_dialog_is_worked_by_its_buttons_and_not_by_its_title() {
+    let behind = json!(["button", "Mate up…", 310, 10, 390, 30, ""]);
+    let dialog = |hen: &str| json!([["button", "Mate up…", 310, 10, 390, 30, ""], ["dialog", "Mate up, box 4", 100, 60, 300, 220, ""], ["edit", "Hen", 120, 130, 280, 150, hen], ["button", "Cancel", 120, 180, 190, 205, ""], ["button", "Mate", 210, 180, 280, 205, ""]]);
+    let world = json!({"front": 1, "field": "", "windows": [{"h": 1, "title": "Loft - Browser", "process": "thorium", "elements": [behind]}], "on": {"click:Mate up…": {"elements": dialog("")}, "type": {"field": "Miss Ashby", "elements": dialog("Miss Ashby")}, "click:Mate": {"elements": [["text", "Miss Ashby", 10, 10, 100, 30, ""], ["button", "Split", 310, 10, 390, 30, ""]]}}});
+    let steps = |press: &str| json!([format!("{{\"a\":\"click\",\"id\":0}}\n{{\"a\":\"type\",\"on\":\"Hen\",\"text\":\"Miss Ashby\"}}\n{press}{{\"a\":\"done\",\"shows\":\"Miss Ashby\"}}"), "{\"a\":\"done\"}", "{\"a\":\"done\"}"]);
+    let run = |press: &str| whole(world.clone(), steps(press), json!(["put Miss Ashby into box four"]));
+    let asks = |all: &[Value]| all.iter().filter(|a| a[0] == "ask").count();
+    let all = run("{\"a\":\"click\",\"on\":[\"Mate up\",\"Mate\",\"OK\"]}\n");
+    let last = all.iter().rfind(|a| a[0] == "click").unwrap_or_else(|| panic!("{all:?}"));
+    assert!(last[1].as_f64().is_some_and(|x| (210.0..=280.0).contains(&x)) && last[2].as_f64().is_some_and(|y| (180.0..=205.0).contains(&y)), "{all:?}");
+    assert_eq!(asks(&all), 1, "{all:?}");
+    // without that press the name only stands in the dialog, and nothing has come of it
+    assert!(asks(&run("")) > 1);
+}
 #[test]
 fn a_field_that_is_to_be_empty_is_emptied() {
     for how in ["{\"a\":\"set\",\"on\":\"Search\",\"value\":\"\"}", "{\"a\":\"type\",\"on\":\"Search\",\"text\":\"\",\"clear\":true}"] {
@@ -914,4 +997,16 @@ fn a_field_that_is_to_be_empty_is_emptied() {
         let marked = all.iter().position(|a| a.to_string().contains("ctrl+a")).unwrap_or_else(|| panic!("{all:?}"));
         assert!(all[marked + 1].to_string().contains("backspace"), "{:?}", &all[marked..]);
     }
+}
+#[test]
+fn what_they_add_meanwhile_still_goes_into_the_message() {
+    let world = |heard: Value| json!({"front": 1, "field": "", "windows": [{"h": 1, "title": "Dana - Discord", "process": "discord", "elements": [["edit", "Message Dana", 10, 200, 390, 230, "focused"], ["button", "Send", 300, 240, 390, 260, ""]]}], "on": {"type": heard}});
+    let sent_after = |heard: Value| {
+        let all = whole(world(heard), json!(["{\"a\":\"type\",\"id\":0,\"text\":\"Thirty days is fine with us.\"}\n{\"a\":\"click\",\"id\":1}\n{\"a\":\"done\"}", "{\"a\":\"click\",\"id\":1}\n{\"a\":\"done\"}", "{\"a\":\"done\"}"]), json!(["tell Dana thirty days is fine with us"]));
+        let send = all.iter().position(|a| a[0] == "click" && a[2].as_f64().is_some_and(|y| y > 235.0)).unwrap_or_else(|| panic!("{all:?}"));
+        let asks: Vec<&str> = all[..send].iter().filter(|a| a[0] == "ask").filter_map(|a| a[3].as_str()).collect();
+        (asks.len(), asks.last().is_some_and(|t| t.contains("the final version")))
+    };
+    assert_eq!(sent_after(json!({"field": "Thirty days is fine with us."})), (1, false));
+    assert_eq!(sent_after(json!({"field": "Thirty days is fine with us.", "hear": "and could they send the final version over", "last": true})), (2, true));
 }

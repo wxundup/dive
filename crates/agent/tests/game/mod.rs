@@ -307,7 +307,7 @@ impl Eyes for FakeEyes {
         g.stamp("looked");
         view
     }
-    fn settle(&self, check: Check, _: f64) -> Result { self.0.note(json!(["settle"])); check() }
+    fn settle(&self, check: Check, _: f64) -> Result { self.0.note(json!(["settle"])); self.0.effect("settle")?; check() }
     fn wait_ready(&self, check: Check, longest: f64) -> Result { self.0.note(json!(["wait_ready", longest])); check() }
     fn name_at(&self, x: i32, y: i32) -> Option<String> {
         let name = self.0.under(x as f64, y as f64);
@@ -515,6 +515,10 @@ pub fn played(case: &Value, folder: &std::path::Path) -> Arc<Game> {
     if o["harm"].is_array() {
         let (g, harm) = (g.clone(), o["harm"].clone());
         a.set_harmful(move |act, _, title| { g.note(json!(["harmful", act, title])); array(&harm).contains(&act["on"]) });
+    }
+    if let Some(reply) = case["ordered"].as_str() {
+        let (g, reply) = (g.clone(), reply.to_string());
+        a.set_ordered(move |step| { g.note(json!(["ordered", step])); dive_words::judge::ruling(&reply) });
     }
     if let Some(m) = o["memory"].as_str() { let m = m.to_string(); a.set_memory(move || m.clone()) }
     for c in array(&case["say"]) { one(&g, &a, c) }

@@ -258,10 +258,18 @@ impl Agent {
     }
     /// Has the conversation for answer_to() started before the first reply comes.
     pub fn ready_to_ask(&self) {
-        if !self.st(|s| is_claude(&s.model) && !s.judges.iter().any(|b| b.asks == judge::ALLOWED)) { return }
-        let Ok(b) = self.make("haiku", judge::ALLOWED, false, judge::ALLOWED) else { return };
+        if self.ready_for("haiku", judge::ALLOWED) { self.beside(|a| a.refill_now(true)) }
+    }
+    /// Has a program ready for one of the small questions, because it is about to come.
+    fn ready_for(&self, kind: &str, prompt: &'static str) -> bool {
+        if !self.st(|s| is_claude(&s.model) && !s.judges.iter().any(|b| b.asks == prompt)) { return false }
+        let Ok(b) = self.make(kind, prompt, false, prompt) else { return false };
         self.st(|s| s.judges.push(b));
-        self.beside(|a| a.refill_now(true));
+        true
+    }
+    /// They have ordered something to be sent or taken away: whether a step is just that will have to be judged soon.
+    pub(crate) fn expects(&self, command: &str) {
+        if self.st(|s| s.ordered.is_some()) && dive_words::asked::orders(command) { self.beside(|a| { a.ready_for("sonnet", judge::ORDERED); }) }
     }
     /// One small question beside the conversation, see judge.rs. It goes to whoever the user chose to answer them. Of the Claudes that is always Haiku, the quickest.
     pub fn who_for(&self, text: &str, prompt: &str) -> Result<String> { self.judges(text, prompt, "haiku") }

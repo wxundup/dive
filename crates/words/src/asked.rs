@@ -139,6 +139,15 @@ pub fn consents(label: &str) -> bool {
 pub fn goes_on(words: &str) -> bool {
     GOES_ON.is_match(words)
 }
+/// What no order covers, because it says less than what would happen: money that leaves them, what is gone for good, and who gets into what.
+pub fn always_asks(text: &str) -> bool {
+    dive_types::re!(concat!(r"(?i)\b(?:permanent\w*|irrevers\w+|for good|forever|(?:can(?:'|’)?t|cannot|can not) be undone|empt(?:y|ies) (?:the |your )?(?:recycle bin|trash|bin)|factory reset|format(?:s|ting)? (?:the |this )?(?:drive|disk|usb)|passwords?|firewall|authori[sz]\w*|(?:delete|close|deactivate|remove)s? (?:my |your |the |this )?account|",
+        r"(?:buy|purchas|donat|withdraw|subscrib)(?:e?s|es?|ing)?(?! from\b)|checkout|check out|pay(?:s|ing)?(?: now)?(?= [£$€\d])|^pay\b|pay now|pays (?!attention)|place[sd]? (?:\S+ ){0,6}?orders?|order now|sells?|transfers? (?:[£$€]|\d|money)|charges? (?:the|your|my) card)\b|\bcharges? (?=[£$€])")).is_match(text).unwrap_or(true)
+}
+/// Whether their words order something to be handed to others or taken away, so that such a step is to be expected.
+pub fn orders(words: &str) -> bool {
+    gives(words) || SHARES.is_match(words) || ASKS_REMOVES.is_match(words) || ASKS_MOVES.is_match(words)
+}
 /// Whether this speaks of money.
 pub fn costs(text: &str) -> bool {
     MONEY.is_match(text)
@@ -212,6 +221,11 @@ mod tests {
     fn live_work_only_moves_along() {
         assert!(moves_along("complete the exercise", "Submit", PAGE));
         assert!(!moves_along("send it to Dana", "Send", PAGE) && !moves_along("delete the file", "Delete", PAGE));
+    }
+    #[test]
+    fn money_and_what_is_gone_for_good_always_ask() {
+        for t in ["Empties the recycle bin for good", "Delete permanently", "This cannot be undone", "Pay £12.00", "Pay now", "Places the Bluefin order, £712.50, needed 24 March", "Buy now", "Sells all 40 MRLW shares", "Transfers £200 to Mia", "Deletes your account", "Places the order: 500 business cards", "Empty Recycle Bin", "Are you sure you want to permanently delete this file?"] { assert!(always_asks(t), "{t}") }
+        for t in ["Deletes invoice draft.pdf", "Sends the reply to Chris Lund", "Records the payment of invoice 1041, $2,165.00 from Copperleaf Gardens", "Sends a payment reminder to Orchid Lane Dental for invoice 1039, $640", "Records £48 cash paid by Mr Rao on INV-3301", "Click “Delete”", "Moves the 18 follow-up mails to Trash", "Click “Transfer…”", "Order history", "Send"] { assert!(!always_asks(t), "{t}") }
     }
     #[test]
     fn boxes_and_titles() {

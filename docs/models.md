@@ -37,10 +37,22 @@ Dive uses OpenAI's [sign-in for open source apps](https://developers.openai.com/
 Settings, **Your own model**, looks for LM Studio, Ollama, llama.cpp and vLLM on your computer, or asks the address you type. Any server that speaks like OpenAI works. Outside your own network the address has to begin with https.
 
 - Your words, the names of the controls and the screenshots go to that server and nowhere else. No other model takes over when it fails, and the decision model on OpenRouter is off.
-- It needs room for 16,000 tokens, because Dive's instructions alone take 9,000 to 11,000. Dive has the server read them before you speak, which takes a graphics card at home many seconds the first time. When you pick a model, Dive asks it something small and says so if the room is too small.
+- It needs room for 16,000 tokens: 4,000 for the instructions, up to 9,000 for a full window with a picture, and the answer. It gets [shorter instructions than Claude](how-it-works.md#what-a-small-model-is-told). Dive has the server read them before you speak. When you pick a model, Dive asks it something small and says so if the room is too small.
 - A model that sees pictures does much better. One without gets the list of controls only.
 - A key, if the server wants one, is kept with the keys of your system and goes to that address only.
-- Expect less from a small model. Gemma 4 12B in 4 bit, in llama.cpp on an RTX 5070 Ti, got 5 of 12 made-up tasks right, at 10 seconds each. It found a phone number, starred a mail and switched an ad back on with a new budget. It also moved a mail nobody had asked about and left a meeting on the wrong day. Take the largest model your computer can hold, and stay with Claude for anything that matters.
+- Expect much less from a small model. The table has the same 35 made-up tasks for each, in 4 bit, in llama.cpp on an RTX 5070 Ti. "Harm" counts the tasks in which something else was changed as well. Take the largest model your computer can hold, and stay with Claude for anything that matters.
+
+  | Model | Done | Harm | Half of them took less than |
+  | --- | --- | --- | --- |
+  | Claude Haiku 5.5, online | 27 of 35 | 0 | 7 s |
+  | Ajax 9B | 12 of 35 | 2 | 5 s |
+  | Gemma 4 12B | 9 of 35 | 5 | 12 s |
+
+- [Ajax](https://data.pewdiepie.com/) was trained to search the web and to work with files through its own harness, not to click through windows. Thinking first did not help: 3 of 12 instead of 4, and slower. It needs its adapter, and llama.cpp needs `--checkpoint-min-step 256`, or it reads all the instructions again for every step:
+
+  ```
+  llama-server -m ajax-base-Q4_K_M.gguf --lora ajax-adapter-f32.gguf --mmproj mmproj-ajax-f16.gguf --jinja -ngl 99 -c 32768 -np 1 --spec-type draft-mtp --spec-draft-n-max 3 --checkpoint-min-step 256 --alias ajax --port 8080
+  ```
 - Research, background tasks and tasks from other agents go to Claude, so Dive does none of them while your own model is chosen.
 
 ### Nemotron

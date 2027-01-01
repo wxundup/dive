@@ -102,7 +102,7 @@ fn scaled() {
     for row in golden("scaled") {
         let v = view(&row["view"]);
         let actions = match &row["action"] { Value::Array(a) => a.clone(), a => vec![a.clone()] };
-        let got: Vec<Value> = cloud::scaled(actions.into_iter().map(Ok), &v, text(&row["command"]), row["grid"] == true).map(|a| a.expect("no fault")).collect();
+        let got: Vec<Value> = cloud::scaled(actions.into_iter().map(Ok), &v, text(&row["command"]), row["grid"] == true, true).map(|a| a.expect("no fault")).collect();
         equal!(got, row["out"], "scaled {} {} grid={}", row["action"], row["command"], row["grid"]);
     }
 }

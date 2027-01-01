@@ -9,6 +9,7 @@ use dive_words::intent::{ASKS, instructs};
 use dive_words::plain;
 
 use crate::act::holds;
+use crate::cards;
 use crate::lines::{lines_to_actions, said};
 use crate::patterns::*;
 use crate::pure::{FRUITLESS, RICH, SAME, clears, combo, describe, fast_actions, hard_to_hear, is_small, needs_a_look, pat, same, telling, wants_picture};
@@ -16,6 +17,7 @@ use crate::py::{E, R, dump_list, dumps, last, need, rows, some, str_, strip, tru
 use crate::talks::{KEEP_TURNS, Talk, is};
 use crate::Agent;
 
+const SAME_ROUNDS: usize = 6; // a small model may press Next five times in a row, but not for ever
 pub(crate) const PRESSED: [&str; 7] = ["button", "link", "tab", "item", "listitem", "menuitem", "treeitem"];
 
 /// How one step of a command ended.
@@ -84,6 +86,9 @@ struct Task {
     /// how often each step was taken from each screen: exactly, and with the numbers left out
     seen: HashMap<u64, usize>,
     /// it was told once to stop what it does and take another way
+    /// what ran last for a small model, and in how many replies in a row
+    latest: String,
+    rounds: usize,
     other_way: bool,
     /// it was told that one click only selects a file
     selects: bool,
@@ -215,7 +220,7 @@ impl Agent {
     /// The next step and what they said meanwhile. None: there is more to do.
     fn one(&self, command: &mut String, text: &mut String, kind: &mut &'static str, replies: &mut bool) -> R<Option<Out>> {
         let mut out = self.step(text, kind, *replies)?;
-        if out == Held && self.talking() && instructs(text) { // the words are final by now, so there is no reason to wait
+        if out == Held && self.talking() && instructs(text) && self.model() != dive_models::own::NAME { // the words are final by now, so there is no reason to wait
             self.st(|s| s.view = None);
             out = self.step(text, "sure", false)?;
         }
@@ -266,7 +271,8 @@ impl Agent {
             let view = self.ahead().or_else(|| (!nothing && before.is_some()).then(|| self.look()));
             // the app asks back, a moment after the press: "Delete this?". Nothing is deleted yet
             let asks = before.zip(view.as_ref()).is_some_and(|(before, now)| question(now, &before).is_some());
-            if !nothing && !asks && !self.needs_a_look(!alone) { break }
+            // a small model that looks over its own work finds what is not wrong, and archives one mail more
+            if !nothing && !asks && (self.model() == dive_models::own::NAME || !self.needs_a_look(!alone)) { break }
             self.st(|s| (s.unseen, s.view) = (false, view));
             let asked = self.st(|s| s.asked.clone());
             self.st(|s| s.nothing = nothing);
@@ -446,7 +452,7 @@ impl Agent {
             let (other, p) = self.picture(Arc::new(other), WIDTH);
             pictures.push(p);
             text = text.replace("\nNo screenshot this time.", &self.measured(&view));
-            text += &format!("\nThe second picture shows screen {}, with {} in front. What they mean may be there. To act in it, add \"screen\":{} to the action, with ids from its own list below and places from its own picture ({} by {} pixels). Without that, actions belong to the first picture.\nControls on screen {}:\n{}", other.screen, py::repr(&other.title), other.screen, other.size.0, other.size.1, other.screen, py::head(&other.listing(), 6000));
+            text += &format!("\nThe second picture shows screen {}, with {} in front. What they mean may be there. To act in it, add \"screen\":{} to the action, with ids from its own list below and places from its own picture{}. Without that, actions belong to the first picture.\nControls on screen {}:\n{}", other.screen, py::repr(&other.title), other.screen, if self.st(|s| s.grid) { String::new() } else { format!(" ({} by {} pixels)", other.size.0, other.size.1) }, other.screen, py::head(&other.listing(), 6000));
             self.st(|s| { s.seen.insert(other.screen, other.clone()); s.extra = Some(other) });
         }
         if let Some(film) = self.st(|s| s.film.take()) {
@@ -459,10 +465,54 @@ impl Agent {
             }
             pictures.push(film);
         }
+        self.st(|s| crate::web::remember(&mut s.read, &text)); // without the cards, whose examples hold addresses that nobody has seen
+        if t.short() { text.insert_str(0, &self.alone(t, note, command, &view)) }
         self.trace(if pictures.is_empty() { "ask" } else { "ask with a picture" }, &text);
-        self.st(|s| crate::web::remember(&mut s.read, &text));
         t.brain.ask(&text, &pictures, false, &check)?;
         Ok(view)
+    }
+    /// What comes before a message to a small model, which hears each one by itself: the cards it needs, and how far this is.
+    /// The whole conversation would be 17,000 tokens after twenty steps. Its server reads all of that again every time, and the model loses the thread in it.
+    fn alone(&self, t: &Talk, note: &str, command: &str, view: &View) -> String {
+        let (asked, recent, did, progress) = self.st(|s| (s.asked.clone(), s.recent.clone(), s.did.clone(), s.progress.clone()));
+        let begins = note.contains(command);
+        // "the other one" needs what the command before it needed
+        let before = recent.last().filter(|_| begins && command.split_whitespace().count() < 9).cloned().unwrap_or_default();
+        let words = format!("{command}\n{}\n{before}", if did.is_empty() { "" } else { &asked });
+        let process = self.eyes.process(view.hwnd);
+        let written = self.st(|s| s.written.clone()).map(|f| f().join("\n")).unwrap_or_default();
+        let scene = cards::Scene { command: &words, view, process: &process, messaging: self.messaging(), written: &written, ink: !self.ink().is_empty(), steps: did.len() };
+        let mut needed = cards::needed(&scene);
+        {
+            let mut wanted = t.cards.lock();
+            if begins && did.is_empty() { wanted.clear() }
+            wanted.extend(self.st(|s| std::mem::take(&mut s.how)));
+            wanted.extend(cards::named(note));
+            needed.extend(wanted.iter());
+        }
+        let mut out = cards::told(&needed);
+        if begins && !recent.is_empty() && !note.contains("Earlier in this conversation") { out += &format!("Earlier in this conversation: {}\n", rows(last(&recent, 4))) }
+        if !begins {
+            let asked = if asked.is_empty() { command } else { &asked };
+            out += &format!("What they asked for: {}\n", py::repr(asked));
+            let exact = plain::digits(asked);
+            if exact != *asked { out += &format!("With the numbers as digits: {exact}\n") }
+        }
+        if !did.is_empty() {
+            let from = did.len().saturating_sub(16);
+            out += &format!("Steps that already ran for it{}:\n{}\n", if from > 0 { format!(", the last 16 of {}", did.len()) } else { String::new() }, did[from..].iter().enumerate().map(|(i, d)| format!("{}. {}", from + i + 1, py::head(d, 160))).collect::<Vec<_>>().join("\n"));
+        }
+        if !progress.is_empty() { out += &format!("Your note on how far it is: {progress}\n") }
+        if !did.is_empty() || !begins { out += "Now: " }
+        out
+    }
+    /// An action as its model may read it. Its places are pixels by now: a model on a grid would take those over, and every try lands further out.
+    fn quoted(&self, action: &Value) -> Value {
+        let mut a = action.clone();
+        if self.st(|s| s.grid) && let Some(a) = a.as_object_mut() {
+            for k in ["x", "y", "x2", "y2", "w", "h", "dx", "dy", "at", "path", "points", "items", "add", "edit", "flow", "grid"] { a.remove(k); }
+        }
+        a
     }
     /// The size of the picture, which a model cannot know by itself. Without it only a third of its places are right, with it all of them.
     fn measured(&self, view: &View) -> String {
@@ -484,7 +534,7 @@ impl Agent {
         let heard: Vec<&str> = heard.iter().map(String::as_str).collect();
         let near: Vec<String> = dive_words::alike::names(&heard, view.elements.iter().filter(|e| !["document", "edit"].contains(&e.role.as_str())).map(|e| (e.name.as_str(), ["button", "menuitem", "checkbox", "tab", "tabitem", "combobox", "slider"].contains(&e.role.as_str()))))
             .into_iter().filter(|n| !strict.iter().any(|s| s.1 == n.1)).map(|(said, name)| format!("{} for {}{}", py::repr(&name), py::repr(&said), or_apart(&said, &name))).collect();
-        if !near.is_empty() { note += &format!("\nOn the screen there are names that sound like words you got. Where one makes more sense, it is what they said: {}", near.join(", ")) }
+        if !near.is_empty() && !(self.model() == dive_models::own::NAME && self.st(|s| !s.did.is_empty())) { note += &format!("\nOn the screen there are names that sound like words you got. Where one makes more sense, it is what they said: {}", near.join(", ")) }
         let exact = just_there(&asked, &heard[1.min(heard.len())..], view);
         if !exact.is_empty() { note += &format!("\nOne of the hearings has a name just as it stands on the screen, so that is most likely what they said: {}", rows(&exact)) }
         for (said, hit, others) in strict {
@@ -783,7 +833,7 @@ impl Agent {
         self.st(|s| s.who.push(who));
         let check = kind == "check";
         if kind == "new" { self.st(|s| s.sought = None) }
-        let mut note = if check { self.st(|s| if std::mem::take(&mut s.nothing) { NOTHING_CAME } else { "" }.to_string() + &CHECK.replace("{ran}", &rows(last(&s.did, 14))).replace("{asked}", &py::repr(command))) } else { self.opening(command, fresh, kind, None, &talk, None) };
+        let mut note = if check { self.st(|s| if std::mem::take(&mut s.nothing) { NOTHING_CAME } else { "" }.to_string() + &if talk.short() { CHECK_SHORT.to_string() } else { CHECK.replace("{ran}", &rows(last(&s.did, 14))).replace("{asked}", &py::repr(command)) }) } else { self.opening(command, fresh, kind, None, &talk, None) };
         self.st(|s| s.has_told(&talk));
         if !small && self.st(|s| is_small(&s.who[0])) { note += &self.handover() }
         let (halted, before) = self.st(|s| {
@@ -795,7 +845,7 @@ impl Agent {
         let mut t = Task {
             broad: small && talk.brain.broad(), talk, small, command: command.into(), kind: kind.into(), named: self.named(), by_name: self.by_name(), note, replies, partial: false, every: vec![], look: false, place: None, troubles: 0, blind: String::new(), idle: false,
             looks: 0, by_eye: 0, picture: check.then_some(true), sharp: check, tries: 0, nudged: check, compared: false, allowed: false, pushed_at: None, announced: false, promised: false, pushed: check, silent: 0, tidy: false, before, fixes: vec![], open_fixes: vec![], since: 0, halted,
-            seen: HashMap::new(), fruitless: 0, broken: 0, sent_on: None, shown: None, proven: false, missed: String::new(), other_way: false, selects: false, doubted: false,
+            seen: HashMap::new(), fruitless: 0, broken: 0, sent_on: None, shown: None, proven: false, missed: String::new(), other_way: false, latest: String::new(), rounds: 0, selects: false, doubted: false,
         };
         loop { // as long as it gets somewhere
             self.renew(&mut t)?;
@@ -939,7 +989,8 @@ impl Agent {
             let actions: Box<dyn Iterator<Item = Result<Value>>> = if t.broad {
                 Box::new(nemotron::steps(lines_to_actions(reply, "do"), &view, &command, self.talking()))
             } else if t.small {
-                Box::new(cloud::scaled(lines_to_actions(reply, "a"), &view, &command, talk.grid()))
+                // a form is not saved unless they say "save": that was for models with somebody stronger behind them
+                Box::new(cloud::scaled(lines_to_actions(reply, "a"), &view, &command, talk.grid(), !talk.short()))
             } else {
                 Box::new(lines_to_actions(reply, "a"))
             };
@@ -982,11 +1033,16 @@ impl Agent {
         } else if !acted.is_empty() {
             t.silent = 0;
         }
+        // a small model leaves out the "done", and would draw the same once more every time it is asked
+        finished |= t.talk.short() && !t.look && problem.is_none() && acted.last().is_some_and(|a| a["a"] == "draw");
         // "get another twenty of these" in a shop is no score to play for, and it has looked at what came of it
         let looked_over = acted.is_empty() && !t.every.iter().any(|a| ["reflex", "key", "repeat"].contains(&word(a, "a").as_str()));
         if finished && problem.is_none() && !t.pushed && !has_said() && !t.broad && GOAL.is_match(&plain::digits(&t.command)) && !looked_over && !self.talking() && (!t.every.is_empty() || t.announced) {
             (t.pushed, finished) = (true, false);
             problem = Some("Not finished yet, as far as the screen showed. Look at it as it is now: go on until what they asked for is reached, then say in one short line how it ended. If it is reached already, say that".into());
+        } else if finished && problem.is_none() && t.talk.short() && !t.pushed && t.kind == "new" && !t.every.is_empty() && !t.every.iter().any(|a| says_or_shows(a) || a["a"] == "draw") && asks(&t.command) && !instructs(&t.command) && !self.talking() {
+            (t.pushed, finished) = (true, false);
+            problem = Some("They asked you something and have not heard an answer. Read it off this screen and say it in one short sentence".into());
         } else if t.announced && finished && t.every.is_empty() && problem.is_none() && !t.pushed {
             (t.pushed, finished) = (true, false);
             problem = Some("You only said what you would do. Nothing ran. Do it now".into());
@@ -1005,7 +1061,7 @@ impl Agent {
         finished = finished || problem.is_none() && acted.iter().any(|a| a["a"] == "when" || a["a"] == "inbox") && acted.last().is_some_and(|a| a["a"] == "when" || a["a"] == "inbox" || a["a"] == "say");
         t.troubles += problem.as_ref().is_some_and(|p| *p != here(OPEN_ALREADY) && p != GO_ON && p != GO_NOW && !p.contains(MEDDLED)) as usize;
         let down = |other: &str| Err(E::Down(problem.clone().unwrap_or(other.into())));
-        if t.small && !t.broad {
+        if t.small && !t.broad && self.main().is_some() { // somebody stronger takes over. On its own it gets as many tries as any other
             let (n, reported) = (t.every.len(), self.st(|s| s.report.as_ref().is_some_and(|r| !r.is_empty())));
             let circles = !acted.is_empty() && !finished && !reported && acted == t.every[n.saturating_sub(2 * acted.len())..n.saturating_sub(acted.len())];
             if t.troubles > 1 + (t.tries > 0) as usize || circles { return down("that did not work") } // failing, or going in circles
@@ -1050,6 +1106,15 @@ impl Agent {
         if !said.is_empty() && !t.look && acted.len() == 1 && says_or_shows(&acted[0]) { return Ok(Some(Said(said))) }
         let (output, report) = self.st(|s| (s.output.clone(), s.report.clone()));
         let has_problem = problem.is_some();
+        if t.talk.short() && !acted.is_empty() {
+            let last = self.st(|s| s.did.last().cloned()).unwrap_or_default();
+            t.rounds = if last == t.latest { t.rounds + 1 } else { 1 };
+            t.latest = last;
+            if t.rounds >= SAME_ROUNDS || t.rounds + 2 == SAME_ROUNDS && self.nothing_came(&before) {
+                self.st(|s| (s.unseen, s.struck) = (false, None)); // given up, so nobody looks it over and begins again
+                return Ok(Some(Said("I stopped, because I kept doing the same step".into())));
+            }
+        }
         let turned;
         let stuck = match self.stuck(t, &before, &acted, has_problem) {
             Ok(_) if t.fruitless == FRUITLESS / 2 && !t.other_way && (has_problem || acted.is_empty()) => {
@@ -1081,6 +1146,10 @@ impl Agent {
         }
         if let Some(report) = &report { t.note = report.clone() }
         if let Some(hint) = stuck { t.note = format!("{}\n{hint}", t.note) }
+        // one that cannot see its last reply takes it once more, which opens a box and closes it, or ticks it and takes the tick off
+        if t.talk.short() && !acted.is_empty() && !has_problem && let n = t.every.len() && n >= 2 * acted.len() && acted[..] == t.every[n - 2 * acted.len()..n - acted.len()] {
+            t.note += "\nYou sent the very same steps twice. They have run, so do not send them again: take the next step, try another control, or reply done.";
+        }
         (t.open_fixes, t.since) = (vec![], t.every.len());
         t.looks = if t.look { t.looks + 1 } else { 0 };
         // by eye alone: places in the picture instead of controls
@@ -1170,7 +1239,7 @@ impl Agent {
     /// Whether the task still gets somewhere. A hint for the model when it seems not to, or what to tell the user when it is over.
     fn stuck(&self, t: &mut Task, before: &View, acted: &[Value], problem: bool) -> std::result::Result<Option<&'static str>, &'static str> {
         t.fruitless = if problem || acted.iter().all(|a| a["a"] == "wait") { t.fruitless + 1 } else { 0 };
-        if t.fruitless >= FRUITLESS { return Err("I stopped, because I was not getting any further with this") }
+        if t.fruitless >= if t.talk.short() { FRUITLESS / 2 + 1 } else { FRUITLESS } { return Err("I stopped, because I was not getting any further with this") }
         if acted.is_empty() { return Ok(None) }
         if t.fruitless == 2 && !problem && !t.broad && !t.every.iter().any(|a| a["a"] == "reflex") { return Ok(Some(WAITS)) }
         let steps = acted.iter().map(dumps).collect::<Vec<_>>().join("\n");
@@ -1192,6 +1261,10 @@ impl Agent {
     fn line(&self, t: &mut Task, mut action: Value, acted: &mut Vec<Value>, problem: &mut Option<String>, prose: &mut String) -> R<Next> {
         let kind = |a: &Value| word(a, "a");
         let starts = t.every.is_empty(); // nothing has run yet
+        // the two names for what goes into a field get mixed up, and it is clear which one is meant
+        for (of, right, wrong) in [("set", "value", "text"), ("type", "text", "value")] {
+            if kind(&action) == of && action.get(right).is_none() && let Some(v) = action.as_object_mut().and_then(|o| o.remove(wrong)) { action[right] = v }
+        }
         // the quick model finds a dial or an odd button too hard before it has tried, or takes an instruction for a word to somebody else. The next one up may still do it
         let told = || t.kind != "check" && dive_words::intent::instructs(&t.command);
         let given_up = match kind(&action).as_str() {
@@ -1245,6 +1318,15 @@ impl Agent {
                 return Ok(Next::Out(Ignored));
             }
             "hold" => return Ok(if acted.is_empty() { Next::Out(Held) } else { Next::Finished }),
+            "how" if t.talk.short() => {
+                let to: Vec<String> = match &action["to"] { Value::Array(all) => all.iter().map(str_).collect(), one => vec![str_(one)] };
+                let (known, unknown): (Vec<_>, Vec<_>) = to.iter().partition(|n| cards::card(n).is_some());
+                let wanted: Vec<&str> = cards::names().filter(|c| known.iter().any(|k| k.trim().eq_ignore_ascii_case(c))).collect();
+                if !unknown.is_empty() { *problem = Some(format!("There are no instructions for {}. There are some for: {}", rows(&to), cards::names().collect::<Vec<_>>().join(", "))) }
+                self.st(|s| s.how.extend(wanted));
+                t.look = true;
+                return Ok(Next::Break);
+            }
             "look" => {
                 (t.look, t.place) = (true, some(&action, "screen").cloned());
                 return Ok(Next::Break);
@@ -1260,6 +1342,10 @@ impl Agent {
                 return Ok(Next::Break);
             }
             _ => {}
+        }
+        // "answer Samira about climbing ..." is enough for a small model to make up an answer and send it, while they are still saying what to write
+        if t.talk.short() && t.partial && !["click", "open", "focus", "url", "scroll", "say", "wait"].contains(&kind(&action).as_str()) {
+            return Ok(if acted.is_empty() { Next::Out(Held) } else { Next::Finished });
         }
         if self.st(|s| {
             if s.reused && ["ctrl+n", "ctrl+t"].contains(&combo(&word(&action, "k")).as_str()) { s.reused = false } // it goes to a new document by itself
@@ -1349,6 +1435,11 @@ impl Agent {
             t.look = true; // its numbers and places belong to the window that was in front before
             return Ok(Next::Break);
         }
+        // a small model plans the whole way on the numbers of the screen it started from
+        if t.talk.short() && acted.last().is_some_and(|a| ["click", "key"].contains(&word(a, "a").as_str())) && PLACED.is_match(&dumps(&action)) && self.other_controls()? {
+            t.look = true;
+            return Ok(Next::Break);
+        }
         // a dialog in the way would swallow the next step
         if touches(&action) && acted.last().is_some_and(could_ask_back) && let Some(before) = self.st(|s| s.view.clone()) && let Some(asks) = self.asks_back(&before)? {
             t.look = true;
@@ -1398,6 +1489,19 @@ impl Agent {
             let times = if pat!(r"(?i)\b(?:when (?:does|do|is|are|will|should)|what time|how (?:long|fast))\b").is_match(&t.command) { "A time field shows where the playhead is, not when something begins: that is where its bar or first key stands under the ruler" } else { "They did not ask when or for how long, so give no times" };
             return wrong(t, format!("Do not guess that from the picture. Click {id} {} first and read its fields, at the time they ask about, then give the whole answer in one or two sentences. They have not heard your first one, so do not mention it. Leave out every number you cannot read. {times}", dive_types::py::repr(&name)));
         }
+        // it got stuck on one line and would write it until its words run out
+        if t.talk.short() && acted.len() > 2 && !["key", "scroll"].contains(&kind(&action).as_str()) && acted[acted.len() - 3..].iter().all(|a| *a == action) {
+            t.look = true;
+            return Ok(Next::Break);
+        }
+        // "New client", and then a number that is a button in the list it has: it guessed the numbers of a form it has not seen yet
+        if t.talk.short() && !acted.is_empty() && ["type", "set"].contains(&kind(&action).as_str())
+            && let Some(role) = action["id"].as_u64().and_then(|id| self.st(|s| s.view.as_ref().and_then(|v| v.elements.get(id as usize).map(|e| e.role.clone()))))
+            && ["button", "link", "text", "tab", "tabitem", "menuitem", "listitem", "item", "heading", "image", "row"].contains(&role.as_str())
+        {
+            t.look = true;
+            return Ok(Next::Break);
+        }
         if some(&action, "x").is_some() && !acted.is_empty() && !self.facing()? {
             t.look = true; // it went to a window on a screen it has no picture of
             return Ok(Next::Break);
@@ -1439,7 +1543,8 @@ impl Agent {
             Ok(()) => {}
             Err(E::Stop) => return Err(E::Stop),
             Err(e) => {
-                *problem = Some(format!("{} failed: {}. Later actions in that reply were skipped.", dumps(&action), String::from(e)));
+                self.st(|s| s.how.extend(cards::of(&kind(&action))));
+                *problem = Some(format!("{} failed: {}. Later actions in that reply were skipped.", dumps(&self.quoted(&action)), String::from(e)));
                 return Ok(Next::Break);
             }
         }
@@ -1530,6 +1635,13 @@ impl Agent {
     /// It points into a list or picture of another window than the one in front now. Clicking there would hit whatever happens to be at that place.
     fn stale(&self, a: &Value) -> R<bool> {
         Ok(self.eyes.front() != self.view()?.hwnd && PLACED.is_match(&dumps(a)) && !(a["a"] == "draw" && truthy(a.get("flow"))))
+    }
+    /// A click brought up a page, a form or a menu that is not in the list the model has.
+    fn other_controls(&self) -> R<bool> {
+        self.hands.pause(0.15)?;
+        let (known, now) = (self.view()?, self.eyes.look(GLANCE, None, &[]));
+        let names: std::collections::HashSet<&str> = known.elements.iter().map(|e| e.name.as_str()).collect();
+        Ok(now.elements.iter().filter(|e| !e.name.is_empty() && !names.contains(e.name.as_str())).take(3).count() == 3)
     }
 
     /// For the model: they answered a question about a risky step with something else than yes.

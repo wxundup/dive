@@ -34,9 +34,10 @@ pub fn about(name: &str) -> Option<&'static About> {
     MODELS.iter().chain([&OWN]).find(|m| m.name == name)
 }
 
-pub const PIXELS: &str = "- Coordinates are pixels in the screenshot.";
+/// The words of the instructions that say what places are counted in. The test in the crate agent holds the two together
+pub const PIXELS: &str = r#""x","y": pixels in the screenshot."#;
 /// what it was trained on; with pixels it misses two clicks out of three
-pub const GRID: &str = "- Coordinates are on a grid of 1000 by 1000 laid over the screenshot: x runs from 0 at the left edge to 1000 at the right edge, y from 0 at the top to 1000 at the bottom.";
+pub const GRID: &str = r#""x","y": a place on a grid of 1000 by 1000 laid over the screenshot, where x runs from 0 at the left edge to 1000 at the right edge, and y from 0 at the top to 1000 at the bottom."#;
 
 pub const WHOLE_COMMAND: &str = r#"
 
@@ -134,8 +135,9 @@ pub fn to_pixels(a: &Value, view: &View) -> Option<Value> {
     Some(a)
 }
 
-/// From the grid to pixels of the picture, for models that need it. Leaves out a save nobody asked for, and stops at deleting unasked.
-pub fn scaled<'a, I: Iterator<Item = Result<Value>> + 'a>(actions: I, view: &'a View, command: &'a str, grid: bool) -> impl Iterator<Item = Result<Value>> + 'a {
+/// From the grid to pixels of the picture, for models that need it. helped: a stronger model stands behind this one, so it leaves out a save nobody asked for,
+/// and stops at deleting unasked. One that works alone has to save a form, and its risky steps are asked about like those of Claude.
+pub fn scaled<'a, I: Iterator<Item = Result<Value>> + 'a>(actions: I, view: &'a View, command: &'a str, grid: bool, helped: bool) -> impl Iterator<Item = Result<Value>> + 'a {
     let mut actions = actions;
     let mut done = false;
     std::iter::from_fn(move || {
@@ -178,7 +180,7 @@ pub fn scaled<'a, I: Iterator<Item = Result<Value>> + 'a>(actions: I, view: &'a 
                 Some((a, hit))
             })();
             let Some((a, hit)) = looked else { return Some(Ok(json!({"a": "bad", "why": "a place is not a number"}))) };
-            match hit.and_then(|e| unasked(&e.name, &e.role, command)) {
+            match hit.filter(|_| helped).and_then(|e| unasked(&e.name, &e.role, command)) {
                 Some("save") => continue,
                 Some(_) => {
                     done = true;

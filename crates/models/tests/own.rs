@@ -99,7 +99,7 @@ fn what_goes_wrong_is_said_and_nobody_else_takes_over() {
     assert!(nobody.0.starts_with("Nothing answers there"), "{nobody:?}");
     let none = Own::at("SYS", None, String::new());
     assert!(whole(&none, "one", &[]).is_err());
-    let is = own::Server { url: v1(&locked), model: "m".into(), sees: false };
+    let is = own::Server { url: v1(&locked), model: "m".into(), sees: false, thinks: false };
     let said = whole(&Own::at("SYS", Some(is), String::new()), "one", &[]).unwrap_err().to_string();
     assert!(said.contains("wants a key"), "{said}");
 }
@@ -113,7 +113,7 @@ fn a_server_in_the_settings_is_read_back() {
 #[test]
 fn the_instructions_are_read_ahead() {
     let (server, seen) = studio(32_000, "vlm");
-    let is = own::Server { url: v1(&server), model: "small-model".into(), sees: true };
+    let is = own::Server { url: v1(&server), model: "small-model".into(), sees: true, thinks: false };
     let (a, b) = (Own::at("SYS", Some(is.clone()), String::new()), Own::at("SYS", Some(is), String::new()));
     a.read_ahead();
     b.read_ahead();

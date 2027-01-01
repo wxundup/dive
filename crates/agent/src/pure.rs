@@ -3,20 +3,16 @@ use std::sync::LazyLock;
 
 use dive_types::{Hands, MAC, Value, View, here, json, py, re};
 use dive_words::pat::Pat;
-use dive_words::{persona::PERSONA, plain, wake};
+use dive_words::{plain, wake};
 
 use crate::patterns::*;
 use crate::py::{full, int, num, some, str_, strip};
 
-/// The instructions of a model that does everything alone.
-pub static SYSTEM: LazyLock<String> = LazyLock::new(|| {
-    let text = format!("{}\n\n{PERSONA}", include_str!("system.txt").replace("\r\n", "\n"));
-    if MAC { on_a_mac(&text) } else { text }
-});
 /// What a model writes a script into.
 pub const SCRIPT: &str = if MAC { "sh" } else { "ps" };
-/// The instructions where the Mac has more than other words for the same thing.
-fn on_a_mac(text: &str) -> String {
+/// The instructions as they are on this system. The Mac has more than other words for the same thing.
+pub(crate) fn native(text: &str) -> String {
+    if !MAC { return text.into() }
     const OTHER: [(&str, &str); 5] = [
         (r#""ps":"PowerShell script""#, r#""sh":"zsh script""#),
         (r#"Windows PowerShell 5.1. Put \n between statements inside the "ps" text, so the user can read it. $a.folder is the input called folder. $Desktop, $Documents, $Downloads, $Pictures, $Videos and $Music are full paths. Delete only with ToBin $path, which uses the recycle bin."#,
@@ -27,7 +23,7 @@ fn on_a_mac(text: &str) -> String {
     ];
     OTHER.iter().fold(text.to_string(), |t, (from, to)| {
         debug_assert!(t.contains(from), "{from}");
-        t.replacen(from, to, 1)
+        t.replace(from, to)
     })
 }
 /// A combination of keys as the rules here write them, which is the way of Windows, also when a model on a Mac writes cmd.

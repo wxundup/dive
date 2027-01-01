@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use dive_types::{Fault, Result, Value, json, py};
 use parking_lot::{Mutex, RwLock};
 
-use crate::cloud::{self, GRID, PIXELS, WHOLE_COMMAND};
+use crate::cloud::{self, GRID, PIXELS};
 use crate::nemotron::{self, Chat, Flavor, Msg, Settings};
 use crate::{http, keystore, truthy};
 
@@ -16,13 +16,38 @@ pub const NAME: &str = "own";
 pub const KEY: &str = "Dive own model";
 /// Where the usual programs listen: LM Studio, Ollama, llama.cpp and vLLM.
 pub const USUAL: [(&str, &str); 4] = [("LM Studio", "http://127.0.0.1:1234/v1"), ("Ollama", "http://127.0.0.1:11434/v1"), ("llama.cpp", "http://127.0.0.1:8080/v1"), ("vLLM", "http://127.0.0.1:8000/v1")];
-/// Tokens it needs room for: the instructions take 9,000, a full window and what was said before the rest.
+/// Tokens it needs room for: the instructions take 4,000, and a full window with a picture, the cards for the task and the answer up to 9,000 more.
 pub const ROOM: u64 = 16_000;
 /// Seconds to the first word: a computer at home reads all of the instructions first, the first time.
 pub const FIRST: f64 = 90.0;
 pub const WHOLE: f64 = 180.0;
 /// A server forgets the instructions when others use it. They are read again with the next conversation after this long.
 const AGAIN: Duration = Duration::from_secs(600);
+
+/// A small model follows what it is shown far better than what it is told.
+const EXAMPLES: &str = r#"
+
+# Examples
+
+Command: Look for red shoes in the shop's search (3 edit 'Search products')
+{"a":"type","id":3,"text":"red shoes","clear":true}
+{"a":"key","k":"enter"}
+{"a":"done"}
+Command: New client Priya Nair, priya@mail.com, she's a wholesaler (2 edit 'Name', 3 edit 'Email', 5 combobox 'Type' =Retail, 8 button 'Save client')
+{"a":"set","id":2,"value":"Priya Nair"}
+{"a":"set","id":3,"value":"priya@mail.com"}
+{"a":"set","id":5,"value":"Wholesale"}
+{"a":"click","id":8}
+{"a":"done","shows":"Priya Nair"}
+Command: Ask Priya if she is coming (5 item 'Priya', no message field for her in the list yet)
+{"a":"click","id":5}
+{"a":"type","on":"Message","text":"Are you coming?"}
+{"a":"key","k":"enter"}
+{"a":"done"}
+Command: what's Priya's number? (4 text 'Priya Nair', 5 text '020 7946 0018')
+{"a":"say","text":"020 7946 0018"}
+{"a":"done"}
+Write the whole command in one reply, one line for each step. Never take a step that already ran. Every field is filled with set and its own id. When all of it is there, reply done."#;
 
 /// 64 by 64 gray pixels, as a PNG
 const GRAY: &str = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAS0lEQVR42u3PMQ0AAAwDoEqv9ErYvQQckD4XAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAYHLAB8+AWnmfUycAAAAAElFTkSuQmCC";
@@ -35,14 +60,18 @@ pub struct Server {
     pub model: String,
     /// it understands pictures
     pub sees: bool,
+    /// it thinks before it answers, which takes longer
+    pub thinks: bool,
 }
 impl Server {
     pub fn from(v: &Value) -> Option<Server> {
         let text = |k: &str| v[k].as_str().filter(|s| !s.is_empty()).map(String::from);
-        Some(Server { url: text("url")?, model: text("model")?, sees: v["sees"] != false })
+        Some(Server { url: text("url")?, model: text("model")?, sees: v["sees"] != false, thinks: v["thinks"] == true })
     }
     pub fn to_json(&self) -> Value {
-        json!({"url": self.url, "model": self.model, "sees": self.sees})
+        let mut v = json!({"url": self.url, "model": self.model, "sees": self.sees});
+        if self.thinks { v["thinks"] = json!(true) }
+        v
     }
 }
 static NOW: RwLock<Option<Server>> = RwLock::new(None);
@@ -148,7 +177,7 @@ pub fn try_out(url: &str, model: &str, key: &str) -> std::result::Result<Server,
             get(&format!("{url}/chat/completions"), key, Some(ask), 180.0)?.0 == 200
         }
     };
-    Ok(Server { url: url.into(), model: model.into(), sees })
+    Ok(Server { url: url.into(), model: model.into(), sees, thinks: false })
 }
 
 pub struct Mine {
@@ -187,7 +216,7 @@ impl Chat<Mine> {
     }
     pub fn at(system: &str, server: Option<Server>, key: String) -> Self { Self::made(system, server, key, TIMES.load(SeqCst)) }
     fn made(system: &str, server: Option<Server>, key: String, since: usize) -> Self {
-        let prompt = dive_types::here(system).replace(PIXELS, GRID) + WHOLE_COMMAND;
+        let prompt = dive_types::here(system).replace(PIXELS, GRID) + EXAMPLES;
         Chat::with(Mine { server, key, since }, Settings { prompt, first_word: Some(FIRST), whole: WHOLE, alone: false })
     }
 }
@@ -220,11 +249,15 @@ impl Flavor for Mine {
     }
     fn request(&self, chat: &Settings, history: &[Msg], text: &str, pictures: &[String], _think: bool) -> (Value, f64, f64) {
         let codes = cloud::writes_code(text);
-        let mut body = json!({"stream": true, "max_tokens": if codes { 3500 } else { 1200 }, "temperature": 0, "reasoning_effort": "none"});
+        let thinks = self.server.as_ref().is_some_and(|s| s.thinks);
+        let mut body = json!({"stream": true, "max_tokens": if codes { 3500 } else { 1200 } + if thinks { 2500 } else { 0 }, "temperature": if thinks { 0.6 } else { 0.0 }});
+        if !thinks { body["reasoning_effort"] = json!("none") }
         body["model"] = json!(self.server.as_ref().map_or("", |s| &s.model));
         let mut messages = vec![json!({"role": "system", "content": chat.prompt})];
         let sees = self.server.as_ref().is_some_and(|s| s.sees);
-        messages.extend(cloud::rows(history, sees).map(|mut row| {
+        // every message of Dive stands by itself, see Agent::alone(). Only a reflex is mended from the one before
+        let from = if codes { 0 } else { history.len().saturating_sub(1) };
+        messages.extend(cloud::rows(&history[from..], sees).map(|mut row| {
             // text alone goes as text: some of these servers know no other form for a model without eyes
             if let Some([only]) = row["content"].as_array().map(Vec::as_slice) { row["content"] = only["text"].clone() }
             row

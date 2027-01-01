@@ -20,6 +20,17 @@ Everything else is dropped. A model is only called for a real command, and for t
 - Waits end as soon as the screen has changed and gone still.
 - If another window comes to the front before the first action, Dive looks again instead of acting there.
 
+## What a small model is told
+
+Claude and the large models online get all of Dive's instructions, `system.txt`, about 11,000 tokens. Shorter ones were tried with Haiku and made it worse: 28 of 46 made-up tasks instead of 35. A model of your own is a small one as a rule, and there the long text does harm. It gets this instead:
+
+- **A short core and cards.** `small.txt` holds what every task needs, in 4,000 tokens. The rest of `system.txt` is cut into 21 cards, such as `chat`, `sheet` or `draw`. `cards.rs` reads your words and the window and sends along the one or two that fit. Your words go through rules, not through another model. When a card is missing, the model asks for it by name.
+- **Every message stands alone.** The model gets the screen as it is now, what you asked for, the steps that ran and the cards. The screens before are not sent again, so the tenth step takes no longer to read than the second.
+- **Numbers of a screen that is gone.** When a click brings up other controls, Dive drops the rest of the reply and shows the new screen first. Large models plan further ahead and are allowed to.
+- **Nothing is written on half a sentence.** Until you have finished, it may only open and click. Otherwise "answer Samira about climbing" is enough for it to make up an answer and send it.
+- **It does not look over its own work.** Large models find a forgotten part that way. The small one found things to change that were right.
+- **It stops.** After four equal steps that change nothing, six equal ones that do, or six that fail in a row, Dive says so and ends the task.
+
 ## How it works along while you talk
 
 You can say a whole list in one breath, and Dive begins with the first thing while you are still at the second.

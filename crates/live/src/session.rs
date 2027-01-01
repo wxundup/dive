@@ -45,8 +45,8 @@ struct Watched {
 }
 impl Watched {
     fn main(&self) -> bool {
-        let brain = self.agent.get().and_then(Weak::upgrade).and_then(|a| a.brain());
-        brain.is_some_and(|b| std::ptr::eq(Arc::as_ptr(&b).cast::<u8>(), (self as *const Watched).cast::<u8>()))
+        let Some(agent) = self.agent.get().and_then(Weak::upgrade) else { return false };
+        [agent.brain(), agent.small()].into_iter().flatten().any(|b| std::ptr::eq(Arc::as_ptr(&b).cast::<u8>(), (self as *const Watched).cast::<u8>()))
     }
 }
 impl Watched {
@@ -84,7 +84,8 @@ impl Brain for Watched {
             let mut t = self.trace.lock();
             t.turns += 1;
             let said = text.split("\nActive window").next().unwrap_or("").replace('\n', " / ");
-            t.lines.push((asked, format!("ASK{} {} {} chars: {}", if pictures.is_empty() { "" } else { "+picture" }, self.inner.label(), text.chars().count(), py::tail(&said, 150))));
+            let cards: Vec<&str> = dive_agent::cards::names().filter(|n| text.contains(&format!("How to, {n}:\n"))).collect();
+            t.lines.push((asked, format!("ASK{} {} {} chars, cards [{}]: {}", if pictures.is_empty() { "" } else { "+picture" }, self.inner.label(), text.chars().count(), cards.join(" "), py::tail(&said, 150))));
         }
         *self.reply.lock() = (main, false, String::new());
         Ok(())
@@ -151,8 +152,8 @@ impl Setting {
     pub fn new(model: &str) -> Self {
         Self {
             config: match model.strip_prefix("own:").and_then(|m| m.split_once(',')) {
-                // own:http://127.0.0.1:8080/v1,name
-                Some((url, name)) => dive_types::json!({"model": "own", "own": {"url": url, "model": name, "sees": true}}),
+                // own:http://127.0.0.1:8080/v1,name, and name+think for one that thinks first
+                Some((url, name)) => dive_types::json!({"model": "own", "own": {"url": url, "model": name.trim_end_matches("+think"), "sees": true, "thinks": name.ends_with("+think")}}),
                 None => dive_types::json!({"model": model}),
             },
             ears: None,

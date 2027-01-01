@@ -8,9 +8,10 @@ use dive_models::{chatgpt::ChatGPT, cloud, cloud::Cloud, nemotron, nemotron::Nem
 use dive_types::{Brain, Check, Fault, Result, View, failed, json, py};
 use dive_words::{judge, list, wake};
 
+use crate::cards::{self, SYSTEM};
 use crate::lines::said;
 use crate::pc::Reader;
-use crate::pure::{LEVELS, RICH, SYSTEM, WARM, is_claude, is_small, is_tier, persona, same};
+use crate::pure::{LEVELS, RICH, WARM, is_claude, is_small, is_tier, persona, same};
 use crate::py::{E, R, last, rows, run};
 use crate::{Agent, State};
 
@@ -28,13 +29,19 @@ pub(crate) struct Talk {
     knows: AtomicUsize,
     /// another one has answered since
     away: AtomicBool,
+    /// cards it asked for, which stay until the next command
+    pub cards: parking_lot::Mutex<Vec<&'static str>>,
 }
 impl Talk {
     pub fn new(brain: Arc<dyn Brain>, asks: &str) -> Arc<Self> {
-        Arc::new(Self { brain, asks: asks.into(), knows: AtomicUsize::new(0), away: AtomicBool::new(false) })
+        Arc::new(Self { brain, asks: asks.into(), knows: AtomicUsize::new(0), away: AtomicBool::new(false), cards: Default::default() })
     }
     pub fn kind(&self) -> String {
         self.brain.kind().into()
+    }
+    /// It began with the short instructions, and the rest comes as cards.
+    pub fn short(&self) -> bool {
+        self.brain.model() == own::NAME
     }
     /// The model's own places are on a grid.
     pub fn grid(&self) -> bool {
@@ -498,7 +505,7 @@ impl Agent {
         }
         let old = b.filter(|b| b.brain.model() == model && b.brain.turns() < KEEP_TURNS && now - b.brain.used() <= KEEP_FOR);
         let fresh = old.is_none();
-        let b = match old { Some(b) => b, None => self.make(&model, &if model == "nemotron" { String::new() } else { persona(&SYSTEM) }, false, "")? };
+        let b = match old { Some(b) => b, None => self.make(&model, &if model == "nemotron" { String::new() } else if model == own::NAME { persona(cards::core()) } else { persona(&SYSTEM) }, false, "")? };
         if !b.brain.warm(0.0) { return Ok(None) } // there is no key
         self.st(|s| s.small = Some(b.clone()));
         Ok(Some((b, fresh)))

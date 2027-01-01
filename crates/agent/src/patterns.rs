@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use dive_words::pat::Pat;
 
 macro_rules! pats {
-    ($($(#[$m:meta])* pub $name:ident = $p:expr;)*) => {$($(#[$m])* pub static $name: LazyLock<Pat> = LazyLock::new(|| Pat::new($p));)*};
+    ($($(#[$m:meta])* $v:vis $name:ident = $p:expr;)*) => {$($(#[$m])* $v static $name: LazyLock<Pat> = LazyLock::new(|| Pat::new($p));)*};
 }
 pats! {
     /// One yes to these counts for the rest of the same kind in a command: forty mails go to the trash with one question.
@@ -179,6 +179,8 @@ pub(crate) static FAST: LazyLock<Vec<(Pat, &'static [&'static str])>> = LazyLock
 ]);
 
 pub const CHECK: &str = "Look at the screen as it is now, before they hear that it is done. They asked: {asked}. These steps ran: {ran}. Check every part of what they asked against what the screen shows, read off, not remembered: which app, chat, person, row or layer, and which value. If a part is somewhere else now, open it and look. When every part is there and nothing is left half open, reply done. Otherwise put just the missing or wrong part right, then look again. What already went out or was added stays: never send, add or switch the same thing twice.";
+/// The same for a small model, whose message begins with the command and the steps anyway. With the long one it did everything once more
+pub const CHECK_SHORT: &str = "These steps are meant to be all of it. Compare the screen with what they asked for, part by part: is each thing there, in the right place, with the right value, and saved? Clicking something only selects it. If a part is missing or wrong, take only the steps for that part. If all of it is there, reply done.";
 pub const NOBODY_ASKED: &str = "Nothing was sent, because they did not ask to tell anybody anything. Take what you wrote out of the message field again, and do only what they did ask for. If their words do mean that somebody is to be told this, press it again";
 pub const AMISS: &str = "What you did last did not do what they wanted, so it was the wrong thing or the wrong place. Their request still stands: {wanted}. You did: {ran}. Do not take those steps again, and do not only undo them. Find what they really mean: look at every screen, take the words as they may have been misheard, and think of where that person or thing is right now, such as in the call they are in. Then do it another way, now";
 pub const NOT_OPENED: &str = "After the last click the same controls are there as before, so what it was to open may not be open. Look whether it is before you write anything. If it is not, click it once more. ";

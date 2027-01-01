@@ -8,7 +8,9 @@ mod act;
 pub mod comes;
 mod draw;
 pub mod lines;
+#[macro_use]
 pub mod patterns;
+pub mod cards;
 mod pc;
 pub mod pure;
 pub mod py;
@@ -36,7 +38,8 @@ use parking_lot::{Condvar, Mutex};
 pub use act::messaging;
 pub use lines::lines_to_actions;
 pub use pc::{Brains, Clock, Confirm, OnCue, OnLimits, OnStep, Pc, Reader, Setup, Watch, has_claude};
-pub use pure::{SYSTEM, describe, fast_actions, only_message, persona, same, wants_picture};
+pub use cards::SYSTEM;
+pub use pure::{describe, fast_actions, only_message, persona, same, wants_picture};
 use talks::Talk;
 
 type Board = dive_desk::canvas::Board<draw::Lent, draw::Ours>;
@@ -252,6 +255,8 @@ struct State {
     /// what a script printed, and what the last reflex or board tells the model
     output: Option<String>,
     report: Option<String>,
+    /// cards it asked for, or whose action it got wrong: they go with the next message
+    how: Vec<&'static str>,
     /// that report came from the web, and the screen has nothing to do with it
     fetched: bool,
     /// how often this command has looked something up

@@ -1114,3 +1114,52 @@ fn for_a_window_that_shows_another_computer_it_knows_what_reaches_it() {
     assert!(there.contains("shows another computer") && there.contains("Kai's PC (another computer)") && !there.contains("every action works as before"), "{there}");
     assert!(!here.contains("another computer") && here.contains("every action works as before"), "{here}");
 }
+/// What the harness does for a small model of their own, which gets short instructions and a little more help.
+#[test]
+fn a_small_model_is_helped() {
+    let list = json!([["button", "New contact", 10, 10, 90, 30, ""], ["edit", "Search", 100, 10, 190, 30, ""], ["button", "Delete", 200, 10, 260, 30, ""]]);
+    let form = json!([["edit", "Full name", 10, 10, 90, 30, ""], ["edit", "Job title", 100, 10, 190, 30, ""], ["edit", "Company", 200, 10, 260, 30, ""], ["button", "Save contact", 10, 60, 90, 80, ""]]);
+    let run = |on: Value, replies: Value, say: &str| {
+        let world = json!({"front": 1, "windows": [{"h": 1, "title": "Contacts", "process": "crm", "elements": list}], "dead": on["dead"], "on": on});
+        let folder = std::env::temp_dir().join(format!("dive_small_{}_{}", std::process::id(), say.len()));
+        game::play(&json!({"world": world, "replies": {"own": replies}, "say": [say], "set": {"model": "own"}}), &folder)
+    };
+    let (of, text) = (|all: &[Value], what: &str| all.iter().filter(|t| t[0] == what).cloned().collect::<Vec<_>>(), |v: &Value| v[3].as_str().unwrap_or("").to_string());
+
+    // the click opens a form, so the second number is one of a screen that is gone: it looks first. And "text" is taken for the value of a field
+    let all = run(json!({"click:New contact": {"elements": form}}), json!(["{\"a\":\"click\",\"id\":0}\n{\"a\":\"click\",\"id\":2}\n{\"a\":\"done\"}", "{\"a\":\"set\",\"id\":0,\"text\":\"Nadia Frost\"}\n{\"a\":\"done\"}"]), "add Nadia Frost as a new contact");
+    let steps: Vec<_> = of(&all, "step").iter().map(|s| s[1].as_str().unwrap().to_string()).collect();
+    assert_eq!(steps, ["Click New contact", "Set to Nadia Frost"], "{all:?}");
+    let asks = of(&all, "ask");
+    assert_eq!(asks.len(), 2, "nobody looks over the work of a small model: {asks:?}");
+    assert!(text(&asks[1]).contains("add Nadia Frost as a new contact") && text(&asks[1]).contains("Full name") && text(&asks[1]).contains("Click New contact"), "every message stands alone: {asks:?}");
+
+    // a question wants an answer, not "Done"
+    let all = run(json!({}), json!(["{\"a\":\"click\",\"id\":1}\n{\"a\":\"done\"}", "{\"a\":\"say\",\"text\":\"On the 27th.\"}"]), "which day was it the office is shut again");
+    assert_eq!(of(&all, "result"), [json!(["result", "On the 27th."])], "{all:?}");
+
+    // the same step for ever
+    for (dead, rounds) in [(0, 6), (50, 4)] { // sooner when nothing comes of it
+        let all = run(json!({"dead": dead}), json!(vec!["{\"a\":\"click\",\"id\":1}\n{\"a\":\"look\"}"; 20]), "find the one from Mira");
+        assert_eq!((of(&all, "ask").len(), of(&all, "result")), (rounds, vec![json!(["result", "I stopped, because I kept doing the same step"])]), "{all:?}");
+    }
+    let flow = |last: &str| json!({"a": "draw", "flow": {"nodes": ["Order", "Check", last], "links": [[0, 1], [1, 2]]}}).to_string();
+    let all = run(json!({}), json!([flow("Print"), flow("Go to print"), flow("Printed")]), "draw me how an order goes through us");
+    assert_eq!(of(&all, "step").len(), 1, "one drawing is enough: {all:?}");
+}
+/// While they are still saying what to write, a small model must not make something up and send it.
+#[test]
+fn a_small_model_writes_nothing_before_the_end() {
+    let chat = json!([["item", "Samira", 10, 10, 90, 30, ""], ["edit", "Message @Samira", 100, 250, 390, 280, "focused"]]);
+    let world = json!({"front": 1, "windows": [{"h": 1, "title": "Relay", "process": "relay", "elements": chat}]});
+    let write = |text: &str| format!("{}\n{}\n{}", json!({"a": "type", "id": 1, "text": text}), json!({"a": "key", "k": "enter"}), json!({"a": "done"}));
+    let replies = json!([write("Saturday works for me."), write("Sunday at four"), "{\"a\":\"done\"}"]);
+    let folder = std::env::temp_dir().join(format!("dive_small_early_{}", std::process::id()));
+    let say = |heard: f64, over: f64| json!([{"run": "answer Samira about climbing", "before": [{"speaking": true}, {"later": [[heard, {"hear": "say Sunday at four", "last": true}], [over, {"speaking": false}]]}]}]);
+    for (heard, over) in [(1.0, 1.1), (0.01, 0.02)] { // the sentence may be over by the time the reply comes
+        let all = game::play(&json!({"world": world, "replies": {"own": replies}, "say": say(heard, over), "set": {"model": "own"}}), &folder);
+        let typed: Vec<_> = all.iter().filter(|t| t[0] == "type").map(|t| t[1].clone()).collect();
+        assert!(all.iter().any(|t| t[0] == "ask" && t[3].as_str().is_some_and(|n| n.contains("Still talking"))), "{all:?}");
+        assert_eq!(typed, [json!("Sunday at four")], "{all:?}");
+    }
+}

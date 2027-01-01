@@ -173,7 +173,7 @@ impl Agent {
         };
         for s in steps {
             let kind = if s.is_object() { s.get("a").unwrap_or(&Value::Null) } else { &*s };
-            if !s.is_object() || kind.is_null() || kind.as_str().is_some_and(|k| ["look", "done", "hold", "learn", "run", "reflex", "board", "picture", "show", "research", "wake", "when", "inbox", "read", "find", "seek", "weather", "lookup"].contains(&k)) {
+            if !s.is_object() || kind.is_null() || kind.as_str().is_some_and(|k| ["look", "how", "done", "hold", "learn", "run", "reflex", "board", "picture", "show", "research", "wake", "when", "inbox", "read", "find", "seek", "weather", "lookup"].contains(&k)) {
                 return val(format!("{} cannot be inside a list of steps", repr(kind)));
             }
             if self.st(|s| { s.budget -= 1; s.budget < 0 }) { return run("stopped, because that is more than 400 steps") }
